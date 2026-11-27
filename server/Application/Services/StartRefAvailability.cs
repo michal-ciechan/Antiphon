@@ -13,7 +13,7 @@ namespace Antiphon.Server.Application.Services;
 /// the commit is local, so no network call ever runs in the dispatch claim or under a task row lock.
 /// <para>
 /// The fetch runs under the repository mutation lease (purpose <c>start-ref-fetch</c>) and goes
-/// through <see cref="ILandingGit.RunAsync"/>, whose owned-child path journals <c>fetch</c> like every
+/// through <see cref="Antiphon.GitApi.IGitCommandRunner.RunAsync"/>, whose owned-child path journals <c>fetch</c> like every
 /// other repository-mutating git child. A dispatch in the same repository meanwhile is held (not
 /// blocked). A lease another operation holds past the one network deadline refuses the create as
 /// busy; the fetch never runs unfenced.
@@ -49,7 +49,7 @@ public sealed class StartRefAvailability(
 
     public async Task EnsureAvailableAsync(string repoPath, string startRef, CancellationToken ct)
     {
-        if (await ResolvesAsync(repoPath, startRef + "^{commit}", ct))
+        if (await ResolvesCommitAsync(repoPath, startRef, ct))
             return;
         if (await ResolvesAsync(repoPath, startRef + "^{object}", ct))
             Refuse(NotCommitCode, $"Start ref '{startRef}' names an object in {repoPath} that is not a commit.");
@@ -79,7 +79,7 @@ public sealed class StartRefAvailability(
                 Unavailable(FetchTimeoutCode,
                     $"Start ref '{startRef}' is not in {repoPath}, and fetching it from origin did not finish within "
                     + $"{_fetchTimeout.TotalSeconds:0}s. The task was not created; retry, or fetch the commit first.");
-            if (fetch.Result!.Succeeded && await ResolvesAsync(repoPath, startRef + "^{commit}", ct))
+            if (fetch.Result!.Succeeded && await ResolvesCommitAsync(repoPath, startRef, ct))
             {
                 logger.LogInformation("Fetched start ref {StartRef} from origin into {RepoPath} at create", startRef, repoPath);
                 return;
@@ -134,7 +134,7 @@ public sealed class StartRefAvailability(
             }
         }
         catch (ServiceUnavailableException ex) { return ex.Message; }
-        if (!await ResolvesAsync(repoPath, tracking + "^{commit}", ct))
+        if (!await ResolvesCommitAsync(repoPath, tracking, ct))
             return "origin has no such branch";
         logger.LogInformation("Fetched same-card source branch {Branch} from origin into {RepoPath} at create", branch, repoPath);
         return null;
@@ -149,7 +149,7 @@ public sealed class StartRefAvailability(
     /// </summary>
     public async Task<string?> TryFetchPullRequestHeadAsync(string repoPath, int prNumber, string headSha, CancellationToken ct)
     {
-        if (await ResolvesAsync(repoPath, headSha + "^{commit}", ct))
+        if (await ResolvesCommitAsync(repoPath, headSha, ct))
             return null;
         if (prNumber <= 0)
             return $"PR number {prNumber} is not valid";
@@ -172,7 +172,7 @@ public sealed class StartRefAvailability(
             }
         }
         catch (ServiceUnavailableException ex) { return ex.Message; }
-        if (!await ResolvesAsync(repoPath, headSha + "^{commit}", ct))
+        if (!await ResolvesCommitAsync(repoPath, headSha, ct))
             return $"origin's refs/pull/{prNumber}/head does not contain {headSha} (the PR moved; Refresh the run)";
         logger.LogInformation("Fetched PR {PrNumber} head {HeadSha} from origin into {RepoPath} for a reviewer", prNumber, headSha, repoPath);
         return null;
@@ -209,6 +209,27 @@ public sealed class StartRefAvailability(
             $"Start ref '{startRef}' is not in {repoPath}, and another operation held the repository mutation lease "
             + $"for the whole {_fetchTimeout.TotalSeconds:0}s budget, so it was not fetched"
             + (fence is null ? "" : $" ({fence})") + ". The task was not created; retry.", RepositoryBusyCode);
+    }
+
+    /// <summary>Whether <paramref name="reference"/> names a commit here; a timed-out or failed read is "no".</summary>
+    private async Task<bool> ResolvesCommitAsync(string repoPath, string reference, CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(LocalGitTimeout);
+        try
+        {
+            return await git.Open(repoPath).ResolveCommitAsync(reference, bounded.Token) is not null;
+        }
+        catch (Antiphon.GitApi.GitCommandException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("git rev-parse --verify --quiet {Reference}^{{commit}} in {RepoPath} exceeded {Seconds}s at create",
+                reference, repoPath, LocalGitTimeout.TotalSeconds);
+            return false;
+        }
     }
 
     private async Task<bool> ResolvesAsync(string repoPath, string revision, CancellationToken ct)

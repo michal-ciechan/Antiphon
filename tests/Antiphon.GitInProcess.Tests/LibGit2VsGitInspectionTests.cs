@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
@@ -79,8 +80,8 @@ public sealed class LibGit2VsGitInspectionTests
     private static async Task<PatchContainment> GitContainmentAsync(string repo, string target, string source) =>
         await GitAnswers(repo).ContainsUnmergedAsync(target, source, CancellationToken.None) switch
         {
-            DelegationWorktreeService.CommitContainment.Contained => PatchContainment.Contained,
-            DelegationWorktreeService.CommitContainment.NotContained => PatchContainment.NotContained,
+            GitContainment.Contained => PatchContainment.Contained,
+            GitContainment.NotContained => PatchContainment.NotContained,
             _ => PatchContainment.HasMerge,
         };
 
@@ -207,7 +208,7 @@ public sealed class LibGit2VsGitInspectionTests
         var hits = 0;
         var answer = await new GitRepository(new LandingGit(), repo.Path, () => hits++)
             .ContainsUnmergedAsync(master, topic, CancellationToken.None);
-        answer.ShouldBe(DelegationWorktreeService.CommitContainment.NotContained);
+        answer.ShouldBe(GitContainment.NotContained);
         hits.ShouldBe(0, "libgit2 handed the binary change to git");
     }
 

@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using System.Collections.Concurrent;
 using System.Diagnostics;

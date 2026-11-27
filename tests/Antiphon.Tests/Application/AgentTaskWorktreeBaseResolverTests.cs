@@ -1021,7 +1021,7 @@ public class AgentTaskWorktreeBaseResolverTests
             return await base.RunAsync(repository, args, ct);
         }
 
-        public override IGitRepository Open(string path) =>
+        public override Antiphon.GitApi.IGitRepository Open(string path) =>
             new RecordingGitRepository(base.Open(path), question => Commands.Add(path + " " + string.Join(' ', question)));
     }
 
