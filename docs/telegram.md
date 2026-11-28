@@ -258,7 +258,8 @@ Slack destination needs a separately authorized deployment and live delivery che
 Channel input is correlated by a persisted `[antiphon-channel:<full-guid>]` marker,
 the destination session and the original delivery attempt (CARD-0584). The native
 prompt must equal the entire marked transport frame after transcript normalization,
-which covers terminal escapes, line endings and Grok's measured newline deletion.
+which covers terminal escapes and whitespace elision, including Grok's measured newline
+deletion. Every marker remains literal and keeps its original position in the frame.
 Inline batches are reconstructed from the original attempt's queue sequence, generation
 and receipt floor. All members must match in the original order. Each attempted member
 retains the whole frame's digest so a later retry of a sibling cannot turn the original

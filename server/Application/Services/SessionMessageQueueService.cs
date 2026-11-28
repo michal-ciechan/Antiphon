@@ -3504,7 +3504,7 @@ public sealed partial class SessionMessageQueueService
             }
 
             var confirmedAt = UtcNow();
-            if (m.Origin != QueuedMessageOrigin.Channel || m.Status != QueuedMessageStatus.Sent)
+            if (m.Origin != QueuedMessageOrigin.Channel || m.Status != QueuedMessageStatus.Sent || m.SentAt is null)
                 m.SentAt = confirmedAt;
             m.Status = QueuedMessageStatus.Sent;
             await CompletionNoteStamp.RecordReceiptsAsync(db, [m], ct);
@@ -3785,10 +3785,7 @@ public sealed partial class SessionMessageQueueService
             foreach (var message in legacy)
             {
                 if (message.Status == QueuedMessageStatus.Pending)
-                {
                     message.Status = QueuedMessageStatus.Sent;
-                    message.SentAt = message.LastDeliveryStartedAt;
-                }
                 ClearAttemptVerdict(message);
             }
             await db.SaveChangesAsync(ct);

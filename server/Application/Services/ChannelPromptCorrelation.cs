@@ -49,16 +49,17 @@ internal static class ChannelPromptCorrelation
         return opening;
     }
 
-    private static bool ContainsMarker(string body)
+    private static bool ContainsMarker(string body) => MarkersIn(body).Any();
+
+    private static IEnumerable<string> MarkersIn(string body)
     {
         var start = 0;
         while ((start = body.IndexOf(Prefix, start, StringComparison.Ordinal)) >= 0)
         {
-            if (OpeningMarker(body[start..]) is not null)
-                return true;
+            if (OpeningMarker(body[start..]) is { } marker)
+                yield return marker;
             start += Prefix.Length;
         }
-        return false;
     }
 
     public static bool IsSpillPointer(string body) => OpeningMarker(body) is { } marker
@@ -146,28 +147,25 @@ internal static class ChannelPromptCorrelation
             && !string.IsNullOrWhiteSpace(WithoutOuterMarker(row.Body))))
             return false;
 
-        // Strip terminal escapes and allow Grok's measured newline elision. The entire
-        // remaining record must equal the original wire, including every member in order.
-        var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
-        if (members.Any(HasAttemptDigest))
-        {
-            var digest = ComposerInput.Digest(actual);
-            return members.All(row => HasAttemptDigest(row)
-                && (row.ContentDigest!.StartsWith(AttemptDigestPrefix + digest + ":", StringComparison.Ordinal)
-                    || row.ContentDigest.EndsWith(":" + digest, StringComparison.Ordinal)));
-        }
-        return actual == PromptSubmissionMatch.Normalize(wire) || actual == NormalizeElidedWire(wire);
+        // The entire record must match after the established transcript normalization,
+        // including every member and literal marker in its original order.
+        var actual = AttemptDigest(prompt.Text!);
+        return members.Any(HasAttemptDigest)
+            ? members.All(row => row.ContentDigest == actual)
+            : AttemptDigest(wire) == actual;
     }
 
-    public static string AttemptDigest(string wire) => AttemptDigestPrefix
-        + ComposerInput.Digest(PromptSubmissionMatch.Normalize(wire)) + ":"
-        + ComposerInput.Digest(NormalizeElidedWire(wire));
+    public static string AttemptDigest(string wire)
+    {
+        var normalized = new PromptSubmissionMatch.NormalizedRecord(wire);
+        // Normalization may remove whitespace from prose. Include the raw markers so it
+        // cannot repair a damaged identifier, even if a sibling later retries separately.
+        var markerSequence = string.Join("\n", MarkersIn(wire));
+        return AttemptDigestPrefix + ComposerInput.Digest(normalized.Stripped + "\n" + markerSequence);
+    }
 
     private static bool HasAttemptDigest(SessionQueuedMessage row) =>
         row.ContentDigest?.StartsWith(AttemptDigestPrefix, StringComparison.Ordinal) == true;
-
-    private static string NormalizeElidedWire(string wire) => PromptSubmissionMatch.Normalize(
-        wire.ReplaceLineEndings("\n").Replace("\n", "", StringComparison.Ordinal));
 
     public static bool MatchesTruncatedPrefix(
         SessionQueuedMessage row, TranscriptEntry prompt, string wire, TimeSpan tolerance)
@@ -179,11 +177,11 @@ internal static class ChannelPromptCorrelation
 
         // A complete opening identity plus an exact prefix proves the same wire was clipped.
         // A quote in a different outer frame cannot park the channel attempt.
-        var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
         if (HasAttemptDigest(row) && row.ContentDigest != AttemptDigest(wire))
             return false;
-        return IsStrictPrefix(actual, PromptSubmissionMatch.Normalize(wire))
-            || IsStrictPrefix(actual, NormalizeElidedWire(wire));
+        var actual = new PromptSubmissionMatch.NormalizedRecord(prompt.Text!);
+        var expected = new PromptSubmissionMatch.NormalizedRecord(wire);
+        return IsStrictPrefix(actual.Spaced, expected.Spaced) || IsStrictPrefix(actual.Stripped, expected.Stripped);
     }
 
     private static bool IsStrictPrefix(string actual, string expected) =>

@@ -471,6 +471,9 @@ public class ChannelPromptCorrelationTests
             baselineSequence: batchFloor, lastDeliveryStartedAt: batchStart,
             origin: QueuedMessageOrigin.Channel, status: QueuedMessageStatus.Sent, conversationKey: $"telegram:{chat}");
         await ReplayAsync(h, ChannelPromptFormat.FormatBatch([legacyA], legacyB));
+        await h.Queue.FlushSessionAsync(h.SessionId, Ct);
+        (await RowAsync(h, batchA)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        (await RowAsync(h, batchB)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         await Dispatcher(h).OnTurnEndAsync(h.SessionId, Ct);
         await h.DrainOutboundAsync();
         (await RowAsync(h, batchA)).ChannelReplySettledAt.ShouldNotBeNull();

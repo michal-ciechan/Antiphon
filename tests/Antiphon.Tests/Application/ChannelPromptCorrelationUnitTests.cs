@@ -107,6 +107,11 @@ public class ChannelPromptCorrelationUnitTests
             Prompt(first, first.Body), tolerance).ShouldBeFalse("an original member is not an entire frame");
         ChannelPromptCorrelation.MatchesCompleteAttempt([first], first.Body,
             Prompt(first, original), tolerance).ShouldBeTrue("the retained digest proves the original frame");
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first], first.Body,
+            Prompt(first, original.Replace(" ", "")), tolerance).ShouldBeTrue("the original markers survive whitespace elision");
+        var damagedSiblingMarker = original.Replace($"{second.Id:N}]", $"{second.Id:N} ]");
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first], first.Body,
+            Prompt(first, damagedSiblingMarker), tolerance).ShouldBeFalse("the sibling marker must be literal");
     }
 
     [Test]
