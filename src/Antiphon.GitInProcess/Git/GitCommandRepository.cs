@@ -84,7 +84,8 @@ public class GitCommandRepository(IGitCommandRunner git, string path) : IGitRepo
         GitWorktree? current = null;
         foreach (var raw in result.Output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
         {
-            var line = raw.TrimEnd('\r');
+            // Trailing whitespace trimmed, as WorktreeManager's parser did before this replaced it.
+            var line = raw.TrimEnd();
             if (line.Length == 0)
             {
                 if (current is not null) worktrees.Add(current);
