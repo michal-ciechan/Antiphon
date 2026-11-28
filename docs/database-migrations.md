@@ -21,7 +21,7 @@ Add schema without removing existing data or breaking the previous server during
 
 ## Check the landing inputs
 
-Changes under `server/Migrations/**`, to `AppDbContext.cs`, or to the mapped `*Model.cs` files select the migrations row in `tests/impacted-classes.json`. Resolve the affected checks with `scripts/antiphon impacted-classes --range <base>..<tip> --json`. Merge adds `--merge-subset` and runs the emitted filters as checkpoint rows. While the dedicated lane is being wired, this row still selects model tests and historical migration and downgrade callers.
+Changes under `server/Migrations/**`, to `AppDbContext.cs`, to the mapped `*Model.cs` files, or to the migration lane and its linked helpers select the `migrations` row in `tests/impacted-classes.json`. Resolve the affected checks with `scripts/antiphon impacted-classes --range <base>..<tip> --json`. Merge adds `--merge-subset` and runs the emitted filters as checkpoint rows. The row selects the whole-history checks, the migration window guard, and affected model and integration tests.
 
 Scaffolding adds compiled files to the land verification graph. Use `scripts/antiphon land-graph-audit --check` on the batch. If only the batch’s own records differ, use the prescribed `land-graph-land-refresh --base <batch-base>` before land. Merge also regenerates `tests/derived-impact-index.json` with `scripts/antiphon regenerate-derived-impact-index`, commits it when changed and verifies it with `DerivedImpactIndexTests`. Follow the [land-graph refresh procedure](orchestration-loop.md#land-graph-refresh) and [Merge verification steps](orchestration-loop.md#merge-verification-is-short-2026-11-18).
 
@@ -43,9 +43,9 @@ Use `ANTIPHON_TEST_PG_IMAGE=off` to disable image lookup and baking, `ANTIPHON_T
 
 ## Migration testing policy (2026-11-28)
 
-Migration tests run in their own lane, project and process. The project path `tests/Antiphon.Migrations.Tests` is provisional. Recent-migration tests clone a per-process template built forward to their starting schema. Each distinct starting schema is prepared once per process.
+The `migrations` suite in nightly and RC runs `tests/Antiphon.Migrations.Tests` in one process. Its PostgreSQL fixture replays from `template0`, takes a template at each required predecessor, and continues forward to tip. Each test works in a disposable clone. The fixture builds the templates once per process and bypasses the baked tip and schema cache.
 
-Keep individual data tests only for recent migrations. The window is the union of the last five migrations by ID and all migrations whose ID timestamps are within seven days of the newest migration’s ID timestamp, inclusive. The newest ID anchors the window, so the result is independent of the date the tests run.
+Keep individual data tests only for recent migrations. `MigrationWindowGuardTests` defines the union of the last `RecentMigrationCount` migrations by ID (five) and all migrations whose ID timestamps are within `RecentMigrationDays` (seven) of the newest migration’s ID timestamp, inclusive. The newest ID anchors the window.
 
 Once a migration leaves the window, treat its upgrade as already applied across existing databases. Retire its individual data tests, including row-by-row forward and reverse checks. The guard test fails when a new migration pushes a tested migration out of the window and names the per-migration test to delete. Delete the named tests.
 
@@ -54,10 +54,10 @@ The migration lane always runs two whole-history checks:
 - **Empty to tip.** Start with an empty database and apply the full migration chain. Verify that the tip matches the current EF model and that the actual PostgreSQL schema matches the expected schema. This check must exercise migration replay even when a cached or baked tip is available.
 - **Tip to tip.** Run the migrator on an already-migrated database. Verify that it applies zero migrations and leaves the migration history, schema and data unchanged.
 
-While this policy is being implemented, existing per-migration tests still live in `Antiphon.Tests`, and `MigrationTestDatabase.CreateAsync` creates an empty database and migrates it to the requested baseline for each call.
+Run the lane with `scripts/antiphon build-slot --label migrations -- dotnet run --project tests/Antiphon.Migrations.Tests`.
 
 ## Write a test for a new migration
 
-Add a data test when the migration transforms existing data or must preserve data through a schema change. Start at the predecessor schema. Seed representative rows there using columns and values valid for that schema, apply the new migration, and assert the exact transformed values and the data and relationships that must survive. Include relevant nulls, defaults or backfill boundaries. If reversal is part of the contract, assert that it preserves the data or refuses before changing it.
+Add a data test when the migration transforms existing data or must preserve data through a schema change. Mark the class with `[MigrationTarget(Target, needsPredecessor: true)]` using the exact migration ID and call `MigrationDatabase.ClonePredecessorAsync(Target, ct)`. Seed representative rows using columns and values valid at the predecessor, apply the new migration, and assert the exact transformed values and the data and relationships that must survive. Include relevant nulls, defaults or backfill boundaries. If reversal is part of the contract, assert that it preserves the data or refuses before changing it.
 
 The whole-history checks cover ordinary schema-only additions. Retire the migration’s individual tests when it leaves the recent window.

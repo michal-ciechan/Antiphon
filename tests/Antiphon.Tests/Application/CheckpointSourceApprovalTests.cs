@@ -7,7 +7,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
@@ -354,25 +353,12 @@ public sealed class CheckpointSourceApprovalTests
     }
 
     [Test]
-    public async Task migration_and_override_preserve_unknown()
+    public async Task persistence_and_override_preserve_unknown()
     {
-        var databaseName = "test_c835_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
+        await using (var schema = await TestDbFixture.CreateIsolatedSchemaAsync())
         {
-            await maintenance.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {databaseName}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString)
-        { Database = databaseName }.ConnectionString;
-        await using (var owned = new IsolatedTestSchema(databaseName, connection))
-        {
-            var options = TestDbFixture.CreateDbContextOptions(connection);
+            var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
             await using var db = new AppDbContext(options);
-            var migrations = db.Database.GetMigrations().ToArray();
-            var index = Array.FindIndex(migrations, name => name.EndsWith("_AddReviewSourceClean", StringComparison.Ordinal));
-            index.ShouldBeGreaterThan(0, "generated-migration-present");
-            await db.GetService<IMigrator>().MigrateAsync(migrations[index - 1]);
             var legacyId = Guid.NewGuid();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "StageOutcomes" ("Id", "Stage", "Outcome", "Source", "DurationSeconds",
@@ -381,12 +367,10 @@ public sealed class CheckpointSourceApprovalTests
                     {(int)StageOutcomeSource.Delegate}, 0, 'legacy clean review', {DateTime.UtcNow},
                     {new string('a', 40)}, 'refs/heads/legacy', '/legacy/repo')
                 """);
-            await db.GetService<IMigrator>().MigrateAsync(migrations[index]);
-            await db.GetService<IMigrator>().MigrateAsync(migrations[index]);
             await using (var fresh = new AppDbContext(options))
                 (await fresh.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == legacyId))
                     .ReviewedSourceClean.ShouldBeNull("legacy-source-clean-remains-null");
-            await using var sql = new NpgsqlConnection(connection);
+            await using var sql = new NpgsqlConnection(schema.ConnectionString);
             await sql.OpenAsync();
             await using var column = new NpgsqlCommand("""
                 SELECT is_nullable, column_default FROM information_schema.columns
@@ -395,7 +379,7 @@ public sealed class CheckpointSourceApprovalTests
             await using var result = await column.ExecuteReaderAsync();
             (await result.ReadAsync()).ShouldBeTrue();
             result.GetString(0).ShouldBe("YES");
-            result.IsDBNull(1).ShouldBeTrue("migration-must-not-default-legacy-to-true");
+            result.IsDBNull(1).ShouldBeTrue("legacy-source-clean-has-no-column-default");
             await result.CloseAsync();
             await db.StageOutcomes.Where(o => o.Id == legacyId)
                 .ExecuteUpdateAsync(s => s.SetProperty(o => o.ReviewedSourceClean, true));

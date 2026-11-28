@@ -328,7 +328,9 @@ public sealed class MergeHighRadiusSubsetTests
 
         // A fifth land class in one row is the import warning of CARD-1801 D-1.
         var joined = selected.RootElement.GetRawText().Replace(
-            "(LandRequestWriteDiagnosticTests*)", "(LandRequestWriteDiagnosticTests*)|(AgentTaskLandJoinedTests*)", StringComparison.Ordinal);
+            "(LandRequestWriteDiagnosticTests*)",
+            "(LandRequestWriteDiagnosticTests*)|(LandJoinedATests*)|(LandJoinedBTests*)|(LandJoinedCTests*)|(LandJoinedDTests*)",
+            StringComparison.Ordinal);
         using var crowded = JsonDocument.Parse(joined);
         Should.Throw<ShouldAssertException>(() => AssertLandRowsSplit(crowded.RootElement));
     }

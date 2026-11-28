@@ -4,7 +4,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -56,26 +55,11 @@ public sealed class AgentTaskLandingPersistenceTests
     }
 
     [Test]
-    public async Task C448_V31_MigrationAndConcurrentOperations()
+    public async Task C448_V31_LegacyEventsHaveNoLandingOperation()
     {
-        var name = "test_c448_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
-        {
-            await maintenance.OpenAsync();
-            // Name is generated here from a fixed prefix and a hexadecimal GUID.
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString) { Database = name }.ConnectionString;
-        await using var owned = new IsolatedTestSchema(name, connection);
-        var options = TestDbFixture.CreateDbContextOptions(connection);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var migrations = db.Database.GetMigrations().ToArray();
-        var landingIndex = Array.FindIndex(migrations, m => m.EndsWith("_AddAgentTaskLandingEvidence", StringComparison.Ordinal));
-        landingIndex.ShouldBeGreaterThan(0);
-        migrations.ShouldContain(m => m.EndsWith("_AddLandingTargetAndStageTiming", StringComparison.Ordinal));
-        await db.GetService<IMigrator>().MigrateAsync(migrations[landingIndex - 1]);
-        (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(migrations[landingIndex]);
         var intact = Guid.NewGuid();
         var missing = Guid.NewGuid();
         foreach (var id in new[] { intact, missing })
@@ -93,7 +77,6 @@ public sealed class AgentTaskLandingPersistenceTests
                 VALUES ({Guid.NewGuid()}, {id}, {(int)AgentTaskEventType.Landed}, 'landed pushed worktree removed', {DateTime.UtcNow})
                 """);
         }
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^1]);
         await using var observer = new AppDbContext(options);
         (await observer.AgentTasks.CountAsync(t => t.Id == intact || t.Id == missing)).ShouldBe(2);
         (await observer.AgentTasks.Where(t => t.Id == intact || t.Id == missing).Select(t => t.ActiveLandingId).ToListAsync())
