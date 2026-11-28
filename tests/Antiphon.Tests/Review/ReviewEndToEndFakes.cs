@@ -19,6 +19,7 @@ public sealed class ScriptedCodeHost : ICodeHost
     internal Func<CodeHostTarget, string, CancellationToken, Task<CodeHostThreadReply>>? ConversationReply { get; set; }
     internal IReadOnlySet<int>? IncludedPollPullRequests { get; set; }
     internal Func<CodeHostTarget, long>? RepositoryIdForTarget { get; set; }
+    internal Func<CodeHostTarget, CancellationToken, Task<long>>? RepositoryLookup { get; set; }
 
     public bool Serves(ReviewHost kind) => kind == ReviewHost.GitHub;
 
@@ -61,7 +62,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task<long> GetRepositoryIdAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(RepositoryIdForTarget?.Invoke(target) ?? 1234L);
+    public Task<long> GetRepositoryIdAsync(CodeHostTarget target, CancellationToken ct) =>
+        RepositoryLookup?.Invoke(target, ct) ?? Task.FromResult(RepositoryIdForTarget?.Invoke(target) ?? 1234L);
 
     public Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {

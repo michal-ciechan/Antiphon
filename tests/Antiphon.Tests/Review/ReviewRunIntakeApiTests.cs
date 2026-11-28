@@ -36,6 +36,7 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory factory)
 {
     private const string Repo = "acme/widgets";
+    private const string TransferredRepo = "transferred/widgets";
 
     [Test]
     public async Task Repeated_intake_returns_one_run(CancellationToken ct)
@@ -315,6 +316,130 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         var real = await IntakeAsync(client, "acme/orders-service", number, HttpStatusCode.Created, ct);
 
         Id(real).ShouldNotBe(Id(sample));
+    }
+
+    [Test]
+    public async Task Manual_intake_through_new_owner_reuses_the_open_legacy_run(CancellationToken ct)
+    {
+        const int number = 209684;
+        using var client = OpenPullRequest(number);
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+
+        var existing = await IntakeAsync(client, TransferredRepo, number, HttpStatusCode.OK, ct);
+
+        Id(existing).ShouldBe(legacy);
+        existing.GetProperty("existing").GetBoolean().ShouldBeTrue();
+        existing.GetProperty("subject").GetProperty("repo").GetString().ShouldBe(TransferredRepo);
+        await AssertStoredRunsAsync(number, 1, ct);
+        await AssertRepositoryIdAsync(legacy, 1234, ct);
+    }
+
+    [Test]
+    public async Task Historical_slug_resolving_to_a_different_repository_does_not_block_intake(CancellationToken ct)
+    {
+        const int number = 209685;
+        using var client = OpenPullRequest(number);
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+        factory.Host.RepositoryIdForTarget = target => target.Repo == Repo ? 1234 : 24685;
+        try
+        {
+            var created = await IntakeAsync(client, TransferredRepo, number, HttpStatusCode.Created, ct);
+            Id(created).ShouldNotBe(legacy);
+            await AssertRepositoryIdAsync(Id(created), 24685, ct);
+            await AssertRepositoryIdAsync(legacy, 1234, ct);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var previous = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == legacy, ct);
+            previous.Subject.Repo.ShouldBe(Repo);
+            previous.Status.ShouldBe(ReviewRunStatus.Queued);
+        }
+        finally
+        {
+            factory.Host.RepositoryIdForTarget = null;
+        }
+    }
+
+    [Test]
+    public async Task Unavailable_historical_slug_holds_intake_and_polling_through_the_new_owner(CancellationToken ct)
+    {
+        const int number = 209686;
+        using var client = OpenPullRequest(number);
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+        factory.Host.RepositoryIdForTarget = _ => 24686;
+        factory.Host.RepositoryLookup = (target, _) => target.Repo == Repo
+            ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "Historical repository lookup unavailable.")
+            : Task.FromResult(24686L);
+        try
+        {
+            var refusal = await IntakeAsync(client, TransferredRepo, number, HttpStatusCode.Conflict, ct);
+            AssertLegacyConflict(refusal, legacy);
+
+            var pass = await PollRepoAsync(TransferredRepo, ct, number);
+            (pass.RunsStarted, pass.RunsRefreshed).ShouldBe((0, 0));
+            pass.Error.ShouldNotBeNull().ShouldContain("legacy_review_run_open");
+            await AssertOnlyLegacyRunAsync(number, legacy, ct);
+        }
+        finally
+        {
+            factory.Host.RepositoryLookup = null;
+            factory.Host.RepositoryIdForTarget = null;
+        }
+    }
+
+    [Test]
+    public async Task Two_renamed_intakes_waiting_on_history_survive_a_concurrent_operator_close(CancellationToken ct)
+    {
+        const int number = 209687;
+        using var client = OpenPullRequest(number);
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+        var bothLooking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookups = 0;
+        factory.Host.RepositoryLookup = async (target, token) =>
+        {
+            target.Repo.ShouldBe(Repo);
+            if (Interlocked.Increment(ref lookups) == 2)
+                bothLooking.TrySetResult();
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+            return 1234;
+        };
+        var request = new { host = "GitHub", repo = TransferredRepo, prNumber = number };
+        var first = client.PostAsJsonAsync("/api/review-runs", request, ct);
+        var second = client.PostAsJsonAsync("/api/review-runs", request, ct);
+        try
+        {
+            await bothLooking.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+            await CloseCurrentAsync(client, legacy, ct);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(first, second);
+            factory.Host.RepositoryLookup = null;
+        }
+
+        using var firstResponse = await first;
+        using var secondResponse = await second;
+        new[] { firstResponse.StatusCode, secondResponse.StatusCode }.ShouldBe([HttpStatusCode.OK, HttpStatusCode.Created], ignoreOrder: true);
+        var current = Id(await firstResponse.Content.ReadFromJsonAsync<JsonElement>(ct));
+        Id(await secondResponse.Content.ReadFromJsonAsync<JsonElement>(ct)).ShouldBe(current);
+        current.ShouldNotBe(legacy);
+        lookups.ShouldBe(2);
+        await AssertStoredRunsAsync(number, 2, ct);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.ReviewRuns.SingleAsync(r => r.Id == legacy, ct)).Status.ShouldBe(ReviewRunStatus.Closed);
+    }
+
+    private async Task AssertRepositoryIdAsync(Guid id, long repositoryId, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.ReviewRuns.Where(r => r.Id == id).Select(r => r.GitHubRepositoryId).SingleAsync(ct)).ShouldBe(repositoryId);
     }
 
     [Test]
