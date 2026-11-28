@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Data.Common;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Dtos;
@@ -108,6 +109,9 @@ public sealed class VerifiedSessionStopTests
     public Task Input_POST_is_refused_while_stop_is_in_flight() => RunStopAsync("input-during-stop");
 
     [Test]
+    public Task Stop_cannot_split_a_channel_paste_from_its_enter() => RunStopAsync("channel-paste-stop");
+
+    [Test]
     public Task Terminal_opening_is_refused_while_stop_is_in_flight() => RunStopAsync("open-during-stop");
 
     [Test]
@@ -131,6 +135,7 @@ public sealed class VerifiedSessionStopTests
     private static async Task RunStopAsync(string scenario)
     {
         var runner = new FakeSessionRunnerClient();
+        var attachments = new SessionTerminalAttachments();
         var inputs = new List<string>();
         runner.SendInputOverride = (_, input, _) =>
         {
@@ -142,7 +147,12 @@ public sealed class VerifiedSessionStopTests
         {
             AlwaysOn = false,
             ConnectionString = schema.ConnectionString,
-            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(runner),
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<ISessionRunnerClient>(runner);
+                services.AddSingleton(attachments);
+                services.AddSingleton<SessionInputAdmission>();
+            },
         });
         harness.Runtime.TryRemove(harness.SessionId, out _);
         var id = harness.SessionId;
@@ -272,7 +282,7 @@ public sealed class VerifiedSessionStopTests
         builder.Services.AddSingleton<TimeProvider>(dispatchRace || unsent
             ? clock
             : TimeProvider.System);
-        builder.Services.AddSingleton<SessionTerminalAttachments>();
+        builder.Services.AddSingleton(attachments);
         builder.Services.AddScoped<VerifiedSessionStopService>();
         if (browserRace)
         {
@@ -327,6 +337,56 @@ public sealed class VerifiedSessionStopTests
             path = $"/api/sessions/{id}/kill";
 
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        if (scenario == "channel-paste-stop")
+        {
+            const string body = "First channel line\nSecond channel line";
+            var beforeEnter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowEnter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var admission = harness.Scope.ServiceProvider.GetRequiredService<SessionInputAdmission>();
+            runner.SendInputOverride = async (sessionId, input, ct) =>
+            {
+                if (input == "\r")
+                {
+                    beforeEnter.TrySetResult();
+                    await allowEnter.Task.WaitAsync(ct);
+                }
+                // Model the production runner client's per-write input admission boundary.
+                using var lease = await admission.RequireAsync(sessionId, ct);
+                inputs.Add(input);
+                if (input == "\r")
+                {
+                    var paste = inputs[0];
+                    paste.ShouldStartWith(PtyInputEncoding.PasteStart);
+                    paste.ShouldEndWith(PtyInputEncoding.PasteEnd);
+                    await BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.UserPrompt,
+                        paste[PtyInputEncoding.PasteStart.Length..^PtyInputEncoding.PasteEnd.Length],
+                        connectionString: harness.ConnectionString);
+                }
+            };
+            var channel = ActivatorUtilities.CreateInstance<AgentChannelService>(harness.Scope.ServiceProvider);
+            var send = channel.SendToSessionAsync(null, id, body, bound.Token);
+            try
+            {
+                await beforeEnter.Task.WaitAsync(bound.Token);
+                while (harness.Runtime.HasManualTerminalTurn(id))
+                    await Task.Delay(20, bound.Token);
+                using var stop = await client.PostAsync(path, null, bound.Token);
+                runner.KillGenerationCalls.ShouldBeEmpty("the paste is still in the composer");
+                runner.KillCalls.ShouldBe(0);
+                stop.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+                (await stop.Content.ReadAsStringAsync(bound.Token)).ShouldContain("session_stop_attached");
+            }
+            finally
+            {
+                allowEnter.TrySetResult();
+                await send;
+            }
+            inputs.Count.ShouldBe(2);
+            var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == id && t.Kind == TranscriptKinds.UserPrompt)
+                .Select(t => t.Text).ToListAsync(bound.Token);
+            prompts.ShouldBe([$"[channel] {body}"]);
+            return;
+        }
         if (unsent)
         {
             using var first = await client.PostAsync(path, null, bound.Token);
@@ -472,7 +532,6 @@ public sealed class VerifiedSessionStopTests
                 await terminal.StartAsync(bound.Token);
                 await terminal.InvokeAsync("JoinGroup", group, bound.Token);
                 await terminal.StopAsync(bound.Token);
-                var attachments = app.Services.GetRequiredService<SessionTerminalAttachments>();
                 while (attachments.IsAttached(id))
                     await Task.Delay(20, bound.Token);
             }
