@@ -1022,7 +1022,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     [Arguments("journal-only")]
     public async Task C2103_broker_telemetry_gap_is_explicit(string scenario)
     {
-        var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
+        var (observation, binding, history, request, producer, custody) =
+            await ObserveBrokerAndCustodyAsync(authenticateProducerRole: scenario != "journal-only");
         var phase = observation.BuildPhase.ShouldNotBeNull();
         if (scenario == "journal-only")
         {
@@ -1034,7 +1035,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         {
             observation.BuildPhase = scenario switch
             {
-                "authority" => phase with { BrokerAuthority = "http://another-broker.test/build-slots" },
+                "authority" => phase with { BrokerAuthority = CheckpointBuildObservation.BrokerAuthority("http://another-broker.test/build-slots") },
                 "lease" => phase with { LeaseId = Guid.NewGuid().ToString("D") },
                 "task" => phase with { TaskId = Guid.NewGuid().ToString("D") },
                 "attempt" => phase with { AttemptId = Guid.NewGuid().ToString("D") },
@@ -1081,7 +1082,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     [Test, NotInParallel]
     public async Task C2103_custody_telemetry_gap_is_explicit()
     {
-        var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
+        var (observation, binding, history, request, producer, custody) =
+            await ObserveBrokerAndCustodyAsync(authenticateProducerRole: true);
         var held = BuildObservationReplay.MeasureProducerHold(observation, binding, history);
         held.HeldSeconds.ShouldBe(5);
         BuildObservationReplay.Classify(observation, producer, request, held, custody).Status.ShouldBe("eligible-ready");
@@ -1092,7 +1094,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     }
 
     private async Task<(TimingEvent Observation, ProducerLeaseBinding Binding, ProducerLeaseTransition[] History, BuildAvailabilityRequest Request,
-        ObservedBuild Producer, BuildCustodyEvidence Custody)> ObserveBrokerAndCustodyAsync()
+        ObservedBuild Producer, BuildCustodyEvidence Custody)> ObserveBrokerAndCustodyAsync(bool authenticateProducerRole)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var clock = new ControlledTimeProvider(ObservationEpoch);
@@ -1147,7 +1149,12 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         File.WriteAllText(output, "fixture-owned runtime");
         File.Exists(output).ShouldBeTrue();
         var at = releasedAt.AddSeconds(1);
-        return (observation, binding, [new(binding, "grant", grantedAt), new(binding, "release", releasedAt)],
+        // Simulate role-attested grant telemetry. The broker fixture's live response carries no role.
+        var grantTransition = new ProducerLeaseTransition(binding, "grant", grantedAt)
+        {
+            AuthenticatedGrantRole = authenticateProducerRole ? BrokerLeaseRole.GroupedProducer : BrokerLeaseRole.Unverified,
+        };
+        return (observation, binding, [grantTransition, new(binding, "release", releasedAt)],
             new("consumer", at, input), new(phase.TaskId!, phase.BuildId, input, phase.RequestedAt, phase.SettledAt,
                 phase.Outcome, "generation", false),
             new(input.Runner, ObservationBuild, "generation", true, releasedAt, at.AddSeconds(2), null,

@@ -1,11 +1,21 @@
 namespace Antiphon.Checkpoints;
 
-// A source supplies these records only after binding a retained transition to the broker boot
-// and the producer. Checkpoint-side acquire/release logs and aggregate counters cannot supply it.
+// Broker telemetry binds retained transitions to a broker boot and lease.
 internal sealed record ProducerLeaseBinding(
     string Authority, string Generation, Guid LeaseId, string TaskId, string RunId, string BuildId, string AttemptId);
 
-internal sealed record ProducerLeaseTransition(ProducerLeaseBinding Binding, string Kind, DateTimeOffset At);
+internal enum BrokerLeaseRole
+{
+    Unverified,
+    GroupedProducer,
+}
+
+internal sealed record ProducerLeaseTransition(ProducerLeaseBinding Binding, string Kind, DateTimeOffset At)
+{
+    // Set only from authenticated broker grant telemetry. Journals and client labels are correlation data.
+    internal BrokerLeaseRole AuthenticatedGrantRole { get; init; }
+}
+
 internal sealed record BrokerCoverage(string Status, string? Reason, double? HeldSeconds, ProducerLeaseBinding? Binding = null);
 internal sealed record BuildObservationRead(IReadOnlyList<TimingEvent> Events, string? CoverageReason);
 
@@ -14,14 +24,13 @@ internal static class BuildObservationReplay
     internal static BrokerCoverage MeasureProducerHold(TimingEvent observation, ProducerLeaseBinding expected,
         IReadOnlyList<ProducerLeaseTransition>? history)
     {
-        if (observation.BuildPhase is not { Version: "antiphon-timing-phase-v1", Invocation: "grouped-producer" })
+        if (observation.BuildPhase is not { Version: "antiphon-timing-phase-v1", Invocation: "grouped-producer" } phase)
             return new("unknown", "producer-lease-required", null);
+        if (IdentityMismatch(observation, phase, expected) is { } field)
+            return new("unknown", "identity-mismatch:" + field, null);
         if (history is null)
             return new("unknown", "broker-telemetry-unreachable", null);
-        if (string.IsNullOrWhiteSpace(expected.Authority) || string.IsNullOrWhiteSpace(expected.Generation)
-            || expected.LeaseId == Guid.Empty || !Guid.TryParse(expected.TaskId, out var task) || task == Guid.Empty
-            || !Guid.TryParse(expected.AttemptId, out var attempt) || attempt == Guid.Empty
-            || string.IsNullOrWhiteSpace(expected.RunId) || string.IsNullOrWhiteSpace(expected.BuildId))
+        if (!BindingIsWellFormed(expected))
             return new("unknown", "broker-binding-unverified", null);
         var paired = history.Where(item => item.Binding == expected).ToArray();
         if (paired.Length != 2)
@@ -30,7 +39,32 @@ internal static class BuildObservationReplay
         var release = Array.Find(paired, item => item.Kind == "release");
         if (grant is null || release is null || release.At < grant.At)
             return new("unknown", "broker-pair-unverified", null);
+        if (grant.AuthenticatedGrantRole != BrokerLeaseRole.GroupedProducer)
+            return new("unknown", "producer-role-unverified", null);
         return new("known", null, (release.At - grant.At).TotalSeconds, expected);
+    }
+
+    private static bool BindingIsWellFormed(ProducerLeaseBinding binding) =>
+        !string.IsNullOrWhiteSpace(binding.Authority) && !string.IsNullOrWhiteSpace(binding.Generation)
+        && binding.LeaseId != Guid.Empty && Guid.TryParse(binding.TaskId, out var task) && task != Guid.Empty
+        && Guid.TryParse(binding.AttemptId, out var attempt) && attempt != Guid.Empty
+        && !string.IsNullOrWhiteSpace(binding.RunId) && !string.IsNullOrWhiteSpace(binding.BuildId);
+
+    private static string? IdentityMismatch(TimingEvent observation, CheckpointBuildPhase phase, ProducerLeaseBinding binding)
+    {
+        if (binding.Authority != phase.BrokerAuthority)
+            return "authority";
+        if (!Guid.TryParse(phase.LeaseId, out var lease) || binding.LeaseId != lease)
+            return "lease";
+        if (binding.TaskId != phase.TaskId)
+            return "task";
+        if (binding.AttemptId != phase.AttemptId)
+            return "attempt";
+        if (binding.RunId != observation.RunId)
+            return "run";
+        if (binding.BuildId != phase.BuildId)
+            return "build";
+        return null;
     }
 
     internal const int TaskShardLimit = 16;
@@ -180,16 +214,10 @@ internal static class BuildObservationReplay
             return new("ineligible", "producer-lease-required");
         if (broker.Status != "known")
             return new("unknown", broker.Reason);
-        if (broker.Binding is not { } binding || string.IsNullOrWhiteSpace(binding.Authority)
-            || string.IsNullOrWhiteSpace(binding.Generation) || broker.HeldSeconds is not double held || !double.IsFinite(held) || held < 0
+        if (broker.Binding is not { } binding || !BindingIsWellFormed(binding)
+            || broker.HeldSeconds is not double held || !double.IsFinite(held) || held < 0
             || observation.BuildPhase is not { Version: "antiphon-timing-phase-v1" } phase
-            || !Guid.TryParse(phase.TaskId, out var task) || task == Guid.Empty
-            || !Guid.TryParse(phase.AttemptId, out var attempt) || attempt == Guid.Empty
-            || string.IsNullOrWhiteSpace(observation.RunId) || string.IsNullOrWhiteSpace(phase.BuildId)
-            || binding.Authority != phase.BrokerAuthority || binding.TaskId != phase.TaskId
-            || binding.AttemptId != phase.AttemptId || binding.RunId != observation.RunId
-            || binding.BuildId != phase.BuildId || !Guid.TryParse(phase.LeaseId, out var lease)
-            || lease == Guid.Empty || binding.LeaseId != lease
+            || IdentityMismatch(observation, phase, binding) is not null
             || producer.TaskId != phase.TaskId || producer.BuildId != phase.BuildId)
             return new("unknown", "broker-binding-unverified");
         return BuildAvailability.Classify(request, producer with { LeaseVerified = true }, custody);

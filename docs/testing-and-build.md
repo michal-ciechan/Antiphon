@@ -1581,6 +1581,9 @@ the checkpoint run's results directory at
 producer's lease covers the build. A standalone composite lease covers build
 and test, and a standalone replay uses an existing output. Producer-only hold
 measurements exclude both standalone invocations.
+Replay reports a producer hold duration only when broker authority, lease, task,
+attempt, run and build match and authenticated broker grant telemetry confirms
+the producer role. Otherwise coverage is `unknown` and the duration is absent.
 
 For local replay in PowerShell 7.6 or later, run the following from the checkout
 that supplied the checkpoint tool. Set `$runDirectory` to the absolute results
