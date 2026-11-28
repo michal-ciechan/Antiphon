@@ -37,6 +37,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
 {
     private const string Repo = "acme/widgets";
     private const string TransferredRepo = "transferred/widgets";
+    private const string ClosedCommandRepo = "closed-history/widgets";
 
     [Test]
     public async Task Repeated_intake_returns_one_run(CancellationToken ct)
@@ -1065,8 +1066,8 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     {
         const int number = 209721;
         using var client = OpenPullRequest(number);
-        var runId = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(runId, Repo, 1234, ct);
+        var runId = Id(await IntakeAsync(client, ClosedCommandRepo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(runId, ClosedCommandRepo, 1234, ct);
         await CloseCurrentAsync(client, runId, ct);
         factory.Host.Pr(number).Close();
         factory.Host.Comment(number, "209721", "maintainer", "OWNER", "/antiphon recheck");
@@ -1078,7 +1079,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         factory.Host.ConversationReply = github.PostConversationCommentAsync;
         try
         {
-            var pass = await PollRepoAsync(Repo, ct, number);
+            var pass = await PollRepoAsync(ClosedCommandRepo, ct, number);
             (pass.OpenPullRequests, pass.RunsStarted, pass.CommandsHandled).ShouldBe((0, 0, 1));
             (factory.MergeHandler.ReactionWrites - reactions, factory.MergeHandler.ConversationWrites - replies).ShouldBe((0, 0));
             pass.Error.ShouldBeNull();
@@ -1397,18 +1398,18 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/repos/acme/widgets")
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath is "/repos/acme/widgets" or $"/repos/{ClosedCommandRepo}")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":1234}""") });
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
                 "/repos/acme/widgets/issues/comments/209670/reactions" or "/repos/acme/widgets/issues/comments/209690/reactions"
-                or "/repos/acme/widgets/issues/comments/209722/reactions" or "/repos/acme/widgets/issues/comments/209721/reactions")
+                or "/repos/acme/widgets/issues/comments/209722/reactions" or $"/repos/{ClosedCommandRepo}/issues/comments/209721/reactions")
             {
                 ReactionWrites++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
                 "/repos/acme/widgets/issues/209670/comments" or "/repos/acme/widgets/issues/209690/comments"
-                or "/repos/acme/widgets/issues/209722/comments" or "/repos/acme/widgets/issues/209721/comments")
+                or "/repos/acme/widgets/issues/209722/comments" or $"/repos/{ClosedCommandRepo}/issues/209721/comments")
             {
                 ConversationWrites++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });
