@@ -3,7 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -46,16 +45,17 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)));
 
         // A reviewer's context pack as text, for a reviewer task whose pack is too large to inline in its brief.
-        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group,
+            HttpContext http, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
-            var content = await reads.ContextPacks(viewer)
-                .Where(p => p.RunId == id && p.Iteration == iteration && p.GroupKey == group)
-                .Select(p => p.Content)
-                .SingleOrDefaultAsync(ct)
+            http.Response.Headers.CacheControl = "no-store";
+            var taskToken = http.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme }
+                ? null : http.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault();
+            var content = await reads.GetContextPackAsync(viewer, id, iteration, group, taskToken, ct)
                 ?? throw reads.NotFound("Review context pack", $"{id}/{iteration}/{group}",
                     $"Review run {id} has no context pack for group '{group}' in iteration {iteration}.");
             return Results.Text(content, "text/markdown; charset=utf-8");
-        });
+        }).WithMetadata(new ReviewerTaskPackEndpoint());
 
         runs.MapPost("/{id:guid}/refresh", async (Guid id, ReviewService service, CancellationToken ct) =>
         {
@@ -97,27 +97,28 @@ public static class ReviewRunEndpoints
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = app.MapGroup("/api/review-polling").WithTags("Review engine");
         polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads, ReviewViewer viewer) =>
-            Results.Ok(state.ToDto(settings.Value, reads.HasInstanceScope(viewer)
-                ? null : repo => reads.MayReadRepository(viewer, repo.Host, repo.Repo.Trim()))));
+            Results.Ok(state.ToDto(settings.Value, PollingScope(reads, viewer))));
         polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
             ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
-            if (!reads.HasInstanceScope(viewer))
-                throw new ForbiddenException("An instance-wide poll needs instance-wide review access.", "review_instance_scope_required");
+            var scope = PollingScope(reads, viewer);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
             try
             {
-                await poller.PollOnceAsync("manual", budget.Token);
+                await poller.PollOnceAsync("manual", scope, budget.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 // Still waiting for a pass already running: the DTO says one is running.
             }
 
-            return Results.Ok(state.ToDto(settings.Value));
+            return Results.Ok(state.ToDto(settings.Value, scope));
         });
     }
+
+    private static Func<ReviewPollingRepo, bool>? PollingScope(ReviewReadScope reads, ReviewViewer viewer) =>
+        reads.HasInstanceScope(viewer) ? null : repo => reads.MayReadRepository(viewer, repo.Host, repo.Repo.Trim());
 
     /// <summary>How long <c>POST /api/review-polling/poll</c> waits for its pass; a cut-short pass records the repos it reached.</summary>
     public static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(90);
@@ -155,3 +156,6 @@ public static class ReviewRunEndpoints
         throw new ValidationException(name, $"{name} must be one of {string.Join(", ", Enum.GetNames<T>())}.");
     }
 }
+
+/// <summary>The pack handler enforces its own task credential when a GitHub cookie is absent.</summary>
+internal sealed class ReviewerTaskPackEndpoint;

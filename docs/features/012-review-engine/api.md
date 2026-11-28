@@ -192,7 +192,7 @@ interface WorkflowPolicyDto {
 | POST | `/api/review-runs/demo` | | `{ items: ReviewRunSummaryDto[], total }`. Requires instance-wide review access. Seeds about 10 realistic runs when `Review:DemoSeedEnabled` is true (on in Development); otherwise 404. The executor never picks up demo runs. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
-| GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | | Reviewer context pack as Markdown |
+| GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Run ID, iteration and reviewer group | Context pack as `text/markdown; charset=utf-8`. Missing packs and denied IDs return a masked 404 in GitHub mode. |
 | POST | `/api/review-runs/{id}/refresh` | | 202. Re-reads the PR (the manual Refresh): a moved head starts a `push` iteration (next round); a failed run with an unchanged head starts a `recheck` iteration; demo runs are only re-announced. |
 | POST | `/api/review-runs/{id}/rounds` | `ReviewRoundRequest` (body optional) | `ReviewRunDetailDto`. A manual review round, same round, the steer stored on the run for the packs. A run waiting at `await-fixes` completes it with `recheck`; an approved, awaiting-merge or failed run starts a `recheck` iteration at the current head (the parked wait is superseded and `antiphon/approval` goes back to pending, as a push revokes it). 409 `review_run_at_gate` at a gate (decide it with `AnotherRound` and a steer instead), `review_run_finished` (merged or closed), `review_run_busy` (queued or running), `review_run_not_walked` (demo data); 422 for a steer over 4,000 characters; 503 when the code host fails. |
 | POST | `/api/review-findings/{id}/responses` | `FindingResponseRequest` | `ReviewFindingDto` |
@@ -206,14 +206,14 @@ interface WorkflowPolicyDto {
 | POST | `/api/review-workflows/validate` | Raw `WorkflowGraphDto` | `WorkflowValidationDto` (200 for semantic errors, including unknown textual and numeric node kinds; coded 400 for malformed JSON or validation limits) |
 | GET | `/api/review-runs/{id}/workflow-policy` | `?revisionId=` (optional; defaults to the run's pin or the embedded workflow for a legacy unpinned run) | `WorkflowPolicyDto`; 404 for a missing run or revision |
 | GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists repositories and pass results in the viewer's scope. |
-| POST | `/api/review-polling/poll` | | Requires instance-wide review access. Returns `ReviewPollingDto` after one pass over every configured repo, run now even when the timer is off. Waits for a pass already running instead of overlapping it. A pass cut short at 90 s records the repos it reached. A repo's failure appears in `error`. |
+| POST | `/api/review-polling/poll` | | Returns `ReviewPollingDto` after a pass over configured repositories in the viewer's scope, even when the timer is off. Waits for a pass already running. A pass cut short at 90 s records the repos it reached. A repo's failure appears in `error`. |
 | GET | `/api/review-me` | | `ReviewViewerDto`. With sign-in on (`Review:Auth:Mode` GitHub), the signed-in GitHub login. With it off, the server resolves the viewer from `Review:DefaultViewerLogin`, overridable by the `X-Review-Viewer` header when `Review:AllowViewerHeader` is true (dev only). Mutations record this viewer as the actor. |
 | GET | `/api/review-auth/status` | | `{ mode: 'None' \| 'GitHub', signedIn, login, displayName }`. Always open. |
 | GET | `/api/review-auth/login?returnUrl=` | | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |
 | GET | `/api/review-auth/callback?code=&state=` | | Checks the state, reads the login, and sets the session cookie (302 to `returnUrl`, a path on this site). 400 for an expired or forged state, 403 (an HTML page) when the person may not sign in, 502 when GitHub fails. Always open. |
 | POST | `/api/review-auth/logout` | | Clears the session; answers with a "Signed out" page. |
 
-With sign-in on, every other `/api` route and `/hubs` answers **401** `{ error: 'sign_in_required', signInUrl }` without a session. The client sends the browser to `signInUrl` with `returnUrl` set to the current page.
+With sign-in on, `/api` and `/hubs` require a session except for the sign-in routes, `/api/version` and the task-authenticated pack read described below. The browser handles **401** `{ error: 'sign_in_required', signInUrl }` by opening `signInUrl` with `returnUrl` set to the current page.
 
 A repository-restricted GitHub session can read and change review runs in its granted repositories.
 Run lists, KPIs and queue entries use the same grant. Queue entries and mutation responses show
@@ -222,6 +222,11 @@ workflow route when any in-scope run pins it. For every route below, a denied ID
 `404` Problem Details as a missing ID for that route. The response body has code `not_found`, and
 the correlation ID is in the response header. Gate decision rules such as author exclusion apply
 after repository admission. Standalone mode and instance-wide GitHub logins can access every repo.
+
+The delegated reviewer reads a long pack using `X-Antiphon-Task-Token` from its launch environment.
+The task token authorizes only the pack for its run, iteration and reviewer group while the task,
+reviewer node and session are active. The brief carries the fetch path and the environment variable
+name. Task credentials alone do not grant sign-in to other review endpoints.
 
 | Route | Data loaded | Grant checked before load | Missing and denied IDs masked |
 |---|---|---|---|

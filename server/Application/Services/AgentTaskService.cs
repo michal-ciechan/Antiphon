@@ -293,9 +293,13 @@ public sealed class AgentTaskService
         Caller caller,
         CancellationToken ct) => CreateCoreAsync(request, caller, null, ct);
 
+    internal Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
+        CreateAgentTaskRequest request, Caller caller, Guid taskId, CancellationToken ct) =>
+        CreateCoreAsync(request, caller, null, ct, reservedTaskId: taskId);
+
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
-        bool acceptSpend = false)
+        bool acceptSpend = false, Guid? reservedTaskId = null)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1072,7 +1076,7 @@ public sealed class AgentTaskService
             }
         }
 
-        var id = Guid.NewGuid();
+        var id = reservedTaskId ?? Guid.NewGuid();
         ComplexityRoutingService.Walk? routingWalk = null;
         var routingExhausted = false;
         Guid? routingPinId = null;

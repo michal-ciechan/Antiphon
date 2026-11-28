@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -243,8 +242,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group + "-other", Content = "other pack" });
         await db.SaveChangesAsync();
 
-        var request = new ReviewAgentRequest(runId, 1, 1, group, content, hash, ["SEED-0001"], WritableRepo, 441, new string('a', 40), 1);
+        var request = new ReviewAgentRequest(runId, 1, 1, group, content, hash, ["SEED-0001"], WritableRepo, 441,
+            new string('a', 40), 1, NodeExecutionId: nodeId);
         var create = DelegationReviewAgentRunner.BuildCreateRequest(request, new ReviewAgentSettings());
+        create.Goal.ShouldContain($"/api/review-runs/{runId:D}/packs/1/{group}");
         var taskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group, nodeId, 1);
         var (token, tokenHash) = AgentTaskService.NewToken();
         var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<SessionQueuedMessage>()
@@ -334,9 +335,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         row.DeliveryAttempts.ShouldBe(1);
         var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
         PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text!).ShouldBeTrue();
-        var brief = DispatchBriefEvidence.AbsoluteSpillPath(row.Body) is { } path ? await File.ReadAllTextAsync(path) : prompt.Text!;
-        var packRoute = Regex.Match(brief, @"/api/review-runs/[0-9a-f-]+/packs/\d+/[A-Za-z0-9-]+").Value;
-        packRoute.ShouldBe($"/api/review-runs/{runId:D}/packs/1/{group}");
+        var brief = row.RemoteSpillBody ?? (DispatchBriefEvidence.AbsoluteSpillPath(row.Body) is { } path
+            ? await File.ReadAllTextAsync(path) : prompt.Text!);
+        var packRoute = $"/api/review-runs/{runId:D}/packs/1/{group}";
+        brief.ShouldContain(packRoute);
+        brief.ShouldContain("ANTIPHON_TASK_TOKEN");
 
         using var reviewer = NewClient();
         reviewer.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
@@ -350,6 +353,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         await AssertMaskedAsync(unrelated, missing, packRoute);
         using var detail = await reviewer.GetAsync($"/api/review-runs/{runId:D}");
         detail.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        await db.AgentTasks.Where(task => task.Id == taskId)
+            .ExecuteUpdateAsync(update => update.SetProperty(task => task.Status, AgentTaskStatus.Succeeded));
+        using var expired = await reviewer.GetAsync(packRoute);
+        await AssertMaskedAsync(expired, missing, packRoute);
     }
 
     private async Task<(Guid AllowedRun, Guid OtherRun, Guid SharedRevision, Guid OtherRevision)> PinOtherRevisionAsync()

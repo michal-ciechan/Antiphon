@@ -90,10 +90,13 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>
-    /// One pass over every configured repo; waits for a pass already running. A cancelled pass is
-    /// recorded with the repos it reached. Returns the pass and keeps it in <see cref="ReviewPollingState"/>.
+    /// One pass over the configured repos in scope. Waits for a pass already running and records a
+    /// cancelled pass with the repos it reached.
     /// </summary>
-    public async Task<ReviewPollingPassDto> PollOnceAsync(string trigger, CancellationToken ct)
+    public Task<ReviewPollingPassDto> PollOnceAsync(string trigger, CancellationToken ct) =>
+        PollOnceAsync(trigger, null, ct);
+
+    public async Task<ReviewPollingPassDto> PollOnceAsync(string trigger, Func<ReviewPollingRepo, bool>? mayRead, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         state.SetRunning(true);
@@ -102,7 +105,7 @@ public sealed class ReviewPoller(
             var settings = options.Value;
             var started = Now();
             var results = new List<ReviewPollingRepoPassDto>();
-            foreach (var repo in settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo)))
+            foreach (var repo in settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo) && (mayRead is null || mayRead(r))))
             {
                 if (ct.IsCancellationRequested)
                 {

@@ -40,6 +40,12 @@ public sealed class DelegationReviewAgentRunner(
         if (request.Handle is { Length: > 0 } handle)
             return await PollAsync(request, handle, ct);
 
+        if (request.NodeExecutionId is not { } nodeId)
+            throw new ReviewAgentRunnerException("A delegated reviewer requires a persisted workflow node.");
+        var expectedTaskId = ReviewPackTaskIdentity.ForAttempt(request.RunId, request.Iteration, request.GroupKey, nodeId, request.Attempt);
+        if (await tasks.ReadAsync(expectedTaskId, ct) is not null)
+            return ReviewAgentResult.Pending(expectedTaskId.ToString("D"));
+
         var options = settings.Value;
         var (project, repoPath) = await ResolveProjectAsync(request, options, ct);
         await tasks.EnsureHeadAsync(repoPath, request.Host, request.PrNumber, request.HeadSha, ct);
@@ -47,7 +53,7 @@ public sealed class DelegationReviewAgentRunner(
         Guid taskId;
         try
         {
-            taskId = await tasks.CreateAsync(create, project.Id, repoPath, ct);
+            taskId = await tasks.CreatePackReviewerAsync(create, project.Id, repoPath, expectedTaskId, ct);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ReviewAgentRunnerException))
         {
@@ -64,19 +70,26 @@ public sealed class DelegationReviewAgentRunner(
     /// The task to create: Worker, the configured role (Review), a fresh worktree cut at the head SHA,
     /// never committed on settle, the kind and the level of the group's tier, the configured runner.
     /// </summary>
-    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options) => new(
-        Goal: Brief(request, options),
-        Title: Title(request),
-        Kind: AgentTaskKind.Worker,
-        Role: options.Role,
-        ModelLevel: options.LevelFor(request.Tier),
-        AgentKind: options.Kind,
-        Workspace: WorkspaceMode.Worktree,
-        ExpectedMinutes: Math.Clamp(options.ExpectedMinutes, 1, 1440),
-        AutoContinue: false,
-        CommitOnSettle: "Never",
-        RunnerId: string.IsNullOrWhiteSpace(options.Runner) ? null : options.Runner.Trim(),
-        WorktreeBaseRequestedRef: request.HeadSha);
+    public static CreateAgentTaskRequest BuildCreateRequest(ReviewAgentRequest request, ReviewAgentSettings options)
+    {
+        var (brief, fetchPack) = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
+        return new CreateAgentTaskRequest(
+            Goal: brief,
+            Title: Title(request),
+            Kind: AgentTaskKind.Worker,
+            Role: options.Role,
+            ModelLevel: options.LevelFor(request.Tier),
+            AgentKind: options.Kind,
+            Workspace: WorkspaceMode.Worktree,
+            // A warm process would retain the previous task's token. A launch environment
+            // override requires a fresh process and carries no credential itself.
+            LaunchEnvOverride: fetchPack ? new Dictionary<string, string> { ["REVIEW_PACK_ACCESS"] = "task-token" } : null,
+            ExpectedMinutes: Math.Clamp(options.ExpectedMinutes, 1, 1440),
+            AutoContinue: false,
+            CommitOnSettle: "Never",
+            RunnerId: string.IsNullOrWhiteSpace(options.Runner) ? null : options.Runner.Trim(),
+            WorktreeBaseRequestedRef: request.HeadSha);
+    }
 
     private async Task<ReviewAgentResult> PollAsync(ReviewAgentRequest request, string handle, CancellationToken ct)
     {
@@ -214,6 +227,10 @@ public sealed class DelegationReviewAgentRunner(
     /// With <paramref name="hasCheckout"/> false the reviewer is told it has the pack alone.
     /// </summary>
     public static string Brief(ReviewAgentRequest request, ReviewAgentSettings options, int? inlineLimit = null, bool hasCheckout = true)
+        => FormatBrief(request, options, inlineLimit, hasCheckout).Text;
+
+    private static (string Text, bool FetchPack) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
+        int? inlineLimit, bool hasCheckout)
     {
         var subject = request.PrNumber is { } n ? $"{request.Repo} PR #{n}" : request.Repo;
         var text = new StringBuilder()
@@ -242,7 +259,8 @@ public sealed class DelegationReviewAgentRunner(
             .AppendLine();
 
         var limit = inlineLimit ?? Math.Min(Math.Max(0, options.InlinePackMaxChars), MaxGoalChars - text.Length - 200);
-        if (request.Pack.Length <= limit)
+        var fetchPack = request.Pack.Length > limit;
+        if (!fetchPack)
         {
             text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---")
                 .AppendLine(request.Pack.TrimEnd())
@@ -256,12 +274,14 @@ public sealed class DelegationReviewAgentRunner(
             text.Append("The context pack is ").Append(request.Pack.Length).Append(" characters (hash ")
                 .Append(request.PackHash[..Math.Min(12, request.PackHash.Length)])
                 .AppendLine("). Save it to a temporary file outside the worktree, then read that file in full:")
-                .Append("  PowerShell: Invoke-RestMethod \"$env:ANTIPHON_API").Append(path)
+                .AppendLine("Use this task's launch credential from ANTIPHON_TASK_TOKEN as the X-Antiphon-Task-Token header.")
+                .Append("  PowerShell: Invoke-RestMethod -MaximumRedirection 0 -Headers @{'X-Antiphon-Task-Token'=$env:ANTIPHON_TASK_TOKEN} \"$env:ANTIPHON_API").Append(path)
                 .Append("\" | Set-Content -Encoding utf8 (Join-Path ([IO.Path]::GetTempPath()) '").Append(file).AppendLine("')")
-                .Append("  bash: curl -fsS \"$ANTIPHON_API").Append(path).Append("\" -o \"${TMPDIR:-/tmp}/").Append(file).AppendLine("\"");
+                .Append("  bash: (set +x; printf 'X-Antiphon-Task-Token: %s\\n' \"$ANTIPHON_TASK_TOKEN\") | curl -fsS --header @- \"$ANTIPHON_API")
+                .Append(path).Append("\" -o \"${TMPDIR:-/tmp}/").Append(file).AppendLine("\"");
         }
 
-        return text.ToString().ReplaceLineEndings("\n");
+        return (text.ToString().ReplaceLineEndings("\n"), fetchPack);
     }
 
     private static string Excerpt(string? text) =>

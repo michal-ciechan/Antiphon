@@ -1,4 +1,6 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -35,11 +37,44 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
             throw RunNotFound(id);
     }
 
-    public IQueryable<ReviewContextPack> ContextPacks(ReviewViewer viewer)
+    public async Task<string?> GetContextPackAsync(ReviewViewer viewer, Guid runId, int iteration, string group,
+        string? taskToken, CancellationToken ct)
     {
-        var packs = db.ReviewContextPacks.AsNoTracking();
-        var runIds = RunIds(viewer);
-        return settings.Value.Auth.IsGitHub ? packs.Where(pack => runIds.Contains(pack.RunId)) : packs;
+        var packs = db.ReviewContextPacks.AsNoTracking()
+            .Where(pack => pack.RunId == runId && pack.Iteration == iteration && pack.GroupKey == group);
+        if (settings.Value.Auth.IsGitHub)
+        {
+            if (taskToken is null)
+            {
+                var runIds = RunIds(viewer);
+                packs = packs.Where(pack => runIds.Contains(pack.RunId));
+            }
+            else
+            {
+                var tokenHash = AgentTaskService.HashToken(taskToken);
+                var tasks = db.AgentTasks.Where(task => task.TokenHash == tokenHash
+                    && (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working)
+                    && db.AgentSessions.Any(session => session.Id == task.AgentSessionId && session.Status == SessionStatus.Running));
+                var taskId = await tasks.Select(task => (Guid?)task.Id).SingleOrDefaultAsync(ct);
+                if (taskId is not { } activeTaskId)
+                    return null;
+
+                var nodes = await db.ReviewNodeExecutions.AsNoTracking()
+                    .Where(node => node.RunId == runId && node.Iteration == iteration && node.ItemKey == group
+                        && node.Kind == ReviewNodeKind.Agent
+                        && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting))
+                    .Select(node => node.Id).ToListAsync(ct);
+                var matches = nodes.Any(nodeId => Enumerable.Range(1, ReviewReviewSteps.MaxReviewerAttempts)
+                    .Any(attempt => ReviewPackTaskIdentity.ForAttempt(runId, iteration, group, nodeId, attempt) == activeTaskId));
+                if (!matches)
+                    return null;
+
+                packs = packs.Where(pack => tasks.Any(task => task.Id == activeTaskId)
+                    && db.ReviewRuns.Any(run => run.Id == pack.RunId
+                        && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged));
+            }
+        }
+        return await packs.Select(pack => pack.Content).SingleOrDefaultAsync(ct);
     }
 
     public async Task<ReviewWorkflowRevision> GetRevisionAsync(Guid id, ReviewViewer viewer, CancellationToken ct)

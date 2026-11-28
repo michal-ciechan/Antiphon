@@ -65,6 +65,9 @@ public interface IReviewTaskGateway
     /// <summary>Creates the task. <paramref name="callerDirectory"/> is the caller's own tree, which the workspace rules allow.</summary>
     Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct);
 
+    Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
+        Guid taskId, CancellationToken ct) => CreateAsync(request, projectId, callerDirectory, ct);
+
     /// <summary>The task, or null when it no longer exists.</summary>
     Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct);
 
@@ -96,6 +99,27 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         if (created.Warning is { Length: > 0 } warning)
             logger.LogInformation("Review delegate task {TaskId} created with a warning: {Warning}", created.Id, warning);
         return created.Id;
+    }
+
+    public async Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
+        Guid taskId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var caller = new AgentTaskService.Caller(null, null, callerDirectory, ProjectId: projectId);
+        try
+        {
+            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, ct);
+            return created.Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A concurrent insert or a lost reply may follow a committed task. Read the durable row
+            // in a fresh scope before deciding whether there is any work left to create.
+            if (await ReadAsync(taskId, ct) is not null)
+                return taskId;
+            throw;
+        }
     }
 
     public async Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct)
