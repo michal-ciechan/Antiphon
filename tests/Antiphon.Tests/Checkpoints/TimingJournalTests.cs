@@ -414,6 +414,48 @@ public sealed class TimingJournalTests : CheckpointTestBase
         read.CoverageReason.ShouldBe("observation-read-bound-exceeded");
     }
 
+    [Test]
+    public async Task C2103_over_budget_recovery_leaves_shards_and_stages_unchanged()
+    {
+        var root = Fresh("shard-reservation");
+        var journal = CheckpointBuildObservation.JournalRoot(root);
+        var existing = Event("existing", "build-observed", "run");
+        await TimingJournal.Open(journal).AppendAsync(existing);
+        var before = Directory.GetFiles(journal, "events.jsonl", SearchOption.AllDirectories).Single();
+        var beforeBytes = File.ReadAllBytes(before);
+        var spool = Path.Combine(journal, "spool");
+        for (var day = 0; day <= BuildObservationReplay.TaskShardLimit; day++)
+        {
+            var pending = Event($"pending-{day}", "build-observed", "run");
+            pending.StartedAt = existing.StartedAt!.Value.AddDays(day + 1);
+            WriteStage(spool, pending);
+        }
+        var read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None);
+        Directory.GetFiles(journal, "events.jsonl", SearchOption.AllDirectories).ShouldBe([before]);
+        File.ReadAllBytes(before).ShouldBe(beforeBytes);
+        Directory.GetFiles(spool, "*.json").Length.ShouldBe(BuildObservationReplay.TaskShardLimit + 1);
+        read.CoverageReason.ShouldBe("observation-read-bound-exceeded");
+
+        root = Fresh("byte-reservation");
+        journal = CheckpointBuildObservation.JournalRoot(root);
+        spool = Directory.CreateDirectory(Path.Combine(journal, "spool")).FullName;
+        var stagedBytes = WriteStage(spool, Event("pending", "build-observed", "run"));
+        using (var filler = File.Create(Path.Combine(journal, "filler.bin")))
+            filler.SetLength(BuildObservationReplay.TaskShardLimit * CheckpointBuildObservation.ByteLimit - stagedBytes);
+        read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None);
+        Directory.GetFiles(journal, "events.jsonl", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetFiles(spool, "*.json").Length.ShouldBe(1);
+        read.CoverageReason.ShouldBe("observation-read-bound-exceeded");
+    }
+
+    private static int WriteStage(string spool, TimingEvent pending)
+    {
+        pending.SchemaVersion = TimingJournal.SchemaVersion;
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pending, TimingJournal.Json);
+        File.WriteAllBytes(Path.Combine(spool, pending.EventId + ".json"), bytes);
+        return bytes.Length;
+    }
+
     private string Fresh(string name)
     {
         var path = Path.Combine(TempDir(), name);
