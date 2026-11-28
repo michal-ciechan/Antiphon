@@ -256,15 +256,9 @@ public sealed class InboxConsumerServiceTests
         var pause = new PauseBeforeOutboundAdmission();
         await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
         await postgres.StartAsync();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddDbContext<MessagingDbContext>(options =>
-            options.UseNpgsql(postgres.GetConnectionString()).AddInterceptors(pause));
-        services.AddSingleton<EfInboxReceiptStore>();
-        await using var store = services.BuildServiceProvider();
+        await using var store = await OpenPostgresStoreAsync(postgres.GetConnectionString(), pause);
         using var scope = store.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
-        await db.Database.MigrateAsync();
         var adapter = new AcceptanceProbe();
         GatewayOutboundService NewConsumer(string group) => new([adapter], Options.Create(new AntiphonGatewayOptions
         {
@@ -403,20 +397,30 @@ public sealed class InboxConsumerServiceTests
         });
         var operationId = topic + "/0/0";
         await PublishAsync(reply);
-        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync();
-        using var scope = store.Services.CreateScope();
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+        await postgres.StartAsync();
+        await using var store = await OpenPostgresStoreAsync(postgres.GetConnectionString());
+        using var scope = store.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        var journal = store.GetRequiredService<EfInboxReceiptStore>();
         var adapter = new AcceptanceProbe { RejectFirst = true, LoseSecondResponse = true };
         GatewayOutboundService NewConsumer() => new([adapter], Options.Create(new AntiphonGatewayOptions
         {
             BootstrapServers = bootstrap, ConsumerGroup = topic, OutboundTopic = topic,
-        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, journal);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(70));
         var ct = deadline.Token;
-        async Task WaitForStateAsync(OutboundOperationState state)
+        async Task WaitForStateAsync(OutboundOperationState state, GatewayOutboundService? gateway = null)
         {
             while (!await db.GatewayOutboundOperations.AnyAsync(o => o.Id == operationId && o.State == state, ct))
+            {
+                if (gateway?.ExecuteTask is { IsCompleted: true } stopped)
+                {
+                    await stopped;
+                    throw new InvalidOperationException($"Gateway stopped before operation {operationId} reached {state}.");
+                }
                 await Task.Delay(50, ct);
+            }
         }
 
         const string root = "/api/channels/outbound-operations";
@@ -432,7 +436,7 @@ public sealed class InboxConsumerServiceTests
                 { [$"OutboundRecovery:Operators:{actor}:TokenPath"] = tokenPath });
             var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<MessagingDbContext>>();
             builder.Services.AddScoped(_ => new MessagingDbContext(options));
-            builder.Services.AddSingleton(store.Store);
+            builder.Services.AddSingleton(journal);
             await using var app = builder.Build();
             OutboundOperationEndpoints.Map(app);
             await app.StartAsync(ct);
@@ -445,14 +449,16 @@ public sealed class InboxConsumerServiceTests
             using (var first = NewConsumer())
             {
                 await first.StartAsync(ct);
-                try
-                {
-                    await WaitForStateAsync(OutboundOperationState.Rejected);
-                    using var applied = await http.PostAsJsonAsync(root + "/retry-verified-no-send", proof, ct);
-                    applied.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-                    await WaitForStateAsync(OutboundOperationState.Uncertain);
-                }
+                try { await WaitForStateAsync(OutboundOperationState.Rejected, first); }
                 finally { await first.StopAsync(CancellationToken.None); }
+            }
+            using var applied = await http.PostAsJsonAsync(root + "/retry-verified-no-send", proof, ct);
+            applied.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            using (var retry = NewConsumer())
+            {
+                await retry.StartAsync(ct);
+                try { await WaitForStateAsync(OutboundOperationState.Uncertain, retry); }
+                finally { await retry.StopAsync(CancellationToken.None); }
             }
             adapter.Calls.ShouldBe(2);
 
@@ -479,6 +485,32 @@ public sealed class InboxConsumerServiceTests
             (await db.Set<GatewayOutboundOperatorDecision>().CountAsync(d => d.OperationId == operationId, ct)).ShouldBe(1);
         }
         finally { File.Delete(tokenPath); }
+    }
+
+    private static async Task<ServiceProvider> OpenPostgresStoreAsync(string connectionString,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<MessagingDbContext>(options =>
+        {
+            options.UseNpgsql(connectionString);
+            if (interceptor is not null)
+                options.AddInterceptors(interceptor);
+        });
+        services.AddSingleton<EfInboxReceiptStore>();
+        var provider = services.BuildServiceProvider();
+        try
+        {
+            using var scope = provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database.MigrateAsync();
+            return provider;
+        }
+        catch
+        {
+            await provider.DisposeAsync();
+            throw;
+        }
     }
 
     private sealed class PauseBeforeOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
