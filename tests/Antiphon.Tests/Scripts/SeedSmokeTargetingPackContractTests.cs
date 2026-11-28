@@ -4,10 +4,9 @@ using Antiphon.Tests.Application;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Scripts;
 
 [Category("Unit")]
-[Category("RepositoryInvariant")]
 public sealed class SeedSmokeTargetingPackContractTests
 {
     [Test]

@@ -22,6 +22,7 @@ public class LiveClaudeExecutableWiringTests
             if (app != f.Context.Image.Path || !args.SequenceEqual(new[] { "--version" }))
                 throw new InvalidOperationException("C1545 V-1/owned actual ClSession launch builder uses attested image");
         }
+        AuditPtyCallers();
         LiveClaudeExecutableMutants.Run("V-1");
     }
 
@@ -47,7 +48,7 @@ public class LiveClaudeExecutableWiringTests
         LiveClaudeExecutableMutants.Run("V-3");
     }
 
-    internal static void AuditPtyCallers()
+    private static void AuditPtyCallers()
     {
         var cases = new[]
         {

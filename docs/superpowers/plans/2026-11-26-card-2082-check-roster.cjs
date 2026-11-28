@@ -1,4 +1,4 @@
-// Compare JSONL outputs of the companion Roslyn detector to the pinned source roster.
+// Compare two JSONL outputs of the companion Roslyn detector to the pinned source roster.
 // Run from the repository root. Reads Git objects at the roster SHA without changing the checkout.
 'use strict';
 
@@ -49,158 +49,10 @@ function sourcesAt(pin, names) {
   return result;
 }
 
-function checkEarlierMixed(mixed, census) {
-  assert(census, 'Pass the earlier mixed source census JSONL file as the third argument');
-  assert.match(mixed.source, /^[a-f0-9]{40}$/);
-  assert.deepEqual(mixed.columns, ['method', 'fileIndex', 'startLine', 'endLine', 'disposition', 'assertionLines', 'reasonIndex']);
-
-  const inventory = fs.readFileSync(prefix + 'invariant-inventory.md', 'utf8');
-  const section = inventory.split('## Fixtures with a current-tree assertion to extract or isolate')[1]
-    .split('## Product and fixture controls')[0];
-  const candidates = [...section.matchAll(/^\| \[([^\]]+)\]\(\.\.\/\.\.\/\.\.\/(tests\/[^)#]+)\)/gm)]
-    .map(([, type, file]) => file + '#' + type);
-  assert.equal(candidates.length, 271);
-  assert.equal(mixed.alreadyMapped.length, 25);
-  assert.equal(mixed.fixtures.length, 246);
-  const keys = [...mixed.alreadyMapped];
-  const source = sourcesAt(mixed.source, mixed.fixtures.flatMap(f => f.files));
-  const counts = { MOVE: 0, SPLIT: 0, STAY: 0 };
-  for (const fixture of mixed.fixtures) {
-    const id = fixture.assembly + '/' + fixture.type;
-    const declaration = census.get(id);
-    assert(declaration, id + ' missing from the source census');
-    assert.deepEqual(fixture.files.slice().sort(), declaration.files.slice().sort(), id + ' declaring files');
-    assert(fixture.files.includes(fixture.inventoryFile), id + ' original inventory file');
-    keys.push(fixture.inventoryFile + '#' + fixture.type.split('.').at(-1));
-    assert.deepEqual(fixture.methods.map(row => row[0]).sort(), declaration.methods.slice().sort(), id + ' declared methods');
-
-    for (const row of fixture.methods) {
-      const [name, index, first, last, choice, oracleLines, reason] = row;
-      const method = id + '/' + name;
-      const lines = source.get(fixture.files[index]);
-      assert.equal(row.length, mixed.columns.length, method);
-      assert(lines && Number.isInteger(first) && Number.isInteger(last) && first > 0 && last >= first && last <= lines.length, method);
-      assert(lines.slice(first - 1, last).join('\n').includes(name + '('), method + ' declaration source');
-      assert(Object.hasOwn(counts, choice) && Number.isInteger(reason) && mixed.reasons[reason]?.trim(), method + ' disposition and reason');
-      assert(oracleLines.length > 0 && new Set(oracleLines).size === oracleLines.length, method + ' unique oracle source');
-      for (const line of oracleLines) {
-        // A helper in the same partial file may own the assertion.
-        assert(Number.isInteger(line) && line > 0 && lines[line - 1]?.trim(), method + ' oracle L' + line);
-      }
-      counts[choice]++;
-    }
-  }
-  assert.deepEqual(keys.sort(), candidates.sort(), 'Earlier inventory must be covered exactly once');
-  console.log(mixed.fixtures.length + ' earlier mixed fixtures at ' + mixed.source + ' (' +
-    counts.MOVE + ' MOVE, ' + counts.SPLIT + ' SPLIT, ' + counts.STAY + ' STAY methods)');
-}
-
-function checkImplementation(roster, caseFile, masterFile, limitsFile) {
-  assert(caseFile && masterFile && limitsFile, 'Pass candidate compiled cases JSON, the replay-base detector JSONL, and candidate execution metadata JSONL');
-  const cases = JSON.parse(fs.readFileSync(caseFile, 'utf8'));
-  const master = readCensus(masterFile);
-  const limits = new Map();
-  for (const { owner, attrs } of fs.readFileSync(limitsFile, 'utf8').trim().split(/\r?\n/).map(JSON.parse)) {
-    assert(owner && Array.isArray(attrs) && !limits.has(owner), 'Invalid execution metadata row ' + owner);
-    limits.set(owner, attrs);
-  }
-  const keyed = new Map();
-  const projectUids = new Set();
-  const projects = new Set();
-  for (const test of cases) {
-    const qualified = test.asm + '/' + test.uid;
-    assert(!projectUids.has(qualified), 'Duplicate discovered UID ' + qualified);
-    projectUids.add(qualified);
-    projects.add(test.asm);
-    const type = test.type.endsWith(')') ? test.type.replace(/\(.*\)$/, '') : test.type;
-    const name = test.asm + '/' + test.ns + '.' + type + '/' + test.method;
-    if (!keyed.has(name)) keyed.set(name, []);
-    keyed.get(name).push(test);
-  }
-  const obligations = new Map();
-  for (const cohort of [roster, roster.earlierMixed]) {
-    for (const fixture of cohort.fixtures) {
-      for (const [method, , , , disposition] of fixture.methods) {
-        if (disposition === 'STAY') continue;
-        const key = fixture.assembly + '/' + fixture.type + '/' + method;
-        assert(!obligations.has(key), 'Duplicate roster method ' + key);
-        obligations.set(key, { project: fixture.assembly, disposition });
-      }
-    }
-  }
-  const statuses = roster.implementation;
-  assert(statuses && typeof statuses === 'object', 'Missing application statuses');
-  assert.deepEqual(Object.keys(statuses).sort(), [...obligations.keys()].sort(), 'Every MOVE and SPLIT needs a status');
-  const isInvariant = test => test.ns.endsWith('.Invariants') && test.cats.includes('RepositoryInvariant');
-  let applied = 0, deferred = 0, retired = 0;
-  for (const [key, { project, disposition }] of obligations) {
-    const entry = statuses[key];
-    assert(projects.has(project), 'Missing compiled project ' + project);
-    const original = keyed.get(key) ?? [];
-    if (entry.status === 'applied') {
-      const destination = project + '/' + entry.owner;
-      const observed = keyed.get(destination) ?? [];
-      assert(observed.length > 0 && observed.every(isInvariant), key + ' has no classified compiled invariant owner');
-      assert(Array.isArray(entry.uids) && entry.uids.length > 0, key + ' requires the expanded invariant UIDs');
-      assert.deepEqual(observed.map(test => test.uid).sort(), entry.uids.slice().sort(), key + ' expanded arguments');
-      if (disposition === 'MOVE') {
-        assert(original.every(isInvariant), key + ' still compiles in an ordinary owner');
-      } else {
-        assert(original.length > 0 && original.every(test => !test.cats.includes('RepositoryInvariant')),
-          key + ' lost its ordinary SPLIT cases');
-        assert(limits.has(key) && limits.has(destination), key + ' -> ' + destination + ' needs both compiled metadata rows');
-        const missing = limits.get(key).filter(attribute => !limits.get(destination).includes(attribute));
-        assert.deepEqual(missing, [], key + ' -> ' + destination + ' lost execution attributes');
-        const categories = new Set(original.flatMap(test => test.cats));
-        if (key === 'Antiphon.E2E/Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests/Every_windows_path_setting_resolves_inside_the_fixture_workspace') {
-          // The retained host-provisioning case stays OptIn. The extracted tracked-input check enters the Unit lane.
-          assert.deepEqual([...categories], ['OptIn'], key + ' retained admission');
-          categories.delete('OptIn');
-          categories.add('Unit');
-        }
-        for (const test of observed)
-          assert.deepEqual(test.cats.filter(category => category !== 'RepositoryInvariant').sort(), [...categories].sort(),
-            destination + ' changed categories for ' + test.uid);
-      }
-      applied++;
-    } else if (entry.status === 'deferred') {
-      assert(entry.phase?.endsWith('/' + project) && entry.reason?.trim(),
-        key + ' needs a phase and reason');
-      assert(Array.isArray(entry.pendingOwners) && entry.pendingOwners.length > 0, key + ' needs the deferred owner candidates');
-      const observed = [...original, ...entry.pendingOwners.flatMap(owner => keyed.get(project + '/' + owner) ?? [])];
-      assert(observed.length > 0, key + ' has no compiled ordinary owner for deferred disposition');
-      assert(observed.every(test => !test.cats.includes('RepositoryInvariant') && !test.ns.endsWith('.Invariants')),
-        key + ' is deferred but compiles as an invariant');
-      deferred++;
-    } else {
-      assert(entry.status === 'retired' && entry.reason?.trim(), key + ' needs an explicit retirement reason');
-      assert.equal(original.length, 0, key + ' is retired but still compiles');
-      retired++;
-    }
-  }
-  const liveProject = 'Antiphon.LiveClaude.Tests';
-  const liveMaster = [...master.values()].filter(row => row.key.startsWith(liveProject + '/'));
-  const liveRoster = roster.masterLiveClaude?.fixtures ?? [];
-  assert(liveMaster.length > 0, 'The replay-base detector omitted the live Claude project');
-  assert.deepEqual(liveRoster.map(row => row.key).sort(), liveMaster.map(row => row.key).sort(), 'Live Claude master inventory');
-  for (const row of liveRoster) {
-    assert(row.disposition === 'STAY' && row.reason?.trim(), row.key + ' requires dedicated-lane admission');
-    assert.deepEqual(row.methods.slice().sort(), master.get(row.key).methods.slice().sort(), row.key + ' method inventory');
-    for (const method of row.methods) {
-      const actual = keyed.get(row.key + '/' + method) ?? [];
-      assert(actual.length > 0 && actual.every(test => !test.cats.includes('RepositoryInvariant')),
-        row.key + '/' + method + ' is absent or entered the invariant lane');
-    }
-  }
-  console.log('compiled roster applied=' + applied + ' deferred=' + deferred + ' retired=' + retired + ' liveClaudeFixtures=' + liveRoster.length);
-}
-
-function main(baseFile, integratedFile, mixedFile, caseFile, masterFile, limitsFile) {
+function main(baseFile, integratedFile) {
   assert(baseFile && integratedFile, 'Pass the inventory-pin and integrated-pin census JSONL files');
   const roster = JSON.parse(fs.readFileSync(prefix + 'candidate-roster.json'));
-  checkImplementation(roster, caseFile, masterFile, limitsFile);
   const original = readCensus(baseFile), integrated = readCensus(integratedFile);
-  if (roster.earlierMixed) checkEarlierMixed(roster.earlierMixed, mixedFile && readCensus(mixedFile));
   const keys = new Set(originalCandidates());
   for (const r of integrated.values()) if (r.signals.length && !original.get(r.key)?.signals.length) keys.add(r.key);
   assert.deepEqual([...keys].sort(), roster.fixtures.map(f => f.assembly + '/' + f.type).sort());
@@ -261,13 +113,5 @@ function main(baseFile, integratedFile, mixedFile, caseFile, masterFile, limitsF
     ' split assertion maps, ' + checkedNodes.size + ' historical case identities');
 }
 
-try {
-  const args = process.argv.slice(2);
-  if (args[0] === '--compiled-only') {
-    const roster = JSON.parse(fs.readFileSync(prefix + 'candidate-roster.json'));
-    checkImplementation(roster, ...args.slice(1));
-  } else {
-    main(...args);
-  }
-}
+try { main(...process.argv.slice(2)); }
 catch (error) { console.error(error.message); process.exitCode = 1; }

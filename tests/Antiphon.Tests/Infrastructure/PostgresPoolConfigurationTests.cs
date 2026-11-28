@@ -1,13 +1,11 @@
-using Antiphon.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Infrastructure;
 
 [Category("Unit")]
-[Category("RepositoryInvariant")]
 public sealed class PostgresPoolConfigurationTests
 {
     [Test]

@@ -4,11 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Infrastructure;
 
 /// <summary>CARD-0822 R-8. The state table, the session column, and a closed model snapshot.</summary>
 [Category("Unit")]
-[Category("RepositoryInvariant")]
 public sealed class OrchestratorInstructionsMigrationShapeTests
 {
     [Test]

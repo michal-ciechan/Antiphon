@@ -42,7 +42,7 @@
         "tests/Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs"
       ],
       "methods": [
-        "WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates"
+        "WindowsUnitPlatformAdmissionTests/C1210_Roster_closure_matches_source_gates"
       ]
     },
     {
@@ -586,8 +586,8 @@
         "removed": true
       },
       "methods": [
-        "LiveLaneInventoryInvariantTests/EveryLiveGateHasDisposition",
-        "LiveLaneInventoryInvariantTests/ExplicitGatesAreNeverFullRequired"
+        "LiveLaneInventoryTests/EveryLiveGateHasDisposition",
+        "LiveLaneInventoryTests/ExplicitGatesAreNeverFullRequired"
       ]
     },
     {

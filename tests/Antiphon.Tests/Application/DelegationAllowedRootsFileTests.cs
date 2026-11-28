@@ -1,13 +1,11 @@
 using System.Text.Json;
-using Antiphon.Tests.Application;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Application;
 
 /// <summary>CARD-0398 D12: tracked appsettings must not grow AllowedRoots.</summary>
 [Category("Unit")]
-[Category("RepositoryInvariant")]
 public class DelegationAllowedRootsFileTests
 {
     [Test]

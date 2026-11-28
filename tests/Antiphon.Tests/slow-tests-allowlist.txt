@@ -61,8 +61,6 @@ Antiphon.Tests.Application.TaskSupervisionReceiptTests
 
 # CARD-1537: real Git graph seeding and isolated PostgreSQL landing; native Windows cases take 35-83s.
 Antiphon.Tests.Application.LandNonCodeSkipTests
-# CARD-2082 checkout assertions split from the registered fixture above.
-Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests
 
 # CARD-1308: isolated migrated PostgreSQL, retained runtime debt and verified modal/input recovery.
 Antiphon.Tests.Application.SessionRuntimeActionTemporaryBlockTests
@@ -129,16 +127,12 @@ Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests
 Antiphon.Tests.Application.DelegationWorktreeTests
 # CARD-0508: real Git default-branch selection and cherry containment.
 Antiphon.Tests.Application.WorktreeBaseSelectionTests
-# CARD-2082 base-selection migration check retains the parent fixture's Slow category.
-Antiphon.Tests.Invariants.WorktreeBaseSelectionInvariantTests
 # CARD-0540: real dispatcher/Git/schema checks; 20-tip probe census measured 59.3s, ordinary rows 3-39s.
 Antiphon.Tests.Application.AgentTaskDispatchBaseGuardTests
 # CARD-1213 S1: real runner WebSocket, real Git recipients and isolated PostgreSQL recovery cuts; review CP-7 measured 65s for 3 methods.
 Antiphon.Tests.Application.DelegateBranchDeliveryTests
 # CARD-0508: real dispatcher claim capture against a real Git repo.
 Antiphon.Tests.Application.DispatchBaseNotificationTests
-# CARD-2082 dispatch notification migration check retains the parent fixture's Slow category and timeout.
-Antiphon.Tests.Invariants.DispatchBaseNotificationInvariantTests
 # CARD-0487: historical allowance, session Git/PTY integration.
 Antiphon.Tests.Application.AgentSessionServiceIntegrationTests
 # CARD-0487: historical allowance, live runtime cost.
@@ -203,8 +197,6 @@ Antiphon.Tests.Application.ChannelInboundRecoveryTests
 Antiphon.Tests.Application.DelegateScriptLandCompatibilityTests
 # CARD-0476 fresh-process lazy DB probes, Docker cold start
 Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
-# CARD-2082 shared-store selection check retains the parent fixture's Slow category.
-Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
 # CARD-0499: real dispatcher tick + dual worktree + scratch remote.
 Antiphon.Tests.Application.RepairSourceDispatchTests
 # CARD-0499: real dispatch then settlement through AgentTaskReplyService.
@@ -389,15 +381,11 @@ Antiphon.Tests.Application.WorkingTranscriptRecoveryTests
 Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests
 # CARD-1032 S6: real loopback phone-home queue with scratch Git, durable receipt and reconnect.
 Antiphon.Tests.Application.PhoneHomeCompletedCardTransportTests
-# CARD-2082 completed-card transport surface check retains the parent fixture's Slow category and serialization.
-Antiphon.Tests.Invariants.PhoneHomeCompletedCardTransportInvariantTests
 
 # CARD-1032 S7: real PostgreSQL, scratch Git, phone-home recipient and receipt refusal matrices.
 Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests
 # CARD-0824 S5b-1: explicit migration upgrade and isolated persisted-coordinate ownership matrices.
 Antiphon.Tests.Application.C0824RefOnlyIdentityTests
-# CARD-2082 ref-only model and migration check retains the parent fixture's Slow category and timeout.
-Antiphon.Tests.Invariants.C0824RefOnlyIdentityInvariantTests
 # CARD-0824 S5b-1: real Git land, verification-window drift and recovery refusal matrices.
 Antiphon.Tests.Application.C0824RefOnlyLandingTests
 # CARD-1259: isolated PostgreSQL commit faults, durable action debt and hosted worker lifecycle.
@@ -474,12 +462,8 @@ Antiphon.Tests.Application.C0824RefOnlyCleanupTests
 
 # CARD-0824: isolated PostgreSQL Up/Down and recorded-snapshot loss refusal; migrations are the subject.
 Antiphon.Tests.Application.C0824RefOnlySnapshotMigrationTests
-# CARD-2082 checkout assertions split from the registered fixture above.
-Antiphon.Tests.Invariants.C0824RefOnlySnapshotMigrationInvariantTests
 # CARD-1514: isolated historical PostgreSQL baselines, additive host-load Up and exact durable-byte preservation on refused Down.
 Antiphon.Tests.Application.C1514HostLoadMigrationTests
-# CARD-2082 checkout assertions split from the registered fixture above.
-Antiphon.Tests.Invariants.C1514HostLoadMigrationInvariantTests
 # real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.
 Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
 # CARD-1733: real Git promotion matrices exceeded 300 seconds before native fixture containment.
@@ -507,12 +491,8 @@ Antiphon.Tests.Application.SessionTranscriptSummaryAppendTests
 
 # CARD-1915: fresh predecessor database, bounded DDL-lock rollback/retry and safe Down witness; measured setup exceeds five seconds.
 Antiphon.Tests.Application.SessionTranscriptSummaryMigrationTests
-# CARD-2082 checkout assertions split from the registered fixture above.
-Antiphon.Tests.Invariants.SessionTranscriptSummaryMigrationInvariantTests
 
 # CARD-1915 round 2: shared 3,118,500-row fixture and descriptive append-option matrix; measured 268s in CP-36 at 017ef0fc4c.
 Antiphon.Tests.Application.SessionTranscriptSummaryAppendCostTests
 # CARD-1901: real Git origins, bound host proofs and native offline retirement audit corpus.
 Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
-# CARD-2082 binding-clock source check retains the parent fixture's Slow category and timeout.
-Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests

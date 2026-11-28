@@ -548,7 +548,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         }
     }
 
-    internal static ReportModel CountReport()
+    private static ReportModel CountReport()
     {
         var report = ValidReport();
         report.MarkdownSha256 = new string('c', 64);

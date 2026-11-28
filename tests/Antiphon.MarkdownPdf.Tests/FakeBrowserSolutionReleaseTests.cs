@@ -104,7 +104,7 @@ public sealed class FakeBrowserSolutionReleaseTests
             Directory.Delete(path, recursive: true);
     }
 
-    internal static string FindRepository()
+    private static string FindRepository()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
