@@ -12,6 +12,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Server.Infrastructure.Realtime;
 using Antiphon.Tests.Application;
@@ -132,10 +133,18 @@ public sealed class VerifiedSessionStopTests
     [Test]
     public Task Queued_input_is_held_until_cancellation_then_delivers_in_order_once() => RunStopAsync("queued-stop-cancel");
 
+    [Test]
+    [Arguments("commit-cut")]
+    [Arguments("full-channel")]
+    public Task Released_stop_recovers_fifo_prompts_through_the_action_worker(string interruption) =>
+        RunStopAsync($"wake-{interruption}");
+
     private static async Task RunStopAsync(string scenario)
     {
         var runner = new FakeSessionRunnerClient();
         var attachments = new SessionTerminalAttachments();
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
+        var recoverWake = scenario is "wake-commit-cut" or "wake-full-channel";
         var inputs = new List<string>();
         runner.SendInputOverride = (_, input, _) =>
         {
@@ -152,6 +161,10 @@ public sealed class VerifiedSessionStopTests
                 services.AddSingleton<ISessionRunnerClient>(runner);
                 services.AddSingleton(attachments);
                 services.AddSingleton<SessionInputAdmission>();
+                if (recoverWake)
+                    services.AddSingleton(sp => new SessionRuntimeActionCoordinator(
+                        sp.GetRequiredService<IServiceScopeFactory>(), clock,
+                        NullLogger<SessionRuntimeActionCoordinator>.Instance));
             },
         });
         harness.Runtime.TryRemove(harness.SessionId, out _);
@@ -160,10 +173,9 @@ public sealed class VerifiedSessionStopTests
         var unowned = scenario is "idle" or "unconfirmed" or "new-generation";
         var browserRace = scenario is "input-during-stop" or "open-during-stop" or "reconnect-during-stop";
         var dispatchRace = scenario is "lost-readback-claim" or "confirmed-claim";
-        var unsent = scenario is "unsent-expires" or "unsent-retry" or "queued-stop-cancel";
+        var unsent = recoverWake || scenario is "unsent-expires" or "unsent-retry" or "queued-stop-cancel";
         var waitingCaller = scenario.StartsWith("caller-wait-", StringComparison.Ordinal);
         var callerAfterMarker = scenario == "caller-after-marker";
-        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
         await using var db = harness.CreateObserverContext();
         var session = await db.AgentSessions.SingleAsync(s => s.Id == id);
         session.AgentKind = nativeAttach || scenario == "claude-pty" ? AgentKind.ClaudeCode : AgentKind.Codex;
@@ -403,7 +415,7 @@ public sealed class VerifiedSessionStopTests
                 return;
             }
 
-            var messages = scenario == "queued-stop-cancel"
+            var messages = recoverWake || scenario == "queued-stop-cancel"
                 ? await QueueWhileStopHeldAsync(harness, db, bound.Token) : [];
             clock.Advance(TimeSpan.FromSeconds(11));
             var attention = new AttentionService(db, runner, Options.Create(new SupervisionSettings()),
@@ -411,10 +423,28 @@ public sealed class VerifiedSessionStopTests
             (await attention.GetAsync(bound.Token)).Items.ShouldContain(x => x.ConditionKey != null
                 && x.ConditionKey.StartsWith($"verified-stop:{id:N}:"));
             clock.Advance(TimeSpan.FromSeconds(50));
-            var flushes = new CompletionNoteFlushQueue();
-            var reconciliation = SessionReconciliationServiceTests.BuildService(db, runner, harness.EventBus,
+            var flushes = new ObservedFlushQueue(id);
+            if (scenario == "wake-full-channel")
+                for (var i = 0; i < 128; ++i)
+                    flushes.TryEnqueue(Guid.NewGuid()).ShouldBeTrue();
+            var releaseCut = new PreparedCommitCut();
+            await using var scanDb = scenario == "wake-commit-cut"
+                ? new AppDbContext(TestDbFixture.CreateDbContextOptions(harness.ConnectionString, releaseCut))
+                : harness.CreateObserverContext();
+            var reconciliation = SessionReconciliationServiceTests.BuildService(scanDb, runner, harness.EventBus,
                 time: clock, inputFlushes: flushes);
-            await reconciliation.ScanAsync(bound.Token);
+            if (scenario == "wake-commit-cut")
+            {
+                await Should.ThrowAsync<InvalidOperationException>(() => reconciliation.ScanAsync(bound.Token));
+                releaseCut.Committed.ShouldBeTrue();
+                flushes.TargetPublications.ShouldBeEmpty();
+            }
+            else
+            {
+                await reconciliation.ScanAsync(bound.Token);
+                if (scenario == "wake-full-channel")
+                    flushes.TargetPublications.ShouldBe([false]);
+            }
             (await SessionStopAudit.IsPendingAsync(db, id, bound.Token)).ShouldBeFalse();
             (await attention.GetAsync(bound.Token)).Items.ShouldNotContain(x => x.ConditionKey != null
                 && x.ConditionKey.StartsWith($"verified-stop:{id:N}:"));
@@ -430,6 +460,11 @@ public sealed class VerifiedSessionStopTests
                     (await TryWarmClaimAsync(provider, pending.Id, bound.Token)).ShouldBe(AgentTaskDispatcher.ReuseOutcome.Reused);
                 (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == pending.Id, bound.Token))
                     .AgentSessionId.ShouldBe(id);
+            }
+            if (recoverWake)
+            {
+                await AssertRecoveredPromptsAsync(harness, db, messages, bound.Token);
+                return;
             }
             if (messages.Length > 0)
             {
@@ -750,6 +785,57 @@ public sealed class VerifiedSessionStopTests
             Committed = true;
             throw new InvalidOperationException("Simulated request loss after PostgreSQL committed the intent");
         }
+    }
+
+    private sealed class ObservedFlushQueue(Guid target) : CompletionNoteFlushQueue
+    {
+        public List<bool> TargetPublications { get; } = [];
+
+        public override bool TryEnqueue(Guid sessionId)
+        {
+            var admitted = base.TryEnqueue(sessionId);
+            if (sessionId == target) TargetPublications.Add(admitted);
+            return admitted;
+        }
+    }
+
+    private static async Task AssertRecoveredPromptsAsync(BridgeQueueHarness harness, AppDbContext db,
+        string[] messages, CancellationToken ct)
+    {
+        var id = harness.SessionId;
+        long producerSequence = 1;
+        harness.Adapter.OnSubmitted = async text =>
+        {
+            var stamp = DateTimeOffset.UtcNow;
+            await harness.Runtime.ObserveTranscriptAsync(new(id, ++producerSequence, TranscriptKinds.UserPrompt,
+                null, null, stamp, "user", text, null, null, null, null, null), ct);
+            await harness.Runtime.ObserveTranscriptAsync(new(id, ++producerSequence, TranscriptKinds.TurnEnd,
+                null, null, stamp, null, null, null, null, null, null, TranscriptKinds.StopReasons.EndTurn), ct);
+        };
+        var coordinator = harness.Scope.ServiceProvider.GetRequiredService<SessionRuntimeActionCoordinator>();
+        using var worker = new SessionRuntimeActionHostedService(coordinator);
+        await worker.StartAsync(ct);
+        try
+        {
+            var rows = db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == id);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                while (await rows.CountAsync(m => m.DeliveryVerdict == DeliveryVerdict.Delivered, wait.Token) < messages.Length)
+                    await Task.Delay(25, wait.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+            var prompts = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == id
+                && t.Kind == TranscriptKinds.UserPrompt).OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync(ct);
+            prompts.ShouldBe(messages, "the production worker must recover both accepted bodies in FIFO order");
+            harness.Adapter.SubmittedBodies.ShouldBe(messages);
+            var deliveries = await rows.OrderBy(m => m.Sequence).ToListAsync(ct);
+            deliveries.Count.ShouldBe(messages.Length);
+            deliveries.ShouldAllBe(m => m.DeliveryAttempts == 1 && m.DeliveryVerdict == DeliveryVerdict.Delivered);
+        }
+        finally { await worker.StopAsync(CancellationToken.None); }
     }
 
     private sealed class CommandMarkerCommit(Func<CancellationToken, Task> onCommit) : DbTransactionInterceptor
