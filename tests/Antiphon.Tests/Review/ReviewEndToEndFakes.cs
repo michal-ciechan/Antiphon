@@ -172,14 +172,20 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<CodeHostOpenPullRequest>>(_prs.Values
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
+
+    public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (BeforeListOpen is { } before)
+            await before(target, ct);
+        return _prs.Values
             .Select(pr => pr.Read(p => p.State == CodeHostPullRequestState.Open
                 ? new CodeHostOpenPullRequest(p.Number, p.Title, p.Author, p.IsDraft, "main", p.HeadSha, p.Labels.ToList(), DateTime.UtcNow)
                 : null))
             .OfType<CodeHostOpenPullRequest>()
             .OrderBy(p => p.Number)
-            .ToList());
+            .ToList();
+    }
 
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)

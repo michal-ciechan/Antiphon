@@ -261,6 +261,68 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     }
 
     [Test]
+    public async Task Disjoint_manual_polls_have_independent_running_state_and_timestamps()
+    {
+        const string privateRepo = "acme/orders-polling";
+        const string devRepo = "acme/dev-polling";
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        settings.Repos = [new ReviewPollingRepo { Repo = privateRepo }, new ReviewPollingRepo { Repo = devRepo }];
+        factory.PollingHost.BeforeListOpen = async (target, ct) =>
+        {
+            if (target.Repo != privateRepo)
+                return;
+            entered.TrySetResult();
+            await release.Task.WaitAsync(ct);
+        };
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = deadline.Token;
+        Task<HttpResponseMessage>? otherPass = null;
+        try
+        {
+            using var dev = NewClient();
+            using var other = NewClient();
+            await SignInAsync(dev, "dev-code", "/reviews");
+            await SignInAsync(other, "orders-code", "/reviews");
+            otherPass = other.PostAsync("/api/review-polling/poll", null, cancellation);
+            await entered.Task.WaitAsync(cancellation);
+            var otherState = await other.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            otherState.GetProperty("running").GetBoolean().ShouldBeTrue();
+            var devState = await dev.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            devState.GetProperty("running").GetBoolean().ShouldBeFalse();
+            devState.GetProperty("lastPass").ValueKind.ShouldBe(JsonValueKind.Null);
+
+            using var checkedByDev = await dev.PostAsync("/api/review-polling/poll", null, cancellation);
+            checkedByDev.EnsureSuccessStatusCode();
+            var during = await checkedByDev.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellation);
+            during.GetProperty("running").GetBoolean().ShouldBeFalse();
+            var devHistory = during.GetProperty("lastPass");
+            devHistory.GetProperty("repos").EnumerateArray().Single().GetProperty("repo").GetString().ShouldBe(devRepo);
+            otherPass.IsCompleted.ShouldBeFalse();
+
+            release.TrySetResult();
+            using var checkedByOther = await otherPass;
+            checkedByOther.EnsureSuccessStatusCode();
+            var after = await dev.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            after.GetProperty("lastPass").GetRawText().ShouldBe(devHistory.GetRawText());
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (otherPass is not null)
+            {
+                try { using var finished = await otherPass; }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            }
+            factory.PollingHost.BeforeListOpen = null;
+            settings.Repos = original;
+        }
+    }
+
+    [Test]
     public async Task S1_repository_scoped_reads_mask_outside_and_missing_ids()
     {
         using var client = NewClient();
@@ -686,6 +748,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper"),
             ["boss-code"] = new GitHubSignInUser(2, "boss", null),
             ["stranger-code"] = new GitHubSignInUser(3, "stranger", null),
+            ["orders-code"] = new GitHubSignInUser(4, "orders", null),
         };
 
         public List<string> Exchanged { get; } = [];
@@ -711,13 +774,20 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     public sealed class FakeRepoAccess : IReviewRepoAccess
     {
         public Task<string> GetPermissionAsync(string repo, string login, CancellationToken ct) =>
-            Task.FromResult(login == "dev" ? repo == WritableRepo ? "write" : "read" : "none");
+            Task.FromResult(login switch
+            {
+                "dev" when repo is WritableRepo or "acme/dev-polling" => "write",
+                "orders" when repo == "acme/orders-polling" => "write",
+                "dev" => "read",
+                _ => "none",
+            });
     }
 
     public sealed class Factory : AntiphonWebAppFactory
     {
         public FakeGitHubSignIn GitHub { get; } = new();
         public MockEventBus Events { get; } = new();
+        public ScriptedCodeHost PollingHost { get; } = new();
 
         /// <summary>Sign-in's own key ring, as docker-compose.review.yml sets it.</summary>
         public string SignInKeys { get; } = Path.Combine(Path.GetTempPath(), "antiphon-signin-keys-" + Guid.NewGuid().ToString("N"));
@@ -740,6 +810,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             services.AddSingleton<IGitHubSignIn>(GitHub);
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess, FakeRepoAccess>();
+            services.RemoveAll<ICodeHost>();
+            services.AddSingleton<ICodeHost>(PollingHost);
             services.RemoveAll<IEventBus>();
             services.AddSingleton<IEventBus>(Events);
             services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);

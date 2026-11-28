@@ -60,7 +60,9 @@ public sealed class ReviewPackDispatchApiTests
             await using (var create = host.Services.CreateAsyncScope())
             {
                 var db = create.ServiceProvider.GetRequiredService<AppDbContext>();
-                await create.ServiceProvider.GetRequiredService<ReviewDemoSeeder>().SeedAsync(ct);
+                var reviews = ActivatorUtilities.CreateInstance<ReviewService>(
+                    create.ServiceProvider, new ReviewViewer("fixture", null, []));
+                await ActivatorUtilities.CreateInstance<ReviewDemoSeeder>(create.ServiceProvider, reviews).SeedAsync(ct);
                 runId = await db.ReviewRuns.Where(run => run.Subject.Repo == "acme/billing" && run.Status == ReviewRunStatus.AtGate)
                     .Select(run => run.Id).FirstAsync(ct);
                 var node = new ReviewNodeExecution
