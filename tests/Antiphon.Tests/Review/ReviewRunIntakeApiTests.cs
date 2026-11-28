@@ -361,7 +361,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     [Test]
     public async Task Automatic_polling_does_not_restart_closed_history_after_repository_transfer(CancellationToken ct)
     {
-        const int number = 209697;
+        const int number = 209720;
         using var client = OpenPullRequest(number);
         factory.Host.Pr(number).RepositoryId = number;
         var runId = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
@@ -1055,13 +1055,13 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     [Test]
     public async Task Closed_history_never_acknowledges_a_command_on_a_PR_absent_from_the_open_list(CancellationToken ct)
     {
-        const int number = 209699;
+        const int number = 209721;
         using var client = OpenPullRequest(number);
         var runId = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
         await MarkLegacyAsync(runId, Repo, 1234, ct);
         await CloseCurrentAsync(client, runId, ct);
         factory.Host.Pr(number).Close();
-        factory.Host.Comment(number, "209699", "maintainer", "OWNER", "/antiphon recheck");
+        factory.Host.Comment(number, "209721", "maintainer", "OWNER", "/antiphon recheck");
         await using var scope = factory.Services.CreateAsyncScope();
         var github = scope.ServiceProvider.GetRequiredService<GitHubCodeHost>();
         var reactions = factory.MergeHandler.ReactionWrites;
@@ -1085,7 +1085,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     [Test]
     public async Task GitHub_reaction_and_reply_require_a_run_even_after_the_review_closes(CancellationToken ct)
     {
-        const int number = 209688;
+        const int number = 209722;
         using var client = OpenPullRequest(number);
         var runId = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
         await CloseCurrentAsync(client, runId, ct);
@@ -1095,7 +1095,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         var reactions = factory.MergeHandler.ReactionWrites;
         var replies = factory.MergeHandler.ConversationWrites;
 
-        var reaction = await CaptureWriteFailureAsync(() => github.AddCommentReactionAsync(target, "209688", "eyes", ct));
+        var reaction = await CaptureWriteFailureAsync(() => github.AddCommentReactionAsync(target, "209722", "eyes", ct));
         var reply = await CaptureWriteFailureAsync(() => github.PostConversationCommentAsync(target, "acknowledged", ct));
 
         (factory.MergeHandler.ReactionWrites - reactions, factory.MergeHandler.ConversationWrites - replies).ShouldBe((0, 0));
@@ -1391,14 +1391,14 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":1234}""") });
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
                 "/repos/acme/widgets/issues/comments/209670/reactions" or "/repos/acme/widgets/issues/comments/209690/reactions"
-                or "/repos/acme/widgets/issues/comments/209688/reactions" or "/repos/acme/widgets/issues/comments/209699/reactions")
+                or "/repos/acme/widgets/issues/comments/209722/reactions" or "/repos/acme/widgets/issues/comments/209721/reactions")
             {
                 ReactionWrites++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
                 "/repos/acme/widgets/issues/209670/comments" or "/repos/acme/widgets/issues/209690/comments"
-                or "/repos/acme/widgets/issues/209688/comments" or "/repos/acme/widgets/issues/209699/comments")
+                or "/repos/acme/widgets/issues/209722/comments" or "/repos/acme/widgets/issues/209721/comments")
             {
                 ConversationWrites++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });
