@@ -112,6 +112,7 @@ services:
       RunnerWorktreeRetention__Execute: "true"
       Schedules__Enabled: "true"
       ChannelBridge__Enabled: "${CHANNEL_BRIDGE_ENABLED:-false}"
+      ChannelBridge__ProviderReceiptActivationAtUtc: "${CHANNEL_BRIDGE_PROVIDER_RECEIPT_ACTIVATION_AT_UTC:-}"
       Digest__Enabled: "false"
       AntiphonMessaging__BootstrapServers: "${ANTIPHON_MESSAGING_BOOTSTRAP_SERVERS:-}"
       AntiphonMessaging__ClientId: "antiphon-server2-server"

@@ -24,7 +24,7 @@ public sealed class ChannelBridgeSettings
     /// <summary>Deadline from group inbound acceptance to the next outbound. Zero disables this check.</summary>
     public int GroupReplyDeadlineMinutes { get; set; } = 10;
 
-    /// <summary>Stable cutover time for completed publications made before provider receipts existed.</summary>
+    /// <summary>Fixed UTC cutover time required when group reply deadline alerting is enabled.</summary>
     public DateTimeOffset? ProviderReceiptActivationAtUtc { get; set; }
 
     /// <summary>Extra settle time after a session we just started reports Running (TUI boot, MCP connect).</summary>
@@ -90,7 +90,7 @@ public sealed class ChannelBridgeSettings
     ];
 }
 
-public sealed class ChannelBridgeSettingsValidator : IValidateOptions<ChannelBridgeSettings>
+public sealed class ChannelBridgeSettingsValidator(TimeProvider? timeProvider = null) : IValidateOptions<ChannelBridgeSettings>
 {
     private static readonly QueuedMessageOrigin[] Forbidden =
     [
@@ -113,6 +113,14 @@ public sealed class ChannelBridgeSettingsValidator : IValidateOptions<ChannelBri
                 + "The TTL remains the backstop for a reply that is never published.");
         if (settings.GroupReplyDeadlineMinutes is < 0 or > 10080)
             failures.Add("ChannelBridge:GroupReplyDeadlineMinutes must be 0 (disabled) or 1..10080.");
+        const string watermark = "ChannelBridge:ProviderReceiptActivationAtUtc";
+        if (settings.ProviderReceiptActivationAtUtc is { } activation)
+        {
+            if (activation.Offset != TimeSpan.Zero || activation > (timeProvider ?? TimeProvider.System).GetUtcNow())
+                failures.Add($"{watermark} must be a UTC timestamp at or before the current UTC time.");
+        }
+        else if (settings.Enabled && settings.GroupReplyDeadlineMinutes > 0)
+            failures.Add($"{watermark} is required before enabling group reply deadline alerts.");
         var rejected = (settings.MachineTurnTextOrigins ?? []).Where(o => Forbidden.Contains(o)).Distinct().ToList();
         if (rejected.Count > 0)
             failures.Add("ChannelBridge:MachineTurnTextOrigins must not include Channel, Ui, or Supervision "

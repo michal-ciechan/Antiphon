@@ -1114,6 +1114,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         if (historical)
             await db.SessionQueuedMessages.Where(q => q.Id == old.QueueId)
                 .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-20))
+                    .SetProperty(q => q.DirectReplyPublishedAt, h.Now.AddMinutes(-19))
                     .SetProperty(q => q.DirectReplyThroughSequence, 5L), ct);
         if (alreadyPaged)
         {
@@ -1131,6 +1132,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ChatChannelId, channel.Id), ct);
         await db.SessionQueuedMessages.Where(q => q.Id == current.QueueId)
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now)
+                .SetProperty(q => q.DirectReplyPublishedAt, h.Now)
                 .SetProperty(q => q.DirectReplyThroughSequence, 9L), ct);
         clock.Advance(TimeSpan.FromMinutes(10));
         using var bridge = Bridge(h);

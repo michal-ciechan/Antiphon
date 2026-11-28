@@ -95,37 +95,55 @@ Require a fresh snapshot and a successful scratch restore for each database. The
 gateway and Antiphon server use separate databases and separate EF migration histories.
 Record both snapshot IDs and both scratch-restore receipts before the server restart and the
 am-service deployment. A missing or unsuccessful restore is a stop condition.
-Drain and stop the old outbound consumer before establishing a fixed UTC cutover time. Preserve
-it across restarts in `ChannelBridge:ProviderReceiptActivationAtUtc`. The deadline scan exempts
-pre-cutover inbounds with completed pre-cutover publication markers. Older unresolved inbounds
-and new replies still require provider evidence.
+Drain and stop the old outbound consumer and direct reply publishers before migrating. After
+the migrations, record a fixed UTC time (ISO 8601 with a `Z` suffix) in
+`ChannelBridge:ProviderReceiptActivationAtUtc` and preserve it across restarts. Use the same
+setting in the desktop AppHost configuration or set
+`CHANNEL_BRIDGE_PROVIDER_RECEIPT_ACTIVATION_AT_UTC` in the server2 compose environment.
+Starting a bridge with group reply deadline alerts enabled requires this setting. Malformed,
+non-UTC and future values fail startup.
+
+The deadline scan exempts pre-cutover inbounds with a publication time before that cutover.
+The server stamps `DirectReplyPublishedAt` when Kafka acknowledges the direct publication.
+For older direct rows with a completed frontier and no pending frontier, the migration records
+when it observed completion. Set the cutover strictly after that migration. Older unresolved
+inbounds and new replies still require provider evidence.
 
 1. Apply the migrations to both databases in their own EF order.
    - Gateway database, `MessagingDbContext`. Apply `20261127101000_AddInboxAnswerReceipts`,
      `20261127132852_JournalGatewayOutboundOperations`, `20261127133533_PublishProviderAnswerReceipts`,
-     and `20261128115900_TrackGatewayOutboundSendState`.
+     `20261128115900_TrackGatewayOutboundSendState` and
+     `20261128170059_BindGatewayOutboundRetryAttempts`.
    - Server database, `AppDbContext`. Apply `20261127134154_TrackChannelProviderAnswersAndOperatorNotifications`
      before GH-56's `20261127142459_EnforceOneOpenReviewRunPerPullRequest`, then GH-61's
-     `20261128054109_AddReviewNodeExecutionWarnings`.
+     `20261128054109_AddReviewNodeExecutionWarnings` when they are included, followed by
+     `20261128172150_PersistDirectReplyPublications`.
 2. Restart the server with the provider receipt consumer enabled and access to the receipt topic.
 3. Deploy am-service after draining the old outbound consumer. Every active sender must journal the
    operation before calling the provider.
 
 The gateway migration `Down` takes an exclusive lock and refuses a populated receipt or outbound
 operation journal, including acceptance recorded before its inbound arrives. Publication stamps
-also prevent downgrade of the receipt publisher. The server migration refuses downgrade after it
-records provider answers, deadline clocks or operator toast claims. Keep the two verified snapshots
+also prevent downgrade of the receipt publisher. The attempt generation migration refuses
+downgrade for a populated outbound journal. The server migrations refuse downgrade when they
+would discard provider answers, deadline clocks, operator toast claims or direct publication
+evidence. Keep the two verified snapshots
 available for coordinated recovery and reconcile broker offsets and any send evidence recorded
 after the snapshots before restarting consumers.
 
 Current producers carry the outbound operation UUID in a Kafka header. A durable delivery reuses
-its ID across publication attempts. Older records use their topic, partition and offset. If a
+its ID across publication attempts. Direct replies reserve their text range and save the prepared
+payload and route before Kafka publication. A retry uses that saved UUID and payload. Later
+transcript text becomes a new publication after the reserved range advances. Older broker records
+use their topic, partition and offset. If a
 headerless record could own an existing native answer receipt, the gateway holds it for
 reconciliation. The journal keeps the original reply while an operation is unresolved so a proven
 no-send can be retried after Kafka retention expires. Provider acceptance clears that payload and
 commits the native ID and correlated receipt IDs together.
 
-The gateway retries `Admitted` operations. It commits `Sending` before invoking the adapter and
+The gateway commits a reply's Kafka offset after durable admission. If the send lock is busy,
+the consumer seeks back to the same offset and retries. The gateway retries `Admitted` operations.
+It increments the attempt generation and commits `Sending` before invoking the adapter and
 holds a PostgreSQL advisory lock for the operation across the call. An interrupted `Sending`
 operation becomes `Uncertain` when a gateway can acquire that lock. The gateway publishes the
 uncertainty for server Attention. A valid native ID gives `Confirmed`. A definite rejection of
@@ -143,8 +161,12 @@ operation ID as `after` for the next page. After independently verifying full na
 post `operationId`, `channel`, `conversationId`, `providerMessageId` and `reason` to
 `/api/channels/outbound-operations/confirm`. This requires `Uncertain` state. A repeated
 confirmation or an active provider invocation returns 409. To retry a `Rejected` operation or
-one verified to have sent nothing, post the same addressing fields and a reason to
-`/api/channels/outbound-operations/retry-verified-no-send`. This requires a retained payload.
+one verified to have sent nothing, post the same addressing fields, the observed
+`attemptGeneration` from the unconfirmed operation and a reason to
+`/api/channels/outbound-operations/retry-verified-no-send`. This requires a retained payload and
+proof for the observed generation. The gateway records the generation with the decision. Repeating
+the same operator's request returns the recorded 202. A stale generation without a matching
+decision returns 409. A later provider invocation has a new generation and needs fresh proof.
 Leave an uncertain operation on hold when provider evidence is unavailable.
 
 The Telegram Bot API supplies a native message ID on a successful send. It offers no client

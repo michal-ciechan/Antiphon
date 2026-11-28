@@ -5,6 +5,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -14,6 +15,52 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public sealed class ChannelOutboundMigrationTests
 {
+    [Test]
+    public async Task Direct_publication_migration_exempts_only_completed_history_and_guards_rollback()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        const string route = "telegram:migration-fixture";
+        var completed = await h.SeedChannelCorrelationAsync("completed", route);
+        var pending = await h.SeedChannelCorrelationAsync("pending", route);
+        await using var db = h.CreateObserverContext();
+        var migrations = db.Database.GetMigrations().ToArray();
+        var position = Array.FindIndex(migrations, id => id.EndsWith("_PersistDirectReplyPublications", StringComparison.Ordinal));
+        position.ShouldBeGreaterThan(0);
+        var predecessor = migrations[position - 1];
+        var directMigration = migrations[position];
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(predecessor);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "SessionQueuedMessages"
+            SET "ChannelReplySettledAt" = CURRENT_TIMESTAMP - INTERVAL '1 hour',
+                "DirectReplyThroughSequence" = 12,
+                "DirectReplyPendingThroughSequence" = CASE WHEN "Id" = {pending} THEN 13 END
+            WHERE "Id" IN ({completed}, {pending})
+            """);
+        await migrator.MigrateAsync(directMigration);
+
+        var observed = await db.SessionQueuedMessages.Where(q => q.Id == completed)
+            .Select(q => new { q.ChannelReplySettledAt, q.DirectReplyPublishedAt }).SingleAsync();
+        observed.DirectReplyPublishedAt.ShouldNotBeNull().ShouldBeGreaterThan(observed.ChannelReplySettledAt!.Value);
+        (await db.SessionQueuedMessages.Where(q => q.Id == pending)
+            .Select(q => q.DirectReplyPublishedAt).SingleAsync()).ShouldBeNull();
+        var publishedRefusal = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(predecessor));
+        publishedRefusal.MessageText.ShouldContain("direct publication evidence");
+
+        await db.SessionQueuedMessages.Where(q => q.Id == completed)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.DirectReplyPublishedAt, (DateTime?)null));
+        await db.SessionQueuedMessages.Where(q => q.Id == pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.DirectReplyPendingPublicationJson, "{}"));
+        var pendingRefusal = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(predecessor));
+        pendingRefusal.MessageText.ShouldContain("direct publication evidence");
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(directMigration);
+        await db.SessionQueuedMessages.Where(q => q.Id == pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.DirectReplyPendingPublicationJson, (string?)null));
+        await migrator.MigrateAsync(predecessor);
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(directMigration);
+    }
+
     [Test]
     public async Task Upgrade_preserves_history_and_defaults()
     {

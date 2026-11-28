@@ -60,6 +60,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, h.Now.AddHours(-1)), ct);
         await db.SessionQueuedMessages.Where(q => q.Id == legacy.QueueId)
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-30))
+                .SetProperty(q => q.DirectReplyPublishedAt, h.Now.AddMinutes(-29))
                 .SetProperty(q => q.DirectReplyThroughSequence, 20L), ct);
         h.Provider.GetRequiredService<IOptions<ChannelBridgeSettings>>().Value.ProviderReceiptActivationAtUtc = clock.GetUtcNow();
         clock.Advance(TimeSpan.FromMinutes(1));

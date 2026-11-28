@@ -83,6 +83,8 @@ var server = builder
 
 if (!string.IsNullOrWhiteSpace(liveBroker))
     server.WithEnvironment("AntiphonMessaging__BootstrapServers", liveBroker.Trim());
+if (builder.Configuration["ChannelBridge:ProviderReceiptActivationAtUtc"] is { Length: > 0 } receiptActivationAtUtc)
+    server.WithEnvironment("ChannelBridge__ProviderReceiptActivationAtUtc", receiptActivationAtUtc);
 
 // ── React / Vite client ───────────────────────────────────────────────────────
 // "serve" runs client/scripts/serve.mjs (CARD-0216), a self-supervising shim that reads

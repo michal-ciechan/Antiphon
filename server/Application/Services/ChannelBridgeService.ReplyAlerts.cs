@@ -129,8 +129,7 @@ public sealed partial class ChannelBridgeService
                 OR (a."FailureReason" = {NoOutboundReason} AND c."Enabled" AND c."AgentId" = i."AgentId" AND
                     d."State" IS DISTINCT FROM {(int)ChannelOutboundDeliveryState.Suppressed}
                     AND NOT ({activation.HasValue} AND i."AcceptedAt" < {watermark}
-                      AND ((q."DirectReplyThroughSequence" IS NOT NULL
-                            AND COALESCE(q."ChannelReplySettledAt" < {watermark}, FALSE))
+                      AND (COALESCE(q."DirectReplyPublishedAt" < {watermark}, FALSE)
                         OR COALESCE(d."PublishedAt" < {watermark}, FALSE)))
                     AND NOT EXISTS (
                         SELECT 1 FROM "ChannelProviderAnswers" AS receipt WHERE receipt."Provider" = i."Provider"
@@ -193,8 +192,7 @@ public sealed partial class ChannelBridgeService
                       WHERE receipt."Provider" = r."Provider" AND receipt."ConversationId" = r."ConversationId"
                       AND receipt."NativeMessageId" = r."NativeMessageId")
                   AND NOT ({activation.HasValue} AND r."AcceptedAt" < {watermark}
-                      AND ((source."DirectReplyThroughSequence" IS NOT NULL
-                            AND COALESCE(source."ChannelReplySettledAt" < {watermark}, FALSE))
+                      AND (COALESCE(source."DirectReplyPublishedAt" < {watermark}, FALSE)
                         OR COALESCE(delivery."PublishedAt" < {watermark}, FALSE)))
                   AND CASE WHEN r."ReplyClockId" = {_replyClockId} AND r."ReplyClockTimestamp" IS NOT NULL
                       THEN r."ReplyClockTimestamp" <= {cutoffStamp} ELSE r."AcceptedAt" <= {cutoff} END
