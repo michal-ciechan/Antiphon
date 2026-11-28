@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -121,12 +122,11 @@ public sealed class WorktreeBaseInspection : IDisposable
     public async Task<string> CommonAsync(string repo)
     {
         if (_commons.TryGetValue(repo, out var cached)) return cached;
-        var result = await RunAsync(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
-        if (!result.Succeeded) throw new IOException("git_common_directory_unavailable");
+        var common = await AskAsync("identity", 1, token => git.Open(repo).CommonDirectoryAsync(token));
         string canonical;
         try
         {
-            canonical = await git.CanonicalDirectoryAsync(result.Output.Trim(), _budget.Token);
+            canonical = await git.CanonicalDirectoryAsync(common, _budget.Token);
             CheckDeadline();
         }
         catch (OperationCanceledException) when (!caller.IsCancellationRequested)
@@ -137,12 +137,8 @@ public sealed class WorktreeBaseInspection : IDisposable
     public async Task<string?> CommitAsync(string reference)
     {
         if (_commits.TryGetValue(reference, out var cached)) return cached;
-        var result = await RunAsync(repository, "rev-parse", "--verify", "--quiet", $"{reference}^{{commit}}");
-        if (!result.Succeeded && result.ExitCode != 1)
-            throw new IOException("git_commit_probe_failed");
-        var sha = result.Succeeded ? result.Output.Trim() : null;
-        return _commits[reference] = sha is { Length: 40 or 64 }
-            && sha.All(Uri.IsHexDigit) ? sha.ToLowerInvariant() : null;
+        return _commits[reference] = await AskAsync("identity", 1,
+            token => git.Open(repository).ResolveCommitAsync(reference, token));
     }
 
     public Task<Dictionary<string, string>> BranchCommitsAsync(string[] branches) =>
@@ -158,68 +154,47 @@ public sealed class WorktreeBaseInspection : IDisposable
     private async Task<Dictionary<string, string>> ReadBranchesAsync(string[] branches, string? target,
         string prefix = "refs/heads/")
     {
-        var expected = branches.Select(b => prefix + b).ToHashSet(StringComparer.Ordinal);
-        var commits = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (expected.Count == 0) return commits;
-        var args = new List<string> { "for-each-ref", "--format=%(objectname) %(refname)" };
-        if (target is not null) args.Add("--merged=" + target);
-        args.AddRange(expected.Order(StringComparer.Ordinal));
-        var result = await RunAsync(repository, args.ToArray());
-        if (!result.Succeeded) throw new IOException("git_branch_inventory_unavailable");
-        foreach (var line in result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = line.Trim().Split(' ', 2);
-            if (parts.Length != 2) throw new IOException("git_branch_inventory_invalid");
-            if (!expected.Contains(parts[1])) continue;
-            if (!GitObjectId.IsFull(parts[0])) throw new IOException("git_branch_object_invalid");
-            var branch = parts[1][prefix.Length..];
-            var sha = parts[0].ToLowerInvariant();
-            if (commits.TryGetValue(branch, out var prior) && prior != sha)
-                throw new IOException("git_branch_inventory_inconsistent");
-            commits[branch] = sha;
-        }
-        return commits;
+        var refs = branches.Select(b => prefix + b).ToHashSet(StringComparer.Ordinal);
+        if (refs.Count == 0) return new Dictionary<string, string>(StringComparer.Ordinal);
+        var tips = await AskAsync("branch-inventory", 1, token => git.Open(repository).RefTipsAsync(refs, target, token));
+        return tips.ToDictionary(t => t.Key[prefix.Length..], t => t.Value, StringComparer.Ordinal);
     }
 
     public async Task<bool> AncestorAsync(string ancestor, string descendant)
     {
-        var result = await RunAsync(repository, "merge-base", "--is-ancestor", ancestor, descendant);
-        if (result.ExitCode is not (0 or 1)) throw new WorktreeBaseInspectionLimitException("git_inspection_error");
-        return result.Succeeded;
+        try { return await AskAsync("ancestry", 1, token => git.Open(repository).IsAncestorAsync(ancestor, descendant, token)); }
+        catch (GitCommandException) { throw new WorktreeBaseInspectionLimitException("git_inspection_error"); }
     }
 
     public async Task<DelegationWorktreeService.CommitContainment> ContainsAsync(string source, string target)
     {
-        var ancestor = await RunAsync(repository, "merge-base", "--is-ancestor", source, target);
-        if (ancestor.Succeeded) return DelegationWorktreeService.CommitContainment.Contained;
-        if (ancestor.ExitCode != 1) return DelegationWorktreeService.CommitContainment.Unknown;
-        return await ContainsUnmergedAsync(source, target);
+        bool ancestor;
+        try { ancestor = await AskAsync("ancestry", 1, token => git.Open(repository).IsAncestorAsync(source, target, token)); }
+        catch (GitCommandException) { return DelegationWorktreeService.CommitContainment.Unknown; }
+        return ancestor ? DelegationWorktreeService.CommitContainment.Contained : await ContainsUnmergedAsync(source, target);
     }
 
-    public Task<DelegationWorktreeService.CommitContainment> ContainsUnmergedAsync(string source, string target) =>
-        AskAsync("patch-containment", 2, token => git.Open(repository).ContainsUnmergedAsync(target, source, token));
+    public async Task<DelegationWorktreeService.CommitContainment> ContainsUnmergedAsync(string source, string target) =>
+        await AskAsync("patch-containment", 2, token => git.Open(repository).ContainsUnmergedAsync(target, source, token)) switch
+        {
+            GitContainment.Contained => DelegationWorktreeService.CommitContainment.Contained,
+            GitContainment.NotContained => DelegationWorktreeService.CommitContainment.NotContained,
+            _ => DelegationWorktreeService.CommitContainment.Unknown,
+        };
 
     public async Task<bool> CheckoutSafeAsync(string branch)
     {
         if (!_worktreesListed)
         {
-            var listing = await RunAsync(repository, "worktree", "list", "--porcelain");
-            if (!listing.Succeeded) throw new IOException("git_worktree_listing_failed");
-            string? current = null;
-            foreach (var line in listing.Output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
-            {
-                if (line.StartsWith("worktree ", StringComparison.Ordinal)) current = line[9..];
-                if (line.StartsWith("branch refs/heads/", StringComparison.Ordinal))
-                    _checkouts[line[18..]] = current;
-            }
+            foreach (var worktree in await AskAsync("checkout-inventory", 1, token => git.Open(repository).WorktreesAsync(token)))
+                if (worktree.Branch is { } name && name.StartsWith("refs/heads/", StringComparison.Ordinal))
+                    _checkouts[name[11..]] = worktree.Path;
             _worktreesListed = true;
         }
         var path = _checkouts.GetValueOrDefault(branch);
         if (path is null) return true;
         if (!Directory.Exists(path)) return false;
-        var status = await RunAsync(path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
-        if (!status.Succeeded) throw new IOException("git_checkout_status_failed");
-        if (status.Output.Length != 0) return false;
+        if (!await AskAsync("checkout-state", 1, token => git.Open(path).IsCleanAsync(token))) return false;
         return !await AskAsync("checkout-state", 3, token => git.Open(path).OperationInProgressAsync(token));
     }
 

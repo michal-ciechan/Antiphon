@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -1237,8 +1238,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
             if (!Directory.Exists(path))
             {
-                var tip = await _git.RunAsync(repo, ["rev-parse", "--verify", fullRef + "^{commit}"], ct);
-                if (!tip.Succeeded || !string.Equals(tip.Output.Trim(), sha, StringComparison.Ordinal))
+                var tip = await ResolveCommitOrNullAsync(_git.Open(repo), fullRef, ct);
+                if (!string.Equals(tip, sha, StringComparison.Ordinal))
                     return "park_source_missing";
                 const string heads = "refs/heads/";
                 if (!fullRef.StartsWith(heads, StringComparison.Ordinal) || fullRef.Length == heads.Length)
@@ -1268,8 +1269,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             if (!status.Succeeded) return "park_source_missing";
             if (status.Output.Length != 0) return "park_dirty";
 
-            var head = await _git.RunAsync(path, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            if (!head.Succeeded || !string.Equals(head.Output.Trim(), sha, StringComparison.Ordinal))
+            var head = await ResolveCommitOrNullAsync(_git.Open(path), "HEAD", ct);
+            if (!string.Equals(head, sha, StringComparison.Ordinal))
                 return "park_source_changed";
 
             if (!string.IsNullOrEmpty(park.EndpointFingerprint))
@@ -1294,6 +1295,14 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         }
     }
 
+    /// <summary>The commit <paramref name="reference"/> names, or null when it names none or git cannot say.</summary>
+    private static async Task<string?> ResolveCommitOrNullAsync(IGitRepository repository, string reference,
+        CancellationToken ct)
+    {
+        try { return await repository.ResolveCommitAsync(reference, ct); }
+        catch (GitCommandException) { return null; }
+    }
+
     /// <summary>
     /// CARD-1459. True when <paramref name="worktree"/> <c>HEAD</c> is the full
     /// <paramref name="sourceSha"/>. A missing path or a Git failure is not a match.
@@ -1305,11 +1314,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             return false;
         try
         {
-            var head = await _git.RunAsync(worktree, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            // TryNormalize rejects a newline anywhere, and rev-parse writes a trailing one.
-            var observed = head.Output.Trim();
-            return head.Succeeded
-                && GitObjectId.TryNormalize(observed, out var actual)
+            var observed = await ResolveCommitOrNullAsync(_git.Open(worktree), "HEAD", ct);
+            return GitObjectId.TryNormalize(observed, out var actual)
                 && string.Equals(actual, expected, StringComparison.Ordinal);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

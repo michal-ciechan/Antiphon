@@ -415,27 +415,47 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
         };
     }
 
-    private async Task<bool> ResolvesAsync(string repoPath, string sha, CancellationToken ct) =>
-        (await GitAsync(repoPath, ["rev-parse", "--verify", "--quiet", sha + "^{commit}"], LocalTimeout, ct)).Succeeded;
+    private async Task<bool> ResolvesAsync(string repoPath, string sha, CancellationToken ct)
+    {
+        try { return await new Antiphon.GitApi.GitCommandRepository(new LocalGitRunner(), repoPath).ResolveCommitAsync(sha, ct) is not null; }
+        catch (Antiphon.GitApi.GitCommandException) { return false; }
+    }
 
     private static async Task<(bool Succeeded, string Diagnostic)> GitAsync(string repoPath, IReadOnlyList<string> arguments, TimeSpan timeout,
         CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
     {
-        ReviewChildProcess.Outcome outcome;
+        var outcome = await StartGitAsync(repoPath, arguments, timeout, ct, environment);
+        if (outcome.TimedOut)
+            return (false, $"git {arguments[0]} did not finish within {timeout.TotalMinutes:0} minutes");
+        return (outcome.ExitCode == 0, outcome.ExitCode == 0 ? "" : $"exit {outcome.ExitCode}: " +
+            ClaudeCliProcess.Excerpt(string.IsNullOrWhiteSpace(outcome.StandardError) ? outcome.StandardOutput : outcome.StandardError));
+    }
+
+    private static async Task<ReviewChildProcess.Outcome> StartGitAsync(string repoPath, IReadOnlyList<string> arguments,
+        TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
+    {
         try
         {
-            outcome = await ReviewChildProcess.RunAsync("git", ["-C", repoPath, .. arguments], null, Path.GetTempPath(), timeout,
+            return await ReviewChildProcess.RunAsync("git", ["-C", repoPath, .. arguments], null, Path.GetTempPath(), timeout,
                 environment ?? GitEnvironment, ct);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
             throw new ReviewAgentRunnerException($"git could not be started: {ex.Message}");
         }
+    }
 
-        if (outcome.TimedOut)
-            return (false, $"git {arguments[0]} did not finish within {timeout.TotalMinutes:0} minutes");
-        return (outcome.ExitCode == 0, outcome.ExitCode == 0 ? "" : $"exit {outcome.ExitCode}: " +
-            ClaudeCliProcess.Excerpt(string.IsNullOrWhiteSpace(outcome.StandardError) ? outcome.StandardOutput : outcome.StandardError));
+    /// <summary>Local git reads under <see cref="LocalTimeout"/> and the checkout's git environment; a timeout is a failed exit.</summary>
+    private sealed class LocalGitRunner : Antiphon.GitApi.IGitCommandRunner
+    {
+        public async Task<Antiphon.Server.Application.Dtos.LandingGitResult> RunAsync(string repository,
+            IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var outcome = await StartGitAsync(repository, arguments, LocalTimeout, ct);
+            return outcome.TimedOut
+                ? new(-1, "", $"git {arguments[0]} did not finish within {LocalTimeout.TotalMinutes:0} minutes")
+                : new(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError);
+        }
     }
 }
 

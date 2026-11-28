@@ -502,6 +502,8 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["rev-parse", "--absolute-git-dir"] => true,
             ["rev-parse", var revision] => IsRevision(revision),
             ["rev-parse", "--verify", var revision] => IsRevision(revision),
+            // IGitRepository.ResolveCommitAsync's form: a missing revision exits 1 with nothing on stderr.
+            ["rev-parse", "--verify", "--quiet", var revision] => IsRevision(revision),
             ["symbolic-ref", "-q", var name] => name == "HEAD" || IsFullRef(name),
             ["show-ref", "--exists", var name] => IsFullRef(name),
             ["show-ref", "--verify", "--hash", var name] => IsFullRef(name),
@@ -871,7 +873,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
         if (_refs.TryGetValue(spec, out var sha) || _refs.TryGetValue("refs/heads/" + spec, out sha))
             return new(0, sha + "\n", "");
         if (_objects.ContainsKey(spec)) return new(0, spec + "\n", "");
-        return new(128, "", "git_exit_128");
+        return args.Contains("--quiet") ? new(1, "", "git_exit_1") : new(128, "", "git_exit_128");
     }
 
     private LandingGitResult SymbolicRef(string repository, IReadOnlyList<string> args)

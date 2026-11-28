@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using System.Diagnostics;
 using System.Globalization;
@@ -362,17 +363,15 @@ public class GitWorkspaceService
     /// <summary>Resolve a ref/short sha to the full commit sha, or null when it doesn't exist.</summary>
     public async Task<string?> ResolveCommitAsync(string workingDirectory, string gitRef, CancellationToken ct)
     {
-        var (code, stdout, _) = await RunAsync(
-            workingDirectory, ct, "rev-parse", "--verify", "--quiet", $"{gitRef}^{{commit}}");
-        var sha = stdout.Trim();
-        return code == 0 && sha.Length > 0 ? sha : null;
+        try { return await Open(workingDirectory).ResolveCommitAsync(gitRef, ct); }
+        catch (GitCommandException) { return null; }
     }
 
     /// <summary>True when the commit exists and is an ancestor of (or equal to) HEAD.</summary>
     public async Task<bool> IsInHistoryAsync(string workingDirectory, string sha, CancellationToken ct)
     {
-        var (code, _, _) = await RunAsync(workingDirectory, ct, "merge-base", "--is-ancestor", sha, "HEAD");
-        return code == 0;
+        try { return await Open(workingDirectory).IsAncestorAsync(sha, "HEAD", ct); }
+        catch (GitCommandException) { return false; }
     }
 
     /// <summary>The newest commit on HEAD's history at or before the given time, or null.</summary>
@@ -806,13 +805,30 @@ public class GitWorkspaceService
     public async Task<IReadOnlyList<WorktreeEntryDto>> ListWorktreesAsync(
         string workingDirectory, CancellationToken ct)
     {
-        var (code, stdout, stderr) = await RunAsync(workingDirectory, ct, "worktree", "list", "--porcelain");
-        if (code != 0)
+        IReadOnlyList<GitWorktree> worktrees;
+        try { worktrees = await Open(workingDirectory).WorktreesAsync(ct); }
+        catch (GitCommandException ex)
         {
-            _logger.LogDebug("git worktree list failed in {Dir}: {Err}", workingDirectory, stderr);
+            _logger.LogDebug("git worktree list failed in {Dir}: {Err}", workingDirectory, ex.Result.Diagnostic);
             return [];
         }
-        return ParseWorktreeList(stdout);
+        return ToWorktreeEntries(worktrees);
+    }
+
+    /// <summary>The main checkout is the first listed; a bare main repo is skipped — it has no browsable tree.</summary>
+    internal static IReadOnlyList<WorktreeEntryDto> ToWorktreeEntries(IReadOnlyList<GitWorktree> worktrees)
+    {
+        const string heads = "refs/heads/";
+        return worktrees
+            .Select((worktree, index) => (worktree, index))
+            .Where(item => !item.worktree.IsBare)
+            .Select(item => new WorktreeEntryDto(
+                Path.GetFullPath(item.worktree.Path),
+                item.worktree.Branch is { } branch && branch.StartsWith(heads, StringComparison.Ordinal)
+                    ? branch[heads.Length..]
+                    : item.worktree.Branch,
+                IsMain: item.index == 0, item.worktree.IsLocked, item.worktree.IsDetached))
+            .ToArray();
     }
 
     /// <summary>
@@ -1218,6 +1234,20 @@ public class GitWorkspaceService
         catch (Exception) { eligible = false; }
         _inProcessReads = eligible;
         return eligible;
+    }
+
+    private WorkspaceGitRunner? _runner;
+
+    /// <summary>The checkout at <paramref name="path"/>, asked by intent; its git commands run through <see cref="RunAsync"/>.</summary>
+    private IGitRepository Open(string path) => new GitCommandRepository(_runner ??= new WorkspaceGitRunner(this), path);
+
+    private sealed class WorkspaceGitRunner(GitWorkspaceService owner) : IGitCommandRunner
+    {
+        public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var (code, stdout, stderr) = await owner.RunAsync(repository, ct, [.. arguments]);
+            return new LandingGitResult(code, stdout, stderr);
+        }
     }
 
     protected internal virtual Task<(int Code, string Stdout, string Stderr)> RunAsync(
