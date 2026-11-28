@@ -53,7 +53,8 @@ public sealed class DelegationReviewAgentRunner(
         Guid taskId;
         try
         {
-            taskId = await tasks.CreatePackReviewerAsync(create, project.Id, repoPath, expectedTaskId, ct);
+            var binding = new ReviewPackTaskBinding(request.RunId, request.Iteration, request.GroupKey, nodeId, request.Attempt);
+            taskId = await tasks.CreatePackReviewerAsync(create, project.Id, repoPath, expectedTaskId, binding, ct);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ReviewAgentRunnerException))
         {

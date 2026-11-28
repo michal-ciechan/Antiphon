@@ -224,15 +224,16 @@ the correlation ID is in the response header. Gate decision rules such as author
 after repository admission. Standalone mode and instance-wide GitHub logins can access every repo.
 
 The delegated reviewer reads a long pack using `X-Antiphon-Task-Token` from its launch environment.
-The task token authorizes only the pack for its run, iteration and reviewer group while the task,
-reviewer node and session are active. The brief carries the fetch path and the environment variable
-name. Task credentials alone do not grant sign-in to other review endpoints.
+The server resolves the token to the task's persisted reviewer attempt before checking the requested
+run, iteration and group. The task, reviewer node and session must be active. The brief carries the
+fetch path and the environment variable name. Task credentials authorize this pack route only.
 
 | Route | Data loaded | Grant checked before load | Missing and denied IDs masked |
 |---|---|---|---|
 | `GET /api/review-runs/{id}` | Run, subject, iterations, executions, gates and pin | Yes | Yes |
 | `GET /api/review-runs/{id}/findings` | Run, findings and response history | Yes | Yes |
 | `GET /api/review-runs/{id}/packs/{iteration}/{group}` | Context pack for the run, iteration and group | Yes | Yes |
+| `GET /api/agent-tasks/{id}` | Reviewer task detail including its goal, result and events | Yes, via its stored run binding | Yes |
 | `GET /api/review-runs/{id}/workflow-policy` | Run's repository and pinned or requested revision | Yes | Yes |
 | `GET /api/review-workflows/revisions/{id}` | Revision referenced by an in-scope run | Yes | Yes |
 | `POST /api/review-runs/{id}/refresh` | Run, subject, iterations and executions before code-host refresh | Yes | Yes |
@@ -276,9 +277,10 @@ values and their sources only. Validation and policy reads perform no writes or 
 
 With GitHub sign-in, the notification carries `{}`. The client refetches active review queries
 through the repository-scoped API. Fleet broadcasts and terminal groups require instance-wide
-access. A repository cookie can use the review API, including the scoped run and pack routes.
-Fleet task listings, queues, session transcripts and workspace files require an instance-wide cookie.
-Requests for these resources from a repository cookie return a masked 404.
+access. A repository cookie can use the scoped review API and fetch a task's detail when the task
+has a persistent reviewer binding to a run in that cookie's scope. Fleet task listings, queues,
+session transcripts and workspace files require an instance-wide cookie. These routes use a masked
+404 for a repository cookie.
 
 Polling has no SignalR event of its own: each run a pass starts or moves publishes
 `ReviewRunChanged`, and a pass that finds nothing new publishes nothing. The client refetches

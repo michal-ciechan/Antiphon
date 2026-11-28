@@ -44,6 +44,25 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
             throw RunNotFound(id);
     }
 
+    public async Task<Guid> ResolveReviewerTaskIdAsync(string id, ReviewViewer viewer, CancellationToken ct)
+    {
+        var runIds = RunIds(viewer);
+        var tasks = db.AgentTasks.AsNoTracking()
+            .Where(task => task.ReviewerRunId != null && runIds.Contains(task.ReviewerRunId.Value));
+        if (Guid.TryParse(id, out var full))
+            tasks = tasks.Where(task => task.Id == full);
+        else if (id.Length == 8 && id.All(Uri.IsHexDigit))
+        {
+            var prefix = id.ToLowerInvariant();
+            tasks = tasks.Where(task => task.Id.ToString().StartsWith(prefix));
+        }
+        else
+            throw NotFound(nameof(AgentTask), id);
+
+        var visibleIds = await tasks.Select(task => task.Id).Take(2).ToListAsync(ct);
+        return visibleIds.Count == 1 ? visibleIds[0] : throw NotFound(nameof(AgentTask), id);
+    }
+
     public async Task<string?> GetContextPackAsync(ReviewViewer viewer, Guid runId, int iteration, string group,
         string? taskToken, CancellationToken ct)
     {
@@ -58,30 +77,40 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
             }
             else
             {
-                var tokenHash = AgentTaskService.HashToken(taskToken);
-                var tasks = db.AgentTasks.Where(task => task.TokenHash == tokenHash
-                    && (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working)
-                    && db.AgentSessions.Any(session => session.Id == task.AgentSessionId && session.Status == SessionStatus.Running));
-                var taskId = await tasks.Select(task => (Guid?)task.Id).SingleOrDefaultAsync(ct);
-                if (taskId is not { } activeTaskId)
-                    return null;
-
-                var nodes = await db.ReviewNodeExecutions.AsNoTracking()
-                    .Where(node => node.RunId == runId && node.Iteration == iteration && node.ItemKey == group
-                        && node.Kind == ReviewNodeKind.Agent
-                        && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting))
-                    .Select(node => node.Id).ToListAsync(ct);
-                var matches = nodes.Any(nodeId => Enumerable.Range(1, ReviewReviewSteps.MaxReviewerAttempts)
-                    .Any(attempt => ReviewPackTaskIdentity.ForAttempt(runId, iteration, group, nodeId, attempt) == activeTaskId));
-                if (!matches)
-                    return null;
-
-                packs = packs.Where(pack => tasks.Any(task => task.Id == activeTaskId)
-                    && db.ReviewRuns.Any(run => run.Id == pack.RunId
-                        && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged));
+                return await GetTaskContextPackAsync(runId, iteration, group, taskToken, ct);
             }
         }
         return await packs.Select(pack => pack.Content).SingleOrDefaultAsync(ct);
+    }
+
+    private async Task<string?> GetTaskContextPackAsync(Guid runId, int iteration, string group, string taskToken, CancellationToken ct)
+    {
+        var tokenHash = AgentTaskService.HashToken(taskToken);
+        var activeBindings =
+            from task in db.AgentTasks.AsNoTracking()
+            join node in db.ReviewNodeExecutions on task.ReviewerNodeId equals (Guid?)node.Id
+            join run in db.ReviewRuns on node.RunId equals run.Id
+            where task.TokenHash == tokenHash
+                && (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working)
+                && task.ReviewerRunId == run.Id
+                && task.ReviewerAttempt >= 1 && task.ReviewerAttempt <= ReviewReviewSteps.MaxReviewerAttempts
+                && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
+                && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                && db.AgentSessions.Any(session => session.Id == task.AgentSessionId && session.Status == SessionStatus.Running)
+            select new { TaskId = task.Id, NodeId = node.Id, RunId = run.Id, node.Iteration, GroupKey = node.ItemKey };
+
+        // Resolve the credential's own binding before using any coordinates supplied by the caller.
+        var binding = await activeBindings.SingleOrDefaultAsync(ct);
+        if (binding is null || binding.RunId != runId || binding.Iteration != iteration
+            || !string.Equals(binding.GroupKey, group, StringComparison.Ordinal))
+            return null;
+
+        return await db.ReviewContextPacks.AsNoTracking()
+            .Where(pack => pack.RunId == binding.RunId && pack.Iteration == binding.Iteration && pack.GroupKey == binding.GroupKey
+                && activeBindings.Any(active => active.TaskId == binding.TaskId && active.NodeId == binding.NodeId
+                    && active.RunId == pack.RunId && active.Iteration == pack.Iteration && active.GroupKey == pack.GroupKey))
+            .Select(pack => pack.Content).SingleOrDefaultAsync(ct);
     }
 
     public async Task<ReviewWorkflowRevision> GetRevisionAsync(Guid id, ReviewViewer viewer, CancellationToken ct)

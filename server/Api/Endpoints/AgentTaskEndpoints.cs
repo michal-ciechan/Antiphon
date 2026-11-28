@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Security;
@@ -265,14 +267,22 @@ public static class AgentTaskEndpoints
             HttpContext http,
             AgentTaskService service,
             AgentTaskGetPollMetrics polls,
+            ReviewReadScope reads,
+            ReviewViewer viewer,
             CancellationToken ct) =>
         {
+            if (!reads.HasInstanceScope(viewer))
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                var reviewerTaskId = await reads.ResolveReviewerTaskIdAsync(id, viewer, ct);
+                return Results.Ok(await service.GetAsync(reviewerTaskId, ct));
+            }
             var taskId = await service.ResolveTaskIdAsync(id, ct);
             var caller = await ResolvePollingCallerAsync(http, service, ct);
             // CARD-1972. The caller was already resolved; Record does not query.
             polls.Record(http.Request.Headers[AgentTaskGetPollMetrics.CallerHeader].FirstOrDefault(), caller);
             return Results.Ok(await service.GetAsync(taskId, ct, caller?.SessionId));
-        });
+        }).WithMetadata(new RepositoryReviewEndpoint());
 
         tasks.MapPost("/{id}/read", async (
             string id,

@@ -141,13 +141,16 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var run = await db.ReviewRuns.Where(r => r.Subject.Repo == "acme/orders-service")
             .Select(r => new { r.Id, r.Subject.Repo, r.Subject.PrNumber, r.Subject.HeadSha }).FirstAsync();
+        var allowedRun = await db.ReviewRuns.Where(r => r.Subject.Repo == WritableRepo).Select(r => r.Id).FirstAsync();
         const string group = "task-visibility";
         const string pack = "Private context for the orders repository.";
         const string report = "Private findings for the orders repository.";
         var now = DateTime.UtcNow;
         var nodeId = Guid.NewGuid();
+        var allowedNode = Guid.NewGuid();
         var sessionId = Guid.NewGuid();
         var taskId = ReviewPackTaskIdentity.ForAttempt(run.Id, 1, group, nodeId, 1);
+        var allowedTask = ReviewPackTaskIdentity.ForAttempt(allowedRun, 1, group, allowedNode, 1);
         var brief = DelegationReviewAgentRunner.BuildCreateRequest(
             new ReviewAgentRequest(run.Id, 1, 1, group, pack, "", [], run.Repo, run.PrNumber, run.HeadSha, 1,
                 NodeExecutionId: nodeId), new ReviewAgentSettings());
@@ -155,6 +158,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         db.ReviewNodeExecutions.Add(new ReviewNodeExecution
         {
             Id = nodeId, RunId = run.Id, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
+        });
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = allowedNode, RunId = allowedRun, Iteration = 1, ItemKey = group, NodeId = "reviewer",
             Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
         });
         db.AgentSessions.Add(new AgentSession
@@ -167,6 +175,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Goal = brief.Goal, Title = brief.Title!,
             Result = report, Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded,
             WorkingDirectory = Path.GetTempPath(), CreatedAt = now, CompletedAt = now,
+            ReviewerRunId = run.Id, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+        });
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = allowedTask, RootTaskId = allowedTask, Goal = "Authorized billing review", Title = "Billing review",
+            Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded, WorkingDirectory = Path.GetTempPath(),
+            CreatedAt = now, CompletedAt = now, ReviewerRunId = allowedRun, ReviewerNodeId = allowedNode, ReviewerAttempt = 1,
         });
         db.AgentTaskEvents.Add(new AgentTaskEvent
         {
@@ -192,6 +207,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         using var dev = NewClient();
         await SignInAsync(dev, "dev-code", "/reviews");
         dev.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        var own = await dev.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{allowedTask}");
+        own.GetProperty("goal").GetString().ShouldBe("Authorized billing review");
         var missing = Guid.NewGuid();
         foreach (var (route, known, absent) in new (string Route, string Known, string Absent)[]
         {
@@ -445,6 +462,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
                 Title = create.Title!, AgentKind = AgentKind.ClaudeCode, Role = create.Role, Workspace = WorkspaceMode.Worktree,
                 WorkingDirectory = harness.TempRoot,
                 Status = AgentTaskStatus.Dispatched, CreatedAt = started, DispatchedAt = started, TokenHash = tokenHash,
+                ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
             };
             db.AgentTasks.Add(task);
             var otherTaskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group + "-other", otherNodeId, 1);
@@ -454,6 +472,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
                 Goal = "Other reviewer", Title = "Other reviewer", AgentKind = AgentKind.ClaudeCode, Role = create.Role,
                 Workspace = WorkspaceMode.Worktree, WorkingDirectory = harness.TempRoot, Status = AgentTaskStatus.Dispatched,
                 CreatedAt = started, DispatchedAt = started, TokenHash = AgentTaskService.NewToken().Hash,
+                ReviewerRunId = runId, ReviewerNodeId = otherNodeId, ReviewerAttempt = 1,
             });
             await db.SaveChangesAsync();
             ensure = new DispatchBriefEnsureRequest(taskId, task.Attempt, sessionId, started, started);

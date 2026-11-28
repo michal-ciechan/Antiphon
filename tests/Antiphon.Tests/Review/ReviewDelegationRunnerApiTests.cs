@@ -304,10 +304,13 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         }
 
         public Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct) =>
-            CreatePackReviewerAsync(request, projectId, callerDirectory, Guid.NewGuid(), ct);
+            Create(request, projectId, callerDirectory, Guid.NewGuid());
 
         public Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
-            Guid id, CancellationToken ct)
+            Guid id, ReviewPackTaskBinding binding, CancellationToken ct) =>
+            Create(request, projectId, callerDirectory, id);
+
+        private Task<Guid> Create(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, Guid id)
         {
             _states[id] = new ReviewTaskState(id, AgentTaskStatus.Queued, null, null, null, request.AgentKind ?? AgentKind.ClaudeCode,
                 request.ModelLevel ?? AgentModelLevel.High, null, 0, 0, 0m, DateTime.UtcNow, null);

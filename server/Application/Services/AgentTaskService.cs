@@ -5,6 +5,7 @@ using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
@@ -293,13 +294,21 @@ public sealed class AgentTaskService
         Caller caller,
         CancellationToken ct) => CreateCoreAsync(request, caller, null, ct);
 
-    internal Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
-        CreateAgentTaskRequest request, Caller caller, Guid taskId, CancellationToken ct) =>
-        CreateCoreAsync(request, caller, null, ct, reservedTaskId: taskId);
+    internal async Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
+        CreateAgentTaskRequest request, Caller caller, Guid taskId, ReviewPackTaskBinding binding, CancellationToken ct)
+    {
+        if (taskId != ReviewPackTaskIdentity.ForAttempt(binding.RunId, binding.Iteration, binding.Group, binding.NodeId, binding.Attempt)
+            || !await _db.ReviewNodeExecutions.AnyAsync(node => node.Id == binding.NodeId && node.RunId == binding.RunId
+                && node.Iteration == binding.Iteration && node.ItemKey == binding.Group && node.Kind == ReviewNodeKind.Agent
+                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting), ct))
+            throw new ConflictException("The reviewer task requires a current review execution.", "review_reviewer_closed");
+
+        return await CreateCoreAsync(request, caller, null, ct, reservedTaskId: taskId, reviewerBinding: binding);
+    }
 
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
-        bool acceptSpend = false, Guid? reservedTaskId = null)
+        bool acceptSpend = false, Guid? reservedTaskId = null, ReviewPackTaskBinding? reviewerBinding = null)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1575,6 +1584,9 @@ public sealed class AgentTaskService
             Depth = depth,
             Title = title,
             Goal = request.Goal.Trim(),
+            ReviewerRunId = reviewerBinding?.RunId,
+            ReviewerNodeId = reviewerBinding?.NodeId,
+            ReviewerAttempt = reviewerBinding?.Attempt,
             Kind = request.Kind,
             Role = request.Role,
             SourceLandingOperationId = request.SourceLandingOperationId,

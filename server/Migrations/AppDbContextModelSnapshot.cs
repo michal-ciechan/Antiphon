@@ -1423,6 +1423,15 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<int?>("ReviewerAttempt")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ReviewerNodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReviewerRunId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Role")
                         .HasColumnType("integer");
 
@@ -1646,6 +1655,11 @@ namespace Antiphon.Server.Migrations
 
                     b.HasIndex("CardId", "Role", "CreatedAt")
                         .HasDatabaseName("IX_AgentTasks_CardId_Role_CreatedAt");
+
+                    b.HasIndex("ReviewerRunId", "ReviewerNodeId", "ReviewerAttempt")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentTasks_ReviewerAttempt")
+                        .HasFilter("\"ReviewerRunId\" IS NOT NULL");
 
                     b.ToTable("AgentTasks", (string)null);
                 });
@@ -11950,6 +11964,11 @@ namespace Antiphon.Server.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewerRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Antiphon.Server.Domain.Entities.AgentTaskLanding", null)
                         .WithMany()

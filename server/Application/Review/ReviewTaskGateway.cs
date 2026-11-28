@@ -48,6 +48,9 @@ public sealed record ReviewTaskState(
     }
 }
 
+/// <summary>Coordinates of a reviewer task, derived by the server from a persisted execution.</summary>
+public sealed record ReviewPackTaskBinding(Guid RunId, int Iteration, string Group, Guid NodeId, int Attempt);
+
 /// <summary>
 /// The review engine's door into delegation: make a commit reachable for a worktree, create a task as
 /// a server-originated caller with no parent and no reply routing, read it back, cancel it. One seam so
@@ -66,7 +69,7 @@ public interface IReviewTaskGateway
     Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct);
 
     Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
-        Guid taskId, CancellationToken ct) => CreateAsync(request, projectId, callerDirectory, ct);
+        Guid taskId, ReviewPackTaskBinding binding, CancellationToken ct) => CreateAsync(request, projectId, callerDirectory, ct);
 
     /// <summary>The task, or null when it no longer exists.</summary>
     Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct);
@@ -102,14 +105,14 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
     }
 
     public async Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
-        Guid taskId, CancellationToken ct)
+        Guid taskId, ReviewPackTaskBinding binding, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         var caller = new AgentTaskService.Caller(null, null, callerDirectory, ProjectId: projectId);
         try
         {
-            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, ct);
+            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding, ct);
             return created.Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
