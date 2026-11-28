@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -21,12 +22,18 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
     public async Task<ProgressRevParse> RevParseCommitAsync(string repository, string revision, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var spec = revision.EndsWith("^{commit}", StringComparison.Ordinal) ? revision : revision + "^{commit}";
-        var result = await RunAsync(repository, ["rev-parse", "--verify", spec], ct);
-        if (!result.Succeeded)
-            return new(false, null, result.ExitCode == 128 ? "repair_source_identity_unavailable" : "rev_parse_failed");
-        var sha = result.Output.Trim();
-        return GitObjectId.IsFull(sha) ? new(true, sha, null) : new(false, null, "invalid_commit");
+        var reference = revision.EndsWith("^{commit}", StringComparison.Ordinal) ? revision[..^"^{commit}".Length] : revision;
+        string? sha;
+        try
+        {
+            sha = await Open(repository).ResolveCommitAsync(reference, ct);
+        }
+        catch (GitCommandException failed)
+        {
+            if (failed.Result.Succeeded) return new(false, null, "invalid_commit");
+            return new(false, null, failed.Result.ExitCode == 128 ? "repair_source_identity_unavailable" : "rev_parse_failed");
+        }
+        return sha is null ? new(false, null, "repair_source_identity_unavailable") : new(true, sha, null);
     }
 
     public async Task<ProgressSymbolicHead> SymbolicHeadAsync(string repository, CancellationToken ct)
@@ -180,13 +187,14 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
         ct.ThrowIfCancellationRequested();
         if (!GitObjectId.IsFull(ancestorSha) || !GitObjectId.IsFull(descendantSha))
             return null;
-        var result = await RunAsync(repository, ["merge-base", "--is-ancestor", ancestorSha, descendantSha], ct);
-        return result.ExitCode switch
+        try
         {
-            0 => true,
-            1 => false,
-            _ => null,
-        };
+            return await Open(repository).IsAncestorAsync(ancestorSha, descendantSha, ct);
+        }
+        catch (GitCommandException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

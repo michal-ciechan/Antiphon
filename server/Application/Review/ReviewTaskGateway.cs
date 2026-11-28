@@ -112,7 +112,8 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         var caller = new AgentTaskService.Caller(null, null, callerDirectory, ProjectId: projectId);
         try
         {
-            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding, ct);
+            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding,
+                WorkspaceAdmissionWaitPolicy.Background, ct);
             return created.Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

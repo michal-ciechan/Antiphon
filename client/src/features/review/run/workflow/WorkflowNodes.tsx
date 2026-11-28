@@ -1,6 +1,6 @@
 import { Badge, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { BaseEdge, EdgeLabelRenderer, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import {
   TbArrowMerge,
   TbArrowsSplit2,
@@ -32,6 +32,13 @@ const KIND_ICON: Record<NodeKind, ReactNode> = {
 
 const hidden = { opacity: 0, width: 6, height: 6, minWidth: 0, minHeight: 0, border: 0 }
 
+const OUTCOME_BADGES: Partial<Record<NodeStatus, { label: string; color: string }>> = {
+  Succeeded: { label: 'Succeeded', color: 'success' },
+  Failed: { label: 'Failed', color: 'danger' },
+  Skipped: { label: 'Skipped', color: 'gray' },
+  FailedContinued: { label: 'Failed, continued', color: 'warning' },
+}
+
 /** Every handle the layout routes through; side handles flip with the band's direction. */
 function StepHandles({ dir }: { dir: Dir }) {
   return (
@@ -61,9 +68,9 @@ export type StepData = {
   def: WorkflowNodeDto
   diagnostics: readonly WorkflowDiagnosticDto[]
   status: NodeStatus
-  execs: NodeExecutionDto[]
+  execs: Array<Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & { preview: string }>
   /** a fan-out child's executions grouped by `itemKey` (e.g. reviewer groups); empty otherwise */
-  items: { itemKey: string | null; execs: NodeExecutionDto[]; status: NodeStatus }[]
+  items: { itemKey: string | null; model: string | null; status: NodeStatus }[]
   /** how many iterations ran this node */
   iterationsRun: number
   dir: Dir
@@ -102,7 +109,7 @@ function ExpandToggle({ expanded, count, step, onToggle }: { expanded: boolean; 
   )
 }
 
-export function StepNodeView({ data }: NodeProps<StepNode>) {
+export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepNode>) {
   const { def, status, execs, items, dir, selected, iterationsRun, item, expandable, expanded, onToggleExpand } = data
   const meta = NODE_STATUS_META[status]
   const kind = NODE_KIND_META[def.kind]
@@ -113,6 +120,15 @@ export function StepNodeView({ data }: NodeProps<StepNode>) {
   const done = units.filter((u) => u.status === 'Succeeded').length
   const model = execs.find((e) => e.model)?.model ?? null
   const tokens = execs.reduce((s, e) => s + e.inputTokens, 0)
+  const badge = OUTCOME_BADGES[status]
+  const routes = badge && status !== 'Failed'
+    ? [...new Set(execs.filter((e) => e.status === status && e.outcome).map((e) => e.outcome))]
+    : []
+  const outcome = routes.length > 0
+    ? routes.join(', ')
+    : status === 'Succeeded' && execs.length === 1
+      ? execs[0].preview
+      : ''
   return (
     <Box
       w={NODE_W}
@@ -156,6 +172,16 @@ export function StepNodeView({ data }: NodeProps<StepNode>) {
           )}
         </Group>
       </Group>
+      <Group gap={4} wrap="nowrap" my={2} mih={16}>
+        {badge ? (
+          <Badge size="xs" variant="light" radius="sm" color={badge.color} tt="none" px={5} style={{ flexShrink: 0 }}>
+            {badge.label}
+          </Badge>
+        ) : (
+          <Text size="10px" fw={600} c={status === 'Running' ? 'active.3' : 'dimmed'}>{meta.label}</Text>
+        )}
+        {outcome && <Text size="10px" c="blue.3" truncate title={routes.length > 0 ? outcome : undefined}>{outcome}</Text>}
+      </Group>
       {item ? (
         <Text size="10px" c="dimmed" truncate>
           agent of {def.id}
@@ -163,7 +189,7 @@ export function StepNodeView({ data }: NodeProps<StepNode>) {
       ) : items.length > 0 ? (
         <Group gap={3} wrap="nowrap" mt={3} mb={1} style={{ overflow: 'hidden' }}>
           {items.map((it) => (
-            <Tooltip key={it.itemKey ?? '-'} label={`${it.itemKey} · ${NODE_STATUS_META[it.status].label}${it.execs[0]?.model ? ` · ${modelShort(it.execs[0].model)}` : ''}`} openDelay={100}>
+            <Tooltip key={it.itemKey ?? '-'} label={`${it.itemKey} · ${NODE_STATUS_META[it.status].label}${it.model ? ` · ${modelShort(it.model)}` : ''}`} openDelay={100}>
               <Box
                 h={9}
                 style={{
@@ -183,24 +209,28 @@ export function StepNodeView({ data }: NodeProps<StepNode>) {
           {def.run ?? kind.label}
         </Text>
       )}
-      <Group gap={4} wrap="nowrap" mt={2}>
-        <Text size="10px" fw={600} style={{ color: status === 'NotReached' ? undefined : meta.hex }} c={status === 'NotReached' ? 'dimmed' : undefined}>
-          {fan ? `×${units.length} · ${done}/${units.length} done` : meta.label}
-        </Text>
-        {model && (
-          <Text size="10px" ff="monospace" c={`${modelColor(model)}.4`} truncate>
-            {modelShort(model)}
-          </Text>
-        )}
-        {tokens > 0 && (
-          <Text size="10px" ff="monospace" c="dimmed">
-            {fmtTokens(tokens)}
-          </Text>
-        )}
-      </Group>
+      {(fan || model || tokens > 0) && (
+        <Group gap={4} wrap="nowrap" mt={2}>
+          {fan && (
+            <Text size="10px" fw={600} c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+              ×{units.length} · {done}/{units.length} done
+            </Text>
+          )}
+          {model && (
+            <Text size="10px" ff="monospace" c={`${modelColor(model)}.4`} truncate>
+              {modelShort(model)}
+            </Text>
+          )}
+          {tokens > 0 && (
+            <Text size="10px" ff="monospace" c="dimmed">
+              {fmtTokens(tokens)}
+            </Text>
+          )}
+        </Group>
+      )}
     </Box>
   )
-}
+})
 
 export type SectionData = {
   title: string

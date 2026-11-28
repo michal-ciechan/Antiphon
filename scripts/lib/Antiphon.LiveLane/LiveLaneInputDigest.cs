@@ -94,8 +94,9 @@ namespace Antiphon.LiveLane
         /// scripts/deploy-server2.ps1; both hashes were resealed. Unit 66 moved it from 214ae333 to 7276a6e6:
         /// tests/test-execution-policy.json lost the two Windows rows of VolumeRetirementHostProofTests (the retirement coordinator
         /// and the desktop origin proof run in process now, C1609Coordinator and C1609HostProof), and its policy hash was resealed.
+        /// CARD-0462 moved it from 7276a6e6 to e0c39917 for the two platform-scoped Herdr scheduling exclusion records.
         /// </summary>
-        public const string Pinned = "7276a6e63980cdcdc050397a50f34aafa2a59f63efd792c9a97f1a8f906f8dd9";
+        public const string Pinned = "afe35d5719063b3670c8a0e5c4aaaea670c9fb42c87ea9b95b5fa7bf432da367";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

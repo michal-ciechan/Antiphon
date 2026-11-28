@@ -242,6 +242,7 @@ public sealed class ReviewWorkflowExecutor(
             execution.CompletedAt = null;
             execution.Outcome = null;
             execution.Summary = null;
+            execution.Warnings = null;
         }
 
         execution.Status = ReviewNodeStatus.Running;
@@ -285,8 +286,10 @@ public sealed class ReviewWorkflowExecutor(
         execution.Summary = result.Degraded is { } degraded
             ? $"Failed, continued (onFailure: continue): {degraded}\n{result.Summary}"
             : result.Summary;
-        if (walk.Warnings.Count > 0)
-            execution.Summary = $"{execution.Summary}\n{string.Join("\n", walk.Warnings)}";
+        execution.Warnings = walk.Warnings.Count > 0 ? walk.Warnings.ToArray() : null;
+        // Already-open browser bundles read refused statuses from the summary.
+        if (execution.Warnings is { } warnings)
+            execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
         if (result.Output is not null)
             execution.OutputJson = ReviewWalk.ToJson(result.Output);
         if (result.Usage is { } usage)
@@ -355,10 +358,15 @@ public sealed class ReviewWorkflowExecutor(
         }
     }
 
-    private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct) =>
-        ReviewWorkflowSteps.Resolve(node) is { } step
+    private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
+        if (ReviewPublishConfiguration.HasInvalidKind(node))
+            return Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError));
+
+        return ReviewWorkflowSteps.Resolve(node) is { } step
             ? step.Run(walk, node, execution, ct)
             : Task.FromResult(NodeResult.Fail($"The executor has no step for '{node.Run ?? node.Id}' ({node.Kind})."));
+    }
 
     /// <summary>
     /// Follows the edge for the execution's outcome. A back edge into the entry node starts the next

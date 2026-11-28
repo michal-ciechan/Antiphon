@@ -1001,6 +1001,19 @@ public sealed partial class RunnerWorkspaceService
         CancellationToken ct, params string[] args) =>
         RunGitCoreAsync(workingDirectory, startProcess, budget, ct, args, inspection: false);
 
+    /// <summary>
+    /// A test process starter (pass its start method as the delegate) that still lets reads be answered in process:
+    /// it says per command whether one may be (not when it scripts a fault for it), and is told about each one that
+    /// was, so it can count it like a started git.
+    /// </summary>
+    internal interface IInProcessGitStarter
+    {
+        /// <summary>Whether this read may be answered in process. May set the child's environment on <paramref name="psi"/>.</summary>
+        bool MayAnswerInProcess(ProcessStartInfo psi);
+
+        void AnsweredInProcess(ProcessStartInfo psi);
+    }
+
     private static readonly System.Reflection.MethodInfo ProcessStart =
         typeof(Process).GetMethod(nameof(Process.Start), [typeof(ProcessStartInfo)])!;
 
@@ -1011,19 +1024,33 @@ public sealed partial class RunnerWorkspaceService
     /// present object, or an absent one outside a partial clone: callers read its exit code only), rev-list --count
     /// &lt;a&gt;..&lt;b&gt;), or null
     /// to start git. Only for the real process starter (a test
-    /// that injects one to fault, hold or count git still sees every command) and only where the child would read
+    /// that injects one to fault, hold or count git still sees every command, unless the starter is an
+    /// <see cref="IInProcessGitStarter"/> that allows the read and is told about it) and only where the child would read
     /// the repository libgit2 opens. Inspection runs (isolated config, no replace objects) always start git.
     /// <c>ANTIPHON_GIT_INPROCESS=off</c> turns it off.
     /// </summary>
     private static (int ExitCode, string Stdout, string Stderr)? InProcessAnswer(string workingDirectory,
         Func<ProcessStartInfo, Process?> startProcess, ProcessStartInfo psi, string[] args)
     {
-        if (!Antiphon.GitInProcess.InProcessGitReads.Enabled || args.Length == 0
-            || startProcess.Target is not null || startProcess.Method != ProcessStart
-            || !Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
+        if (!Antiphon.GitInProcess.InProcessGitReads.Enabled || args.Length == 0) return null;
+        var observer = startProcess.Target as IInProcessGitStarter;
+        if (observer is null && (startProcess.Target is not null || startProcess.Method != ProcessStart)) return null;
+        if (observer is not null && !observer.MayAnswerInProcess(psi)) return null;
+        if (!Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
+        // A test starter may isolate its children's config (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL): ls-remote's URL
+        // rewrites are then git's to read, and the status config is judged against that child's environment.
+        if (observer is not null && args[0] == "ls-remote") return null;
+        var result = InProcessRead(workingDirectory, psi, args, childEnvironment: observer is not null);
+        if (result is not null) observer?.AnsweredInProcess(psi);
+        return result;
+    }
+
+    private static (int ExitCode, string Stdout, string Stderr)? InProcessRead(string workingDirectory,
+        ProcessStartInfo psi, string[] args, bool childEnvironment)
+    {
         // remote get-url <name> reads config: judged against this child's own environment (only the auto-maintenance
         // keys are appended after this point, and they decide no URL).
-        var child = Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args)
+        var child = childEnvironment || Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args)
             ? new Dictionary<string, string?>(psi.Environment,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
             : null;

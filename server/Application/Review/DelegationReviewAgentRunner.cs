@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Settings;
@@ -55,6 +56,10 @@ public sealed class DelegationReviewAgentRunner(
         {
             var binding = new ReviewPackTaskBinding(request.RunId, request.Iteration, request.GroupKey, nodeId, request.Attempt);
             taskId = await tasks.CreatePackReviewerAsync(create, project.Id, repoPath, expectedTaskId, binding, ct);
+        }
+        catch (WorkspaceAdmissionBusyException)
+        {
+            return ReviewAgentResult.Retry();
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ReviewAgentRunnerException))
         {

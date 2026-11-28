@@ -172,7 +172,7 @@ dismissal, prompt layers), the D-n row wins.
 | D-26 | Scoring settings live in the database: leaderboard and impact weights, trust weights and thresholds. They are instance defaults plus team overrides, edited in a settings UI with revision history, like the dispatch-concurrency settings (CARD-0505). Files hold only config that travels with a repo: checks, prompts, workflow and policy. |
 | D-27 | `workflow.yaml` has named `sections` (for example Intake, Review, Decide, Branch maintenance). The UI shows them as collapsible groups that expand on click. A collapsed fan-out shows as "reviewers ×4" and also expands (3.3, section 17). |
 | D-28 | ABF is a **draft**: breaking changes are allowed until v1 is declared settled. The legacy scan does not look inside ABF documents. The two report-block parsers (`PipelineHandoff.cs`, `ReviewEvidence.cs`) are replaced by the ABF parser in P0, before the P1 shadow run, so the two readings never diverge in use. |
-| D-29 | The enterprise Jev default is `{proxy}/v1/systemone` on the latest LiteLLM, with a request shape identical to TypeSafe's. The response field names and description fields are settled by the first live call from work (OQ-2, OQ-3). |
+| D-29 | The enterprise Jev default is `{proxy}/v1/systemone` on LiteLLM. It uses TypeSafe's System One request shape. The live response in GH-58 records the answer fields (OQ-2, OQ-3). |
 | D-30 | Enterprise takes **every** GitHub webhook event. The engine acts on a listed set; the rest are stored or ignored. An install without a public webhook (home) polls at a configurable interval (default 2 minutes), and a manual **Refresh** is available in the UI and the API (8.5). |
 | D-31 | Enterprise runs on Kubernetes: the Antiphon server container with a Postgres sidecar, and agent runner containers as sidecars, possibly one instance per team (to be confirmed). Home runs on the desktop and server2, moving fully to Docker on server2 (CARD-1744) (16.2). |
 | D-32 | Promotion thresholds: the same adjustment in 2 repos of a team goes by PR to the team layer; in 2 teams, to the company layer. Promotion PRs target those layers from day 1. A language or framework facet layer comes later (section 13). |
@@ -384,6 +384,17 @@ fan-outs are never continued past.
   `Review:Policy:StatusesRequired = true` to make a refused status fail its step instead.
 - A run that fails sets `antiphon/review` to `error` with the failed step and reason, best effort,
   so the PR does not stay pending.
+
+In the Workflow tab, graph cards show the selected iteration's execution outcome. A continued
+failure has a warning badge and shows its recorded fallback route when present. A failed step
+has a failure badge. A successful step shows its recorded route or a one-line output preview.
+The step window preserves the summary's line breaks and lists refused commit statuses under
+Warnings. The execution table scrolls horizontally inside the window and accepts keyboard focus.
+
+The server can restart before the client bundle is deployed. It writes refused commit status
+warnings in the legacy summary format as well as the structured field, so already-open tabs
+still display them. The updated bundle displays each structured warning once and keeps the
+rest of the summary verbatim.
 
 ### 3.5 Other workflows on the same engine
 
@@ -880,13 +891,23 @@ option. Those probabilities are **not calibrated**; see 7.5.
 
 ### 7.3 Jev dialects
 
-The request body is the same for every dialect: `{ model, state, questions }`. Question types are:
-- `noul`: `instructions`
-- `choice`: `instructions`, `choices: [{value}]`
-- `score`: `instructions`, `levels: [{label}]`
+Each Jev dialect sends `{ model, state, questions }`. Each key in `questions` names a question with
+one of these `type` values.
 
-Whether choices and levels take optional description fields is settled by the first live call from
-work (OQ-3).
+- `noul`: `instructions`
+- `choice`: `instructions` and a `criteria` object mapping option values to descriptions. Use JSON
+  `null` for an option whose name is enough.
+- A `score` question sends `instructions` and a `criteria` array of level descriptions, lowest
+  first. Each entry is a string. A level with no description uses its label.
+
+The response keys `answers` by question name. Choice answers carry `choice`, `confidence` and
+`probabilities`. A `noul` answer carries the probability of yes in `noul`. A numeric `score` selects
+the zero-based level in the request. For a fractional score, the adapter uses the nearest level and
+rounds ties up. It maps the selected index and score probability keys to the caller's original
+level labels. The call record includes the resolved `model`, `usage.input_tokens` and
+`usage.output_tokens`. See
+[GH-58](https://github.com/michal-ciechan/Antiphon/issues/58) and the
+[System One OpenAPI](https://docs.typesafe.ai/api/system-one.md).
 
 | Dialect | Endpoint | `model` | Errors | Cost |
 |---|---|---|---|---|
@@ -897,8 +918,16 @@ work (OQ-3).
 
 - **Cost basis.** Every dialect's cost is an **actual** cost, as the table gives it, and is recorded
   as such in `llm_call` (D-20).
-- **First live call.** The P1 smoke call from work, against the enterprise default, settles the
-  response field names (OQ-2) and description fields (OQ-3), and captures a sanitised fixture.
+- **Provider errors.** An HTTP 400 records one rejected call and stops the chain as `Rejected`
+  without fallback, including when the diagnostic body stalls. Caller cancellation still
+  propagates. Error-stream reads get up to two seconds, bounded by the remaining provider and
+  HTTP client deadlines. The client reads at most 16 KiB plus one byte and accepts at most 12
+  levels of JSON nesting, 256 value nodes and 64 items per array. It publishes fixed validation
+  reasons from recognized error envelopes or TypeSafe `detail`, with recognized schema paths
+  where available. Question names in a path become zero-based positions in the request. The
+  projected diagnostic is limited to 300 characters. Stalled, unreadable, malformed, undecodable
+  or over-limit bodies use the fixed message `Provider diagnostic omitted.`, as do bodies
+  without a recognized reason.
 - **Auth.** Every dialect sends `Authorization: Bearer <key>`. Enterprise uses the existing proxy
   virtual key, which is the same key used for its OpenAI-compatible endpoints, with no separate Jev
   key. Keys go through Antiphon credential custody (`docs/agent-credentials.md`).
@@ -927,6 +956,12 @@ work (OQ-3).
   schema after one repair.
 - **Fail loudly with no fallback** on 400/401/403/422. Those mean our request or credentials are
   wrong, and falling back would hide the defect. The run node fails and an attention item opens.
+- **`claude-cli` failures.** Launch and authentication failures are `Rejected` and stop the
+  decision or completion chain. Other non-zero exits and missing CLI results are `Unavailable`,
+  and timeouts are `Timeout`. Those outcomes allow fallback. If the chain runs out of entries,
+  the node summary includes the CLI diagnostic. Exit diagnostics include the exit code and a
+  fixed reason for recognized overload, rate-limit, connection, or unknown-option errors. The diagnostic
+  masks sensitive values before clipping its private input and publishes only those fixed reasons.
 - **Escalate by confidence.** An answer below its question's per-provider threshold escalates
   **that question only** to the next entry. A refused answer escalates the same way.
 - **Record every call** in `llm_call`: chain, entry, provider, transport, resolved model, tokens,
@@ -981,9 +1016,10 @@ the server machine's own Claude Code sign-in (the subscription, no API key). Eve
 --model <m> --tools <t>` with the prompt on stdin, never `--bare` (it disables the subscription
 sign-in). The Claude Code nesting variables (`CLAUDECODE` and the session markers) are removed from
 the child's environment. The process tree is killed on timeout or cancellation. A non-zero exit,
-`is_error: true` or output with no JSON result fails the call with the CLI's error text. The prompt
-is never logged. Usage comes from the result: tokens from `usage` (input counts cache reads and
-writes), the model from the main `modelUsage` key (for example `claude-haiku-5-5`), and cost from
+`is_error: true` or output with no JSON result fails the call. The public reason is selected from
+stderr or the structured error result. The prompt goes only to stdin. Usage comes from the result: tokens
+from `usage` (input counts cache reads and writes), the model from the main `modelUsage` key
+(for example `claude-haiku-5-5`), and cost from
 `total_cost_usd`, recorded as `api-equivalent` (D-20) with transport `OneShot`.
 
 - **Reviewers, `Review:Agents:Transport` = `cli`** (default `delegation`, read at startup; any other
@@ -1000,10 +1036,13 @@ writes), the model from the main `modelUsage` key (for example `claude-haiku-5-5
   `standard` `sonnet`, any other tier `DefaultModel`, `sonnet`), and `Review:Agents:TimeoutMinutes`
   (90). `Review:Agents:Cli:MaxParallel` (2) bounds how many run at once. Runs live in memory, so a
   handle from before a server restart fails the node ("the run was lost"); Refresh reruns it.
-- **Completions and decisions, dialect `claude-cli`.** A provider with this dialect needs only a
-  `Model` (an alias such as `haiku`, or a full id): no base URL and no key, so a chain uses it as
-  configured. It runs with no tools in an empty scratch folder, bounded by the provider's
-  `TimeoutSeconds`. A completion's prompt is the instructions followed by each input as a labelled
+- **Completions and decisions, dialect `claude-cli`.** Set a `Model` (an alias such as `haiku`,
+  or a full id) and use `Transport: OneShot` in the chain. Startup warns when a `OneShot` entry
+  names a different or missing provider dialect. The configured dialect continues to select the
+  adapter so existing HTTP entries can keep serving. The CLI dialect ignores `BaseUrl`
+  and `ApiKeyConfigKey`. For proxy-backed decisions, use `Transport: Http` with
+  `litellm-systemone` or another Jev dialect. The CLI runs with no tools in an empty scratch
+  folder, bounded by the provider's `TimeoutSeconds`. A completion's prompt is the instructions followed by each input as a labelled
   section. A decision's prompt gives the state and every question (its name, its kind, the allowed
   values of a choice and the levels of a score) and asks for one JSON object
   `{"answers":[{"name":...,"value":...,"p":0.0-1.0}]}`, where `p` is the probability that `value` is
@@ -1722,8 +1761,8 @@ be A/B'd in shadow on live PRs.
 | # | Question | Answer or recommendation |
 |---|---|---|
 | OQ-1 | Which LiteLLM version the enterprise proxy runs, and whether it configures `/v1/systemone` (alias `jev-latest`, as the example shows) or the `/typesafe` pass-through. | **Resolved 2026-11-21 (D-29).** `{proxy}/v1/systemone` on the latest LiteLLM, with a request shape identical to TypeSafe's. The adapter keeps the pass-through dialect. |
-| OQ-2 | Exact answer field names. They were checked against LiteLLM's code, not TypeSafe's OpenAPI. | **Settled by the first live call from work** (D-29), in P1. It captures a sanitised fixture. |
-| OQ-3 | Whether choices and levels accept a description field (it improves question quality). | **Settled by the first live call from work** (D-29). Until then descriptions are folded into `instructions` (ABF spec 7.2). |
+| OQ-2 | Exact answer field names. | The sanitised GH-58 fixture covers `choice`, `noul` and numeric `score`. See 7.3. |
+| OQ-3 | How to send descriptions for choices and levels. | System One uses `criteria`. The adapter sends choice descriptions in the map and score descriptions in rubric order, using the label for an undescribed level. See 7.3. |
 | OQ-4 | Webhook reachability at home and in the enterprise. | **Resolved 2026-11-21 (D-30).** Enterprise takes every webhook event. Home polls at a configurable interval, with a manual Refresh (8.5). |
 | OQ-5 | Whether enterprise runs its own Antiphon instance (data residency) or a tenant of a shared one. | **Partly resolved 2026-11-21 (D-31).** Enterprise runs its own instance on Kubernetes (16.2). Still open: one instance per team, or one for several teams. |
 | OQ-6 | Promotion thresholds N and M. | **Resolved 2026-11-21 (D-32).** 2 repos → team layer; 2 teams → company layer (language and framework facets later). The context-note part moved to OQ-15. |

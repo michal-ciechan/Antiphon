@@ -35,12 +35,21 @@ internal static class MigrationTestDatabase
             var task = builder.Entity<AgentTask>();
             var legacy = new AddRefOnlyParkWorkspaceSnapshot().TargetModel.FindEntityType(typeof(AgentTask).FullName!)!;
             foreach (var property in task.Metadata.GetProperties().Where(p => legacy.FindProperty(p.Name) is null).ToArray())
+            {
+                // Relationships and indexes can retain an explicitly mapped property after Ignore.
+                foreach (var foreignKey in property.GetContainingForeignKeys().ToArray())
+                    task.Metadata.RemoveForeignKey(foreignKey);
+                foreach (var index in property.GetContainingIndexes().ToArray())
+                    task.Metadata.RemoveIndex(index);
                 task.Ignore(property.Name);
+            }
         }
     }
 
     /// <summary>The review engine migration. Its Down throws, so a rewind detaches an empty copy instead.</summary>
     public const string ReviewEngineMigration = "20261122173647_AddReviewEngine";
+    public const string ReviewNodeExecutionWarningsMigration = "20261128054109_AddReviewNodeExecutionWarnings";
+    public const string ReviewPackTaskBindingMigration = "20261128222819_AddReviewPackTaskBinding";
 
     /// <summary>The message <c>AddReviewEngine.Down</c> throws, which the detach repeats for stored rows.</summary>
     public const string ReviewEngineDowngradeRefusal = "Review engine tables cannot be discarded by a downgrade.";
@@ -59,7 +68,7 @@ internal static class MigrationTestDatabase
 
     private static readonly string ReviewEngineDetachSql =
         string.Concat(ReviewEngineTables.Select(t => $"DROP TABLE IF EXISTS \"{t}\";\n"))
-        + $"DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = '{ReviewEngineMigration}';";
+        + $"DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" IN ('{ReviewEngineMigration}', '{ReviewNodeExecutionWarningsMigration}');";
 
     public static string[] Names()
     {
@@ -154,8 +163,8 @@ internal static class MigrationTestDatabase
 
     /// <summary>
     /// <c>AddReviewEngine.Down</c> always throws. A tip clone whose review engine tables are all
-    /// empty drops every one of them and the history row here. A stored review row in any of them is
-    /// refused with that same message; this helper does not call Down and does not discard the rows.
+    /// empty detaches the reviewer binding and the review tables with their history. Stored data
+    /// keeps its migration and schema.
     /// </summary>
     public static async Task DetachReviewEngineAsync(AppDbContext db, CancellationToken ct = default)
     {
@@ -170,7 +179,23 @@ internal static class MigrationTestDatabase
         if (recorded > 0)
             throw new NotSupportedException(ReviewEngineDowngradeRefusal);
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if ((await db.Database.GetAppliedMigrationsAsync(ct)).Contains(ReviewPackTaskBindingMigration))
+        {
+            var bindings = await db.Database.SqlQueryRaw<int>("""
+                SELECT EXISTS (SELECT 1 FROM "AgentTasks"
+                    WHERE "ReviewerRunId" IS NOT NULL OR "ReviewerNodeId" IS NOT NULL OR "ReviewerAttempt" IS NOT NULL)::int AS "Value"
+                """).SingleAsync(ct);
+            if (bindings != 0)
+                throw new NotSupportedException("Reviewer task bindings cannot be discarded by a downgrade.");
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                ALTER TABLE "AgentTasks" DROP COLUMN "ReviewerRunId", DROP COLUMN "ReviewerNodeId", DROP COLUMN "ReviewerAttempt";
+                DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = {ReviewPackTaskBindingMigration};
+                """, ct);
+        }
         await db.Database.ExecuteSqlRawAsync(ReviewEngineDetachSql, ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

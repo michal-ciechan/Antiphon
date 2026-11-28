@@ -165,7 +165,7 @@ public sealed class ReviewWorkflowService
 
         return new WorkflowValidationDto(validation.Valid, validation.Diagnostics
             .Select(d => new WorkflowDiagnosticDto(d.Code, d.Severity.ToString(), d.Message, d.NodeIds,
-                d.Edge is { } e ? new WorkflowEdgeRefDto(e.From, e.To, edgeIndices[e]) : null))
+                d.Edge is { } e ? new WorkflowEdgeRefDto(e.From, e.To, edgeIndices[e]) : null) { Field = d.Field })
             .ToList());
     }
 

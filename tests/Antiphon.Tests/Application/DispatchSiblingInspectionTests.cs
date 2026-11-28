@@ -788,7 +788,7 @@ public class DispatchSiblingInspectionTests
         }
 
         // The containment question, answered in process or by git; recorded under its own name.
-        public override IGitRepository Open(string path) => new RecordingGitRepository(base.Open(path), Commands.Add);
+        public override Antiphon.GitApi.IGitRepository Open(string path) => new RecordingGitRepository(base.Open(path), Commands.Add);
     }
 
     private static AppDbContext Context(IsolatedTestSchema schema) =>

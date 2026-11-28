@@ -16,7 +16,10 @@ public sealed record WorkflowDiagnostic(
     WorkflowDiagnosticSeverity Severity,
     string Message,
     IReadOnlyList<string> NodeIds,
-    WorkflowEdge? Edge = null);
+    WorkflowEdge? Edge = null)
+{
+    public string? Field { get; init; }
+}
 
 public sealed record WorkflowValidation(IReadOnlyList<WorkflowDiagnostic> Diagnostics)
 {
@@ -166,6 +169,7 @@ public static class ReviewWorkflowValidator
         foreach (var node in workflow.Nodes)
         {
             ValidateNode(node, ids, diagnostics);
+            ReviewPublishConfiguration.Validate(workflow, node, diagnostics.Add);
             if (node.Kind == ReviewNodeKind.Wait || (node.Kind == ReviewNodeKind.Gate && GateBreaksCycles(node)))
                 bounded.Add(node.Id);
         }

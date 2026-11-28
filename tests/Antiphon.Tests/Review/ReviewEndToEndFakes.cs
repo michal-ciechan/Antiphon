@@ -17,7 +17,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public bool Serves(ReviewHost kind) => kind == ReviewHost.GitHub;
 
-    public CodeHostCapabilities Capabilities { get; } = new(
+    public CodeHostCapabilities Capabilities { get; set; } = new(
         SupportsCheckRuns: false, CanResolveThreads: true, ApprovalCountsForMerge: true, SupportsAutoMerge: true,
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
         CanReadFiles: false, CanListPullRequests: true, CanPostConversation: true, CanMerge: true);
@@ -26,6 +26,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         _prs[number] = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
 
     public ScriptedPr Pr(int number) => _prs[number];
+
+    public ConcurrentQueue<CodeHostTarget> ReviewPostAttempts { get; } = new();
 
     /// <summary>A conversation comment on PR <paramref name="pr"/>, created now; the polling listing returns it.</summary>
     public CodeHostConversationComment Comment(int pr, string id, string author, string association, string body)
@@ -93,6 +95,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
+        ReviewPostAttempts.Enqueue(target);
         var pr = Of(target);
         lock (pr)
         {
@@ -102,7 +105,9 @@ public sealed class ScriptedCodeHost : ICodeHost
                 var n = Interlocked.Increment(ref pr.CommentCounter);
                 return new CodeHostPostedComment(c.Path, c.Line, $"c{n}", $"t{n}", $"https://github.example/acme/widgets/pull/{pr.Number}#discussion_r{n}");
             }).ToList();
-            return Task.FromResult(new CodeHostPostedReview($"r{pr.Reviews.Count}", $"https://github.example/acme/widgets/pull/{pr.Number}#review-{pr.Reviews.Count}", posted));
+            var receipt = new CodeHostPostedReview($"r{pr.Reviews.Count}", $"https://github.example/acme/widgets/pull/{pr.Number}#review-{pr.Reviews.Count}", posted);
+            pr.AcceptedReviews.Add(receipt.ReviewId, new ScriptedReviewReceipt(target, review, receipt));
+            return Task.FromResult(receipt);
         }
     }
 
@@ -236,6 +241,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<string> BaseMoveFiles { get; set; } = [];
 
     public List<CodeHostReview> Reviews { get; } = [];
+    public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
@@ -287,6 +293,8 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public CodeHostCommitStatus? Status(string context, string sha) =>
         Read(p => p.Statuses.LastOrDefault(s => s.Sha == sha && s.Status.Context == context).Status);
 }
+
+public sealed record ScriptedReviewReceipt(CodeHostTarget Target, CodeHostReview Review, CodeHostPostedReview Posted);
 
 /// <summary>A decision model with scripted answers per question name; an unscripted question is refused (no answer).</summary>
 public sealed class ScriptedDecisions : IDecisionModel

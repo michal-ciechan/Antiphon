@@ -435,7 +435,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         }
 
         // The containment question names the commits it compares, answered in process or by git.
-        public override IGitRepository Open(string path) => new RecordingGitRepository(base.Open(path), Commands.Add);
+        public override Antiphon.GitApi.IGitRepository Open(string path) => new RecordingGitRepository(base.Open(path), Commands.Add);
     }
 
     [Test]

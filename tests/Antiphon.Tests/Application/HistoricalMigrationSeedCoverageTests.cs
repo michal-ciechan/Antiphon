@@ -33,6 +33,11 @@ public sealed class HistoricalMigrationSeedCoverageTests
         ("20261125151517_AddCallerReportSettlementReceipt", new("AgentTasks", "ReceivedReportCompletedAt", true, false)),
         ("20261125151517_AddCallerReportSettlementReceipt", new("AgentTasks", "ReceivedReportPromptSequence", true, false)),
         ("20261125151517_AddCallerReportSettlementReceipt", new("AgentTasks", "ReceivedReportSessionId", true, false)),
+        // The ReviewEngineDatabaseMigrationTests predecessor fixture inserts this row without Warnings.
+        (MigrationTestDatabase.ReviewNodeExecutionWarningsMigration, new("ReviewNodeExecutions", "Warnings", true, false)),
+        (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerRunId", true, false)),
+        (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerNodeId", true, false)),
+        (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerAttempt", true, false)),
     ];
 
     [Test]

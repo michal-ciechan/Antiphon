@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -499,9 +500,14 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             var target = await git.RunAsync(source.RepositoryPath,
                 ["rev-parse", "--verify", source.TargetFullRef + "^{commit}"], ct);
             if (!target.Succeeded || target.Output.Trim() != request.ExpectedTargetSha) return "local_target_changed";
-            var ancestry = await git.RunAsync(source.RepositoryPath,
-                ["merge-base", "--is-ancestor", request.ExpectedSourceSha, request.ExpectedTargetSha], ct);
-            return ancestry.ExitCode == 0 ? null : "local_merge_unconfirmed";
+            bool merged;
+            try
+            {
+                merged = await git.Open(source.RepositoryPath)
+                    .IsAncestorAsync(request.ExpectedSourceSha, request.ExpectedTargetSha, ct);
+            }
+            catch (GitCommandException) { merged = false; }
+            return merged ? null : "local_merge_unconfirmed";
         }
         if (request.LandingId is not Guid id) return "publication_receipt_required";
         var op = await evidence.ReadAsync(id, ct);

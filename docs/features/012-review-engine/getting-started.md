@@ -124,7 +124,7 @@ user-secrets or your platform's secret store.
 ### 4.2 A working starting point
 
 This configuration is for a company on github.com, with the Claude Code CLI signed in on the server
-machine. It is the same set of settings that `scripts/review-standalone.ps1` uses (section 6.1).
+machine. The standalone launcher has its own defaults (section 6.1).
 
 ```json
 {
@@ -274,14 +274,22 @@ example `claude` logged in to a Claude subscription). There is no API key to set
 
 ### 5.2 Decisions and completions
 
-Each call goes to a **chain**: a list of providers tried in order. A provider moves on to the next
-entry when it fails, refuses a question, or answers below its `ConfidenceThreshold`. Chain entries
+Each call goes to a **chain**: a list of providers tried in order. The chain advances when a provider
+is unavailable, times out, refuses a question, or answers below its `ConfidenceThreshold`. A
+provider rejection stops the chain. Chain entries
 take a `Transport`:
 - `Http` (the default) for API providers;
 - `OneShot` for `claude-cli`;
 - `Seat` for delegated providers.
 
 The workflow uses the chains `decisions-default` and `completions-cheap`.
+
+Before a restart, run `dotnet Antiphon.Server.dll --list-review-chains` from the candidate
+server's content root with the same environment and configuration arguments as the service.
+It prints the effective decision and completion chains, entry indexes, provider names,
+transports and dialects, then exits before starting the server. If an existing `OneShot` entry
+uses an HTTP provider dialect, the server warns at startup and keeps serving through that HTTP
+adapter. Set the entry to `Transport: Http` to match the provider.
 
 **Defaults.** With no decisions configured, the server adds `jev` (with no base URL) and three
 placeholder seat providers, and none of these can answer yet. **Configuring any decisions provider
@@ -297,10 +305,12 @@ built-in providers are always present, and `completions-cheap` is built from whi
 
 So the shortest path to verification without the CLI is to set `Review:Secrets:AnthropicApiKey`.
 
-**`claude-cli`** (decisions or completions) needs only a `Model` (`haiku`, `sonnet`, or a full model
-id). It has no URL or key, and runs on the server machine's Claude Code sign-in. Give decisions a
-`TimeoutSeconds` of 120: the default of 30 is too short for a cold `claude -p` start. Its
-probabilities are not calibrated, so keep its `ConfidenceThreshold` at 0.
+**`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
+and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
+proxy-backed decisions, use a Jev dialect such as `litellm-systemone` with `Transport: Http`.
+Start and sign-in failures stop the chain and appear in the run's node summary. Other CLI errors
+and timeouts allow fallback. Give decisions a `TimeoutSeconds` of 120 to cover cold `claude -p`
+starts. Keep `ConfidenceThreshold` at 0 for its uncalibrated probabilities.
 
 ### 5.3 Jev
 
@@ -320,6 +330,15 @@ below a confidence threshold.
 | `openrouter-systemone` | `{BaseUrl or https://openrouter.ai/api}/v1/systemone` |
 | `litellm-systemone` | `{BaseUrl}/v1/systemone` (a LiteLLM proxy; `BaseUrl` is required) |
 | `litellm-passthrough` | `{BaseUrl}/typesafe/v1/systemone` (`BaseUrl` is required) |
+
+Jev sends named questions. For a `choice` question, `criteria` maps option names to descriptions or
+JSON `null`. For a `score` question, `criteria` lists level descriptions from lowest to highest, using
+the label for any level without a description. The client maps score indices to the original labels
+and records the model the proxy reports, both token counts and the cost. An HTTP 400 records one
+rejected call and stops the decision chain without fallback. The diagnostic uses fixed validation
+reasons and recognized schema paths. If the body stalls or the diagnostic exceeds its read or
+parsing limits, the chain still rejects the request and displays `Provider diagnostic omitted.` See
+[review engine design 7.3–7.4](design.md#73-jev-dialects).
 
 ```json
 "Decisions": {
@@ -343,55 +362,53 @@ reads them leniently.
 
 ### 6.1 One machine, standalone (the quickest way to try it)
 
-`scripts/review-standalone.ps1` (PowerShell 7) runs a review-only server and its UI, with no AppHost
-and no session runner. Each run does the following:
-- **Postgres:** starts a `postgres:16` container (`antiphon-review-standalone-pg`, port 17290, its own
-  volume).
-- **Mirror:** clones the repo to `-MirrorPath`.
-- **Settings:** reads the App from a Bitwarden item and sets the section 4.2 settings as environment
-  variables of the server process only. Nothing is written to disk.
-- **Server and UI:** starts the server on 17262 and the UI (Vite) on 17263.
+`scripts/antiphon review-standalone` starts the review-only server and its Vite UI directly.
+The standalone UI launcher uses `cmd.exe`. Run the commands from the checkout root.
+On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
+
+- Starts Postgres 16 on port 17290 in the `antiphon-review-standalone-pg` container with a dedicated volume.
+- Clones the repo to `--mirror-path`.
+- Reads the App from Bitwarden and configures the server through environment variables.
+- Starts the server on 17262 and the Vite UI on 17263.
 
 ```powershell
-pwsh -NoProfile -File scripts/review-standalone.ps1 -Repo acme/widgets -VaultItem "GitHub App - acme-review" `
-  -ViewerLogin your-github-login -MirrorPath C:\mirrors\widgets -PublicBaseUrl https://review.example.com
-pwsh -NoProfile -File scripts/review-standalone.ps1 -Stop
+.\scripts\antiphon.cmd review-standalone --repo acme/widgets --vault-item "GitHub App - acme-review" `
+  --viewer-login your-github-login --mirror-path C:\mirrors\widgets --public-base-url https://review.example.com
+.\scripts\antiphon.cmd review-standalone --stop
 ```
 
-- **Requirements:** docker, git, the .NET SDK, Node (`npx`), the `bw` CLI unlocked, and `claude`
-  signed in.
-- **The Bitwarden item** needs:
-  - the fields `Client ID` and `Installation ID`;
-  - the PEM key in its notes.
-- **Without Bitwarden:** set the same environment variables yourself. The script's settings block is
-  the list.
-- **Logs** go to `logs/review-standalone/`.
-- **Defaults:** the script's defaults point at Antiphon's own repo and vault item, so always pass
-  `-Repo`, `-VaultItem`, `-ViewerLogin` and `-MirrorPath`.
-- **Merge gate:** the script switches it off for `-Repo`, so Antiphon merges approved PRs. Pass
-  `-NoAutoMerge` to keep it on.
-- **Sign-in:** `-SignIn` turns on sign-in with GitHub (section 7.1), with `-ViewerLogin` as an
-  allowed login. It needs `-PublicBaseUrl`, and a `Client secret` field in the vault item.
-- **Other options:** `-NoPolling`, `-NoClient`, `-PollSeconds`, and port overrides.
+- Install Docker, Git, the .NET SDK, Node (`npx`) and the `bw` CLI. Unlock `bw` and sign in to `claude`.
+- The Bitwarden item needs `Client ID` and `Installation ID` fields and the PEM key in its notes.
+  To deploy without Bitwarden, configure the server directly using section 4.
+- Logs go to `logs/review-standalone/`.
+- The defaults point at Antiphon's own repo and vault item. Pass `--repo`, `--vault-item`,
+  `--viewer-login` and `--mirror-path` for your deployment.
+- Polling runs every 120 seconds for `--repo` and considers open PRs without requiring the `antiphon`
+  label. Use `--no-polling` to turn it off or `--poll-seconds` to set the interval.
+- The command switches off the merge gate for `--repo`, so Antiphon merges approved PRs using the
+  server's default `rebase` merge method. Pass `--no-auto-merge` to keep the gate on.
+- `--sign-in` enables GitHub sign-in (section 7.1) and allows `--viewer-login` to sign in. It
+  requires `--public-base-url` and a `Client secret` field in the vault item.
+- Other options include `--no-client`, `--port`, `--client-port` and `--postgres-port`.
 
 ### 6.2 Inside an existing Antiphon (AppHost)
 
-`scripts/review-github-setup.ps1` writes the App and the review settings into the server's
-user-secrets (`antiphon-server`). Restart the AppHost afterwards.
+`scripts/antiphon review-github-setup` writes the App and review settings into the server's
+user-secrets (`antiphon-server` by default).
 
 ```powershell
-pwsh -NoProfile -File scripts/review-github-setup.ps1 -Repo acme/widgets -Project Widgets `
-  -VaultItem "GitHub App - acme-review" -ViewerLogin your-github-login -PublicBaseUrl https://antiphon.example.com -DryRun
+.\scripts\antiphon.cmd review-github-setup --repo acme/widgets --project Widgets `
+  --vault-item "GitHub App - acme-review" --viewer-login your-github-login `
+  --public-base-url https://antiphon.example.com --dry-run
 ```
 
-`-DryRun` prints what it would write, with the key redacted. Here reviewers use the `delegation`
-transport on the local runner, so the Antiphon project named by `-Project` needs its repository URL
-and local path set. The script also does three more things:
-- verification runs on a Haiku seat;
-- polling is on;
-- the author may decide their own gates.
+`--dry-run` previews the settings with the key redacted. Run again without that flag to write
+the settings, then restart the AppHost. Reviewers use the `delegation` transport on the local
+runner, so set the repository URL and local path on the Antiphon project named by `--project`.
+The command sets verification to run on a Haiku seat, enables polling and allows authors to
+decide their own gates.
 
-Re-run the script after a setting it writes changes. User-secrets persist across restarts and new
+Re-run the command after a setting it writes changes. User-secrets persist across restarts and new
 builds.
 
 ### 6.3 Docker
@@ -534,7 +551,7 @@ What happens then:
   it is set, else in the server's own key ring. Keep that folder across restarts, or everyone signs in
   again. In a Linux container, set it (the review compose file uses `/state/review-signin-keys`):
   there, the server's own key ring makes no keys without a certificate, and sign-in fails.
-- **Turn it on only on a server that runs the review engine alone,** such as the standalone script
+- **Turn it on only on a server that runs the review engine alone,** such as `review-standalone`
   or the review compose file. On a full Antiphon, the session runner and the scripts call the API
   without a session, so they would be locked out.
 
@@ -714,6 +731,7 @@ Params that work today:
 | `outputs` | code, decision | The outcomes the step can take. The validator checks declared outputs and routes against the registered step. |
 | `onFailure` (`stop`), `fallback` | work nodes | `continue` goes on, taking `fallback` as the step's outcome if one is set |
 | `chain` | decision, completion | The model chain to use |
+| `inputs`, `summaryTemplate` | Publish | Declared outputs and optional Markdown for the PR summary |
 | `decisions` | gate | Any of `approve`, `another-round`, `close` |
 | `gateKind` | gate | `ReviewGate`, `ApprovalGate` or `MergeGate` |
 | `optional` | gate | Lets `Review:Policy:GatesOff` switch the gate off |
@@ -771,6 +789,66 @@ A new decision name, such as "approve with conditions", or a new gate kind needs
 uses. `GET /api/review-runs/{id}/workflow-policy` reads effective policy for that run's repository.
 Pass `?revisionId=` to inspect another stored graph in the same repository context.
 
+### Configuring the PR review summary
+
+Add the following parameters to the existing **Publish** node in the embedded workflow. Keep the
+existing edges and the other nodes.
+
+```yaml
+  publish:
+    kind: code
+    run: Publish
+    description: Post findings with review context.
+    inputs: [collate, verify, categorise, select]
+    summaryTemplate: |
+      {{defaultBody}}
+
+      {{blastRadius}}
+
+      {{categories}}
+
+      {{selectedChecks}}
+```
+
+The input list uses case-sensitive node IDs. Supply exactly one node running `CollateFindings` and
+one running `VerifyFindings`. Both must precede Publish on every path in the same iteration, and
+Verify must use the same Collate result. Publish fails before saving or posting findings if either
+required output is unusable or Verify kept an ID outside that Collate result. A skipped or degraded
+Verify can still supply a usable result. Omitting `inputs` preserves the original lookup for pinned
+workflows.
+
+A `Categorise` or `SelectChecks` node is optional. Their sections use the latest preceding
+top-level output of that named node in the current iteration, or show **Unavailable** if the node
+was bypassed or produced no usable output. Trigger-based selections from a degraded Select are
+included. `blastRadius` and `categories` show the cumulative scores and category union from the
+run page. `categorisation` shows the declared Categorise node's change kind, scores and categories
+for this iteration.
+
+| Slot | What it inserts |
+|---|---|
+| `{{run.title}}`, `{{run.subject}}` | PR title and repository/PR label |
+| `{{round}}`, `{{iteration}}` | Current numbers |
+| `{{defaultBody}}` | Standard heading and finding sections, with the below-bar count and verification note when present |
+| `{{findings}}` | Inline and summary-only finding lists |
+| `{{verification}}`, `{{belowBar}}` | Verification note and below-bar count, when present |
+| `{{categorisation}}`, `{{selectedChecks}}` | Context from the corresponding declared producer |
+| `{{blastRadius}}`, `{{categories}}` | Cumulative blast radius and categories |
+
+Put each section slot on its own line. Place exactly one `{{defaultBody}}` or `{{findings}}` in
+visible top-level Markdown text, outside code, HTML and links. The template is limited to 8 KiB
+in UTF-8. Authored summaries use LF line endings and have a 48 KiB final limit that includes
+the run link. An invalid or oversized template uses the standard layout with the same literal
+escaping and records a warning on the execution. When that layout needs to be shortened,
+Publish omits whole finding entries and adds a notice. The omitted findings remain in Antiphon.
+The engine still decides which findings are posted and where. A summary is posted only if at
+least one finding qualifies and the code host accepts reviews on the PR. A configured public run
+URL is added once after rendering and is also appended to each inline comment.
+
+The executor polls eligible work every 10 seconds by default. If a worker disappears after
+committing Verify, another worker can claim the Running review after the lease expires
+(300 seconds by default) and continue to Publish from that committed result. An executor error
+that marks the run Failed leaves it outside the poll. Refresh retries a failed run.
+
 ## 11. Check that it works
 
 1. `GET /health` answers.
@@ -779,9 +857,12 @@ Pass `?revisionId=` to inspect another stored graph in the same repository conte
    the runs page, or comment `/antiphon review` on the PR.
 4. On the run page, watch the steps go through intake, review, publish, and then the decision. On
    GitHub, the PR gets a review from the App's bot and the two `antiphon/*` statuses.
-5. For an automated live check, run `scripts/review-live-github.ps1 -Pr <n>`. Use it only on a
-   scratch PR labelled `antiphon:live-check` and `antiphon:skip`. The test keeps the merge gate on,
-   so it never merges.
+5. For an automated live check, run the command below with your scratch PR number. Label the PR
+   `antiphon:live-check` and `antiphon:skip`. The test keeps the merge gate on.
+
+   ```sh
+   scripts/antiphon review-live-github --pr 123 --repo acme/widgets --vault-item "GitHub App - acme-review"
+   ```
 
 In `Development`, `POST /api/review-runs/demo` fills the UI with demo runs, so you can look around
 before connecting GitHub.

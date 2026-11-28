@@ -30,7 +30,7 @@ namespace Antiphon.Nightly
         public const string Name = "replay-rc-selection";
         public const string Usage = "replay-rc-selection --input-root <dir> --output <new-dir> --as-of <yyyy-MM-ddTHH:mm:ssZ> [--repository-root <git>] [--proven-subtraction]";
         public const string VerdictFormat = "antiphon-rc-replay-verdict-v1";
-        public const string AlgorithmRevision = "card-1836-replay-r2";
+        public const string AlgorithmRevision = "card-1836-replay-r3";
         const string ManifestName = "MANIFEST.sha256";
 
         /// <summary>The qualification the replay scores: Windows x64 rc runs (a receipt from elsewhere is never a clean outcome).</summary>
@@ -55,6 +55,7 @@ namespace Antiphon.Nightly
             public RcCaseIdentity[] Members = Array.Empty<RcCaseIdentity>();
             public double? PriorWallSeconds;
             public string ContentDigest = "";
+            public bool RepositoryInvariant;
         }
 
         sealed class RunInput
@@ -229,6 +230,7 @@ namespace Antiphon.Nightly
                     Id = c.Chunk, Project = c.Project, Classes = provenSubtraction
                         ? c.Members.Select(member => member.Class).Distinct(StringComparer.Ordinal).ToArray() : c.Classes,
                     ContentDigest = c.ContentDigest, Cases = c.Cases, Suite = c.Suite, CaseRoster = c.Members,
+                    RepositoryInvariant = c.RepositoryInvariant,
                 }).ToArray();
                 RcReuse Admit(IDictionary row) => new RcReuse { Reusable = true };
                 var unpruned = RcChunkSelection.Select(repository, baseline.Sha, run.Sha, roster, priorRows, census, Admit);
@@ -625,6 +627,7 @@ namespace Antiphon.Nightly
                     Suite = suite, Chunk = Str(c["chunk"]), Project = Str(c["project"]), Classes = Items(c["classes"]).Select(Str).ToArray(),
                     Consumes = Items(c["consumes"]).Select(Str).ToArray(), Cases = members.Select(m => m.CaseKey).ToArray(), Members = members,
                     PriorWallSeconds = c["priorWallSeconds"] == null ? null : Convert.ToDouble(c["priorWallSeconds"], CultureInfo.InvariantCulture), ContentDigest = digest,
+                    RepositoryInvariant = members.Any(member => NightlyTestsPlan.IsInvariantClass(member.Class)),
                 });
             }
             if (chunks.Select(c => c.Chunk).Distinct(StringComparer.Ordinal).Count() != chunks.Count || chunks.Select(c => c.ContentDigest).Distinct(StringComparer.Ordinal).Count() != chunks.Count)

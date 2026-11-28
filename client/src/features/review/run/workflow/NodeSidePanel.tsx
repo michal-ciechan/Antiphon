@@ -1,11 +1,16 @@
 import { Badge, Box, Button, Code, Group, Paper, ScrollArea, Stack, Table, Text } from '@mantine/core'
-import type { Ref } from 'react'
+import { useState, type Ref } from 'react'
+import { TbAlertTriangle } from 'react-icons/tb'
 import type { DiagnosticSeverity, NodeExecutionDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
 import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
 import { fmtDuration, fmtTokens } from '../../reviewFormat'
+import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
+import classes from './NodeSidePanel.module.css'
+
+const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
 
 function paramText(v: unknown): string {
   if (typeof v === 'string') return v
@@ -15,7 +20,7 @@ function paramText(v: unknown): string {
 function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionDto; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = NODE_STATUS_META[e.status]
   return (
-    <Table.Tr bg={current ? 'dark.6' : undefined}>
+    <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
         <Text size="xs" ff="monospace">
           it{e.iteration}
@@ -58,6 +63,66 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
   )
 }
 
+function SummaryOutput({ preview, length, readPage }: { preview: string; length: number; readPage: (page: number) => string }) {
+  const [page, setPage] = useState<number | null>(null)
+  const pages = Math.ceil(length / OUTPUT_PAGE_SIZE)
+  const shownPage = Math.min(page ?? 0, pages - 1)
+  return (
+    <>
+      <Text component="pre" m={0} size="xs" ff="monospace" style={WRAP_OUTPUT}>
+        {page === null ? preview : readPage(shownPage)}
+      </Text>
+      {preview.length < length && (
+        <Stack gap={4} mt={4} align="start">
+          <Button variant="subtle" size="compact-xs" onClick={() => setPage(page === null ? 0 : null)}>
+            {page === null ? 'Show full output' : 'Show preview'}
+          </Button>
+          {page !== null && pages > 1 && (
+            <Group gap={4}>
+              <Button variant="default" size="compact-xs" disabled={shownPage === 0} onClick={() => setPage(0)}>First page</Button>
+              <Button variant="default" size="compact-xs" disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>Previous page</Button>
+              <Text size="xs" aria-live="polite">Page {shownPage + 1} of {pages}</Text>
+              <Button variant="default" size="compact-xs" disabled={shownPage === pages - 1} onClick={() => setPage(shownPage + 1)}>Next page</Button>
+              <Button variant="default" size="compact-xs" disabled={shownPage === pages - 1} onClick={() => setPage(pages - 1)}>Last page</Button>
+            </Group>
+          )}
+        </Stack>
+      )}
+    </>
+  )
+}
+
+function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; current: boolean }) {
+  const body = summaryWithoutLegacyWarnings(execution)
+  const warnings = execution.warnings ?? []
+  const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
+  if (!hasBody && warnings.length === 0) return null
+
+  return (
+    <Paper withBorder p="xs" style={{
+      background: 'var(--mantine-color-default)',
+      color: 'var(--mantine-color-text)',
+      overflowWrap: 'anywhere',
+    }}>
+      <Text size="xs" fw={600} c={current ? undefined : 'dimmed'} mb={4}>
+        it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
+      </Text>
+      {hasBody && <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />}
+      {warnings.length > 0 && (
+        <Box mt={hasBody ? 'xs' : 0} className={classes.warnings}>
+          <Group gap={4} mb={2}>
+            <TbAlertTriangle size={14} aria-hidden="true" />
+            <Text size="xs" fw={700}>Warnings</Text>
+          </Group>
+          <Text component="ul" aria-label="Warnings" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+          </Text>
+        </Box>
+      )}
+    </Paper>
+  )
+}
+
 /**
  * What a step is, its parameters, and every execution of it in this run: fan-out executions are
  * grouped by `itemKey` within each iteration, and each shows the outgoing `outcome` it took.
@@ -87,7 +152,7 @@ export function NodeSidePanel({
   const showOutcome = execs.some((e) => e.outcome)
   const rows = [...execs].sort((a, b) => a.iteration - b.iteration || (a.itemKey ?? '').localeCompare(b.itemKey ?? ''))
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" miw={0} style={{ overflowWrap: 'anywhere' }}>
       <Box>
         <Group gap={6}>
           <Badge size="sm" color={kind.color} variant="light">
@@ -113,7 +178,7 @@ export function NodeSidePanel({
       {params.length > 0 && (
         <Box>
           <SectionLabel>Parameters</SectionLabel>
-          <Table fz="xs" verticalSpacing={2} withRowBorders={false}>
+          <Table fz="xs" verticalSpacing={2} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
             <Table.Tbody>
               {params.map(([k, v]) => (
                 <Table.Tr key={k}>
@@ -121,7 +186,7 @@ export function NodeSidePanel({
                     {k}
                   </Table.Td>
                   <Table.Td>
-                    <Code fz={11}>{paramText(v)}</Code>
+                    <Code fz={11} style={WRAP_OUTPUT}>{paramText(v)}</Code>
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -156,39 +221,45 @@ export function NodeSidePanel({
             Not reached in this run.
           </Text>
         ) : (
-          <ScrollArea.Autosize mah={420}>
-            <Table fz="xs" verticalSpacing={3}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>It</Table.Th>
-                  {showItem && <Table.Th>Item</Table.Th>}
-                  <Table.Th>Status</Table.Th>
-                  {showOutcome && <Table.Th>Took</Table.Th>}
-                  <Table.Th>Model</Table.Th>
-                  <Table.Th ta="right">Tokens</Table.Th>
-                  <Table.Th ta="right">Cost</Table.Th>
-                  <Table.Th ta="right">Time</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {rows.map((e) => (
-                  <ExecRow key={e.id} e={e} current={e.iteration === iteration} now={now} showItem={showItem} showOutcome={showOutcome} />
-                ))}
-              </Table.Tbody>
-            </Table>
-            <Stack gap={4} mt={6}>
-              {rows
-                .filter((e) => e.summary)
-                .map((e) => (
-                  <Text key={e.id} size="xs" c={e.iteration === iteration ? undefined : 'dimmed'}>
-                    <Text span ff="monospace" size="xs" c="dimmed">
-                      it{e.iteration}
-                    </Text>{' '}
-                    {e.summary}
-                  </Text>
-                ))}
+          <>
+            <Box
+              role="region"
+              aria-label="Execution history"
+              tabIndex={0}
+              className={classes.executionHistory}
+              style={{
+                '--execution-history-focus-color': 'var(--mantine-color-text)',
+                overflowX: 'auto',
+                maxWidth: '100%',
+                maxHeight: 420,
+              }}
+            >
+              <Table fz="xs" verticalSpacing={3} w="max-content" miw="100%" style={{ whiteSpace: 'nowrap' }}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>It</Table.Th>
+                    {showItem && <Table.Th>Item</Table.Th>}
+                    <Table.Th>Status</Table.Th>
+                    {showOutcome && <Table.Th>Took</Table.Th>}
+                    <Table.Th>Model</Table.Th>
+                    <Table.Th ta="right">Tokens</Table.Th>
+                    <Table.Th ta="right">Cost</Table.Th>
+                    <Table.Th ta="right">Time</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {rows.map((e) => (
+                    <ExecRow key={e.id} e={e} current={e.iteration === iteration} now={now} showItem={showItem} showOutcome={showOutcome} />
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Box>
+            <Stack gap={6} mt={6}>
+              {rows.filter((e) => e.summary || e.warnings?.length).map((e) => (
+                <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} />
+              ))}
             </Stack>
-          </ScrollArea.Autosize>
+          </>
         )}
       </Box>
     </Stack>

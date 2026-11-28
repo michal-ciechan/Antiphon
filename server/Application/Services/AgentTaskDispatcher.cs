@@ -348,6 +348,7 @@ public sealed partial class AgentTaskDispatcher
         SiblingObservationStale,
         /// <summary>CARD-1478: a new desktop worker is below the fresh memory floor. The claim was not kept.</summary>
         HeldOnMemory,
+        HeldOnWorkspaceAdmission,
     }
 
     private enum HoldKind
@@ -360,6 +361,7 @@ public sealed partial class AgentTaskDispatcher
         SiblingInspectionPending,
         // CARD-1478: queued, pre-claim. The task still waits for a fresh sample at or above the floor.
         DesktopMemory,
+        WorkspaceAdmission,
     }
 
     private sealed class QueuedHoldIndex
@@ -692,6 +694,13 @@ public sealed partial class AgentTaskDispatcher
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
+
+            if (task.DispatchNotBeforeAt > UtcNow()
+                && lastHeld.GetValueOrDefault(task.Id) == WorkspaceAdmissionBusyException.ProblemCode)
+            {
+                heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
+                continue;
+            }
 
             // Old rows can retain the public desktop aliases. Use the canonical null binding
             // before capacity, platform and preparation checks. Persist it before the
@@ -1119,6 +1128,21 @@ public sealed partial class AgentTaskDispatcher
                             DelegationReportFormatter.Short(task.Id), detail);
                     }
 
+                    continue;
+                }
+
+                if (outcome == DispatchOneResult.HeldOnWorkspaceAdmission)
+                {
+                    var retryAt = UtcNow() + WorkspaceAdmissionBusyException.RetryDelay();
+                    var updated = await _db.AgentTasks
+                        .Where(t => t.Id == task.Id && t.Status == AgentTaskStatus.Queued
+                            && t.ConcurrencyToken == task.ConcurrencyToken)
+                        .ExecuteUpdateAsync(s => s.SetProperty(t => t.DispatchNotBeforeAt, retryAt), ct);
+                    if (updated != 0)
+                    {
+                        heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
+                        await TraceHeldAsync(task, WorkspaceAdmissionBusyException.ProblemCode, lastHeld, ct);
+                    }
                     continue;
                 }
 
@@ -2455,6 +2479,8 @@ public sealed partial class AgentTaskDispatcher
             ct.ThrowIfCancellationRequested();
             var observedAttempt = task.Attempt;
             var sessionId = task.AgentSessionId!.Value;
+            if (_launchQueue.IsWorkspaceAdmissionDeferred(sessionId))
+                continue;
             sessionById.TryGetValue(sessionId, out var sessionSnap);
             if (sessionSnap?.GrokRulesState is GrokRulesState.Pending or GrokRulesState.Failed)
                 continue; // The persisted rules deadline owns initialization, before any task brief.
@@ -3391,7 +3417,7 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0085's zero-transcript bind recovery above stays first and unchanged.
             if (hasTranscript && _replies is not null && task.AgentSessionId is Guid settleSession)
             {
-                await _replies.OnTurnEndAsync(settleSession, ct);
+                var admissionDeferred = await _replies.SettleTurnEndAndCheckAdmissionAsync(settleSession, ct);
                 await _db.Entry(task).ReloadAsync(ct);
                 if (task.Status is not AgentTaskStatus.Dispatched and not AgentTaskStatus.Working)
                 {
@@ -3401,6 +3427,8 @@ public sealed partial class AgentTaskDispatcher
                     _deadSessions.Forget(task.Id);
                     continue;
                 }
+                if (admissionDeferred)
+                    continue;
             }
 
             var classified = AgentTaskLiveness.ClassifyFailure(task.AgentSessionId, session, hasTranscript);
@@ -5910,6 +5938,12 @@ public sealed partial class AgentTaskDispatcher
                 claimed.WorkingDirectory = pinnedAgent.WorkingDirectory;
         }
 
+        if (claimed.DispatchNotBeforeAt > UtcNow())
+        {
+            await transaction.RollbackAsync(ct);
+            return DispatchOneResult.NotClaimed;
+        }
+
         // CARD-0664 D-7: a first Worktree dispatch has no leaf yet; its key would be the repository
         // root, which no retirement matches. The leaf is fenced by the session and every re-dispatch.
         if (_workspaceUse is not null
@@ -5918,9 +5952,17 @@ public sealed partial class AgentTaskDispatcher
             var path = claimed.WorktreePath ?? claimed.WorkingDirectory;
             if (!string.IsNullOrWhiteSpace(path))
             {
-                await _workspaceUse.RequireConsumerAsync(new WorkspaceReservationCommand(
-                    WorkspaceReservationKey.ForTask(claimed.WorktreePath, claimed.WorkingDirectory, claimed.WorktreeBranch, claimed.RepoPath),
-                    WorkspaceReservationKind.Launch, claimed.Id), ct);
+                try
+                {
+                    await _workspaceUse.RequireConsumerAsync(new WorkspaceReservationCommand(
+                        WorkspaceReservationKey.ForTask(claimed.WorktreePath, claimed.WorkingDirectory, claimed.WorktreeBranch, claimed.RepoPath),
+                        WorkspaceReservationKind.Launch, claimed.Id), ct);
+                }
+                catch (WorkspaceAdmissionBusyException)
+                {
+                    await AbandonClaimAsync(ct);
+                    return DispatchOneResult.HeldOnWorkspaceAdmission;
+                }
             }
         }
 

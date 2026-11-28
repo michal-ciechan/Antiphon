@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -691,8 +692,38 @@ public sealed class RunnerWorkspaceBindingTests
             var origin = Path.Combine(root, "origin");
             var clone = Path.Combine(root, "repo");
             var work = Path.Combine(root, "work");
-            Directory.CreateDirectory(origin);
             Directory.CreateDirectory(work);
+            // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
+            // builds each one with git again).
+            string sha;
+            if (GitTreeTemplate.Enabled)
+            {
+                var template = GitTreeTemplate.BuildOnceAsync("c1032-binding-scratch", [],
+                    (built, _) => Task.FromResult(new Dictionary<string, string> { ["sha"] = BuildRepositories(built) }))
+                    .GetAwaiter().GetResult();
+                template.CloneTo(root);
+                sha = template.Values["sha"];
+            }
+            else
+            {
+                sha = BuildRepositories(root);
+            }
+
+            return new Scratch
+            {
+                Root = root,
+                Origin = origin,
+                Clone = clone,
+                Work = work.Replace('\\', '/'),
+                Sha = sha,
+            };
+        }
+
+        private static string BuildRepositories(string root)
+        {
+            var origin = Path.Combine(root, "origin");
+            var clone = Path.Combine(root, "repo");
+            Directory.CreateDirectory(origin);
             Git(origin, "init", "--initial-branch=main");
             Git(origin, "config", "user.email", "c1032@localhost");
             Git(origin, "config", "user.name", "c1032");
@@ -709,14 +740,7 @@ public sealed class RunnerWorkspaceBindingTests
             Git(root, "clone", origin, clone);
             Git(clone, "config", "user.email", "c1032@localhost");
             Git(clone, "config", "user.name", "c1032");
-            return new Scratch
-            {
-                Root = root,
-                Origin = origin,
-                Clone = clone,
-                Work = work.Replace('\\', '/'),
-                Sha = sha,
-            };
+            return sha;
         }
 
         public RunnerWorkspaceService Service(string repository)

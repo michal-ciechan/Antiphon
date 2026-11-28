@@ -525,6 +525,9 @@ namespace Antiphon.Nightly
             if (isClient)
             {
                 // The client suite is the CLI's test-client command on the checkout under test (its gates, then Vitest).
+                var clientTraceDirectory = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-execution");
+                CreateChunkDirectory(host, clientTraceDirectory);
+                envMap["ANTIPHON_TEST_TRACE_DIR"] = clientTraceDirectory;
                 var cli = string.IsNullOrWhiteSpace(c.CliPath) ? System.Reflection.Assembly.GetEntryAssembly()?.Location ?? "" : c.CliPath;
                 if (string.IsNullOrWhiteSpace(cli)) throw new NightlyRefusal("client-cli-unresolved");
                 run = Launch(OwnedLaunch("dotnet", new[] { "exec", cli, "test-client", "--repo-root", c.RepoRoot, "--json-result-path", jsonPath }, c.RepoRoot, 1200000, envMap, logPath));
@@ -563,6 +566,7 @@ namespace Antiphon.Nightly
                 foreach (var prefixArg in s.Host.Prefix ?? new string[0])
                     if (!string.IsNullOrWhiteSpace(prefixArg)) nativeArgs.Add(prefixArg);
                 nativeArgs.AddRange(NightlyTestsPlan.NativeExecutionArguments(trxPath, execDiagDir, chunkClasses, PsValue.Str(PsValue.Prop(chunk, "exactFilter")), groupFilter, methodFilter));
+                envMap["ANTIPHON_TEST_TRACE_DIR"] = execDiagDir;
                 var phaseEnv = new Hashtable(StringComparer.OrdinalIgnoreCase);
                 foreach (DictionaryEntry pair in envMap) phaseEnv[PsValue.Str(pair.Key)] = PsValue.Str(pair.Value);
                 EnablePhaseEnvironment(phaseEnv, c.LogRoot, c.InvocationId, chunkId, c.Attempt, suiteId, c.Profile, c.TimingRoot, c.ExplicitPhaseRoot);
@@ -684,6 +688,12 @@ namespace Antiphon.Nightly
                 // One concatenation per chunk, not one array copy per terminal node (19,000 in the main suite).
                 if (PsValue.IsTrue(terminalNodes)) s.TerminalNodes = s.TerminalNodes.Concat(PsValue.AsArray(terminalNodes)).ToArray();
                 suiteRow["trx"] = trxPath;
+                if (c.ChunkReceiptVersion == RcChunkReceipt.Version && File.Exists(trxPath) && File.Exists(execDiagPath))
+                {
+                    suiteRow["trxDigest"] = RcChunkReceipt.FileDigest(trxPath);
+                    suiteRow["executionDiagnostic"] = execDiagPath;
+                    suiteRow["executionDiagnosticDigest"] = RcChunkReceipt.FileDigest(execDiagPath);
+                }
                 suiteRow["evidenceReasons"] = PsValue.AsArray(PsValue.Prop(nativeVerdict, "reasons"));
                 var census = PsValue.IsTrue(s.Census) ? s.Census : PsValue.Prop(nativeVerdict, "census");
                 if (PsValue.IsTrue(census))
@@ -842,9 +852,21 @@ namespace Antiphon.Nightly
             {
                 var receiptClasses = PsValue.IsTrue(PsValue.Prop(chunk, "classes")) ? PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray() : new string[0];
                 var assembly = s.Host == null ? suiteId : Path.GetFileNameWithoutExtension(s.Host.AssemblyPath ?? suiteId);
-                var roster = s.IsNative && nativeVerdict != null ? RcChunkReceipt.RosterFromNodes(assembly, PsValue.Prop(nativeVerdict, "discoveryNodes"), receiptClasses) : new RcCaseIdentity[0];
+                var roster = s.IsNative && nativeVerdict != null
+                    ? RcChunkReceipt.RosterFromNodes(assembly, PsValue.AsArray(PsValue.Prop(nativeVerdict, "discoveryNodes"))
+                        .Where(node => !NightlyCensus.Excluded(node, s.ProfileExclusions, c.ProfileAware)).ToArray(), receiptClasses)
+                    : Array.Empty<RcCaseIdentity>();
                 RcChunkReceipt.Stamp(suiteRow, c.Sha, RcChunkReceipt.ContentDigest(suiteId, s.IsNative ? "native" : "command", roster),
                     new RcReceiptScope { Platform = c.Platform ?? "", Architecture = RcReceiptScope.CurrentArchitecture(), Profile = c.Profile ?? "" });
+                suiteRow["runId"] = c.InvocationId;
+                suiteRow["attempt"] = c.Attempt;
+            }
+            if (NightlyTestsPlan.IsInvariantChunk(chunk))
+            {
+                var terminalNodes = PsValue.Prop(nativeVerdict, "terminalNodes");
+                suiteRow["observedInvariantUids"] = terminalNodes == null ? Array.Empty<string>()
+                    : PsValue.AsArray(terminalNodes).Select(node => PsValue.Str(PsValue.Prop(node, "Uid"))).ToArray();
+                suiteRow["coverageComplete"] = chunkCoverageComplete;
             }
             o.Row = suiteRow;
         }

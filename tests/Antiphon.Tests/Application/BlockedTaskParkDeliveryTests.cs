@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text;
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -9,10 +10,13 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -30,6 +34,116 @@ public sealed class BlockedTaskParkDeliveryTests
 {
     private const string Canary = "FINAL-ANSWER-CANARY";
     private const string ContinueAuthority = "proceed on the published checkout";
+
+    [Test]
+    public async Task Released_seat_reply_never_returns_busy_after_durable_acceptance()
+    {
+        const string answer = "Use the second option.\nKeep the complete released-seat answer.";
+        await using var f = await RunnerSeatReleaseFixture.CreateAsync(AgentTaskStatus.Blocked, parking: true);
+        // Keep this witness's continuation inline so its transcript includes the answer itself.
+        var delivery = f.Harness.Provider.GetRequiredService<IOptions<DelegationSettings>>().Value;
+        delivery.BriefInlineMaxBytes = delivery.PtySingleChunkBytes = 8_000;
+        await PublishAsync(f);
+        await StampAsync(f);
+        var park = await f.ParkAsync();
+        park.State.ShouldBe(AgentTaskParkState.Parked);
+
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = budget.Token;
+        await using var holder = new NpgsqlConnection(f.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        using var responseBody = new MemoryStream();
+        var response = new DefaultHttpContext { RequestAborted = ct };
+        response.Response.Body = responseBody;
+        var reply = SubmitReplyAsync(response);
+        Guid answerId;
+        try
+        {
+            // Observe a real PostgreSQL waiter before holding it past the interactive deadline.
+            await using var findWaiter = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                      AND classid = 1017 AND objid = 459 AND objsubid = 2 AND NOT granted)
+                """, holder, transaction);
+            while (!reply.IsCompleted && await findWaiter.ExecuteScalarAsync(ct) is false)
+                await Task.Delay(25, ct);
+
+            var accepted = await f.TaskAsync();
+            accepted.Attempt.ShouldBe(1);
+            accepted.Status.ShouldBe(AgentTaskStatus.Blocked);
+            accepted.ReleasedSeatAnswer.ShouldBe(answer);
+            answerId = accepted.ReleasedSeatAnswerId.ShouldNotBeNull();
+            accepted.ReleasedSeatAnswerRoundId.ShouldBe(park.BlockEventId);
+            (await f.ParkAsync()).ResumeInputEventId.ShouldBe(answerId);
+
+            await Task.WhenAny(reply, Task.Delay(
+                WorkspaceAdmissionSettings.DefaultLockTimeoutMilliseconds + 1_000, ct));
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            await reply;
+        }
+
+        f.Launches.OnLaunch = id => AttachReviewRecipientAsync(f, id).GetAwaiter().GetResult();
+        await f.DispatchAsync();
+        var queued = (await f.AnswerQueueAsync()).ShouldNotBeNull();
+        queued.AgentSessionId.ShouldNotBe(f.SessionId);
+        queued.Body.ShouldContain(answer);
+        queued.Body.ShouldContain($"question: {park.BlockEventId:D}");
+        await f.FlushAsync(queued.AgentSessionId);
+        await f.DispatchAsync();
+        (await f.TaskAsync()).ReleasedSeatAnswerId.ShouldBeNull("the transcript consumed the accepted answer");
+
+        // Open a second question after the receipt clears the first answer. A client following
+        // a retryable refusal would now repeat its original request with the round still omitted.
+        f.Clock.Advance(TimeSpan.FromMinutes(1));
+        await using var db = f.Db();
+        var nextQuestion = new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = f.TaskId, AgentSessionId = queued.AgentSessionId,
+            Type = AgentTaskEventType.Blocked, At = f.Now, Detail = "Which option for the next question?",
+        };
+        var task = await db.AgentTasks.SingleAsync(t => t.Id == f.TaskId);
+        task.Status = AgentTaskStatus.Blocked;
+        task.CompletedAt = f.Now;
+        task.ConcurrencyToken = Guid.NewGuid();
+        db.AgentTaskEvents.Add(nextQuestion);
+        await db.SaveChangesAsync();
+
+        if (response.Response.StatusCode == StatusCodes.Status503ServiceUnavailable
+            && response.Response.Headers.RetryAfter.Count != 0)
+        {
+            using var retryBody = new MemoryStream();
+            var retry = new DefaultHttpContext();
+            retry.Response.Body = retryBody;
+            await SubmitReplyAsync(retry);
+        }
+
+        var replyEvents = await db.AgentTaskEvents.Where(e => e.AgentTaskId == f.TaskId
+            && e.Type == AgentTaskEventType.Replied).ToListAsync();
+        response.Response.StatusCode.ShouldBe(StatusCodes.Status200OK,
+            $"{Encoding.UTF8.GetString(responseBody.ToArray())}\nReplied events after client retry handling: {replyEvents.Count}");
+        response.Response.Headers.RetryAfter.Count.ShouldBe(0);
+        (await f.TaskAsync()).Status.ShouldBe(AgentTaskStatus.Blocked);
+        var replied = replyEvents.ShouldHaveSingleItem();
+        replied.Id.ShouldBe(answerId);
+        replied.Detail.ShouldContain("(round 1)");
+        var prompt = await db.TranscriptEntries.SingleAsync(t =>
+            t.Kind == TranscriptKinds.UserPrompt && t.Text == queued.Body);
+        prompt.AgentSessionId.ShouldBe(queued.AgentSessionId);
+
+        Task SubmitReplyAsync(HttpContext context)
+        {
+            var replies = f.Harness.Provider.GetRequiredService<AgentTaskReplyService>();
+            return new ExceptionMiddleware(async http =>
+            {
+                await replies.AnswerAsync(f.TaskId, answer, AnswerOrigin.Web, round: null, http.RequestAborted,
+                    admissionWait: WorkspaceAdmissionWaitPolicy.Interactive);
+            }, NullLogger<ExceptionMiddleware>.Instance).InvokeAsync(context);
+        }
+    }
 
     [Test]
     public async Task C1065_FullAnswerRequiresNewSessionUserPrompt()
