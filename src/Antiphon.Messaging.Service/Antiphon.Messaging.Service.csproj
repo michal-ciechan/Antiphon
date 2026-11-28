@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Messaging.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
   </ItemGroup>
 
 </Project>

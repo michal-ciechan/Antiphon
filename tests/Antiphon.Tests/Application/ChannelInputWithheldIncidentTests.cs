@@ -1095,9 +1095,11 @@ public sealed partial class ChannelInputWithheldIncidentTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Historical_answer_and_an_existing_incident_do_not_hide_new_group_debt(bool alreadyPaged, CancellationToken ct)
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    public async Task Historical_answer_and_an_existing_incident_do_not_hide_new_group_debt(
+        bool alreadyPaged, bool historical, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = Clock();
@@ -1109,9 +1111,10 @@ public sealed partial class ChannelInputWithheldIncidentTests
         var channel = await db.ChatChannels.SingleAsync(c => c.ExternalId == old.ConversationId, ct);
         await db.ChannelInbounds.Where(i => i.Id == old.InboundId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, h.Now.AddHours(-1)), ct);
-        await db.SessionQueuedMessages.Where(q => q.Id == old.QueueId)
-            .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-20))
-                .SetProperty(q => q.DirectReplyThroughSequence, 5L), ct);
+        if (historical)
+            await db.SessionQueuedMessages.Where(q => q.Id == old.QueueId)
+                .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-20))
+                    .SetProperty(q => q.DirectReplyThroughSequence, 5L), ct);
         if (alreadyPaged)
         {
             db.AgentIncidents.Add(new AgentIncident

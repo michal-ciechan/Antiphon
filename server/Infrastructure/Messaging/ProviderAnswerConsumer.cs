@@ -11,6 +11,8 @@ namespace Antiphon.Server.Infrastructure.Messaging;
 internal sealed class ProviderAnswerConsumer(IServiceScopeFactory scopes, IOptions<AntiphonMessagingOptions> options,
     ILogger<ProviderAnswerConsumer> logger) : BackgroundService
 {
+    internal Func<ConsumeResult<string, string>, CancellationToken, Task>? BeforeCommitAsync { get; init; }
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.Run(() => ConsumeAsync(stoppingToken), stoppingToken);
 
@@ -46,6 +48,7 @@ internal sealed class ProviderAnswerConsumer(IServiceScopeFactory scopes, IOptio
                             using var scope = scopes.CreateScope();
                             await RecordAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), receipt, ct);
                         }
+                        if (BeforeCommitAsync is { } probe) await probe(record, ct);
                         consumer.Commit(record);
                     }
                 }

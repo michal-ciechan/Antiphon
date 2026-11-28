@@ -3,9 +3,11 @@ extern alias MessagingService;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Gateway;
+using Antiphon.Messaging.Telegram;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Messaging;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Confluent.Kafka;
@@ -16,12 +18,118 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using System.Net;
+using System.Text.Json;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
 public sealed partial class ChannelInputWithheldIncidentTests
 {
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    [Timeout(120_000)]
+    public async Task Gateway_acceptance_reaches_group_deadlines_and_commit_failure_replays_idempotently(CancellationToken ct)
+    {
+        var broker = await SharedRedpandaBroker.C519.GetAsync();
+        var bootstrap = broker.GetBootstrapAddress();
+        var topic = "provider-deadline-" + Guid.NewGuid().ToString("N");
+        var feed = ProviderAnswerReceipt.Topic(topic);
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build();
+        await admin.CreateTopicsAsync([
+            new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 },
+            new TopicSpecification { Name = feed, NumPartitions = 1, ReplicationFactor = 1 },
+        ]);
+        var clientOptions = Options.Create(new AntiphonMessagingOptions
+            { BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic });
+        var gatewayOptions = Options.Create(new AntiphonGatewayOptions
+            { BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic });
+        using var producer = new KafkaAntiphonMessagingProducer(clientOptions);
+        using var receiptProducer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var gatewaySchema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = await OpenGatewayStoreAsync(gatewaySchema.ConnectionString, ct);
+        var clock = Clock();
+        await using var h = await OpenAsync(schema.ConnectionString, clock);
+        var accepted = await SeedUnansweredGroupAsync(h, ct);
+        var rejected = await SeedUnansweredGroupAsync(h, ct);
+        using var http = new HttpClient(new TelegramSendBoundary(rejected.ConversationId));
+        var adapter = new TelegramChannelAdapter(http,
+            new TelegramSettings { BotToken = "fixture", RetryUnconfirmedSends = false },
+            NullLogger<TelegramChannelAdapter>.Instance);
+        using var gateway = new GatewayOutboundService([adapter], gatewayOptions,
+            NullLogger<GatewayOutboundService>.Instance, services.GetRequiredService<EfInboxReceiptStore>());
+        ChannelReply ReplyFor(SeedRow row) => new()
+        {
+            Channel = "telegram", ConversationId = row.ConversationId, ReplyHandle = row.ConversationId,
+            AnsweredMessageIds = [row.NativeMessageId], Text = "Synthetic answer",
+        };
+        await producer.SendAsync(ReplyFor(accepted), ct);
+        await producer.SendAsync(ReplyFor(rejected), ct);
+        await gateway.StartAsync(ct);
+        try
+        {
+            using var scope = services.CreateScope();
+            var gatewayDb = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+            await WaitForAsync(async () => await gatewayDb.GatewayOutboundOperations
+                .CountAsync(o => o.State == OutboundOperationState.Confirmed || o.State == OutboundOperationState.Rejected, ct) == 2);
+            (await gatewayDb.GatewayOutboundOperations.SingleAsync(o => o.ConversationId == rejected.ConversationId, ct))
+                .State.ShouldBe(OutboundOperationState.Rejected);
+            var publisher = new ProviderAnswerPublisher(services.GetRequiredService<IServiceScopeFactory>(),
+                receiptProducer, gatewayOptions, NullLogger<ProviderAnswerPublisher>.Instance);
+            (await publisher.PublishPageAsync(ct)).ShouldBe(1);
+        }
+        finally { await gateway.StopAsync(CancellationToken.None); }
+
+        using var bridge = Bridge(h);
+        await using var db = Db(schema.ConnectionString);
+        using var observer = new ConsumerBuilder<string, string>(new ConsumerConfig
+        {
+            BootstrapServers = bootstrap, GroupId = topic + "-provider-acceptances", EnableAutoCommit = false,
+        }).Build();
+        var partition = new TopicPartition(feed, 0);
+        var attempts = 0;
+        using var consumer = new ProviderAnswerConsumer(h.Provider.GetRequiredService<IServiceScopeFactory>(),
+            clientOptions, NullLogger<ProviderAnswerConsumer>.Instance)
+        {
+            BeforeCommitAsync = (record, _) =>
+            {
+                record.Offset.Value.ShouldBe(0);
+                if (Interlocked.Increment(ref attempts) == 1)
+                    throw new KafkaException(new Error(ErrorCode.Local_Fail, "Synthetic consumer commit failure"));
+                return Task.CompletedTask;
+            },
+        };
+        await consumer.StartAsync(ct);
+        try
+        {
+            await WaitForAsync(() => Task.FromResult(
+                observer.Committed([partition], TimeSpan.FromSeconds(5)).Single().Offset.Value == 1));
+        }
+        finally { await consumer.StopAsync(CancellationToken.None); }
+        attempts.ShouldBe(2);
+        (await db.ChannelProviderAnswers.Select(a => a.NativeMessageId).SingleAsync(ct)).ShouldBe(accepted.NativeMessageId);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await bridge.ScanChannelReplyAlertsAsync(ct);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == accepted.InboundId, ct)).ShouldBeFalse();
+        (await db.AgentIncidents.AnyAsync(i => i.Id == rejected.InboundId && i.HumanNotifiedAt != null, ct)).ShouldBeTrue();
+        h.Messaging.SentReplies.ShouldBeEmpty();
+    }
+
+    private sealed class TelegramSendBoundary(string rejectedConversation) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            using var content = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var target = content.RootElement.GetProperty("chat_id").GetString();
+            return target == rejectedConversation
+                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    { Content = new StringContent("""{"ok":false,"error_code":403,"description":"Forbidden"}""") }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("""{"ok":true,"result":{"message_id":21}}""") };
+        }
+    }
+
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     [Timeout(120_000)]
