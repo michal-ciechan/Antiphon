@@ -1052,6 +1052,11 @@ public sealed partial class RunnerWorkspaceService
         // paths: no ref, object or config read depends on it, and libgit2 declines a path it cannot open (git answers).
         // Status and ls-files parse their own -c pairs (and do not judge core.longpaths).
         if (args is ["-c", "core.longpaths=true", var verb, ..] && verb is not ("status" or "ls-files")) args = args[2..];
+        // The one write libgit2 makes here: deleting a branch or remote-tracking ref (InProcessGitReads.TryDeleteRef
+        // leaves anything with a hook, injected config or an unusual ref to git).
+        if (args is ["update-ref", "-d", _])
+            return Antiphon.GitInProcess.InProcessGitReads.TryDeleteRef(workingDirectory, args) is { } deleted
+                ? (deleted.ExitCode, deleted.Output, "") : null;
         // remote get-url <name> reads config: judged against this child's own environment (only the auto-maintenance
         // keys are appended after this point, and they decide no URL).
         var child = childEnvironment || Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args)

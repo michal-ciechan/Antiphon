@@ -336,6 +336,40 @@ public sealed class LibGit2VsGitInspectionTests
             (await GitAsync(repo.Path, matching)).ShouldNotContain("!! .antiphon/\0", Case.Sensitive, "git does not collapse a tracked directory");
     }
 
+    /// <summary>
+    /// The slot pool's one in-process write, <c>update-ref -d</c>: loose and packed refs and their reflogs go, as with
+    /// git, a missing ref is exit 0, and a symbolic ref or a repository with a reference-transaction hook is git's.
+    /// </summary>
+    [Test]
+    public async Task Ref_delete_matches_git()
+    {
+        using var repo = await Repo.CreateAsync();
+        var head = await repo.Sha("HEAD");
+        await GitAsync(repo.Path, "branch", "loose");
+        await GitAsync(repo.Path, "branch", "packed");
+        await GitAsync(repo.Path, "update-ref", "refs/remotes/origin/feat/x", head);
+        await GitAsync(repo.Path, "pack-refs", "--all");
+        await GitAsync(repo.Path, "branch", "-f", "loose", head);
+        foreach (var name in new[] { "refs/heads/loose", "refs/heads/packed", "refs/remotes/origin/feat/x", "refs/heads/missing" })
+        {
+            InProcessGitReads.TryDeleteRef(repo.Path, ["update-ref", "-d", name]).ShouldBe((0, ""), name);
+            (await GitRunAsync(repo.Path, "show-ref", "--verify", "--quiet", name)).Exit.ShouldNotBe(0, name + " is gone");
+            File.Exists(Path.Combine(repo.Path, ".git", "logs", name)).ShouldBeFalse(name + " has no reflog");
+        }
+        (await GitAsync(repo.Path, "fsck", "--no-progress")).ShouldNotContain("error");
+        (await GitAsync(repo.Path, "show-ref")).ShouldContain("refs/heads/master");
+
+        // A symbolic ref, a ref outside heads/remotes, and a repository with a reference-transaction hook: git's.
+        await GitAsync(repo.Path, "symbolic-ref", "refs/heads/alias", "refs/heads/master");
+        InProcessGitReads.TryDeleteRef(repo.Path, ["update-ref", "-d", "refs/heads/alias"]).ShouldBeNull();
+        InProcessGitReads.TryDeleteRef(repo.Path, ["update-ref", "-d", "refs/tags/v1"]).ShouldBeNull();
+        await GitAsync(repo.Path, "branch", "hooked");
+        Directory.CreateDirectory(Path.Combine(repo.Path, ".git", "hooks"));
+        await File.WriteAllTextAsync(Path.Combine(repo.Path, ".git", "hooks", "reference-transaction"), "#!/bin/sh\nexit 0\n");
+        InProcessGitReads.TryDeleteRef(repo.Path, ["update-ref", "-d", "refs/heads/hooked"]).ShouldBeNull();
+        (await GitRunAsync(repo.Path, "show-ref", "--verify", "--quiet", "refs/heads/hooked")).Exit.ShouldBe(0, "left for git");
+    }
+
     /// <summary>The slot pool's custody and unpushed reads: reflog ids, an origin head containing HEAD, unpublished commits.</summary>
     [Test]
     public async Task Slot_pool_reads_match_git_in_a_checkout_and_a_linked_worktree()
