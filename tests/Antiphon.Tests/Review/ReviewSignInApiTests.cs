@@ -5,8 +5,11 @@ using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
@@ -85,6 +88,98 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         var refused = await client.PostAsJsonAsync($"/api/review-gates/{other[0].Gate.GetProperty("id").GetString()}/decision", new { decision = "Approve" });
         refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Test]
+    public async Task Historical_conflict_poll_and_run_reads_respect_signed_in_repository_scope(CancellationToken ct)
+    {
+        const int legacyNumber = 209691;
+        const int visibleNumber = 209692;
+        const int hiddenNumber = 209693;
+        foreach (var number in new[] { legacyNumber, visibleNumber, hiddenNumber })
+            factory.Host.Open(number, $"Review {number}", "author", new string('a', 40), new string('b', 40), [], "");
+
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/");
+        var legacy = await CreateAsync(boss, WritableRepo, legacyNumber, ct);
+        var visible = await CreateAsync(boss, WritableRepo, visibleNumber, ct);
+        var hidden = await CreateAsync(boss, "acme/private-review", hiddenNumber, ct);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.ReviewRuns.Where(r => r.Id == legacy).ExecuteUpdateAsync(update => update
+                .SetProperty(r => r.GitHubRepo, WritableRepo)
+                .SetProperty(r => r.GitHubRepositoryId, (long?)null), ct)).ShouldBe(1);
+            db.ReviewContextPacks.Add(new ReviewContextPack
+            {
+                Id = Guid.NewGuid(), RunId = hidden, Iteration = 1, GroupKey = "witness",
+                Content = "private review pack", CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        using var dev = NewClient();
+        await SignInAsync(dev, "dev-code", "/");
+        var request = new { host = "GitHub", repo = WritableRepo, prNumber = legacyNumber };
+        using var denied = await dev.PostAsJsonAsync("/api/review-runs", request, ct);
+        denied.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var deniedBody = await denied.Content.ReadAsStringAsync(ct);
+        using var problem = JsonDocument.Parse(deniedBody);
+        problem.RootElement.GetProperty("code").GetString().ShouldBe("legacy_review_run_open");
+        problem.RootElement.GetProperty("detail").GetString().ShouldBe("An operator must resolve the historical review run for this pull request.");
+        deniedBody.ShouldNotContain("legacyRunId");
+        deniedBody.ShouldNotContain(legacy.ToString("D"));
+
+        using var disclosed = await boss.PostAsJsonAsync("/api/review-runs", request, ct);
+        disclosed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var disclosedBody = await disclosed.Content.ReadFromJsonAsync<JsonElement>(ct);
+        disclosedBody.GetProperty("legacyRunId").GetGuid().ShouldBe(legacy);
+        disclosedBody.GetProperty("detail").GetString().ShouldContain($"/api/review-runs/{legacy:D}/close");
+
+        var list = await dev.GetFromJsonAsync<JsonElement>("/api/review-runs", ct);
+        var ids = list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToArray();
+        ids.ShouldContain(visible);
+        ids.ShouldNotContain(hidden);
+        ids.ShouldNotContain(legacy);
+
+        var absent = Guid.NewGuid();
+        foreach (var suffix in new[] { "", "/findings", "/packs/1/witness" })
+        {
+            using var missing = await dev.GetAsync($"/api/review-runs/{absent:D}{suffix}", ct);
+            missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            var missingBody = await missing.Content.ReadAsStringAsync(ct);
+            foreach (var id in new[] { hidden, legacy })
+            {
+                using var masked = await dev.GetAsync($"/api/review-runs/{id:D}{suffix}", ct);
+                masked.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+                (await masked.Content.ReadAsStringAsync(ct)).ShouldBe(missingBody);
+            }
+        }
+        (await dev.GetFromJsonAsync<JsonElement>($"/api/review-runs/{visible:D}", ct)).GetProperty("id").GetGuid().ShouldBe(visible);
+        (await boss.GetStringAsync($"/api/review-runs/{hidden:D}/packs/1/witness", ct)).ShouldBe("private review pack");
+
+        factory.Host.IncludedPollPullRequests = new HashSet<int> { legacyNumber };
+        try
+        {
+            using var poll = await dev.PostAsync("/api/review-polling/poll", null, ct);
+            poll.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var scopedPoll = await poll.Content.ReadAsStringAsync(ct);
+            scopedPoll.ShouldContain("legacy_review_run_open");
+            scopedPoll.ShouldNotContain(legacy.ToString("D"));
+            (await dev.GetStringAsync("/api/review-polling", ct)).ShouldNotContain(legacy.ToString("D"));
+            (await boss.GetStringAsync("/api/review-polling", ct)).ShouldContain(legacy.ToString("D"));
+        }
+        finally
+        {
+            factory.Host.IncludedPollPullRequests = null;
+        }
+    }
+
+    private static async Task<Guid> CreateAsync(HttpClient client, string repo, int prNumber, CancellationToken ct)
+    {
+        using var response = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber }, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(ct));
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
     }
 
     [Test]
@@ -197,6 +292,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     public sealed class Factory : AntiphonWebAppFactory
     {
         public FakeGitHubSignIn GitHub { get; } = new();
+        internal ScriptedCodeHost Host { get; } = new();
 
         /// <summary>Sign-in's own key ring, as docker-compose.review.yml sets it.</summary>
         public string SignInKeys { get; } = Path.Combine(Path.GetTempPath(), "antiphon-signin-keys-" + Guid.NewGuid().ToString("N"));
@@ -215,6 +311,9 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.RemoveAll<ICodeHost>();
+            services.AddSingleton<ICodeHost>(Host);
+            services.PostConfigure<ReviewExecutorSettings>(settings => settings.Enabled = false);
             services.RemoveAll<IGitHubSignIn>();
             services.AddSingleton<IGitHubSignIn>(GitHub);
             services.RemoveAll<IReviewRepoAccess>();

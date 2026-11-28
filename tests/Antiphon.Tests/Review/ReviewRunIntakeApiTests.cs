@@ -885,6 +885,40 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     }
 
     [Test]
+    public async Task Polling_posts_no_command_writes_when_close_wins_before_GitHub_reaction(CancellationToken ct)
+    {
+        const int number = 209690;
+        using var client = OpenPullRequest(number);
+        var runId = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await SetRunStatusAsync(runId, ReviewRunStatus.Failed, ct);
+        factory.Host.Comment(number, "209690", "maintainer", "OWNER", "/antiphon recheck");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var github = scope.ServiceProvider.GetRequiredService<GitHubCodeHost>();
+        var previousReactions = factory.MergeHandler.ReactionWrites;
+        var closeCalls = 0;
+        factory.Host.CommentReaction = async (target, id, reaction, token) =>
+        {
+            closeCalls++;
+            await CloseCurrentAsync(client, runId, token);
+            await github.AddCommentReactionAsync(target, id, reaction, token);
+        };
+        factory.Host.ConversationReply = github.PostConversationCommentAsync;
+        try
+        {
+            var pass = await PollRepoAsync(Repo, ct, number);
+            pass.CommandsHandled.ShouldBe(1, pass.Error);
+            closeCalls.ShouldBe(1);
+            (factory.MergeHandler.ReactionWrites - previousReactions).ShouldBe(0, "close committed before the GitHub reaction");
+            factory.MergeHandler.ConversationWrites.ShouldBe(0, "close committed before the GitHub reply");
+        }
+        finally
+        {
+            factory.Host.CommentReaction = null;
+            factory.Host.ConversationReply = null;
+        }
+    }
+
+    [Test]
     public async Task Polling_refuses_a_run_reply_when_close_wins_before_GitHub_send(CancellationToken ct)
     {
         await factory.ResetAsync();
@@ -896,6 +930,8 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         factory.Host.Comment(number, "209670", "maintainer", "OWNER", "/antiphon recheck");
         await using var scope = factory.Services.CreateAsyncScope();
         var github = scope.ServiceProvider.GetRequiredService<GitHubCodeHost>();
+        var previousReactions = factory.MergeHandler.ReactionWrites;
+        factory.Host.CommentReaction = github.AddCommentReactionAsync;
         factory.Host.ConversationReply = async (target, body, token) =>
         {
             body.ShouldStartWith("Round 1 queued");
@@ -906,10 +942,12 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         {
             var pass = await PollRepoAsync(Repo, ct, number);
             pass.CommandsHandled.ShouldBe(1, pass.Error);
+            (factory.MergeHandler.ReactionWrites - previousReactions).ShouldBe(1, "the reaction won before the reply boundary");
             factory.MergeHandler.ConversationWrites.ShouldBe(0, "the queued-round reply reached the persisted close fence");
         }
         finally
         {
+            factory.Host.CommentReaction = null;
             factory.Host.ConversationReply = null;
         }
     }
@@ -1113,13 +1151,21 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         private int _writes;
         public int Writes => Volatile.Read(ref _writes);
         public int ConversationWrites { get; private set; }
+        public int ReactionWrites { get; private set; }
         public TaskCompletionSource FirstAttempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/repos/acme/widgets")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":1234}""") });
-            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/repos/acme/widgets/issues/209670/comments")
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
+                "/repos/acme/widgets/issues/comments/209670/reactions" or "/repos/acme/widgets/issues/comments/209690/reactions")
+            {
+                ReactionWrites++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });
+            }
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath is
+                "/repos/acme/widgets/issues/209670/comments" or "/repos/acme/widgets/issues/209690/comments")
             {
                 ConversationWrites++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"id":1}""") });

@@ -17,6 +17,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     internal Func<CancellationToken, Task>? AfterReviewPosted { get; set; }
     internal Func<CodeHostTarget, string, CancellationToken, Task<CodeHostThreadReply>>? ConversationReply { get; set; }
+    internal Func<CodeHostTarget, string, string, CancellationToken, Task>? CommentReaction { get; set; }
     internal IReadOnlySet<int>? IncludedPollPullRequests { get; set; }
     internal Func<CodeHostTarget, long>? RepositoryIdForTarget { get; set; }
     internal Func<CodeHostTarget, CancellationToken, Task<long>>? RepositoryLookup { get; set; }
@@ -223,6 +224,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
     {
+        if (CommentReaction is { } send) return send(target, commentId, reaction, ct);
         var pr = Of(target);
         lock (pr)
             pr.Reactions.Add((commentId, reaction));
