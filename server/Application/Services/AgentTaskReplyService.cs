@@ -430,7 +430,7 @@ public sealed partial class AgentTaskReplyService
             // The tool-call id captured here is checked again at enqueue.
             var liveAtDecision = await LiveQuestionInReleasedSeatWindowAsync(scope.ServiceProvider, db, task, ct);
             if (liveAtDecision is null
-                && await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct, admissionWait))
+                && await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
             {
                 saved = true;
                 var releasedFamily = await db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == task.RootTaskId).ToListAsync(ct);
@@ -532,7 +532,7 @@ public sealed partial class AgentTaskReplyService
                 if (liveAtDecision is { } decided && !SameLiveQuestion(decided, liveAtEnqueue))
                 {
                     await db.Entry(task).ReloadAsync(ct);
-                    if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct, admissionWait))
+                    if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
                     {
                         await ReleaseAdmittedAsync(scope.ServiceProvider, admitted);
                         saved = true;
@@ -578,7 +578,7 @@ public sealed partial class AgentTaskReplyService
                     await db.SaveChangesAsync(ct);
                     saved = false;
                     await db.Entry(task).ReloadAsync(ct);
-                    if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct, admissionWait))
+                    if (await tasks.TryAcceptReleasedSeatAnswerAsync(task, message, origin, round, ct))
                     {
                         await ReleaseAdmittedAsync(scope.ServiceProvider, admitted);
                         saved = true;

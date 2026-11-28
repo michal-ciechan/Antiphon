@@ -3776,8 +3776,7 @@ public sealed class AgentTaskService
     /// admission refuses; no provider is started here. The nullable fields came from S3a.
     /// </summary>
     internal async Task<bool> TryAcceptReleasedSeatAnswerAsync(
-        AgentTask task, string message, AnswerOrigin origin, int? round, CancellationToken ct,
-        WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        AgentTask task, string message, AnswerOrigin origin, int? round, CancellationToken ct)
     {
         var answer = message.Trim().ReplaceLineEndings("\n");
         if (task.Status != AgentTaskStatus.Blocked && task.ReleasedSeatAnswerId is not null
@@ -3877,7 +3876,8 @@ public sealed class AgentTaskService
             await tx.CommitAsync(ct);
         }
         await _eventBus.PublishToAllAsync("AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
-        await ContinueReleasedSeatAnswerAsync(task, ct, admissionWait);
+        // The answer is already durable. Continue under the background admission policy.
+        await ContinueReleasedSeatAnswerAsync(task, ct);
         return true;
     }
 
