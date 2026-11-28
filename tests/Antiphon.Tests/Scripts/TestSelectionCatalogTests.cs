@@ -33,17 +33,24 @@ public sealed class TestSelectionCatalogTests
         string[] probePaths = ["scripts/fixtures/nightly/c1375-probe/Probe.csproj", "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj"];
         var ownedProbes = roles.Where(r => probePaths.Contains(r.Project) && r.Role == "child" && !string.IsNullOrEmpty(r.Reason)
             && r.Consumers is { Length: 1 } && r.Consumers[0] == "tests/Antiphon.Tests/Antiphon.Tests.csproj").ToList();
-        const string observability = "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj";
-        var hasObservability = File.Exists(Path.Combine(Repo, observability));
-        var ownedAssembly = roles.Where(r => r.Project == observability && r.Role == "primary" && !string.IsNullOrEmpty(r.Reason) && r.Consumers is { Length: 0 }).ToList();
+        var extraSuites = new[]
+        {
+            (Suite: "observability", Project: "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"),
+            (Suite: "migrations", Project: "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj"),
+        }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;
-        var assemblyOwned = !hasObservability || (ownedAssembly.Count == 1 && rc.Contains("observability") && nightly.Contains("observability"));
+        var assembliesOwned = extraSuites.All(entry => rc.Contains(entry.Suite) && nightly.Contains(entry.Suite)
+            && roles.Count(r => r.Project == entry.Project && r.Role == "primary"
+                && !string.IsNullOrEmpty(r.Reason) && r.Consumers is { Length: 0 }) == 1);
         var authority = ReleaseAuthority.PolicyFromBytes(File.ReadAllBytes(Path.Combine(Repo, "tests", "test-execution-policy.json")));
-        var extra = hasObservability ? 1 : 0;
-        (roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)) == 10 + extra && assemblyOwned && ownedProbes.Count == 2
-            && authority.RequiredSuites.Length == 12 + extra && authority.RequiredSuites.Contains("markdown-pdf") && nightly.Length == 10 + extra)
-            .ShouldBeTrue("C1313 primary-and-probe-ownership");
+        var extra = extraSuites.Length;
+        roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra, "C1313 primary-count");
+        assembliesOwned.ShouldBeTrue("C1313 standalone-assembly-ownership");
+        ownedProbes.Count.ShouldBe(2, "C1313 probe-ownership");
+        authority.RequiredSuites.Length.ShouldBe(12 + extra, "C1313 release-authority-suites");
+        authority.RequiredSuites.ShouldContain("markdown-pdf", "C1313 release-authority-markdown-pdf");
+        nightly.Length.ShouldBe(10 + extra, "C1313 nightly-suites");
         var catalog = Catalog(policy);
         C1313.Dicts(Set(catalog, "core")["members"]).Count().ShouldBe(7, "C1313 seven-method-core");
 

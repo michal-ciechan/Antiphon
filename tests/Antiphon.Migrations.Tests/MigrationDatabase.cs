@@ -29,7 +29,7 @@ internal static class MigrationDatabase
             throw new ArgumentException($"Declare {target} with MigrationTarget(needsPredecessor: true).", nameof(target));
 
         var clone = $"test_{Guid.NewGuid():N}";
-        using var phase = TestTiming.BeginPhase(TestPhaseKind.DbCreate, "migration predecessor clone");
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.DbCreate, "clone");
         await using var maintenance = new NpgsqlConnection(ready.MaintenanceConnectionString);
         await maintenance.OpenAsync(ct);
         ct.ThrowIfCancellationRequested();
@@ -64,7 +64,7 @@ internal static class MigrationDatabase
                 await TestDbFixtureLifecycle.ExecuteNonQueryAsync(maintenance,
                     $"CREATE DATABASE {TestDbFixture.SharedDatabaseName} TEMPLATE template0");
             }
-            using var phase = TestTiming.BeginFixturePhase("db-assembly", TestPhaseKind.DbMigrate, "empty to tip");
+            using var phase = TestTiming.BeginFixturePhase("db-assembly", TestPhaseKind.DbMigrate, "migrate");
             // Advance one pristine database. Snapshot the requested starting points before
             // advancing again, so even the common prefix of migration history runs only once.
             var unpooled = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
