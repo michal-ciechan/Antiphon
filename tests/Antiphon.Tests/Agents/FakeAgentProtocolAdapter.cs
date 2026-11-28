@@ -681,7 +681,13 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
                 && ClaudeScreen.ComposerContentIsEmpty(old))
             {
                 var prompt = screen.LastIndexOf('❯');
-                if (prompt >= 0) return screen.Insert(prompt + 1, " " + composer.ReplaceLineEndings("\n  "));
+                var lineEnd = screen.IndexOfAny(['\r', '\n'], prompt + 1);
+                if (prompt >= 0 && lineEnd >= 0)
+                {
+                    // Typing replaces the empty prompt's filler. Appending it after the
+                    // simulated draft would add a space that the exact guard correctly rejects.
+                    return screen[..(prompt + 1)] + " " + composer.ReplaceLineEndings("\n  ") + screen[lineEnd..];
+                }
             }
             return screen;
         }
