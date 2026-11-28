@@ -19,10 +19,10 @@ namespace Antiphon.Server.Application.Review;
 /// a free 304), then:
 /// <list type="number">
 /// <item>acts on comment commands from <c>OWNER</c>, <c>MEMBER</c> or <c>COLLABORATOR</c>:
-/// <c>/antiphon review [steer]</c> starts a run when the PR has none (or only a finished one) and
-/// otherwise asks for a round with that steer (<c>ReviewService.RequestRoundAsync</c>);
-/// <c>/antiphon recheck</c> is the same with no steer. Each gets an <c>eyes</c> reaction and a short
-/// reply, both best effort;</item>
+/// <c>/antiphon review [steer]</c> starts a run when the PR has no review history and
+/// requests a round on an open run (<c>ReviewService.RequestRoundAsync</c>).
+/// <c>/antiphon recheck</c> is the same with no steer. A command bound to an open run can receive
+/// an <c>eyes</c> reaction and a short reply, both best effort;</item>
 /// <item>starts a run for every open PR that matches the repo's filters and has no run;</item>
 /// <item>refreshes a run whose PR head differs from the run's, or whose PR is no longer open. An
 /// unchanged run is left alone, so a pass publishes nothing when nothing moved.</item>
@@ -167,7 +167,8 @@ public sealed class ReviewPoller(
             {
                 var slug = name.ToLowerInvariant();
                 var legacy = await ReviewService.UnresolvedGitHubRuns(db)
-                    .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubRepo == slug && r.GitHubPrNumber != null)
+                    .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubRepo == slug && r.GitHubPrNumber != null
+                        && (r.Status != ReviewRunStatus.Closed || r.GitHubRepositoryId == null))
                     .OrderBy(r => r.Id).Select(r => new { r.Id, r.GitHubPrNumber, r.Status }).ToListAsync(ct);
                 legacyPrs = legacy.Where(r => r.Status == ReviewRunStatus.Closed).Select(r => r.GitHubPrNumber!.Value).ToHashSet();
                 if (legacy.Count != 0)
@@ -295,23 +296,23 @@ public sealed class ReviewPoller(
     {
         var target = binding.Target with { PrNumber = comment.PrNumber };
         var latest = (await LatestRunsAsync(db, binding.Target, ct)).GetValueOrDefault(comment.PrNumber);
+        if (latest?.Status == ReviewRunStatus.Closed)
+            return;
+        var runId = latest?.Id;
         string reply;
         if (!open.ContainsKey(comment.PrNumber))
         {
-            if (latest?.Status == ReviewRunStatus.Closed)
-                return;
-            target = target with { ReviewRunId = latest?.Id };
             reply = "This PR is not open, so Antiphon will not review it.";
         }
         else
         {
             try
             {
-                if (latest is null || latest.Status == ReviewRunStatus.Closed)
+                if (latest is null)
                 {
                     var run = await WithServiceAsync(comment.AuthorLogin, s =>
                         s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, ct));
-                    target = target with { ReviewRunId = run.Id };
+                    runId = run.Id;
                     if (run.Existing == true)
                     {
                         run = await WithServiceAsync(comment.AuthorLogin,
@@ -326,12 +327,11 @@ public sealed class ReviewPoller(
                 }
                 else
                 {
-                    target = target with { ReviewRunId = latest.Id };
                     var run = await WithServiceAsync(comment.AuthorLogin, s => s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct));
                     reply = $"Round {run.Round} queued{SteerText(command.Steer)}.";
                 }
             }
-            catch (ConflictException ex) when (ex.Code == ReviewService.LegacyOpenConflictCode)
+            catch (ConflictException ex) when (ex.Code is ReviewService.LegacyOpenConflictCode or ReviewService.LegacyClosedConflictCode)
             {
                 tally.LegacyHoldCode = ex.Code;
                 tally.Error = $"comment {comment.Id} on #{comment.PrNumber}: {Describe(ex)}";
@@ -339,17 +339,18 @@ public sealed class ReviewPoller(
             }
             catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
             {
-                if (target.ReviewRunId is { } id
+                if (runId is { } id
                     && await db.ReviewRuns.AnyAsync(r => r.Id == id && r.Status == ReviewRunStatus.Closed, ct))
                     return;
                 reply = $"Not queued: {ex.Message}";
             }
         }
 
-        if (binding.Host.Capabilities.CanPostConversation)
+        if (runId is { } persistedRunId && binding.Host.Capabilities.CanPostConversation)
         {
-            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
-            await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
+            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, persistedRunId, comment.Id, "eyes", ct), name, comment.Id);
+            await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, persistedRunId,
+                $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
         }
     }
 
@@ -357,7 +358,9 @@ public sealed class ReviewPoller(
     private static async Task<bool> HandledAsync(AppDbContext db, CodeHostTarget target, int number, string marker, CancellationToken ct)
     {
         var token = $"({marker})";
-        var runs = RunsForRepository(db, target).Where(r => r.Subject.PrNumber == number).Select(r => r.Id);
+        var runs = RunsForRepository(db, target)
+            .Where(r => (target.Kind == ReviewHost.GitHub ? r.GitHubPrNumber : r.Subject.PrNumber) == number)
+            .Select(r => r.Id);
         return await db.ReviewIterations.AnyAsync(i => runs.Contains(i.RunId) && i.Trigger == marker, ct)
             || await db.ReviewNodeExecutions.AnyAsync(n => runs.Contains(n.RunId) && n.Kind == ReviewNodeKind.Wait
                 && n.Summary != null && n.Summary.Contains(token), ct);
@@ -369,7 +372,8 @@ public sealed class ReviewPoller(
     private static async Task<Dictionary<int, RunHead>> LatestRunsAsync(AppDbContext db, CodeHostTarget target, CancellationToken ct)
     {
         var rows = await RunsForRepository(db, target)
-            .Select(r => new RunHead(r.Id, r.Subject.PrNumber!.Value, r.Status, r.Subject.HeadSha, r.Subject.Repo, r.StartedAt, r.Iterations.Any(i => i.HeadSha != null)))
+            .Select(r => new RunHead(r.Id, (target.Kind == ReviewHost.GitHub ? r.GitHubPrNumber : r.Subject.PrNumber)!.Value,
+                r.Status, r.Subject.HeadSha, r.Subject.Repo, r.StartedAt, r.Iterations.Any(i => i.HeadSha != null)))
             .ToListAsync(ct);
         return rows.GroupBy(r => r.PrNumber).ToDictionary(g => g.Key,
             g => g.OrderBy(r => r.Status == ReviewRunStatus.Closed).ThenByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).First());
@@ -380,8 +384,8 @@ public sealed class ReviewPoller(
         var lower = target.Repo.ToLowerInvariant();
         var query = db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo);
         return target.Kind == ReviewHost.GitHub
-            ? query.Where(r => r.GitHubAuthority == target.GitHubAuthority && r.GitHubRepositoryId != null && r.GitHubRepo == null
-                && r.GitHubRepositoryId == target.GitHubRepositoryId && r.GitHubPrNumber != null)
+            ? ReviewService.GitHubRepositoryRuns(db, target.GitHubAuthority, target.GitHubRepositoryId)
+                .Where(r => r.GitHubPrNumber != null && (r.Status == ReviewRunStatus.Closed || r.GitHubRepo == null))
             : query.Where(r => r.Subject.Host == target.Kind && r.Subject.Repo.ToLower() == lower && r.Subject.PrNumber != null);
     }
 

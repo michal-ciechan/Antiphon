@@ -203,6 +203,7 @@ public class GitHubCodeHostTests
                 posted.Add((path, r.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
             return path switch
             {
+                "/api/v3/repos/acme/widgets" => Json(HttpStatusCode.OK, """{"id":4242}"""),
                 "/api/v3/repos/acme/widgets/pulls?state=open&per_page=100&page=1" => Json(HttpStatusCode.OK, firstPage),
                 "/api/v3/repos/acme/widgets/pulls?state=open&per_page=100&page=2" => Json(HttpStatusCode.OK, secondPage),
                 "/api/v3/repos/acme/widgets/issues/comments?since=2026-11-23T10:00:00Z&per_page=100&page=1" => Json(HttpStatusCode.OK, comments),
@@ -217,8 +218,10 @@ public class GitHubCodeHostTests
 
         var prs = await host.ListOpenPullRequestsAsync(repo, CancellationToken.None);
         var listed = await host.ListConversationCommentsAsync(repo, new DateTime(2026, 11, 23, 10, 0, 0, DateTimeKind.Utc), CancellationToken.None);
-        var reply = await host.PostConversationCommentAsync(Target, "Round 2 queued.", CancellationToken.None);
-        await host.AddCommentReactionAsync(Target, "9001", "eyes", CancellationToken.None);
+        var target = GitHubWriteFenceStub.Target;
+        var runId = target.ReviewRunId!.Value;
+        var reply = await host.PostConversationCommentAsync(target, runId, "Round 2 queued.", CancellationToken.None);
+        await host.AddCommentReactionAsync(target, runId, "9001", "eyes", CancellationToken.None);
 
         (host.Capabilities.CanListPullRequests, host.Capabilities.CanPostConversation).ShouldBe((true, true));
         prs.Count.ShouldBe(101, "a full first page asks for the second");
@@ -250,6 +253,8 @@ public class GitHubCodeHostTests
         string? body = null;
         var handler = new FakeHandler(r =>
         {
+            if (r.Method == HttpMethod.Get && r.RequestUri!.PathAndQuery == "/api/v3/repos/acme/widgets")
+                return Json(HttpStatusCode.OK, """{"id":4242}""");
             r.Method.ShouldBe(HttpMethod.Put);
             r.RequestUri!.PathAndQuery.ShouldBe("/api/v3/repos/acme/widgets/pulls/42/merge");
             body = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -260,7 +265,7 @@ public class GitHubCodeHostTests
         var host = Host(handler);
         host.Capabilities.CanMerge.ShouldBeTrue();
 
-        var merged = await host.MergeAsync(Target, head, "rebase", CancellationToken.None);
+        var merged = await host.MergeAsync(GitHubWriteFenceStub.Target, head, "rebase", CancellationToken.None);
 
         merged.ShouldBe(new CodeHostMerge(true, new string('c', 40), "Pull Request successfully merged"));
         using (var sent = System.Text.Json.JsonDocument.Parse(body!))
@@ -269,17 +274,19 @@ public class GitHubCodeHostTests
             sent.RootElement.GetProperty("merge_method").GetString().ShouldBe("rebase");
         }
 
-        var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(Target, new string('d', 40), "rebase", CancellationToken.None));
+        var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(GitHubWriteFenceStub.Target, new string('d', 40), "rebase", CancellationToken.None));
         refused.StatusCode.ShouldBe(409);
         refused.Message.ShouldContain("Head branch was modified");
-        handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
+        handler.Requests.Count(r => r.Uri.EndsWith("/merge", StringComparison.Ordinal))
+            .ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
     }
 
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
-        return new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        return new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache(),
+            writeFence: new GitHubWriteFenceStub());
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>

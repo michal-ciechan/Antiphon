@@ -16,8 +16,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     private readonly List<CodeHostConversationComment> _comments = [];
 
     internal Func<CancellationToken, Task>? AfterReviewPosted { get; set; }
-    internal Func<CodeHostTarget, string, CancellationToken, Task<CodeHostThreadReply>>? ConversationReply { get; set; }
-    internal Func<CodeHostTarget, string, string, CancellationToken, Task>? CommentReaction { get; set; }
+    internal Func<CodeHostTarget, Guid, string, CancellationToken, Task<CodeHostThreadReply>>? ConversationReply { get; set; }
+    internal Func<CodeHostTarget, Guid, string, string, CancellationToken, Task>? CommentReaction { get; set; }
     internal IReadOnlySet<int>? IncludedPollPullRequests { get; set; }
     internal Func<CodeHostTarget, long>? RepositoryIdForTarget { get; set; }
     internal Func<CodeHostTarget, CancellationToken, Task<long>>? RepositoryLookup { get; set; }
@@ -211,9 +211,9 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
+    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, Guid runId, string body, CancellationToken ct)
     {
-        if (ConversationReply is { } reply) return reply(target, body, ct);
+        if (ConversationReply is { } reply) return reply(target, runId, body, ct);
         var pr = Of(target);
         lock (pr)
         {
@@ -222,9 +222,9 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
+    public Task AddCommentReactionAsync(CodeHostTarget target, Guid runId, string commentId, string reaction, CancellationToken ct)
     {
-        if (CommentReaction is { } send) return send(target, commentId, reaction, ct);
+        if (CommentReaction is { } send) return send(target, runId, commentId, reaction, ct);
         var pr = Of(target);
         lock (pr)
             pr.Reactions.Add((commentId, reaction));

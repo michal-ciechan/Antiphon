@@ -5,9 +5,6 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Review;
@@ -25,7 +22,7 @@ public sealed class GitHubCodeHost(
     IOptions<ReviewCodeHostSettings> settings,
     CodeHostResponseCache cache,
     GitHubAppTokens? appTokens = null,
-    IServiceScopeFactory? scopes = null) : ICodeHost
+    IGitHubReviewWriteFence? writeFence = null) : ICodeHost
 {
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
 
@@ -357,8 +354,6 @@ public sealed class GitHubCodeHost(
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         await AuthorizeAsync(request, target, host, ct);
         request.Content = new StringContent(JsonSerializer.Serialize(new { query, variables }), System.Text.Encoding.UTF8, "application/json");
-        if (mutation)
-            await VerifyWriteRepositoryAsync(target, ct);
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -367,7 +362,7 @@ public sealed class GitHubCodeHost(
         try
         {
             using var response = mutation
-                ? await SendWriteAsync(target, request, budget.Token)
+                ? await SendWriteAsync(target.ReviewRunId.GetValueOrDefault(), target, request, budget.Token)
                 : await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             body = await response.Content.ReadAsStringAsync(budget.Token);
             if (!response.IsSuccessStatusCode)
@@ -581,17 +576,18 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
-    public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
+    public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, Guid runId, string body, CancellationToken ct)
     {
-        var created = await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/issues/{RequirePr(target)}/comments", new { body }, ct);
+        var created = await SendAsync(target with { ReviewRunId = runId }, HttpMethod.Post,
+            $"{RepoPath(target)}/issues/{RequirePr(target)}/comments", new { body }, ct);
         using var doc = Parse(created, "comment");
         return new CodeHostThreadReply(doc.RootElement.TryGetProperty("id", out var id) ? id.ToString() : "", Text(doc.RootElement, "html_url"));
     }
 
     /// <summary><c>POST issues/comments/{id}/reactions</c>.</summary>
-    public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
-        await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",
-            new { content = reaction }, ct);
+    public async Task AddCommentReactionAsync(CodeHostTarget target, Guid runId, string commentId, string reaction, CancellationToken ct) =>
+        await SendAsync(target with { ReviewRunId = runId }, HttpMethod.Post,
+            $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions", new { content = reaction }, ct);
 
     public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
         pr.GetProperty("number").GetInt32(),
@@ -758,14 +754,13 @@ public sealed class GitHubCodeHost(
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
         await AuthorizeAsync(request, target, host, ct);
         request.Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json");
-        await VerifyWriteRepositoryAsync(target, ct);
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var response = await SendWriteAsync(target, request, budget.Token);
+            using var response = await SendWriteAsync(target.ReviewRunId.GetValueOrDefault(), target, request, budget.Token);
             var body = await response.Content.ReadAsStringAsync(budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, method.Method, path);
@@ -781,32 +776,19 @@ public sealed class GitHubCodeHost(
         }
     }
 
-    private async Task VerifyWriteRepositoryAsync(CodeHostTarget target, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendWriteAsync(Guid runId, CodeHostTarget target, HttpRequestMessage request, CancellationToken ct)
     {
-        if (target.ReviewRunId is not null && target.GitHubRepositoryId is null)
-            throw new CodeHostException(CodeHostFailureKind.Rejected, "This review run has no verified GitHub repository identity.");
-        if (target.GitHubRepositoryId is { } expected && await GetRepositoryIdAsync(target, ct) != expected)
-            throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub returned a different repository for the stored pull request.");
-    }
-
-    private async Task<HttpResponseMessage> SendWriteAsync(CodeHostTarget target, HttpRequestMessage request, CancellationToken ct)
-    {
-        if (target.ReviewRunId is not { } runId)
-            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (scopes is null)
+        if (runId == Guid.Empty)
+            throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub writes require a persisted review run.");
+        if (writeFence is null)
             throw new CodeHostException(CodeHostFailureKind.NotConfigured, "The review run write fence is unavailable.");
-
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Hold the shared row lock through this single request. Close (on any server) must
-        // update the same row, and every retry takes a fresh lock and sees the committed status.
-        var open = await db.Database.SqlQuery<Guid>(
-            $"""SELECT "Id" AS "Value" FROM "ReviewRuns" WHERE "Id" = {runId} AND "Status" <> 'Closed' FOR SHARE""")
-            .ToListAsync(ct);
-        if (open.Count == 0)
-            throw new CodeHostException(CodeHostFailureKind.Rejected, "The review run closed before the GitHub write.");
-        return await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
+        if (target.GitHubRepositoryId is not > 0 || target.PrNumber is not > 0
+            || target.GitHubAuthority != Host(target).GitHubAuthority)
+            throw new CodeHostException(CodeHostFailureKind.Rejected, "This review run has no verified GitHub pull request identity.");
+        if (await GetRepositoryIdAsync(target, ct) != target.GitHubRepositoryId)
+            throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub returned a different repository for the stored pull request.");
+        return await writeFence.SendAsync(runId, target,
+            token => http.SendAsync(request, HttpCompletionOption.ResponseContentRead, token), ct);
     }
 
     private static CodeHostException Failure(HttpResponseMessage response, string body, string method, string path)

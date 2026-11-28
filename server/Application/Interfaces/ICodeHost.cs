@@ -101,13 +101,13 @@ public interface ICodeHost
     /// Posts a comment on the conversation of the PR <see cref="CodeHostTarget.PrNumber"/>. Needs
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
-    Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct);
+    Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, Guid runId, string body, CancellationToken ct);
 
     /// <summary>
     /// Adds a reaction (<c>eyes</c>, <c>+1</c>, …) to a conversation comment. Needs
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
-    Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct);
+    Task AddCommentReactionAsync(CodeHostTarget target, Guid runId, string commentId, string reaction, CancellationToken ct);
 }
 
 /// <summary>

@@ -379,6 +379,14 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
             var stored = await db.ReviewRuns.Where(r => r.GitHubPrNumber == number).SingleAsync(ct);
             (stored.Id, stored.Status, stored.GitHubRepo, stored.GitHubRepositoryId)
                 .ShouldBe((runId, ReviewRunStatus.Closed, Repo, (long?)number));
+
+            factory.Host.Comment(number, "209720", "maintainer", "OWNER", "/antiphon review");
+            var commanded = await PollRepoAsync(TransferredRepo, ct, number);
+            (commanded.RunsStarted, commanded.CommandsHandled).ShouldBe((0, 1));
+            commanded.Error.ShouldBeNull();
+            var pr = factory.Host.Pr(number);
+            pr.Read(p => (p.Reactions.Count, p.ConversationReplies.Count)).ShouldBe((0, 0));
+            (await db.ReviewRuns.CountAsync(r => r.GitHubPrNumber == number, ct)).ShouldBe(1);
         }
         finally
         {
@@ -1095,8 +1103,8 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         var reactions = factory.MergeHandler.ReactionWrites;
         var replies = factory.MergeHandler.ConversationWrites;
 
-        var reaction = await CaptureWriteFailureAsync(() => github.AddCommentReactionAsync(target, "209722", "eyes", ct));
-        var reply = await CaptureWriteFailureAsync(() => github.PostConversationCommentAsync(target, "acknowledged", ct));
+        var reaction = await CaptureWriteFailureAsync(() => github.AddCommentReactionAsync(target, Guid.Empty, "209722", "eyes", ct));
+        var reply = await CaptureWriteFailureAsync(() => github.PostConversationCommentAsync(target, Guid.Empty, "acknowledged", ct));
 
         (factory.MergeHandler.ReactionWrites - reactions, factory.MergeHandler.ConversationWrites - replies).ShouldBe((0, 0));
         (reaction, reply).ShouldBe((CodeHostFailureKind.Rejected, CodeHostFailureKind.Rejected));
@@ -1127,11 +1135,12 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         var github = scope.ServiceProvider.GetRequiredService<GitHubCodeHost>();
         var previousReactions = factory.MergeHandler.ReactionWrites;
         var closeCalls = 0;
-        factory.Host.CommentReaction = async (target, id, reaction, token) =>
+        factory.Host.CommentReaction = async (target, boundRunId, id, reaction, token) =>
         {
+            boundRunId.ShouldBe(runId);
             closeCalls++;
             await CloseCurrentAsync(client, runId, token);
-            await github.AddCommentReactionAsync(target, id, reaction, token);
+            await github.AddCommentReactionAsync(target, boundRunId, id, reaction, token);
         };
         factory.Host.ConversationReply = github.PostConversationCommentAsync;
         try
@@ -1163,11 +1172,12 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         var github = scope.ServiceProvider.GetRequiredService<GitHubCodeHost>();
         var previousReactions = factory.MergeHandler.ReactionWrites;
         factory.Host.CommentReaction = github.AddCommentReactionAsync;
-        factory.Host.ConversationReply = async (target, body, token) =>
+        factory.Host.ConversationReply = async (target, boundRunId, body, token) =>
         {
+            boundRunId.ShouldBe(runId);
             body.ShouldStartWith("Round 1 queued");
             await CloseCurrentAsync(client, runId, token);
-            return await github.PostConversationCommentAsync(target, body, token);
+            return await github.PostConversationCommentAsync(target, boundRunId, body, token);
         };
         try
         {

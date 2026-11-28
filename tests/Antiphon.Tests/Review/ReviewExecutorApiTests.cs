@@ -178,10 +178,10 @@ public class ReviewExecutorApiTests(ReviewExecutorApiTests.Factory factory)
         public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
             throw Unsupported();
 
-        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
+        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, Guid runId, string body, CancellationToken ct) =>
             throw Unsupported();
 
-        public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) => throw Unsupported();
+        public Task AddCommentReactionAsync(CodeHostTarget target, Guid runId, string commentId, string reaction, CancellationToken ct) => throw Unsupported();
 
         private static CodeHostException Unsupported() => new(CodeHostFailureKind.Unsupported, "The intake-only fake has no writes.");
     }

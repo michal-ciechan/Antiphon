@@ -135,10 +135,10 @@ public sealed class LocalGitCodeHost(GitWorkspaceService git) : ICodeHost
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         throw Unsupported("list conversation comments");
 
-    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
+    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, Guid runId, string body, CancellationToken ct) =>
         throw Unsupported("post a conversation comment");
 
-    public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
+    public Task AddCommentReactionAsync(CodeHostTarget target, Guid runId, string commentId, string reaction, CancellationToken ct) =>
         throw Unsupported("react to a comment");
 
     private static CodeHostException Unsupported(string what) =>

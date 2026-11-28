@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public class GitHubThreadResolutionTests
 {
-    private static readonly CodeHostTarget Target = new("ghe", ReviewHost.GitHub, "acme/widgets", 42);
+    private static readonly CodeHostTarget Target = GitHubWriteFenceStub.Target;
 
     [Test]
     public async Task A_posted_review_records_each_thread_id_and_resolving_it_is_one_mutation()
@@ -141,7 +141,16 @@ public class GitHubThreadResolutionTests
     {
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
-        return new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        return new GitHubCodeHost(new HttpClient(new RepositoryIdentityHandler(handler)), Options.Create(settings),
+            new CodeHostResponseCache(), writeFence: new GitHubWriteFenceStub());
+    }
+
+    private sealed class RepositoryIdentityHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/v3/repos/acme/widgets"
+                ? Task.FromResult(Json("""{"id":4242}"""))
+                : base.SendAsync(request, ct);
     }
 
     private static HttpResponseMessage Threads(params (string Id, long CommentId)[] threads) => Threads(null, threads);

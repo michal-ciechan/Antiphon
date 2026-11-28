@@ -157,6 +157,7 @@ public sealed class ReviewService(
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
         var authority = binding.Target.GitHubAuthority;
         var repositoryId = pr.RepositoryId;
+        var backgroundIntake = github && (trigger == AutomaticIntakeTrigger || trigger.StartsWith("comment:", StringComparison.Ordinal));
         if (github)
         {
             if (authority is null || repositoryId is not > 0 || pr.Number != prNumber)
@@ -167,6 +168,8 @@ public sealed class ReviewService(
             await ResolveLegacyIntakeAsync(binding, pr, trigger, ct);
             if (await FindOpenRunAsync(authority, repositoryId.Value, githubPrNumber, ct) is { } mappedRun)
                 return await ReuseRunAsync(mappedRun, repo, pr, ct);
+            if (backgroundIntake)
+                await RequireNoClosedHistoryAsync(authority, repositoryId.Value, githubPrNumber, ct);
         }
 
         if (!reads.MayReadRepository(viewer, request.Host, repo)
@@ -217,19 +220,30 @@ public sealed class ReviewService(
         run.Nodes.Add(intakeNode);
         for (var conflicts = 0; ; conflicts++)
         {
+            await using var transaction = backgroundIntake ? await db.Database.BeginTransactionAsync(ct) : null;
             db.ReviewRuns.Add(run);
             try
             {
                 await db.SaveChangesAsync(ct);
+                if (transaction is not null)
+                {
+                    // The unique open-run index orders this insert with a concurrent close.
+                    // Once the insert succeeds, recheck for a predecessor that just closed.
+                    await RequireNoClosedHistoryAsync(authority!, repositoryId!.Value, prNumber!.Value, ct);
+                    await transaction.CommitAsync(ct);
+                }
                 break;
             }
             catch (DbUpdateException ex) when (github && IsOpenRunConflict(ex))
             {
-                // SaveChanges rolled back the whole new graph, including its subject. If the
-                // winner closed before this read, it is now legitimate to insert a new run.
+                // SaveChanges rolled back the whole new graph, including its subject.
+                if (transaction is not null)
+                    await transaction.RollbackAsync(ct);
                 db.ChangeTracker.Clear();
                 if (await FindOpenRunAsync(authority!, repositoryId!.Value, prNumber!.Value, ct) is { } winner)
                     return await ReuseRunAsync(winner, repo, pr, ct);
+                if (backgroundIntake)
+                    await RequireNoClosedHistoryAsync(authority!, repositoryId!.Value, prNumber!.Value, ct);
                 if (conflicts == 2)
                     throw new ConflictException("The open review run changed during intake. Retry the request.", "review_run_changed");
             }
@@ -239,10 +253,24 @@ public sealed class ReviewService(
         return await GetRunDetailAsync(run.Id, reads.Runs(viewer), existing: false, ct);
     }
 
+    internal static IQueryable<ReviewRun> GitHubRepositoryRuns(AppDbContext db, string? authority, long? repositoryId) =>
+        db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo && r.GitHubAuthority == authority
+            && r.GitHubRepositoryId != null && r.GitHubRepositoryId == repositoryId);
+
     private Task<Guid?> FindOpenRunAsync(string authority, long repositoryId, int number, CancellationToken ct) =>
-        db.ReviewRuns.Where(r => !r.IsDemo && r.GitHubAuthority == authority && r.GitHubRepositoryId == repositoryId
-                && r.GitHubRepo == null && r.GitHubPrNumber == number && r.Status != ReviewRunStatus.Closed)
+        GitHubRepositoryRuns(db, authority, repositoryId)
+            .Where(r => r.GitHubRepo == null && r.GitHubPrNumber == number && r.Status != ReviewRunStatus.Closed)
             .Select(r => (Guid?)r.Id).SingleOrDefaultAsync(ct);
+
+    private async Task RequireNoClosedHistoryAsync(string authority, long repositoryId, int number, CancellationToken ct)
+    {
+        var closed = await GitHubRepositoryRuns(db, authority, repositoryId)
+            .Where(r => r.GitHubPrNumber == number && r.Status == ReviewRunStatus.Closed)
+            .OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
+            .Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+        if (closed is { } id)
+            throw await LegacyHoldAsync(id, closed: true, ct);
+    }
 
     internal static IQueryable<ReviewRun> UnresolvedGitHubRuns(AppDbContext db) =>
         db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo && r.Subject.Host == ReviewHost.GitHub
@@ -253,10 +281,11 @@ public sealed class ReviewService(
         var repo = binding.Target.Repo;
         var canonicalRepo = pr.RepositoryName?.ToLowerInvariant();
         var currentRepo = canonicalRepo ?? repo;
-        var automatic = trigger == AutomaticIntakeTrigger;
+        var automatic = trigger == AutomaticIntakeTrigger || trigger.StartsWith("comment:", StringComparison.Ordinal);
         var candidates = await UnresolvedGitHubRuns(db)
             .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubPrNumber == pr.Number
-                && (r.Status != ReviewRunStatus.Closed || (automatic && (r.GitHubRepo == repo || r.GitHubRepo == currentRepo))))
+                && (r.Status != ReviewRunStatus.Closed || (automatic && r.GitHubRepositoryId == null
+                    && (r.GitHubRepo == repo || r.GitHubRepo == currentRepo))))
             .OrderBy(r => r.Status == ReviewRunStatus.Closed).ThenBy(r => r.Id)
             .Select(r => new { r.Id, r.GitHubRepo, r.Status }).ToListAsync(ct);
         using var lookupBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -280,8 +309,8 @@ public sealed class ReviewService(
                 }
             }
 
-            var mapped = await ResolveLegacyRunAsync(
-                candidate.Id, candidate.GitHubRepo, observedId, pr, currentRepo, automatic && matchesSlug, ct);
+            var mapped = await ResolveLegacyRunAsync(candidate.Id, candidate.GitHubRepo, observedId, pr, currentRepo,
+                automatic && matchesSlug, ct);
             if (mapped && trigger.StartsWith("comment:", StringComparison.Ordinal))
                 throw await LegacyHoldAsync(candidate.Id, closed: false, ct);
             // The operator can close a mapped run before intake rechecks for an open run.
@@ -321,7 +350,7 @@ public sealed class ReviewService(
             return false;
         if (row.Status == ReviewRunStatus.Closed)
         {
-            if (holdIfClosed && (row.GitHubRepo != null || row.GitHubRepositoryId is null))
+            if (holdIfClosed && row.GitHubRepositoryId is null)
                 throw await LegacyHoldAsync(id, closed: true, ct);
             return false;
         }

@@ -1091,6 +1091,7 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     builder.Services.AddSingleton<CodeHostResponseCache>();
     builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<CodeHostResponseCache>());
     builder.Services.AddSingleton<GitHubAppTokens>();
+    builder.Services.AddSingleton<IGitHubReviewWriteFence, GitHubReviewWriteFence>();
     builder.Services.AddHttpClient<GitHubCodeHost>();
     builder.Services.AddTransient<ICodeHost>(sp => sp.GetRequiredService<GitHubCodeHost>());
     builder.Services.AddSingleton<ICodeHost, LocalGitCodeHost>();
