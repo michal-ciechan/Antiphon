@@ -268,7 +268,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
 
         async Task AssertRefusedAsync(string name)
         {
-            using var child = StartJournalChild(script, "replay", journal);
+            using var child = StartJournalChild(script, "replay", root);
             try
             {
                 using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -300,15 +300,15 @@ public sealed class TimingJournalTests : CheckpointTestBase
             await child.WaitForExitAsync();
             child.ExitCode.ShouldBe(0);
         }
-        await AssertRefusedAsync("fifo.json");
-        File.Delete(fifo);
+        try { await AssertRefusedAsync("fifo.json"); }
+        finally { File.Delete(fifo); }
 
         var target = Path.Combine(task, "outside.json");
         File.WriteAllText(target, "outside the journal");
         var link = Path.Combine(spool, "link.json");
         File.CreateSymbolicLink(link, target);
-        await AssertRefusedAsync("link.json");
-        File.Delete(link);
+        try { await AssertRefusedAsync("link.json"); }
+        finally { File.Delete(link); }
         File.ReadAllText(target).ShouldBe("outside the journal");
 
         var socketPath = Path.Combine(task, "socket");
@@ -317,9 +317,9 @@ public sealed class TimingJournalTests : CheckpointTestBase
         {
             socket.Bind(new UnixDomainSocketEndPoint(socketPath));
             File.Move(socketPath, stagedSocket);
-            await AssertRefusedAsync("socket.json");
+            try { await AssertRefusedAsync("socket.json"); }
+            finally { File.Delete(stagedSocket); }
         }
-        File.Delete(stagedSocket);
 
         Directory.CreateDirectory(Path.Combine(spool, "directory.json"));
         await AssertRefusedAsync("directory.json");
@@ -329,7 +329,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
     {
         var script = Path.Combine(root, "journal-child.ps1");
         File.WriteAllText(script, """
-            param($assembly, $mode, $journalRoot)
+            param([string]$assembly, [string]$mode, [string]$journalRoot)
             $ErrorActionPreference = 'Stop'
             [void][Reflection.Assembly]::LoadFrom($assembly)
             $journal = [Antiphon.Checkpoints.TimingJournal]::Open($journalRoot)
@@ -337,7 +337,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
                 $flags = [Reflection.BindingFlags]'NonPublic,Static'
                 $method = $journal.GetType().Assembly.GetType('Antiphon.Checkpoints.BuildObservationReplay').GetMethod('ReadAsync', $flags)
                 [Console]::WriteLine('ready')
-                $result = $method.Invoke($null, @((Split-Path $journalRoot), [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+                $result = $method.Invoke($null, @($journalRoot, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
                 [Console]::WriteLine($result.CoverageReason)
                 exit 0
             }
