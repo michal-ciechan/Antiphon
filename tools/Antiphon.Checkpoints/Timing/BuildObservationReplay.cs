@@ -11,9 +11,11 @@ internal sealed record BuildObservationRead(IReadOnlyList<TimingEvent> Events, s
 
 internal static class BuildObservationReplay
 {
-    internal static BrokerCoverage MeasureProducerHold(ProducerLeaseBinding expected,
+    internal static BrokerCoverage MeasureProducerHold(TimingEvent observation, ProducerLeaseBinding expected,
         IReadOnlyList<ProducerLeaseTransition>? history)
     {
+        if (observation.BuildPhase is not { Version: "antiphon-timing-phase-v1", Invocation: "grouped-producer" })
+            return new("unknown", "producer-lease-required", null);
         if (history is null)
             return new("unknown", "broker-telemetry-unreachable", null);
         if (string.IsNullOrWhiteSpace(expected.Authority) || string.IsNullOrWhiteSpace(expected.Generation)
@@ -174,6 +176,8 @@ internal static class BuildObservationReplay
     internal static BuildAvailabilityResult Classify(TimingEvent observation, ObservedBuild producer, BuildAvailabilityRequest request,
         BrokerCoverage broker, BuildCustodyEvidence? custody)
     {
+        if (observation.BuildPhase is { Version: "antiphon-timing-phase-v1", Invocation: not "grouped-producer" })
+            return new("ineligible", "producer-lease-required");
         if (broker.Status != "known")
             return new("unknown", broker.Reason);
         if (broker.Binding is not { } binding || string.IsNullOrWhiteSpace(binding.Authority)

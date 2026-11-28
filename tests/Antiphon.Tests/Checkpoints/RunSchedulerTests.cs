@@ -877,15 +877,20 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var driver = new FakeDriver();
         var slots = new ObservationSlotTrace(refuse, suppliedLease);
         var console = new StringWriter();
+        var boundProducer = grouped && suppliedLease is not null;
         var runtime = new CheckpointApp.Runtime
         {
             RepoRoot = repo, Driver = driver, Slots = slots, SourceCapture = _ => ObservationSource,
-            EnvironmentLookup = name => !grouped ? name switch
+            EnvironmentLookup = name => name switch
             {
-                "ANTIPHON_TASK_ID" => ObservationTask.ToString("D"),
-                "ANTIPHON_SESSION_ID" => ObservationSession.ToString("D"),
+                "ANTIPHON_TASK_ID" when !grouped || boundProducer => ObservationTask.ToString("D"),
+                "ANTIPHON_SESSION_ID" when !grouped || boundProducer => ObservationSession.ToString("D"),
+                "ANTIPHON_API" when boundProducer => "http://owner.test",
+                "ANTIPHON_TASK_TOKEN" when boundProducer => "fixture",
                 _ => null,
-            } : null, TimeProvider = clock, Output = console,
+            },
+            OwnerHandler = boundProducer ? new ObservationOwner() : null,
+            TimeProvider = clock, Output = console,
             CleanupContext = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), clock),
             RowStamp = () => "20261127-000000-abcd", RunStamp = () => "20261127-000000-abcd",
             ReportHost = new ReportHost { Os = "fixture", Cores = 6, MemAvailableMb = 65536, LoadAvg = "fixture" },
@@ -968,6 +973,19 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     private sealed record ObservationArm(int Exit, IReadOnlyList<DriverRequest> Commands, IReadOnlyList<string> Slots,
         byte[] Json, byte[] Markdown, string Line, TrxParseResult Trx, BuildObservationRead Read, double ExecutionMilliseconds);
 
+    private sealed class ObservationOwner : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    summary = new { id = ObservationTask, status = "Working", agentSessionId = ObservationSession },
+                    session = new { sessionId = ObservationSession, status = "Running" },
+                }),
+            });
+    }
+
     private sealed class ObservationSlotTrace(bool refuse, SlotLease? suppliedLease) : IBuildSlotClient
     {
         internal List<string> Events { get; } = [];
@@ -978,7 +996,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             if (refuse)
                 return Task.FromResult(new SlotLease { State = "refused", ExitCode = ExitCodes.Invalid });
             Events.Add("grant " + label);
-            if (suppliedLease is not null)
+            if (suppliedLease is not null && label == "build:" + ObservationBuild)
                 return Task.FromResult(suppliedLease);
             return Task.FromResult(new SlotLease
             {
@@ -997,23 +1015,25 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     public async Task C2103_broker_telemetry_gap_is_explicit()
     {
         var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
-        var held = BuildObservationReplay.MeasureProducerHold(binding, history);
+        var held = BuildObservationReplay.MeasureProducerHold(observation, binding, history);
         held.ShouldBe(new BrokerCoverage("known", null, 5, binding));
 
         var phase = observation.BuildPhase.ShouldNotBeNull();
         foreach (var invocation in new[] { "standalone-composite", "standalone-replay" })
         {
             observation.BuildPhase = phase with { Invocation = invocation };
+            BuildObservationReplay.MeasureProducerHold(observation, binding, history)
+                .ShouldBe(new BrokerCoverage("unknown", "producer-lease-required", null), invocation);
             BuildObservationReplay.Classify(observation, producer, request, held, custody)
                 .ShouldBe(new BuildAvailabilityResult("ineligible", "producer-lease-required"), invocation);
         }
         observation.BuildPhase = phase;
         BuildObservationReplay.Classify(observation, producer, request, held, custody).Status.ShouldBe("eligible-ready");
 
-        var unknown = BuildObservationReplay.MeasureProducerHold(binding, null);
+        var unknown = BuildObservationReplay.MeasureProducerHold(observation, binding, null);
         unknown.ShouldBe(new BrokerCoverage("unknown", "broker-telemetry-unreachable", null), "broker-405");
         BuildObservationReplay.Classify(observation, producer, request, unknown, custody).Status.ShouldBe("unknown");
-        BuildObservationReplay.MeasureProducerHold(binding, []).Reason.ShouldBe("broker-pair-missing");
+        BuildObservationReplay.MeasureProducerHold(observation, binding, []).Reason.ShouldBe("broker-pair-missing");
         foreach (var other in new ProducerLeaseBinding?[]
                  {
                      null, binding with { AttemptId = Guid.NewGuid().ToString("D") },
@@ -1030,7 +1050,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     public async Task C2103_custody_telemetry_gap_is_explicit()
     {
         var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
-        var held = BuildObservationReplay.MeasureProducerHold(binding, history);
+        var held = BuildObservationReplay.MeasureProducerHold(observation, binding, history);
         held.HeldSeconds.ShouldBe(5);
         BuildObservationReplay.Classify(observation, producer, request, held, custody).Status.ShouldBe("eligible-ready");
         BuildObservationReplay.Classify(observation, producer, request, held, null)
@@ -1046,7 +1066,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var clock = new ControlledTimeProvider(ObservationEpoch);
         var transitions = new LeaseLog();
         await using var fixture = await BuildSlotBrokerFixture.StartAsync(clock: clock, log: transitions);
-        var label = "CP-1@sample";
+        var label = "build:" + ObservationBuild;
         using var acquired = await fixture.Http.PostAsJsonAsync("build-slots",
             new BuildSlotRequest(20, clock.GetUtcNow().UtcDateTime.AddSeconds(-1), label,
                 SessionId: ObservationSession.ToString("D"), TaskId: ObservationTask.ToString("D")),
@@ -1061,7 +1081,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var repo = TempDir();
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
-        var arm = await RunObservationArmAsync(repo, Path.Combine(repo, ".antiphon", "checkpoints"), grouped: false,
+        var arm = await RunObservationArmAsync(repo, Path.Combine(repo, ".antiphon", "checkpoints"), grouped: true,
             fails: false, TimingFault.None, suppliedLease: new SlotLease
             {
                 State = "granted", MaxCpuCount = 6, LeaseId = lease.ToString("D"), BrokerEndpoint = endpoint,
@@ -1073,8 +1093,11 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 },
             });
         arm.Exit.ShouldBe(ExitCodes.Green);
+        arm.Slots.ShouldBe(["grant " + label, "grant CP-1@" + ObservationBuild, "release CP-1@" + ObservationBuild]);
+        arm.Commands.Single(CheckpointFixtures.IsRun).Arguments.ShouldContain("--no-build");
         var observation = arm.Read.Events.Single();
         var phase = observation.BuildPhase.ShouldNotBeNull();
+        phase.Invocation.ShouldBe("grouped-producer");
         var terminal = transitions.Entries.Single(entry => entry.Id == lease && entry.Held is not null);
         terminal.Held.ShouldBe(5);
         fixture.Broker.List().Occupied.ShouldBe(0);
@@ -1083,7 +1106,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
 
         var binding = new ProducerLeaseBinding(CheckpointBuildObservation.BrokerAuthority(endpoint)!,
             fixture.Broker.Metrics().BrokerStartedAtUtc.ToString("O"), lease, grant.TaskId!,
-            "CP-1-20261127-000000-abcd", ObservationBuild, grant.SessionId!);
+            "20261127-000000-abcd", ObservationBuild, grant.SessionId!);
         var grantedAt = new DateTimeOffset(grant.GrantedAtUtc);
         var releasedAt = grantedAt.AddSeconds(terminal.Held!.Value);
         var input = new BuildInputDescriptor("antiphon", ObservationSource.Commit!, ObservationSource.Fingerprint!,
