@@ -14,7 +14,9 @@ using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using MessagingService::Antiphon.Messaging.Service;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -133,6 +135,99 @@ public sealed partial class ChannelInputWithheldIncidentTests
         (await db.AgentIncidents.AnyAsync(i => i.Id == accepted.InboundId, ct)).ShouldBeFalse();
         (await db.AgentIncidents.AnyAsync(i => i.Id == rejected.InboundId && i.HumanNotifiedAt != null, ct)).ShouldBeTrue();
         h.Messaging.SentReplies.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("missing")]
+    [Arguments("future")]
+    public async Task The_enabled_deadline_path_refuses_to_start_without_a_current_cutover(string scenario)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        var values = new Dictionary<string, string?> { ["ChannelBridge:Enabled"] = "true" };
+        if (scenario == "future")
+            values["ChannelBridge:ProviderReceiptActivationAtUtc"] = DateTimeOffset.UtcNow.AddDays(1).ToString("O");
+        builder.Configuration.AddInMemoryCollection(values);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IValidateOptions<ChannelBridgeSettings>, ChannelBridgeSettingsValidator>();
+        builder.Services.AddOptions<ChannelBridgeSettings>()
+            .Bind(builder.Configuration.GetSection(ChannelBridgeSettings.SectionName)).ValidateOnStart();
+        using var host = builder.Build();
+        var error = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+        error.Message.ShouldContain("ChannelBridge:ProviderReceiptActivationAtUtc");
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    [Timeout(120_000)]
+    public async Task A_direct_reply_claimed_before_cutover_but_rejected_after_publication_raises_attention(CancellationToken ct)
+    {
+        var broker = await SharedRedpandaBroker.C519.GetAsync();
+        var bootstrap = broker.GetBootstrapAddress();
+        var topic = "direct-cutover-" + Guid.NewGuid().ToString("N");
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build();
+        await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new KafkaAntiphonMessagingProducer(Options.Create(new AntiphonMessagingOptions
+            { BootstrapServers = bootstrap, OutboundTopic = topic }));
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = Clock();
+        var watermark = clock.GetUtcNow().AddMinutes(1);
+        await using var h = await OpenAsync(schema.ConnectionString, clock);
+        h.Provider.GetRequiredService<IOptions<ChannelBridgeSettings>>().Value.ProviderReceiptActivationAtUtc = watermark;
+        var seed = await SeedUnansweredGroupAsync(h, ct);
+        await using var db = Db(schema.ConnectionString);
+        var files = h.Provider.GetRequiredService<IChannelOutboundFileStore>();
+        var ack = new BeforeBrokerAcknowledgement(producer, async () =>
+        {
+            await using var observer = Db(schema.ConnectionString);
+            var claim = await observer.SessionQueuedMessages.Where(q => q.Id == seed.QueueId)
+                .Select(q => q.ChannelReplySettledAt).SingleAsync(ct);
+            claim.ShouldNotBeNull().ShouldBeLessThan(watermark.UtcDateTime);
+            clock.Advance(TimeSpan.FromMinutes(2));
+        });
+        var direct = new ChannelOutboundService(db, files, ack, Options.Create(new ChannelOutboundSettings()), clock);
+        var source = new ChannelOutboundSource(h.SessionId, 10, 11, 12, "main", [seed.QueueId]);
+        (await direct.SendAsync(new ChannelReply
+        {
+            Channel = "telegram", ConversationId = seed.ConversationId, ReplyHandle = seed.ConversationId,
+            AnsweredMessageIds = [seed.NativeMessageId], Text = "Synthetic answer",
+        }, ChannelOutboundOrigin.AgentReply, source, ct)).ShouldBe(ChannelOutboundSendOutcome.Published);
+
+        await using var gatewaySchema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = await OpenGatewayStoreAsync(gatewaySchema.ConnectionString, ct);
+        using var http = new HttpClient(new TelegramSendBoundary(seed.ConversationId, ""));
+        var adapter = new TelegramChannelAdapter(http, new TelegramSettings
+        {
+            BotToken = "fixture", RetryUnconfirmedSends = false,
+        }, NullLogger<TelegramChannelAdapter>.Instance);
+        using var gateway = new GatewayOutboundService([adapter], Options.Create(new AntiphonGatewayOptions
+        {
+            BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic,
+        }), NullLogger<GatewayOutboundService>.Instance, services.GetRequiredService<EfInboxReceiptStore>());
+        await gateway.StartAsync(ct);
+        try
+        {
+            using var scope = services.CreateScope();
+            var journal = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+            await WaitForAsync(() => journal.GatewayOutboundOperations.AnyAsync(
+                o => o.State == OutboundOperationState.Rejected, ct));
+        }
+        finally { await gateway.StopAsync(CancellationToken.None); }
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        using var bridge = Bridge(h);
+        await bridge.ScanChannelReplyAlertsAsync(ct);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == seed.InboundId && i.HumanNotifiedAt != null, ct))
+            .ShouldBeTrue("the rejected direct reply was published after cutover");
+    }
+
+    private sealed class BeforeBrokerAcknowledgement(IAntiphonMessagingProducer inner, Func<Task> beforeAck)
+        : IAntiphonMessagingProducer
+    {
+        public async Task SendAsync(ChannelReply reply, CancellationToken cancellationToken = default)
+        {
+            await beforeAck();
+            await inner.SendAsync(reply, cancellationToken);
+        }
     }
 
     private sealed class TelegramSendBoundary(string rejectedConversation, string uncertainConversation) : HttpMessageHandler
