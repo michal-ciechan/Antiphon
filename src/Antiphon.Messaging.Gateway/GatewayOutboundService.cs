@@ -97,7 +97,16 @@ public sealed class GatewayOutboundService(
                         operationId = $"{result.Topic}/id/{id:N}";
                     }
                     if (journal != null)
-                        await DispatchJournaledAsync(journal, operationId, reply, ct);
+                    {
+                        if (!await DispatchJournaledAsync(journal, operationId, reply, ct))
+                        {
+                            // The lock owner may still be before the durable INSERT. Re-read
+                            // this offset so a later commit cannot skip the unadmitted record.
+                            consumer.Seek(result.TopicPartitionOffset);
+                            await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
+                            continue;
+                        }
+                    }
                     else
                         await DispatchAsync(reply, operationId, journal: null, ct);
                 }
@@ -114,19 +123,20 @@ public sealed class GatewayOutboundService(
 
     internal Task DispatchAsync(ChannelReply reply, CancellationToken ct) => DispatchAsync(reply, null, null, ct);
 
-    private async Task DispatchJournaledAsync(IOutboundOperationJournal journal, string operationId,
+    private async Task<bool> DispatchJournaledAsync(IOutboundOperationJournal journal, string operationId,
         ChannelReply? reply, CancellationToken ct)
     {
         await using var lease = await journal.TryLockSendAsync(operationId, ct);
-        if (lease == null) return;
+        if (lease == null) return false;
         if (reply != null) await journal.AdmitSendAsync(operationId, reply, ct);
         var admitted = await journal.TryStartSendAsync(operationId, ct);
         if (admitted is null)
         {
             await journal.MarkUncertainAsync(operationId, ct);
-            return;
         }
-        await DispatchAsync(admitted, operationId, journal, ct);
+        else
+            await DispatchAsync(admitted, operationId, journal, ct);
+        return true;
     }
 
     private async Task DispatchAsync(ChannelReply reply, string? operationId,
