@@ -59,6 +59,7 @@ public sealed class ChannelOutboundMigrationTests
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.DirectReplyPendingPublicationJson, (string?)null));
         await migrator.MigrateAsync(predecessor);
         (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(directMigration);
+        await migrator.MigrateAsync(directMigration);
     }
 
     [Test]

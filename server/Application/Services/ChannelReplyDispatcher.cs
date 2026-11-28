@@ -506,9 +506,7 @@ public sealed class ChannelReplyDispatcher
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var abandoned = await AbandonStaleCorrelationsAsync(db, sessionId: null, ct);
-            await RecoverDirectPublicationsAsync(db, ct);
-            return abandoned;
+            return await AbandonStaleCorrelationsAsync(db, sessionId: null, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1438,8 +1436,10 @@ public sealed class ChannelReplyDispatcher
                 && i.Provider == provider && i.ConversationId == conversationId)
             .OrderBy(i => i.AcceptanceSequence).Select(i => i.NativeMessageId).ToListAsync(ct);
 
-    private async Task RecoverDirectPublicationsAsync(AppDbContext db, CancellationToken ct)
+    internal async Task RecoverDirectPublicationsAsync(CancellationToken ct)
     {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var query = db.SessionQueuedMessages.Where(m => m.DirectReplyPendingPublicationJson != null
                 && m.ChannelReplySettledAt != null && m.DirectReplyTailClosedAt == null)
             .Select(m => m.AgentSessionId).Distinct();

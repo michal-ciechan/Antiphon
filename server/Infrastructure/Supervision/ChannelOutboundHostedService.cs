@@ -6,7 +6,8 @@ namespace Antiphon.Server.Infrastructure.Supervision;
 
 public sealed class ChannelOutboundHostedService(
     IServiceScopeFactory scopes, ILogger<ChannelOutboundHostedService> logger,
-    TimeProvider? timeProvider = null, IOptions<ChannelOutboundSettings>? settings = null) : BackgroundService
+    TimeProvider? timeProvider = null, IOptions<ChannelOutboundSettings>? settings = null,
+    ChannelReplyDispatcher? directReplies = null) : BackgroundService
 {
     internal Func<CancellationToken, Task>? CycleCompletedAsync { get; set; }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -29,6 +30,8 @@ public sealed class ChannelOutboundHostedService(
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ChannelOutboundDeliveryPump>()
                     .TickAsync(stoppingToken);
+                if (directReplies is not null)
+                    await directReplies.RecoverDirectPublicationsAsync(stoppingToken);
                 if (CycleCompletedAsync is { } completed) await completed(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
