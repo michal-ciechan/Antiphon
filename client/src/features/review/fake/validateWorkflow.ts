@@ -69,7 +69,7 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
     if ('inputs' in n.params) {
       if (!Array.isArray(n.params.inputs) || n.params.inputs.some((id) => typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(id)))
         add('Error', 'invalid-input', 'Inputs must be an array of node IDs.', [n.id])
-      else add('Error', 'unsupported-input', 'This step does not support declared inputs.', [n.id])
+      else if (n.run !== 'Publish') add('Error', 'unsupported-input', 'This step does not support declared inputs.', [n.id])
     }
     if (!n.description?.trim()) add('Warning', 'missing-description', `Node "${n.id}" has no description.`, [n.id])
   }

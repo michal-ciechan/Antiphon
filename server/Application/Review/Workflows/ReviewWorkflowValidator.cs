@@ -233,7 +233,8 @@ public static class ReviewWorkflowValidator
             }
         }
 
-        if (!node.Params.TryGetValue("inputs", out var raw))
+        // Publish validates its declared inputs against its own producer roles and field diagnostics.
+        if (node.Run == ReviewPublishConfiguration.Step || !node.Params.TryGetValue("inputs", out var raw))
             return;
         if (raw is not IEnumerable<object?> inputs || inputs.Any(input => input is not string id || !ValidNodeId(id)))
         {
