@@ -1480,7 +1480,7 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     app.MapReviewAuthEndpoints();
 
     // SignalR hub
-    app.MapHub<AntiphonHub>("/hubs/antiphon");
+    app.MapHub<AntiphonHub>("/hubs/antiphon").WithMetadata(new RepositoryReviewEndpoint());
 
     // CARD-0658: the dashboard needs the operator credential (header token, or the session cookie
     // scripts/antiphon hangfire-dashboard bootstraps). The client address is not consulted: every

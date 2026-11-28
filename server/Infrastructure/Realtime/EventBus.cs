@@ -30,15 +30,21 @@ public class EventBus : IEventBus
     {
         if (eventName == "BoardChanged") _boardLookup?.Invalidate();
         _logger.Debug("Publishing {Event} to group {Group}", eventName, group);
-        await _hubContext.Clients.Group(group).SendAsync(eventName, payload, ct);
+        var recipients = _review.CurrentValue.Auth.IsGitHub ? AntiphonHub.OperatorResourceGroup(group) : group;
+        await _hubContext.Clients.Group(recipients).SendAsync(eventName, payload, ct);
     }
 
     public async Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)
     {
         if (eventName == "BoardChanged") _boardLookup?.Invalidate();
-        if (eventName == ReviewService.RunChangedEvent && _review.CurrentValue.Auth.IsGitHub)
+        var gitHubMode = _review.CurrentValue.Auth.IsGitHub;
+        var reviewNotification = eventName == ReviewService.RunChangedEvent;
+        if (reviewNotification && gitHubMode)
             payload = new { };
         _logger.Debug("Publishing {Event} to all clients", eventName);
-        await _hubContext.Clients.All.SendAsync(eventName, payload, ct);
+        var recipients = gitHubMode && !reviewNotification
+            ? _hubContext.Clients.Group(AntiphonHub.OperatorBroadcastGroup)
+            : _hubContext.Clients.All;
+        await recipients.SendAsync(eventName, payload, ct);
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -15,7 +16,8 @@ public static class ReviewRunEndpoints
 {
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
-        var runs = app.MapGroup("/api/review-runs").WithTags("Review engine");
+        var review = app.MapGroup("").WithMetadata(new RepositoryReviewEndpoint()).WithTags("Review engine");
+        var runs = review.MapGroup("/api/review-runs");
 
         runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct)));
@@ -70,13 +72,13 @@ public static class ReviewRunEndpoints
         runs.MapPost("/{id:guid}/responses", async (Guid id, BatchFindingResponsesRequest request, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.RespondBatchAsync(id, request, ct)));
 
-        app.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.RespondAsync(id, request, ct))).WithTags("Review engine");
+        review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.RespondAsync(id, request, ct)));
 
-        app.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.GetQueueAsync(scope, login, ct))).WithTags("Review engine");
+        review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.GetQueueAsync(scope, login, ct)));
 
-        var gates = app.MapGroup("/api/review-gates/{id:guid}").WithTags("Review engine");
+        var gates = review.MapGroup("/api/review-gates/{id:guid}");
         gates.MapPost("/assign", async (Guid id, GateAssignRequest? request, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.AssignAsync(id, request?.Login, ct)));
         gates.MapPost("/pass", async (Guid id, GatePassRequest request, ReviewService service, CancellationToken ct) =>
@@ -84,9 +86,9 @@ public static class ReviewRunEndpoints
         gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.DecideAsync(id, request, ct)));
 
-        app.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer())).WithTags("Review engine");
+        review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()));
 
-        var workflows = app.MapGroup("/api/review-workflows").WithTags("Review engine");
+        var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()));
         workflows.MapGet("/revisions/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.GetWorkflowRevisionAsync(id, ct)));
@@ -95,7 +97,7 @@ public static class ReviewRunEndpoints
             .Finally(MapValidationBindingErrors);
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
-        var polling = app.MapGroup("/api/review-polling").WithTags("Review engine");
+        var polling = review.MapGroup("/api/review-polling");
         polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads, ReviewViewer viewer) =>
             Results.Ok(state.ToDto(settings.Value, PollingScope(reads, viewer))));
         polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,

@@ -274,6 +274,12 @@ values and their sources only. Validation and policy reads perform no writes or 
 `ReviewRunChanged { runId }` → invalidates `['reviewRuns']`, `['reviewRun', runId]`,
 `['reviewRun', runId, 'findings']`, `['reviewQueue']`, `['reviewKpis']`.
 
+With GitHub sign-in, the notification carries `{}`. The client refetches active review queries
+through the repository-scoped API. Fleet broadcasts and terminal groups require instance-wide
+access. A repository cookie can use the review API, including the scoped run and pack routes.
+Fleet task listings, queues, session transcripts and workspace files require an instance-wide cookie.
+Requests for these resources from a repository cookie return a masked 404.
+
 Polling has no SignalR event of its own: each run a pass starts or moves publishes
 `ReviewRunChanged`, and a pass that finds nothing new publishes nothing. The client refetches
 `['reviewPolling']` every minute and takes the poll route's result.

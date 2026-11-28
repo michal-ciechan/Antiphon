@@ -123,6 +123,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         (await ReceiveAsync()).GetRawText().ShouldBe("{}");
         var bus = ActivatorUtilities.CreateInstance<EventBus>(factory.Services);
+        await bus.PublishToAllAsync("AgentTaskChanged", new { taskId = Guid.NewGuid() }, ct);
         await bus.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(Guid.NewGuid()), ct);
         var notification = await ReceiveAsync();
         notification.GetProperty("target").GetString().ShouldBe(ReviewService.RunChangedEvent);
@@ -201,7 +202,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             ("/api/sessions/{0}/transcript", sessionId.ToString("D"), missing.ToString("D")),
             ("/api/sessions/{0}/messages", sessionId.ToString("D"), missing.ToString("D")),
             ("/api/sessions/{0}/pending-notes", sessionId.ToString("D"), missing.ToString("D")),
-            ("/api/audit/conversation?sessionId={0}", sessionId.ToString("D"), missing.ToString("D")),
+            ("/api/audit/conversation?workflowId={0}", run.Id.ToString("D"), missing.ToString("D")),
         })
         {
             using var denied = await dev.GetAsync(string.Format(route, known));
