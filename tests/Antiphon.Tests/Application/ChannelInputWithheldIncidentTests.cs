@@ -1094,6 +1094,49 @@ public sealed partial class ChannelInputWithheldIncidentTests
         closed.Message.ShouldContain($"promptSequence={owned},");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Historical_answer_and_an_existing_incident_do_not_hide_new_group_debt(bool alreadyPaged, CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = Clock();
+        await using var h = await OpenAsync(schema.ConnectionString, clock);
+        var settings = h.Provider.GetRequiredService<IOptions<ChannelBridgeSettings>>().Value;
+        settings.ProviderReceiptActivationAtUtc = clock.GetUtcNow();
+        var old = await SeedUnansweredGroupAsync(h, ct);
+        await using var db = Db(schema.ConnectionString);
+        var channel = await db.ChatChannels.SingleAsync(c => c.ExternalId == old.ConversationId, ct);
+        await db.ChannelInbounds.Where(i => i.Id == old.InboundId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, h.Now.AddHours(-1)), ct);
+        await db.SessionQueuedMessages.Where(q => q.Id == old.QueueId)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-20))
+                .SetProperty(q => q.DirectReplyThroughSequence, 5L), ct);
+        if (alreadyPaged)
+        {
+            db.AgentIncidents.Add(new AgentIncident
+            {
+                Id = old.InboundId, AgentId = h.AgentId, Kind = AgentIncidentKind.ChannelReplyLost,
+                FailureReason = ChannelBridgeService.NoOutboundReason, Severity = AlertSeverity.Critical,
+                CreatedAt = h.Now.AddMinutes(-10), HumanNotifiedAt = h.Now.AddMinutes(-10),
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var current = await SeedAsync(h, h.Now, null, 0, old.ConversationId);
+        await db.ChannelInbounds.Where(i => i.Id == current.InboundId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.ChatChannelId, channel.Id), ct);
+        await db.SessionQueuedMessages.Where(q => q.Id == current.QueueId)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now)
+                .SetProperty(q => q.DirectReplyThroughSequence, 9L), ct);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        using var bridge = Bridge(h);
+        await bridge.ScanChannelReplyAlertsAsync(ct);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == old.InboundId, ct)).ShouldBe(alreadyPaged);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == current.InboundId && i.HumanNotifiedAt != null, ct)).ShouldBeTrue();
+        h.EventBus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
+    }
+
     private static ChannelBridgeService Bridge(BridgeQueueHarness h, TimeProvider? clock = null,
         ILogger<ChannelBridgeService>? logger = null) => new(
         h.Messaging, h.Queue, h.Provider.GetRequiredService<ChannelInboundDebouncer>(), h.EventBus,
@@ -1205,12 +1248,12 @@ public sealed partial class ChannelInputWithheldIncidentTests
     private sealed record SeedRow(Guid QueueId, Guid InboundId, string ConversationId, string NativeMessageId);
 
     private static async Task<SeedRow> SeedAsync(BridgeQueueHarness h, DateTime acceptedAt,
-        DateTime? firstWithheldAt, int withholdCount)
+        DateTime? firstWithheldAt, int withholdCount, string? conversationId = null)
     {
         var queueId = Guid.NewGuid();
         var inboundId = Guid.NewGuid();
         var native = Guid.NewGuid().ToString("N");
-        var conversation = "family-" + Guid.NewGuid().ToString("N");
+        var conversation = conversationId ?? "family-" + Guid.NewGuid().ToString("N");
         await using var db = Db(h.ConnectionString);
         var sequence = (await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId)
             .MaxAsync(m => (long?)m.Sequence) ?? 0) + 1;

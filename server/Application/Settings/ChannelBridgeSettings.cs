@@ -24,6 +24,9 @@ public sealed class ChannelBridgeSettings
     /// <summary>Deadline from group inbound acceptance to the next outbound. Zero disables this check.</summary>
     public int GroupReplyDeadlineMinutes { get; set; } = 10;
 
+    /// <summary>Stable cutover time for completed publications made before provider receipts existed.</summary>
+    public DateTimeOffset? ProviderReceiptActivationAtUtc { get; set; }
+
     /// <summary>Extra settle time after a session we just started reports Running (TUI boot, MCP connect).</summary>
     public int AgentReadyDelaySeconds { get; set; } = 12;
 
