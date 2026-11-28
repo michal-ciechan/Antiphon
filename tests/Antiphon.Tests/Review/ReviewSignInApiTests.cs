@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -219,6 +222,169 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         using var response = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber }, ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(ct));
         return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+    }
+
+    [Test]
+    public Task Close_masks_missing_out_of_scope_and_held_run_ids(CancellationToken ct) =>
+        AssertMaskedRouteAsync("POST", "/api/review-runs/{0}/close", "run", ct);
+
+    [Test]
+    [Arguments("GET", "/api/review-runs/{0}", "run")]
+    [Arguments("GET", "/api/review-runs/{0}/findings", "run")]
+    [Arguments("GET", "/api/review-runs/{0}/packs/1/witness", "run")]
+    [Arguments("POST", "/api/review-runs/{0}/refresh", "run")]
+    [Arguments("POST", "/api/review-runs/{0}/rounds", "run")]
+    [Arguments("POST", "/api/review-runs/{0}/responses", "run")]
+    [Arguments("POST", "/api/review-findings/{0}/responses", "finding")]
+    [Arguments("POST", "/api/review-gates/{0}/assign", "gate")]
+    [Arguments("POST", "/api/review-gates/{0}/pass", "gate")]
+    [Arguments("POST", "/api/review-gates/{0}/decision", "gate")]
+    [Arguments("GET", "/api/review-workflows/revisions/{0}", "revision")]
+    public Task Review_ID_routes_mask_missing_out_of_scope_and_held_resources(string method, string route, string resource, CancellationToken ct) =>
+        AssertMaskedRouteAsync(method, route, resource, ct);
+
+    private async Task AssertMaskedRouteAsync(string method, string route, string resource, CancellationToken ct)
+    {
+        const string privateRepo = "acme/private-masking-witness";
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/");
+        var held = await SeedMaskedRunAsync(boss, WritableRepo, 209723, held: true, ct);
+        var hidden = await SeedMaskedRunAsync(boss, privateRepo, 209724, held: false, ct);
+        using var dev = NewClient();
+        await SignInAsync(dev, "dev-code", "/");
+        var missingId = Guid.NewGuid();
+        var heldId = held.GetId(resource);
+        var hiddenId = hidden.GetId(resource);
+
+        var missing = await SendMaskedRequestAsync(dev, method, route, missingId, ct);
+        var outsideGrant = await SendMaskedRequestAsync(dev, method, route, hiddenId, ct);
+        var heldHistory = await SendMaskedRequestAsync(dev, method, route, heldId, ct);
+
+        missing.Status.ShouldBe(HttpStatusCode.NotFound);
+        outsideGrant.Status.ShouldBe(missing.Status, route);
+        heldHistory.Status.ShouldBe(missing.Status, route);
+        outsideGrant.Headers.ShouldBe(missing.Headers, route);
+        heldHistory.Headers.ShouldBe(missing.Headers, route);
+        outsideGrant.Body.ShouldBe(missing.Body, route);
+        heldHistory.Body.ShouldBe(missing.Body, route);
+        missing.Headers.ShouldContain("X-Correlation-Id:masking-witness");
+        Encoding.UTF8.GetString(missing.Body).ShouldNotContain(privateRepo);
+        Encoding.UTF8.GetString(missing.Body).ShouldNotContain(missingId.ToString("D"));
+    }
+
+    private static async Task<(HttpStatusCode Status, string[] Headers, byte[] Body)> SendMaskedRequestAsync(
+        HttpClient client, string method, string route, Guid id, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), string.Format(route, id));
+        request.Headers.Add("X-Correlation-Id", "masking-witness");
+        if (method == "POST")
+            request.Content = JsonContent.Create(new
+            {
+                concurrencyToken = 1,
+                reason = "request reason",
+                responses = Array.Empty<object>(),
+                action = "WillFix",
+                login = "dev",
+                decision = "Approve",
+            });
+        using var response = await client.SendAsync(request, ct);
+        var headers = response.Headers.Concat(response.Content.Headers).OrderBy(header => header.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(header => $"{header.Key}:{string.Join(",", header.Value)}").ToArray();
+        return (response.StatusCode, headers, await response.Content.ReadAsByteArrayAsync(ct));
+    }
+
+    [Test]
+    public async Task Held_run_close_sends_no_identifying_data_to_a_restricted_subscriber(CancellationToken ct)
+    {
+        const string privateRepo = "acme/private-event-witness";
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/");
+        var held = await SeedMaskedRunAsync(boss, privateRepo, 209725, held: true, ct);
+        var detail = await boss.GetFromJsonAsync<JsonElement>($"/api/review-runs/{held.Run}", ct);
+        detail.GetProperty("subject").GetProperty("repo").GetString().ShouldBe(privateRepo);
+
+        using var dev = NewClient();
+        var state = await StartAsync(dev, "/");
+        using var callback = await dev.GetAsync($"/api/review-auth/callback?code=dev-code&state={Uri.EscapeDataString(state)}", ct);
+        callback.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        var cookie = callback.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith("antiphon.review.session=", StringComparison.Ordinal)).Split(';')[0];
+        var websocket = factory.Server.CreateWebSocketClient();
+        websocket.ConfigureRequest = request => request.Headers.Cookie = cookie;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var socketCt = deadline.Token;
+        using var subscriber = await websocket.ConnectAsync(new Uri("ws://localhost/hubs/antiphon"), socketCt);
+        await subscriber.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e").AsMemory(),
+            WebSocketMessageType.Text, endOfMessage: true, socketCt);
+        (await ReceiveSocketMessageAsync(subscriber, socketCt)).ShouldBe("{}\u001e");
+
+        using var close = await boss.PostAsJsonAsync($"/api/review-runs/{held.Run}/close",
+            new { concurrencyToken = detail.GetProperty("concurrencyToken").GetUInt32(), reason = "operator closed" }, ct);
+        close.StatusCode.ShouldBe(HttpStatusCode.OK, await close.Content.ReadAsStringAsync(ct));
+        var closed = await close.Content.ReadFromJsonAsync<JsonElement>(ct);
+        closed.GetProperty("status").GetString().ShouldBe("Closed");
+        closed.GetProperty("id").GetGuid().ShouldBe(held.Run);
+
+        string message;
+        do { message = await ReceiveSocketMessageAsync(subscriber, socketCt); }
+        while (!message.Contains("ReviewRunChanged", StringComparison.Ordinal));
+        using var invocation = JsonDocument.Parse(message.TrimEnd('\u001e'));
+        invocation.RootElement.GetProperty("arguments").EnumerateArray().Single().EnumerateObject().ShouldBeEmpty();
+    }
+
+    private static async Task<string> ReceiveSocketMessageAsync(WebSocket socket, CancellationToken ct)
+    {
+        var buffer = new byte[4096];
+        using var bytes = new MemoryStream();
+        ValueWebSocketReceiveResult frame;
+        do
+        {
+            frame = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+            frame.MessageType.ShouldBe(WebSocketMessageType.Text);
+            bytes.Write(buffer, 0, frame.Count);
+        }
+        while (!frame.EndOfMessage);
+        return Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
+    private async Task<MaskedRun> SeedMaskedRunAsync(HttpClient boss, string repo, int number, bool held, CancellationToken ct)
+    {
+        factory.Host.Open(number, "Masking witness", "author", new string('a', 40), new string('b', 40), [], "");
+        var runId = await CreateAsync(boss, repo, number, ct);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var run = await db.ReviewRuns.SingleAsync(r => r.Id == runId, ct);
+        var revision = await db.ReviewWorkflowRevisions.AsNoTracking().SingleAsync(r => r.Id == run.WorkflowRevisionId, ct);
+        var ids = new MaskedRun(runId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTime.UtcNow;
+        db.ReviewWorkflowRevisions.Add(new ReviewWorkflowRevision
+        {
+            Id = ids.Revision, Name = revision.Name, Hash = ids.Revision.ToString("N"), GraphJson = revision.GraphJson, CreatedAt = now,
+        });
+        run.WorkflowRevisionId = ids.Revision;
+        if (held)
+            run.GitHubRepo = repo;
+        db.ReviewFindings.Add(new ReviewFinding { Id = ids.Finding, RunId = runId, Key = "F1", CreatedAt = now, UpdatedAt = now });
+        db.ReviewGates.Add(new ReviewGate { Id = ids.Gate, RunId = runId, Iteration = 1, OpenedAt = now });
+        db.ReviewContextPacks.Add(new ReviewContextPack
+        {
+            Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = "witness", Content = "review pack", CreatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        return ids;
+    }
+
+    private sealed record MaskedRun(Guid Run, Guid Finding, Guid Gate, Guid Revision)
+    {
+        public Guid GetId(string resource) => resource switch
+        {
+            "run" => Run,
+            "finding" => Finding,
+            "gate" => Gate,
+            "revision" => Revision,
+            _ => throw new ArgumentOutOfRangeException(nameof(resource)),
+        };
     }
 
     [Test]

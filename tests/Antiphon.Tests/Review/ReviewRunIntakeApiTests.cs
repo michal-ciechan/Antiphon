@@ -1072,8 +1072,8 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         {
             var pass = await PollRepoAsync(Repo, ct, number);
             (pass.OpenPullRequests, pass.RunsStarted, pass.CommandsHandled).ShouldBe((0, 0, 1));
-            pass.Error.ShouldBeNull();
             (factory.MergeHandler.ReactionWrites - reactions, factory.MergeHandler.ConversationWrites - replies).ShouldBe((0, 0));
+            pass.Error.ShouldBeNull();
         }
         finally
         {
