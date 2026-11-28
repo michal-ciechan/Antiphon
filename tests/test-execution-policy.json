@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "599aee1a23c48a3017e4b4845dcef6aea60da820527806dde110b08465aa916f",
+  "policyHash": "86f2f1a4d6ebdd301f0a27a10d007ec3ac91680bdb5b784f0a03786ef627ed15",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -825,6 +825,13 @@
         {
           "suite": "antiphon",
           "class": "RetiredTempContainerHostTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RetiredTempContainerHostInvariantTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050"

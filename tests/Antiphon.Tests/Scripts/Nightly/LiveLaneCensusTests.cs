@@ -20,13 +20,13 @@ public sealed class LiveLaneCensusTests
     private static string Repo => LiveLaneInventoryTests.LiveLaneProcess.FindRepo();
 
     /// <summary>
-    /// The seed lists keep every PowerShell-era entry but scripts/lib/nightly-coverage.ps1 (deleted in W2-nightly S27) and
-    /// scripts/lib/nightly-common.ps1 (deleted in unit 62 of the 2026-11-22 remaining-ps1 plan); the compiled engine source
-    /// is the one addition.
+    /// The seed lists keep the historical inventory path and add the moved invariant and compiled engine.
+    /// The retired nightly-coverage.ps1 and nightly-common.ps1 helpers are absent.
     /// </summary>
     [Test]
     public void SeedListsKeepTheirEntries()
     {
+        const string movedInventory = "tests/Antiphon.Agents.Pty.Tests/Invariants/LiveClaudeInventoryTests.cs";
         LiveLaneCensus.ProtectedPaths.ShouldBe(
         [
             "tests/test-execution-policy.json",
@@ -43,10 +43,12 @@ public sealed class LiveLaneCensusTests
             "scripts/test-live-lane-manifest.ps1",
             "tests/Antiphon.Tests/Scripts/LiveLaneInventoryTests.cs",
             "tests/Antiphon.Agents.Pty.Tests/LiveClaudeInventoryTests.cs",
+            movedInventory,
             "tests/fixtures/live-lanes/full-discovery-before.json",
             "scripts/lib/Antiphon.Nightly/LiveLaneCensus.cs",
         ]);
         LiveLaneCensus.ImmutableSeedPaths.ShouldBe(["tests/fixtures/live-lanes/pre-s1-base.sha"]);
+        File.Exists(Path.Combine(Repo, movedInventory)).ShouldBeTrue(movedInventory);
         File.Exists(Path.Combine(Repo, LiveLaneCensus.EngineSource)).ShouldBeTrue(LiveLaneCensus.EngineSource);
     }
 

@@ -19,9 +19,14 @@ namespace Antiphon.Tests.Infrastructure;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class LibGit2VsGitInspectionTests
 {
-    private static async Task<string> GitAsync(string cwd, params string[] args) => (await GitRunAsync(cwd, args)).Output;
+    private static async Task<string> GitAsync(string cwd, params string[] args)
+    {
+        var (output, exit, error) = await GitRunAsync(cwd, args);
+        exit.ShouldBe(0, $"git {string.Join(' ', args)}{Environment.NewLine}{error}");
+        return output;
+    }
 
-    private static async Task<(string Output, int Exit)> GitRunAsync(string cwd, params string[] args)
+    private static async Task<(string Output, int Exit, string Error)> GitRunAsync(string cwd, params string[] args)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -37,8 +42,7 @@ public sealed class LibGit2VsGitInspectionTests
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
-        _ = await error;
-        return (await output, p.ExitCode);
+        return (await output, p.ExitCode, await error);
     }
 
     private sealed class Repo : IDisposable
@@ -174,6 +178,8 @@ public sealed class LibGit2VsGitInspectionTests
         await GitAsync(repo.Path, "commit", "-q", "-m", "rename");
         var renamed = await repo.Sha("HEAD");
         await GitAsync(repo.Path, "update-index", "--chmod=+x", "moved.txt");
+        // Match the staged mode so the next branch checkout can remove moved.txt.
+        await GitAsync(repo.Path, "checkout-index", "--force", "--", "moved.txt");
         await GitAsync(repo.Path, "commit", "-q", "-m", "mode");
         var moded = await repo.Sha("HEAD");
         await GitAsync(repo.Path, "commit", "-q", "--allow-empty", "-m", "empty");
