@@ -691,15 +691,26 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
 
     private async Task<SendResult> SendTextAsync(ChannelReply reply, string channelId, string? threadTs, CancellationToken ct)
     {
-        var payloadJson = BuildPostMessagePayload(reply, channelId, threadTs);
+        var payload = BuildPostMessagePayload(reply, channelId, threadTs);
+        string? payloadWithoutGeneratedMetadata = null;
+        if (reply.OutboundOperationId is Guid operationId && !payload.ContainsKey("metadata"))
+        {
+            payloadWithoutGeneratedMetadata = JsonSerializer.Serialize(payload);
+            payload["metadata"] = new
+            {
+                event_type = "antiphon_outbound",
+                event_payload = new { operation_id = operationId.ToString("N") },
+            };
+        }
+        var payloadJson = JsonSerializer.Serialize(payload);
         var maxAttempts = Math.Max(0, _settings.SendRetryAttempts) + 1;
 
-        // The outbound consumer auto-commits, so a transient blip (429/5xx/network) would silently
-        // drop the reply. Retry those a bounded number of times; fail fast on a permanent error.
+        // Journaled delivery retries definite throttles and leaves unknown outcomes for recovery.
         for (var attempt = 1; ; attempt++)
         {
             var (result, retryDelay) = await TryPostJsonAsync(
-                "chat.postMessage", payloadJson, ReadPostedTs, lastAttempt: attempt >= maxAttempts, ct);
+                "chat.postMessage", payloadJson, ReadPostedTs, lastAttempt: attempt >= maxAttempts, ct,
+                payloadWithoutGeneratedMetadata);
             if (result is not null)
                 return result;
 
@@ -709,7 +720,7 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
         }
     }
 
-    private string BuildPostMessagePayload(ChannelReply reply, string channelId, string? threadTs)
+    private Dictionary<string, object?> BuildPostMessagePayload(ChannelReply reply, string channelId, string? threadTs)
     {
         var payload = new Dictionary<string, object?> { ["channel"] = channelId };
 
@@ -734,14 +745,7 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
             foreach (var prop in overrides.EnumerateObject())
                 payload[prop.Name] = prop.Value;
 
-        if (reply.OutboundOperationId is Guid operationId)
-            payload.TryAdd("metadata", new
-            {
-                event_type = "antiphon_outbound",
-                event_payload = new { operation_id = operationId.ToString("N") },
-            });
-
-        return JsonSerializer.Serialize(payload);
+        return payload;
     }
 
     private bool ShouldFormat(ChannelReply reply)
@@ -883,7 +887,8 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     /// <summary>One Web API POST. Returns a terminal <see cref="SendResult"/>, or (null, delay) when the
     /// failure is transient and the caller should retry after <c>delay</c>.</summary>
     private async Task<(SendResult? Result, TimeSpan? RetryDelay)> TryPostJsonAsync(
-        string method, string payloadJson, Func<JsonElement, string?> readId, bool lastAttempt, CancellationToken ct)
+        string method, string payloadJson, Func<JsonElement, string?> readId, bool lastAttempt, CancellationToken ct,
+        string? payloadWithoutGeneratedMetadata = null)
     {
         try
         {
@@ -898,8 +903,11 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
             if (IsOk(doc.RootElement))
                 return (SendResult.Sent(readId(doc.RootElement)), null);
 
-            if (!_settings.RetryUnconfirmedSends && (!doc.RootElement.TryGetProperty("ok", out var ok)
-                || ok.ValueKind != JsonValueKind.False))
+            var explicitRefusal = doc.RootElement.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False;
+            if (explicitRefusal && payloadWithoutGeneratedMetadata != null && (int)resp.StatusCode < 500
+                && GetString(doc.RootElement, "error") == "metadata_must_be_sent_from_app")
+                return await TryPostJsonAsync(method, payloadWithoutGeneratedMetadata, readId, lastAttempt, ct);
+            if (!_settings.RetryUnconfirmedSends && !explicitRefusal)
                 return (SendResult.Failed("Native send response unavailable."), null);
             return Classify(doc.RootElement, resp, lastAttempt, $"Slack {method} failed: {body}");
         }

@@ -153,7 +153,8 @@ original chat. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage
 
 Slack text sends carry the operation UUID in message metadata when the caller leaves metadata
 unset. Operators with conversation or thread history access can use that metadata to find the
-native `ts`. Slack file completion and caller-supplied metadata need separate evidence for full
+native `ts`. An explicit Slack credential rejection of generated metadata permits sending the
+reply without that metadata. Slack file completion and caller-supplied metadata need separate evidence for full
 acceptance. [Slack history](https://docs.slack.dev/reference/methods/conversations.history/),
 [Slack thread replies](https://docs.slack.dev/reference/methods/conversations.replies/),
 [Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)

@@ -383,6 +383,28 @@ public sealed class SlackChannelAdapterTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Journaled_slack_send_carries_lookup_metadata_and_recovers_an_explicit_metadata_refusal(bool refused)
+    {
+        await using var fake = new FakeSlackServer();
+        await fake.StartAsync();
+        if (refused) fake.EnqueuePostMessageError("metadata_must_be_sent_from_app");
+        var settings = Settings(fake);
+        settings.RetryUnconfirmedSends = false;
+        var operationId = Guid.NewGuid();
+        var result = await NewAdapter(fake, settings).SendAsync(new ChannelReply
+        {
+            Channel = "slack", ConversationId = "C0ENG", Text = "Synthetic answer", OutboundOperationId = operationId,
+        }, CancellationToken.None);
+        result.Ok.ShouldBeTrue();
+        fake.PostMessageCalls.ShouldBe(refused ? 2 : 1);
+        var metadata = fake.SentMessages.ShouldHaveSingleItem().RawBody!["metadata"];
+        if (refused) metadata.ShouldBeNull();
+        else metadata!["event_payload"]!["operation_id"]!.GetValue<string>().ShouldBe(operationId.ToString("N"));
+    }
+
+    [Test]
     public async Task Send_renders_markdown_to_mrkdwn()
     {
         await using var fake = new FakeSlackServer();
