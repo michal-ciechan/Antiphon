@@ -829,7 +829,7 @@ public sealed class VerifiedSessionStopTests
 
             var prompts = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == id
                 && t.Kind == TranscriptKinds.UserPrompt).OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync(ct);
-            prompts.ShouldBe(messages, "the production worker must recover both accepted bodies in FIFO order");
+            prompts.ShouldBe(messages);
             harness.Adapter.SubmittedBodies.ShouldBe(messages);
             var deliveries = await rows.OrderBy(m => m.Sequence).ToListAsync(ct);
             deliveries.Count.ShouldBe(messages.Length);
