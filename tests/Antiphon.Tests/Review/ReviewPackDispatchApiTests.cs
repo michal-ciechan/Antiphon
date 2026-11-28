@@ -146,7 +146,8 @@ public sealed class ReviewPackDispatchApiTests
             }
             else
             {
-                await AssertReceiptAndPackAsync(host, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content, ct);
+                await AssertReceiptAndPackAsync(host, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content,
+                    DeliveryVerdict.Delivered, ct);
                 return;
             }
         }
@@ -164,17 +165,18 @@ public sealed class ReviewPackDispatchApiTests
             await queue.FlushIfIdleAsync(sessionId, ct);
         }
         attached.SubmittedBodies.ShouldBeEmpty();
-        await AssertReceiptAndPackAsync(restarted, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content, ct);
+        await AssertReceiptAndPackAsync(restarted, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content,
+            DeliveryVerdict.LateConfirmed, ct);
     }
 
     private static async Task AssertReceiptAndPackAsync(DeliveryHost host, string connection, Guid taskId, Guid sessionId,
-        Guid runId, string group, string token, string content, CancellationToken ct)
+        Guid runId, string group, string token, string content, DeliveryVerdict expectedVerdict, CancellationToken ct)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == taskId, ct);
         (AgentTaskService.HashToken(token) == task.TokenHash).ShouldBeTrue("the launch credential matches the persisted task");
         var brief = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == taskId, ct);
-        brief.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        brief.DeliveryVerdict.ShouldBe(expectedVerdict);
         brief.DeliveryAttempts.ShouldBe(1);
         var marker = DelegationReportFormatter.TaskMarker(taskId);
         var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(row => row.AgentSessionId == sessionId
@@ -202,6 +204,34 @@ public sealed class ReviewPackDispatchApiTests
         var body = await missing.Content.ReadAsByteArrayAsync(ct);
         (await wrongIteration.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
         (await wrongRun.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
+
+        var otherTaskId = Guid.NewGuid();
+        var otherSessionId = Guid.NewGuid();
+        var (otherToken, otherHash) = AgentTaskService.NewToken();
+        var now = DateTime.UtcNow;
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = otherSessionId, DefinitionName = "review-fixture", Status = SessionStatus.Running,
+            CreatedAt = now, StartedAt = now, LastSeenAt = now, Cwd = task.WorkingDirectory,
+        });
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = otherTaskId, RootTaskId = otherTaskId, AgentSessionId = otherSessionId, Status = AgentTaskStatus.Dispatched,
+            Goal = "Independently launched task", Title = "Other task", TokenHash = otherHash,
+            WorkingDirectory = task.WorkingDirectory, CreatedAt = now, DispatchedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        using var unrelated = host.CreateClient();
+        unrelated.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, otherToken);
+        using var wrongTask = await unrelated.GetAsync(route, ct);
+        wrongTask.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await wrongTask.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
+
+        (await db.AgentSessions.Where(session => session.Id == sessionId)
+            .ExecuteUpdateAsync(update => update.SetProperty(session => session.Status, SessionStatus.Stopped), ct)).ShouldBe(1);
+        using var stopped = await client.GetAsync(route, ct);
+        stopped.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await stopped.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
     }
 
     private sealed class DeliveryCut(string mode) : SaveChangesInterceptor

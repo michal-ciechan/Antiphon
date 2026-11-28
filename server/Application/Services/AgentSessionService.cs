@@ -728,6 +728,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // brief enqueued at dispatch time is sitting Pending right now. If the launch note
             // above started a turn, this no-ops and the turn-end flush takes over.
             await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+            if (spec.GrokRulesPayload is null)
+                typedSomething |= await EnsureReviewerBriefAtReadyAsync(session, ct);
             if (resumeMode is not null && session.AgentKind == AgentKind.ClaudeCode
                 && session.StandingAgentId is not null && !string.IsNullOrWhiteSpace(notes?.ResumeBody))
                 await FlushContainedResumeAsync(session.Id, ct);
@@ -769,6 +771,31 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             throw;
+        }
+    }
+
+    private async Task<bool> EnsureReviewerBriefAtReadyAsync(AgentSession session, CancellationToken ct)
+    {
+        var request = await _db.AgentTasks.AsNoTracking()
+            .Where(task => task.AgentSessionId == session.Id && task.ReviewerRunId != null
+                && task.Status == AgentTaskStatus.Dispatched && task.DispatchedAt != null)
+            .OrderByDescending(task => task.DispatchedAt)
+            .Select(task => new DispatchBriefEnsureRequest(task.Id, task.Attempt, session.Id,
+                task.DispatchedAt!.Value, session.StartedAt))
+            .FirstOrDefaultAsync(ct);
+        if (request is null)
+            return false;
+
+        // Dispatch and readiness can race. The same task/attempt/generation custody fence is the
+        // authority for both, including when the first enqueue failed before committing its row.
+        try
+        {
+            return (await _messageQueue.EnsureDispatchBriefAsync(request, ct)).InputDelivered;
+        }
+        catch (Exception ex) when (!InputDeliveryUncertainException.Is(ex))
+        {
+            _logger.LogWarning(ex, "Review brief enqueue deferred for ready session {SessionId}", session.Id);
+            return false;
         }
     }
 
