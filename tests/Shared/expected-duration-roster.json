@@ -130,6 +130,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.E2E.Invariants.AntiphonAppFixtureHostPathInvariantTests": {
+      "seconds": 10,
+      "basis": "conservative-bound",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
     "Antiphon.E2E.LandDeliveryFixtureProbeTests": {
       "seconds": 150,
       "basis": "conservative-bound",
@@ -223,6 +230,13 @@
     },
     "Antiphon.E2E.WorktreeRetirementDeliveryE2ETests": {
       "seconds": 2500,
+      "basis": "conservative-bound",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.TestSupport.Invariants.TestClassificationGuardTests": {
+      "seconds": 10,
       "basis": "conservative-bound",
       "hostId": null,
       "os": null,
@@ -4787,6 +4801,62 @@
     },
     "Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests": {
       "seconds": 74,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.AppDbContextModelTests": {
+      "seconds": 16,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests": {
+      "seconds": 33,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
+      "seconds": 8,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.EvidencePolicyWorkflowTests": {
+      "seconds": 7,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.OrchestratorInstructionsMigrationShapeTests": {
+      "seconds": 6,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
+      "seconds": 17,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.RcRosterRepairTests": {
+      "seconds": 6,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
+      "seconds": 1,
       "basis": "measured",
       "hostId": null,
       "os": null,

@@ -15,6 +15,139 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class MergeHighRadiusSubsetTests
 {
+    [Test]
+    public async Task C2082_Merge_executes_invariants_on_empty_and_unrelated_diffs()
+    {
+        const string category = "/*/*/*/*[Category=RepositoryInvariant]";
+        var root = Root();
+        string[] expectedOwners =
+        [
+            "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
+            "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
+            "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.SessionRunner.Tests",
+            "tests/Antiphon.Tests",
+        ];
+        var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
+        standaloneRun.Exit.ShouldBe(0, standaloneRun.Text);
+        using var standalone = JsonDocument.Parse(standaloneRun.Stdout);
+        string[] Invariants(JsonElement payload, string lane) => payload.GetProperty(lane).EnumerateArray()
+            .Where(row => row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal))
+            .Select(row => row.GetProperty("project").GetString() + "\0" + row.GetProperty("treenodeFilter").GetString()).ToArray();
+        foreach (var range in new[] { "HEAD..HEAD", QuietRange, RemoteScriptsRange })
+        {
+            using var result = await SelectMergeAsync(root, range);
+            var payload = result.RootElement;
+            var filters = payload.GetProperty("filters").EnumerateArray().ToArray();
+            var invariants = Invariants(payload, "filters");
+            invariants.ShouldBe(Invariants(standalone.RootElement, "filters"), range);
+            Invariants(payload, "windowsFilters").ShouldBe(Invariants(standalone.RootElement, "windowsFilters"), range);
+            var owners = invariants.Select(row => row.Split('\0')[0]).Distinct().ToArray();
+            owners.ShouldBe(expectedOwners, ignoreOrder: true);
+            var ordinary = filters.Where(row => !row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal))
+                .Select(row => row.GetProperty("treenodeFilter").GetString()).ToArray();
+            ordinary.ShouldContain(filter => filter!.Contains("CheckpointReceiptSafetyTests", StringComparison.Ordinal));
+            ordinary.ShouldAllBe(filter => !filter!.Contains("AppDbContextModelTests", StringComparison.Ordinal));
+            var markdown = """
+                ### Checkpoints
+
+                | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+                |---|---|---|---|---|---|---|---|---|
+                """;
+            foreach (var (row, index) in invariants.Select((row, index) => (row, index)))
+            {
+                var fields = row.Split('\0');
+                markdown += $"\n| CP-{index + 1} | S3 | {fields[0]} -> bin-c2082-fixture-{index}/ | invariants | {fields[1]} | V-4 | green | 1 | 2 |";
+            }
+            var imported = PlanTableImporter.ImportMarkdown(markdown);
+            imported.ExitCode.ShouldBe(0, imported.Error);
+            imported.Manifest.ShouldNotBeNull().Checkpoints.Select(row => row.Filter)
+                .ShouldBe(invariants.Select(row => row.Split('\0')[1]));
+        }
+        File.ReadAllText(Path.Combine(root, "docs/testing-and-build.md")).ShouldContain(category);
+        File.ReadAllText(Path.Combine(root, "docs/testing-and-build.md")).ShouldContain("impacted-classes --repository-invariants --json");
+        File.ReadAllText(Path.Combine(root, "docs/orchestration-loop.md")).ShouldContain("--require-windows-host");
+
+        using var native = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-native-receipt");
+        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var path = Path.Combine(native.Root, "report.json");
+        async Task<(int Exit, string Output)> Validate(string host, string row)
+        {
+            receipt.Host.Os = host;
+            await File.WriteAllTextAsync(path, ReportWriter.JsonText(receipt));
+            using var output = new StringWriter();
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(
+                ["validate", "--evidence", path, "--expected-source-sha", receipt.Commit, "--rows", row, "--require-windows-host"],
+                new CheckpointApp.Runtime { RepoRoot = root, Output = output });
+            return (exit, output.ToString());
+        }
+        var nativeRow = receipt.Rows.Single().Id;
+        (await Validate("Microsoft Windows 10.0.19045", nativeRow)).Exit.ShouldBe(0);
+        var substituted = await Validate("Debian GNU/Linux 12 (bookworm)", nativeRow);
+        substituted.Exit.ShouldBe(2);
+        substituted.Output.ShouldContain("receipt_host_not_windows");
+        var missing = await Validate("Microsoft Windows 10.0.19045", "CP-999");
+        missing.Exit.ShouldBe(2);
+        missing.Output.ShouldContain("selected_rows_missing");
+    }
+
+    [Test]
+    public async Task C2082_Merge_rejects_a_passing_row_missing_one_argument()
+    {
+        const string rowId = "CP-invariants-antiphon";
+        const string project = "tests/Antiphon.Tests";
+        const string filter = "/*/*/*/*[Category=RepositoryInvariant]";
+        const string className = "Fixture.Invariants.TwoArguments";
+        const string firstUid = className + ".1.1.Case(System.Int32).1.1.0";
+        const string secondUid = className + ".1.1.Case(System.Int32).2.1.0";
+        // Golden MTP 2.2.2 TRX GUIDs for the two TUnit UIDs, from the adapter's GuidFromString.
+        const string firstId = "69e49713-3c05-967d-85f7-19bf5384ebb3";
+        const string secondId = "7e6e5ade-880f-511c-5a77-6930d2625edf";
+
+        using var fixture = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-merge-case-receipt");
+        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var row = receipt.Rows.Single();
+        row.Id = rowId;
+        row.Filter = filter;
+        row.Build = "build-1";
+        row.Trx = Path.Combine(fixture.Root, "run.trx");
+        receipt.Builds = [new ReportBuild { Id = row.Build, Project = project, State = "ok", Slot = "granted", Source = receipt.Source }];
+        var reportPath = Path.Combine(fixture.Root, "report.json");
+        var requiredPath = Path.Combine(fixture.Root, "required.json");
+        await File.WriteAllTextAsync(requiredPath, JsonSerializer.Serialize(new
+        {
+            sourceSha = receipt.Commit,
+            rows = new[] { new { id = rowId, project, filter, uids = new[] { firstUid, secondUid } } },
+        }));
+
+        async Task<(int Exit, string Output)> Validate(params string[] testIds)
+        {
+            row.Executed = row.Passed = testIds.Length;
+            row.Line = $"CHECKPOINT {rowId} commit={receipt.Commit} build=ok executed={testIds.Length} passed={testIds.Length} failed=0 skipped=0 dirty=0 source={receipt.Commit} sourceState=clean buildSource=verified trx={row.Trx} slot=granted";
+            var definitions = string.Concat(testIds.Select(testId => $"<UnitTest id=\"{testId}\"><TestMethod className=\"{className}\" name=\"Case\" /></UnitTest>"));
+            var results = string.Concat(testIds.Select((testId, index) => $"<UnitTestResult testId=\"{testId}\" executionId=\"{index}\" outcome=\"Passed\" />"));
+            await File.WriteAllTextAsync(row.Trx, $"""
+                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+                  <Results>{results}</Results>
+                  <TestDefinitions>{definitions}</TestDefinitions>
+                  <ResultSummary><Counters total="{testIds.Length}" executed="{testIds.Length}" passed="{testIds.Length}" failed="0" notExecuted="0" /></ResultSummary>
+                </TestRun>
+                """);
+            await File.WriteAllTextAsync(reportPath, ReportWriter.JsonText(receipt));
+            using var output = new StringWriter();
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(
+                ["validate", "--evidence", reportPath, "--expected-source-sha", receipt.Commit, "--rows", rowId,
+                    "--required-invariant-cases", requiredPath],
+                new CheckpointApp.Runtime { RepoRoot = fixture.Root, Output = output });
+            return (exit, output.ToString());
+        }
+
+        var complete = await Validate(firstId, secondId);
+        complete.Exit.ShouldBe(0, complete.Output);
+        var partial = await Validate(firstId);
+        partial.Exit.ShouldBe(2, partial.Output);
+        partial.Output.ShouldContain(project + "/" + secondUid);
+    }
+
     private const string MigrationRange =
         "ff7cceaf4f65bed039f5b7f11dd726d27e762607^..ff7cceaf4f65bed039f5b7f11dd726d27e762607";
 
@@ -28,22 +161,21 @@ public sealed class MergeHighRadiusSubsetTests
     // The CARD-1783 classes and ReceiptScanDestinationIntegrationTests. CARD-1801 D-1: the eight
     // land classes leave this row, four at a time in ordinal order, so no row warns at import.
     private const string TestsFilter =
-        "/*/*/(AppDbContextModelTests*)|(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(TestTimingOperationLabelTests*)/*";
 
     // dcb973d8 edits the policy file and Antiphon.Tests sources, selecting the nightly lane,
     // the lane-category guard, and the fixture cleanup guard.
     private const string QuietTestsFilter =
-        "/*/*/(AppDbContextModelTests*)|(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
         + "|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(ReceiptScanDestinationIntegrationTests*)"
-        + "|(TestFixtureCleanupGuardTests*)|(TestLaneCategoryGuardTests*)|(TestTimingOperationLabelTests*)/*";
+        + "|(TestTimingOperationLabelTests*)/*";
 
     // a54a6d4f edits Antiphon.Tests sources, selecting the lane-category and fixture cleanup guards.
     // Its c346 Compose fixture also selects timing-labels; the fixed subset already runs that class.
     private const string RemoteTestsFilter =
-        "/*/*/(AppDbContextModelTests*)|(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
-        + "|(ReceiptScanDestinationIntegrationTests*)|(TestFixtureCleanupGuardTests*)"
-        + "|(TestLaneCategoryGuardTests*)|(TestTimingOperationLabelTests*)/*";
+        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        + "|(ReceiptScanDestinationIntegrationTests*)|(TestTimingOperationLabelTests*)/*";
 
     private const string LandFilter1 =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)"
@@ -79,7 +211,7 @@ public sealed class MergeHighRadiusSubsetTests
 
     // The fixed Antiphon.Tests class rows executed on server2 Linux (CARD-1801 D-1 counting runs,
     // one leased run each): 44 in 2m02s, 34 in 1m18s and 104 in 4m06s, the 182 of the unsplit row.
-    private const int MeasuredTestsMin = 44;
+    private const int MeasuredTestsMin = 44 - 3; // The three AppDbContextModelTests run in the invariant rows.
     private const int MeasuredLand1Min = 34;
     private const int MeasuredLand2Min = 104;
 
@@ -143,10 +275,12 @@ public sealed class MergeHighRadiusSubsetTests
         using (var broken = JsonDocument.Parse(dropped))
             Should.Throw<ShouldAssertException>(() => AssertImpactedMethods(broken.RootElement));
 
-        var droppedLane = remote.RootElement.GetRawText()
-            .Replace("TestLaneCategoryGuardTests", "MissingLaneGuardTests", StringComparison.Ordinal);
-        droppedLane.ShouldNotBe(remote.RootElement.GetRawText());
-        using (var brokenLane = JsonDocument.Parse(droppedLane))
+        var droppedLane = System.Text.Json.Nodes.JsonNode.Parse(remote.RootElement.GetRawText())!.AsObject();
+        var filters = droppedLane["filters"]!.AsArray();
+        var guard = filters.Single(row => row!["project"]!.GetValue<string>() == "tests/Antiphon.Tests"
+            && row["treenodeFilter"]!.GetValue<string>() == Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter);
+        filters.Remove(guard).ShouldBeTrue();
+        using (var brokenLane = JsonDocument.Parse(droppedLane.ToJsonString()))
             Should.Throw<ShouldAssertException>(() => AssertImpactedMethods(brokenLane.RootElement));
 
         var ran = await RunAsync(root, "--merge-subset", "--path", "server/Infrastructure/Git/ServerGitIdentity.cs", "--json");
@@ -281,7 +415,7 @@ public sealed class MergeHighRadiusSubsetTests
     {
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
-        filters.Count.ShouldBe(7);
+        Ids(root, "filters").Count.ShouldBe(7);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());
         foreach (var row in root.GetProperty("windowsFilters").EnumerateArray())
@@ -337,7 +471,7 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         Filter(root, "CP-merge-subset-e2e").ShouldBe(E2EFilter);
         Project(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe("tests/Antiphon.Tests");
-        root.GetProperty("windowsFilters").GetArrayLength().ShouldBe(0);
+        Ids(root, "windowsFilters").ShouldBeEmpty();
     }
 
     private static void AssertQuiet(JsonElement root)
@@ -370,7 +504,7 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         Filter(root, "CP-merge-subset-e2e").ShouldBe(E2EFilter);
-        root.GetProperty("windowsFilters").GetArrayLength().ShouldBe(0);
+        Ids(root, "windowsFilters").ShouldBeEmpty();
     }
 
     private static void AssertDowngrade(JsonElement root)
@@ -412,6 +546,9 @@ public sealed class MergeHighRadiusSubsetTests
             ["remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
             ignoreOrder: false);
         Filter(root, "CP-merge-subset-tests").ShouldBe(RemoteTestsFilter);
+        root.GetProperty("filters").EnumerateArray().ShouldContain(row =>
+            row.GetProperty("project").GetString() == "tests/Antiphon.Tests"
+            && row.GetProperty("treenodeFilter").GetString() == Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter);
         var methods = Filter(root, "CP-merge-subset-RemoteScriptContractTests");
         methods.ShouldStartWith("/*/*/RemoteScriptContractTests/(", Case.Sensitive);
         methods.ShouldContain("(C849_Deploy_ordering_contract_is_pinned*)", Case.Sensitive);
@@ -455,6 +592,7 @@ public sealed class MergeHighRadiusSubsetTests
     private static List<string> Ids(JsonElement root, string property) =>
         root.GetProperty(property).EnumerateArray()
             .Select(row => row.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "")
+            .Where(id => !id.StartsWith("CP-invariants-", StringComparison.Ordinal))
             .ToList();
 
     private static List<string> Names(JsonElement root, string property) =>
