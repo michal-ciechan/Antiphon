@@ -518,7 +518,8 @@ public sealed class ChannelOutboundService
 
                     publication = suppress ? null : new DirectPublication(operationId,
                         source with { CorrelationIds = memberIds }, reply);
-                    var payload = publication is null ? null : JsonSerializer.Serialize(publication, MessagingJson.Options);
+                    var payload = publication is null ? null
+                        : JsonSerializer.Serialize(publication, global::Antiphon.Messaging.MessagingJson.Options);
                     // Store the complete prepared wire payload once per batch. Every member
                     // reserves the same frontier, so another dispatcher cannot extend it.
                     await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)).ExecuteUpdateAsync(s =>
@@ -553,7 +554,7 @@ public sealed class ChannelOutboundService
         }, ct);
 
     private static DirectPublication ReadDirectPublication(string payload) =>
-        JsonSerializer.Deserialize<DirectPublication>(payload, MessagingJson.Options)
+        JsonSerializer.Deserialize<DirectPublication>(payload, global::Antiphon.Messaging.MessagingJson.Options)
             ?? throw new InvalidDataException("The saved direct reply publication is empty.");
 
     private async Task SendDirectPublicationAsync(DirectPublication publication, CancellationToken ct)
