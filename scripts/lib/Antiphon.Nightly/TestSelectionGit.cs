@@ -86,18 +86,41 @@ namespace Antiphon.Nightly
             try { text = Decode(bytes, 0, bytes.Length); }
             catch (DecoderFallbackException) { throw new TestSelectionRefusal("git-output-undecodable:" + First(arguments)); }
             var result = new TestSelectionGitResult { Exit = exit, Stdout = text, Stderr = error };
-            if (key != null && (exit == 0 || ancestry && exit == 1) && text.Length <= KeptLimit && Kept.Count < KeptCount) Kept[key] = result;
+            if (key != null && (exit == 0 || ancestry && exit == 1) && text.Length <= KeptLimit) Keep(Kept, key, result);
             return result;
         }
 
         private static string First(string[] arguments) => arguments.Length > 0 ? arguments[0] : "";
 
+        // A full cache starts again empty, so reads made late in a long process are still kept.
+        private static void Keep<T>(ConcurrentDictionary<string, T> cache, string key, T value)
+        {
+            if (cache.Count >= KeptCount) cache.Clear();
+            cache[key] = value;
+        }
+
+        // Reads whose answer is fixed by the full object ids they name: the same arguments in the same repository always
+        // print the same bytes, so one answer is kept per process.
         private static bool Fixed(string[] a) =>
             (a.Length == 5 && a[0] == "ls-tree" && a[1] == "-r" && a[2] == "-z" && a[3] == "--full-tree" && FullSha.IsMatch(a[4]))
+            || (a.Length == 5 && a[0] == "ls-tree" && a[1] == "-r" && a[2] == "-z" && FullSha.IsMatch(a[3]) && a[4] == "--")
             || (a.Length == 2 && a[0] == "rev-parse" && TreeOfCommit.IsMatch(a[1]))
+            || (a.Length == 4 && a[0] == "rev-parse" && a[1] == "--verify" && a[2] == "--quiet" && BlobAtCommit.IsMatch(a[3]))
             || (a.Length == 3 && a[0] == "merge-base" && FullSha.IsMatch(a[1]) && FullSha.IsMatch(a[2]))
             || (a.Length == 4 && a[0] == "show" && a[1] == "-s" && a[2] == "--format=%ct" && FullSha.IsMatch(a[3]))
-            || (a.Length == 3 && a[0] == "cat-file" && (a[1] == "-t" && AnyCaseSha.IsMatch(a[2]) || a[1] == "blob" && BlobAtCommit.IsMatch(a[2])));
+            || (a.Length == 3 && a[0] == "cat-file" && (a[1] == "-t" && AnyCaseSha.IsMatch(a[2]) || a[1] == "blob" && (AnyCaseSha.IsMatch(a[2]) || BlobAtCommit.IsMatch(a[2]))))
+            || FixedDiff(a);
+
+        private static readonly HashSet<string> DiffFlags = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "--no-ext-diff", "--no-renames", "--find-renames", "--name-status", "--name-only", "-z",
+        };
+
+        // diff [listing flags] <full sha> <full sha> --: a name listing between two commits.
+        private static bool FixedDiff(string[] a) =>
+            a.Length >= 4 && a[0] == "diff" && a[^1] == "--" && FullSha.IsMatch(a[^2]) && FullSha.IsMatch(a[^3])
+            && a.Skip(1).Take(a.Length - 4).All(DiffFlags.Contains)
+            && a.Contains("-z") && (a.Contains("--name-status") || a.Contains("--name-only"));
 
         /// <summary>
         /// Read-TestSelectionBlobBatch: the text of many paths at one full commit id, two git processes per hundred paths
@@ -108,9 +131,13 @@ namespace Antiphon.Nightly
         {
             var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             if (sha == null || !FullSha.IsMatch(sha)) return texts;
-            var all = (paths ?? Array.Empty<string>()).ToArray();
             var directory = Path.GetFullPath(root);
-            for (var at = 0; at < all.Length; at += 100)
+            var prefix = directory + "\0" + sha + "\0";
+            var all = new List<string>();
+            foreach (var path in paths ?? Array.Empty<string>())
+                if (Prefetched.TryGetValue(prefix + path, out var known)) texts[path] = known;
+                else all.Add(path);
+            for (var at = 0; at < all.Count; at += 100)
             {
                 var chunk = all.Skip(at).Take(100).ToArray();
                 try
@@ -134,12 +161,18 @@ namespace Antiphon.Nightly
                     var (exit, bytes, _, timedOut) = Execute(directory, new[] { "show", "--no-textconv", "--no-color" }.Concat(chunk.Select(path => sha + ":" + path)).ToArray());
                     if (timedOut || exit != 0 || bytes.LongLength != total) throw new InvalidDataException("batch-show-failed");
                     var offset = 0;
+                    var read = new Dictionary<string, string>(StringComparer.Ordinal);
                     foreach (var path in chunk)
                     {
                         var length = (int)sizes[path];
-                        try { texts[path] = Decode(bytes, offset, length); }
+                        try { read[path] = Decode(bytes, offset, length); }
                         catch (DecoderFallbackException) { }
                         offset += length;
+                    }
+                    foreach (var (path, text) in read)
+                    {
+                        texts[path] = text;
+                        if (text.Length <= KeptLimit) Keep(Prefetched, prefix + path, text);
                     }
                 }
                 catch (Exception)
@@ -153,16 +186,15 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Add-TestSelectionBlobPrefetch: reads the paths at a full commit id in one batch and keeps the answered texts
-        /// (up to 4 MiB each, 1024 in all) for Blob. Fewer than two paths not yet kept are left to Blob.
+        /// (up to 4 MiB each, 1024 at a time) for Blob. Fewer than two paths not yet kept are left to Blob.
         /// </summary>
         public static void Prefetch(string root, string sha, string[] paths)
         {
             if (sha == null || !FullSha.IsMatch(sha)) return;
             var prefix = Path.GetFullPath(root) + "\0" + sha + "\0";
             var missing = (paths ?? Array.Empty<string>()).Where(path => !Prefetched.ContainsKey(prefix + path)).ToArray();
-            if (missing.Length < 2 || Prefetched.Count >= KeptCount) return;
-            foreach (var pair in ReadBlobBatch(root, sha, missing))
-                if (pair.Value.Length <= KeptLimit) Prefetched[prefix + pair.Key] = pair.Value;
+            if (missing.Length < 2) return;
+            ReadBlobBatch(root, sha, missing); // keeps each text it reads
         }
 
         /// <summary>Get-TestSelectionBlob: the text of path at sha (a prefetched text, else cat-file blob, which must exit 0).</summary>
