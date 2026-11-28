@@ -27983,9 +27983,12 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitTreeTemplate.cs",
       "classes": [
+        "C0824RunnerBranchRefsTests",
         "GitTreeTemplateTests",
         "LandNonCodeSkipTests",
         "RunnerSettlementSyncTests",
+        "RunnerWorkspaceBindingTests",
+        "RunnerWorkspaceServiceTests",
         "TaskParkPublicationTests"
       ]
     },
