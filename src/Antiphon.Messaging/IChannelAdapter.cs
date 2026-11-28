@@ -36,6 +36,12 @@ public sealed record SendResult
     public static SendResult Sent(string? channelMessageId = null) =>
         new() { Ok = true, ChannelMessageId = channelMessageId };
 
+    /// <summary>The adapter has positive evidence that no part of the reply was sent.</summary>
+    public bool VerifiedNoSend { get; init; }
+
+    public static SendResult Rejected(string error) =>
+        new() { Ok = false, Error = error, VerifiedNoSend = true };
+
     public static SendResult Failed(string error) =>
         new() { Ok = false, Error = error };
 }

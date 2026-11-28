@@ -636,7 +636,7 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     {
         var (channelId, threadTs) = ResolveTarget(reply);
         if (string.IsNullOrEmpty(channelId))
-            return SendResult.Failed("Reply has no ConversationId or ReplyHandle.");
+            return SendResult.Rejected("Reply has no ConversationId or ReplyHandle.");
 
         // Text first (its own message), then each attachment. A reply may be either or both;
         // failing the text fails the whole send (the attachments would lack context).
@@ -650,12 +650,13 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
 
         foreach (var attachment in reply.Attachments)
         {
-            last = await SendAttachmentAsync(attachment, channelId, threadTs, cancellationToken);
-            if (!last.Ok)
-                return last;
+            var next = await SendAttachmentAsync(attachment, channelId, threadTs, cancellationToken);
+            if (!next.Ok)
+                return last == null ? next : next with { VerifiedNoSend = false };
+            last = next;
         }
 
-        return last ?? SendResult.Failed("Reply has neither text nor attachments.");
+        return last ?? SendResult.Rejected("Reply has neither text nor attachments.");
     }
 
     /// <summary>
@@ -754,7 +755,7 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     private async Task<SendResult> SendAttachmentAsync(OutboundAttachment attachment, string channelId, string? threadTs, CancellationToken ct)
     {
         if (attachment.Content is null && string.IsNullOrEmpty(attachment.Source))
-            return SendResult.Failed("Attachment has neither Content nor Source.");
+            return SendResult.Rejected("Attachment has neither Content nor Source.");
 
         // Slack has no "fetch this URL for me" send (Telegram's sendDocument does). Rather than have
         // the gateway fetch an arbitrary producer-supplied URL, a Source-only attachment is posted as
@@ -913,7 +914,12 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
         var error = GetString(root, "error");
         var retryAfter = ReadRetryAfter(resp);
         if (lastAttempt || !IsTransient(error, (int)resp.StatusCode, retryAfter))
-            return (SendResult.Failed(failureMessage), null);
+        {
+            var verifiedNoSend = !_settings.RetryUnconfirmedSends &&
+                (error is "channel_not_found" or "not_in_channel" or "invalid_auth" or "missing_scope"
+                    or "msg_too_long" or "no_text" or "is_archived" or "ratelimited");
+            return (verifiedNoSend ? SendResult.Rejected(failureMessage) : SendResult.Failed(failureMessage), null);
+        }
         return (null, retryAfter is { } ra ? CapRetryAfter(ra) : ErrorBackoff);
     }
 

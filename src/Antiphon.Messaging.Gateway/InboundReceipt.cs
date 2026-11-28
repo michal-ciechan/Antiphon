@@ -48,7 +48,10 @@ public interface IOutboundAnswerReceiptSink
 /// <summary>Durable send admission and provider acceptance for one source broker record.</summary>
 public interface IOutboundOperationJournal : IOutboundAnswerReceiptSink
 {
-    Task<bool> TryBeginSendAsync(string operationId, ChannelReply reply, CancellationToken ct);
+    Task AdmitSendAsync(string operationId, ChannelReply reply, CancellationToken ct);
+    Task<bool> TryStartSendAsync(string operationId, CancellationToken ct);
+    Task MarkUncertainAsync(string operationId, CancellationToken ct);
+    Task RejectSendAsync(string operationId, CancellationToken ct);
     Task<bool> ConfirmSendAsync(string operationId, SendResult accepted, CancellationToken ct);
 }
 

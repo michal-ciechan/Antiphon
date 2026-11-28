@@ -1,6 +1,15 @@
 namespace Antiphon.Messaging.Service;
 
-/// <summary>One provider invocation per durable Kafka record. Retains only addressing and receipt evidence.</summary>
+public enum OutboundOperationState
+{
+    Uncertain,
+    Admitted,
+    Sending,
+    Confirmed,
+    Rejected,
+}
+
+/// <summary>Durable provider dispatch and recovery evidence for one Kafka operation.</summary>
 public sealed class GatewayOutboundOperation
 {
     public string Id { get; set; } = "";
@@ -8,6 +17,11 @@ public sealed class GatewayOutboundOperation
     public string? ConversationId { get; set; }
     public string AnsweredMessageIdsJson { get; set; } = "[]";
     public DateTimeOffset StartedAt { get; set; }
+    public OutboundOperationState State { get; set; }
+    public string? ReplyJson { get; set; }
+    public DateTimeOffset? UncertainAt { get; set; }
+    public DateTimeOffset? UncertaintyPublishedAt { get; set; }
+    public DateTimeOffset? RetryRequestedAt { get; set; }
     public DateTimeOffset? AcceptedAt { get; set; }
     public string? ProviderMessageId { get; set; }
 }

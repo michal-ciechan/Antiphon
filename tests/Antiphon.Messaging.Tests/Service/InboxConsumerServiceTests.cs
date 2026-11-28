@@ -143,6 +143,17 @@ public sealed class InboxConsumerServiceTests
         }
         adapter.Calls.ShouldBe(1, "one broker operation can enter the provider only once");
         (await store.LoadAsync()).Single().Status.ShouldBe(lostResponse ? InboxStatus.Pending : InboxStatus.Answered);
+        using (var scope = store.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+            var journal = db.GatewayOutboundOperations.Single(o => o.Id == topic + "/0/0");
+            journal.State.ShouldBe(lostResponse ? OutboundOperationState.Uncertain : OutboundOperationState.Confirmed);
+            if (lostResponse)
+            {
+                journal.UncertainAt.ShouldNotBeNull();
+                journal.ReplyJson.ShouldNotBeNull();
+            }
+        }
         // Reconcile the interrupted operation using independently observed native acceptance.
         (await store.Store.ConfirmSendAsync(topic + "/0/0", SendResult.Sent("14"), CancellationToken.None)).ShouldBeTrue();
         (await store.Store.ConfirmSendAsync(topic + "/0/0", SendResult.Sent("15"), CancellationToken.None)).ShouldBeFalse();

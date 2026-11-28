@@ -105,19 +105,33 @@ public sealed class GatewayOutboundService(
     private async Task DispatchAsync(ChannelReply reply, string? operationId, CancellationToken ct)
     {
         var journal = receipts as IOutboundOperationJournal;
-        if (operationId != null && journal != null && !await journal.TryBeginSendAsync(operationId, reply, ct))
+        if (operationId != null && journal != null)
         {
-            logger.LogInformation("[outbound] previously admitted operation {OperationId}; retaining its provider disposition", operationId);
-            return;
+            await journal.AdmitSendAsync(operationId, reply, ct);
+            if (!await journal.TryStartSendAsync(operationId, ct))
+            {
+                await journal.MarkUncertainAsync(operationId, ct);
+                return;
+            }
         }
 
         if (!_byChannel.TryGetValue(reply.Channel, out var adapter))
         {
             logger.LogWarning("[outbound] no adapter registered for channel {Channel}, operation {OperationId}", reply.Channel, operationId);
+            if (operationId != null && journal != null) await journal.RejectSendAsync(operationId, ct);
             return;
         }
 
         var send = await adapter.SendAsync(reply, ct);
+        if (operationId != null && journal != null && (!send.Ok || string.IsNullOrWhiteSpace(send.ChannelMessageId)))
+        {
+            if (send.VerifiedNoSend)
+                await journal.RejectSendAsync(operationId, ct);
+            else
+                await journal.MarkUncertainAsync(operationId, ct);
+            logger.LogError("[outbound] provider did not confirm {Channel} operation {OperationId}", reply.Channel, operationId);
+            return;
+        }
         if (send.Ok)
         {
             logger.LogInformation("[outbound] sent via {Channel} -> {MessageId}", reply.Channel, send.ChannelMessageId);

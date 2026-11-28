@@ -474,7 +474,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
     {
         var target = reply.ConversationId ?? reply.ReplyHandle;
         if (string.IsNullOrEmpty(target))
-            return SendResult.Failed("Reply has no ConversationId or ReplyHandle.");
+            return SendResult.Rejected("Reply has no ConversationId or ReplyHandle.");
 
         // Text first (its own bubble), then each attachment as a document. A reply may be either
         // or both; failing the text fails the whole send (the attachments would lack context).
@@ -488,12 +488,13 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
 
         foreach (var attachment in reply.Attachments)
         {
-            last = await SendDocumentAsync(attachment, target, cancellationToken);
-            if (!last.Ok)
-                return last;
+            var next = await SendDocumentAsync(attachment, target, cancellationToken);
+            if (!next.Ok)
+                return last == null ? next : next with { VerifiedNoSend = false };
+            last = next;
         }
 
-        return last ?? SendResult.Failed("Reply has neither text nor attachments.");
+        return last ?? SendResult.Rejected("Reply has neither text nor attachments.");
     }
 
     private async Task<SendResult> SendTextAsync(ChannelReply reply, string target, CancellationToken cancellationToken)
@@ -536,7 +537,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
     private async Task<SendResult> SendDocumentAsync(OutboundAttachment attachment, string target, CancellationToken cancellationToken)
     {
         if (attachment.Content is null && string.IsNullOrEmpty(attachment.Source))
-            return SendResult.Failed("Attachment has neither Content nor Source.");
+            return SendResult.Rejected("Attachment has neither Content nor Source.");
 
         var maxAttempts = Math.Max(0, _settings.SendRetryAttempts) + 1;
         for (var attempt = 1; ; attempt++)
@@ -586,7 +587,11 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                     return (SendResult.Failed("Native send response unavailable."), null);
                 var (code, _, retryAfter) = ReadError(root);
                 if (lastAttempt || !IsTransient(code, retryAfter))
-                    return (SendResult.Failed($"Telegram sendDocument failed: {body}"), null);
+                {
+                    var failure = $"Telegram sendDocument failed: {body}";
+                    return (!_settings.RetryUnconfirmedSends && ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500
+                        ? SendResult.Rejected(failure) : SendResult.Failed(failure), null);
+                }
 
                 return (null, retryAfter is { } ra ? CapRetryAfter(ra) : ErrorBackoff);
             }
@@ -685,7 +690,11 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                     return (SendResult.Failed("Native send response unavailable."), null);
                 var (code, _, retryAfter) = ReadError(root);
                 if (lastAttempt || !IsTransient(code, retryAfter))
-                    return (SendResult.Failed($"Telegram sendMessage failed: {body}"), null);
+                {
+                    var failure = $"Telegram sendMessage failed: {body}";
+                    return (!_settings.RetryUnconfirmedSends && ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500
+                        ? SendResult.Rejected(failure) : SendResult.Failed(failure), null);
+                }
 
                 return (null, retryAfter is { } ra ? CapRetryAfter(ra) : ErrorBackoff);
             }

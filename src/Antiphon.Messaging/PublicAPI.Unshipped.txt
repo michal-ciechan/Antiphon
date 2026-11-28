@@ -43,3 +43,6 @@ static Antiphon.Messaging.AttachmentSize.Format(long bytes) -> string!
 static Antiphon.Messaging.AttachmentSize.FormatOver(long bytes, long limit) -> string!
 Antiphon.Messaging.ChannelReply.AnsweredMessageIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Antiphon.Messaging.ChannelReply.AnsweredMessageIds.init -> void
+Antiphon.Messaging.SendResult.VerifiedNoSend.get -> bool
+Antiphon.Messaging.SendResult.VerifiedNoSend.init -> void
+static Antiphon.Messaging.SendResult.Rejected(string! error) -> Antiphon.Messaging.SendResult!
