@@ -224,15 +224,87 @@ public sealed partial class ChannelInputWithheldIncidentTests
         }
     }
 
-    private sealed class DropFirstBrokerAcknowledgement(IAntiphonMessagingProducer inner) : IAntiphonMessagingProducer
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    [Timeout(120_000)]
+    public async Task Direct_dispatcher_retries_an_accepted_prefix_before_sending_new_transcript_text(CancellationToken ct)
+    {
+        const string main = "Synthetic initial answer";
+        const string prefix = "Synthetic trailing prefix";
+        const string suffix = "Synthetic later suffix";
+        var broker = await SharedRedpandaBroker.C519.GetAsync();
+        var bootstrap = broker.GetBootstrapAddress();
+        var topic = "direct-window-" + Guid.NewGuid().ToString("N");
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build();
+        await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new KafkaAntiphonMessagingProducer(Options.Create(new AntiphonMessagingOptions
+            { BootstrapServers = bootstrap, OutboundTopic = topic }));
+        var loseTailAcknowledgement = new DropFirstBrokerAcknowledgement(producer, loseAttempt: 2);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            ConnectionString = schema.ConnectionString,
+            Outbound = new ChannelOutboundSettings { UnifiedRecoveryEnabled = false },
+            ConfigureServices = s => s.AddSingleton<IAntiphonMessagingProducer>(loseTailAcknowledgement),
+        });
+        var chat = await h.BindChannelAsync();
+        const string prompt = "[Telegram Family] Synthetic question";
+        await h.SeedChannelCorrelationAsync(prompt, $"telegram:{chat}");
+        await h.InsertTurnAsync(prompt, main);
+        await h.Dispatcher.OnTurnEndAsync(h.SessionId, ct);
+        await h.InsertTranscriptEntryAsync("AssistantText", prefix);
+        await h.Dispatcher.OnTurnEndAsync(h.SessionId, ct);
+        loseTailAcknowledgement.LostAcknowledgement.ShouldBeTrue();
+
+        await h.InsertTranscriptEntryAsync("AssistantText", suffix);
+        await h.Dispatcher.OnTurnEndAsync(h.SessionId, ct);
+        await producer.SendAsync(new ChannelReply { Channel = "telegram", ConversationId = chat }, ct);
+
+        var adapter = new DirectWindowProbe();
+        await using var gatewaySchema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = await OpenGatewayStoreAsync(gatewaySchema.ConnectionString, ct);
+        using var gateway = new GatewayOutboundService([adapter], Options.Create(new AntiphonGatewayOptions
+        {
+            BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic,
+        }), NullLogger<GatewayOutboundService>.Instance, services.GetRequiredService<EfInboxReceiptStore>());
+        await gateway.StartAsync(ct);
+        try { await adapter.Barrier.Task.WaitAsync(ct); }
+        finally { await gateway.StopAsync(CancellationToken.None); }
+
+        adapter.Texts.ShouldBe([main, prefix, suffix], "the provider must receive each transcript interval exactly once");
+    }
+
+    private sealed class DirectWindowProbe : IChannelAdapter
+    {
+        public List<string> Texts { get; } = [];
+        public TaskCompletionSource Barrier { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Channel => "telegram";
+        public ChannelCapabilities Capabilities => new() { Channel = Channel };
+        public IAsyncEnumerable<ChannelMessage> ReceiveAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<SendResult> SendAsync(ChannelReply reply, CancellationToken ct)
+        {
+            if (reply.Text is { } text)
+                Texts.Add(text);
+            else
+                Barrier.TrySetResult();
+            return Task.FromResult(SendResult.Sent("21"));
+        }
+    }
+
+    private sealed class DropFirstBrokerAcknowledgement(IAntiphonMessagingProducer inner, int loseAttempt = 1) : IAntiphonMessagingProducer
     {
         private int _attempts;
+        public bool LostAcknowledgement { get; private set; }
 
         public async Task SendAsync(ChannelReply reply, CancellationToken cancellationToken = default)
         {
             await inner.SendAsync(reply, cancellationToken);
-            if (Interlocked.Increment(ref _attempts) == 1)
+            if (Interlocked.Increment(ref _attempts) == loseAttempt)
+            {
+                LostAcknowledgement = true;
                 throw new IOException("Synthetic lost acknowledgement after broker acceptance");
+            }
         }
     }
 
