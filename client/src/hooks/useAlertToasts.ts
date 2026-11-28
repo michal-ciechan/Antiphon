@@ -1,6 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { HubConnection } from '@microsoft/signalr'
 import { notifications } from '@mantine/notifications'
+import { apiGet } from '../api/client'
+import { useConnectionStore } from '../stores/connectionStore'
+
+const OPERATOR_ALERTS_PAGE_SIZE = 100
 
 export interface AlertRaisedPayload {
   id: string
@@ -56,9 +60,49 @@ export function useAlertToasts(connectionRef: RefObject<HubConnection | null>) {
     const onAgentChanged = (event: { operatorAlert?: AlertRaisedPayload }) => {
       if (event.operatorAlert) handler(event.operatorAlert)
     }
+
+    let disposed = false
+    let replaying = false
+    let replayRequested = false
+    const replay = async () => {
+      if (disposed) return
+      if (replaying) {
+        replayRequested = true
+        return
+      }
+      replaying = true
+      try {
+        let after: string | undefined
+        do {
+          const query = after ? `?after=${encodeURIComponent(after)}` : ''
+          const page: AlertRaisedPayload[] = await apiGet('/channels/operator-alerts' + query)
+          if (disposed) return
+          page.forEach(handler)
+          after = page.length === OPERATOR_ALERTS_PAGE_SIZE ? page.at(-1)?.id : undefined
+        } while (after)
+      } catch {
+        // The next connection or focus event can replay the open incidents.
+      } finally {
+        replaying = false
+        if (replayRequested && !disposed) {
+          replayRequested = false
+          void replay()
+        }
+      }
+    }
+
+    const onFocus = () => { void replay() }
+    const unsubscribe = useConnectionStore.subscribe((state, previous) => {
+      if (state.status === 'connected' && previous.status !== 'connected') void replay()
+    })
     connection.on('AlertRaised', handler)
     connection.on('AgentChanged', onAgentChanged)
+    window.addEventListener('focus', onFocus)
+    if (useConnectionStore.getState().status === 'connected') void replay()
     return () => {
+      disposed = true
+      unsubscribe()
+      window.removeEventListener('focus', onFocus)
       connection.off('AlertRaised', handler)
       connection.off('AgentChanged', onAgentChanged)
     }
