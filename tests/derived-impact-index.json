@@ -1683,9 +1683,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 623,
+      "classes": 624,
       "reason": "cap",
-      "owed": 598,
+      "owed": 599,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1699,9 +1699,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 623,
+      "classes": 624,
       "reason": "cap",
-      "owed": 598,
+      "owed": 599,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1715,9 +1715,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 623,
+      "classes": 624,
       "reason": "cap",
-      "owed": 598,
+      "owed": 599,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -2396,9 +2396,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 591,
+      "classes": 590,
       "reason": "cap",
-      "owed": 566,
+      "owed": 565,
       "first": [
         "AgentTaskCheckInterpreterTests",
         "AgentTaskPipelineStatusTests",
@@ -2524,9 +2524,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 535,
+      "classes": 536,
       "reason": "cap",
-      "owed": 510,
+      "owed": 511,
       "first": [
         "ChannelOutboundRecoveryTests",
         "PhoneHomeStrandedQueueTests",
@@ -6837,15 +6837,46 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewInputResolver.cs",
+      "classes": [
+        "ReviewPublishSummaryTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewSelectionSteps.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewSummaryRenderer.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests"
       ]
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewCategorisation.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests"
       ]
     },
     {
@@ -6857,7 +6888,8 @@
     {
       "path": "server/Application/Review/ReviewDtos.cs",
       "classes": [
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewWorkflowApiTests"
       ]
     },
     {
@@ -6891,6 +6923,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewService.cs",
+      "classes": [
+        "ReviewEngineDatabaseMigrationTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewSignIn.cs",
       "classes": [
         "ReviewSignInApiTests"
@@ -6912,19 +6950,28 @@
     {
       "path": "server/Application/Review/ReviewWorkflowExecutor.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewWorkflowService.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests",
+        "ReviewWorkflowApiTests"
       ]
     },
     {
       "path": "server/Application/Review/SelectedReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Workflows/ReviewPublishConfiguration.cs",
+      "classes": [
+        "ReviewPublishSummaryTests"
       ]
     },
     {
@@ -6936,12 +6983,15 @@
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowValidator.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
@@ -15139,6 +15189,8 @@
       "path": "server/Domain/Entities/ReviewEngine.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests",
+        "ReviewPublishSummaryTests",
         "ReviewRoundsPolicyTests"
       ]
     },
@@ -27306,6 +27358,7 @@
         "RcManifestRecoveryTests",
         "RcManifestScaleTests",
         "ReleaseAuthorityTests",
+        "ReviewExecutorApiTests",
         "TestDurationTripwireTests",
         "TestPhaseSummaryTests",
         "TestPhaseSupervisorTests",
@@ -27634,6 +27687,7 @@
         "HostCleanupCheckpointReadDeadlineTests",
         "HttpResilienceRegistrationTests",
         "ResilienceBudgetTests",
+        "ReviewEndToEndApiTests",
         "RunSchedulerTests",
         "RunnerCodexAdapterReadyTests",
         "RunnerCodexAdapterSubmitConfirmTests",
