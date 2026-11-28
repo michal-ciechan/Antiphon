@@ -23,6 +23,7 @@ public sealed class ReviewService(
     AppDbContext db,
     IEventBus events,
     ReviewViewer viewer,
+    ReviewReadScope reads,
     IOptions<ReviewSettings> settings,
     TimeProvider time,
     ReviewWorkflowService workflows,
@@ -37,6 +38,7 @@ public sealed class ReviewService(
     internal const string LegacyOpenConflictCode = "legacy_review_run_open";
     internal const string LegacyClosedConflictCode = "legacy_review_run_closed";
     internal const string LegacyRecovery = "docs/features/012-review-engine/api.md#recover-an-unresolved-github-run";
+    internal const string LegacyRecoveryForScopedViewer = "An operator must resolve the historical review run for this pull request.";
     private const string CloseAuditNode = "review-run-close";
     private const int MaxCloseReasonLength = 4000;
     private static readonly TimeSpan LegacyLookupBudget = TimeSpan.FromSeconds(15);
@@ -67,7 +69,7 @@ public sealed class ReviewService(
     public async Task<ReviewListDto<ReviewRunSummaryDto>> ListRunsAsync(
         ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct)
     {
-        var query = db.ReviewRuns.AsNoTracking().Include(r => r.Subject).AsQueryable();
+        var query = reads.Runs(viewer).Include(r => r.Subject).AsQueryable();
         if (status is { } s)
             query = query.Where(r => r.Status == s);
         if (stage is { } st)
@@ -93,25 +95,28 @@ public sealed class ReviewService(
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
-        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject)
+        var runs = await reads.Runs(viewer).Include(r => r.Subject)
             .Where(r => ids.Contains(r.Id)).OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);
         var summaries = await SummariesAsync(runs, ct);
         return new ReviewListDto<ReviewRunSummaryDto>(summaries, summaries.Count);
     }
 
     public Task<ReviewRunDetailDto> GetRunAsync(Guid id, CancellationToken ct) =>
-        GetRunAsync(id, existing: null, ct);
+        GetRunDetailAsync(id, reads.Runs(viewer), existing: null, ct);
 
-    private async Task<ReviewRunDetailDto> GetRunAsync(Guid id, bool? existing, CancellationToken ct)
+    private Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, CancellationToken ct) =>
+        GetRunDetailAsync(id, db.ReviewRuns.AsNoTracking(), existing: null, ct);
+
+    private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, IQueryable<ReviewRun> runs, bool? existing, CancellationToken ct)
     {
-        var run = await db.ReviewRuns.AsNoTracking()
+        var run = await runs
             .Include(r => r.Subject)
             .Include(r => r.Iterations)
             .Include(r => r.Nodes)
             .Include(r => r.Gates).ThenInclude(g => g.Passes)
             .AsSplitQuery()
             .SingleOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw new NotFoundException("Review run", id);
+            ?? throw reads.RunNotFound(id);
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
         return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), existing);
@@ -162,6 +167,10 @@ public sealed class ReviewService(
             if (await FindOpenRunAsync(authority, repositoryId.Value, pr.Number, ct) is { } mappedRun)
                 return await ReuseRunAsync(mappedRun, repo, pr, ct);
         }
+
+        if (!reads.MayReadRepository(viewer, request.Host, repo)
+            || !reads.MayReadRepository(viewer, request.Host, pr.RepositoryName ?? repo))
+            throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
 
         var snapshot = await ReadIntakeAsync(() => ReviewIntake.ReadFilesAsync(binding, pr, ct));
         var now = Now();
@@ -226,7 +235,7 @@ public sealed class ReviewService(
         }
         await PublishAsync(run.Id, ct);
         executor.Wake();
-        return await GetRunAsync(run.Id, existing: false, ct);
+        return await GetRunDetailAsync(run.Id, reads.Runs(viewer), existing: false, ct);
     }
 
     private Task<Guid?> FindOpenRunAsync(string authority, long repositoryId, int number, CancellationToken ct) =>
@@ -271,7 +280,7 @@ public sealed class ReviewService(
             if (mapped)
             {
                 if (trigger.StartsWith("comment:", StringComparison.Ordinal))
-                    throw LegacyHold(candidate.Id, closed: false);
+                    throw await LegacyHoldAsync(candidate.Id, closed: false, ct);
                 return;
             }
         }
@@ -312,13 +321,13 @@ public sealed class ReviewService(
             if (row.Status == ReviewRunStatus.Closed)
             {
                 if (holdIfClosed && row.GitHubRepositoryId is null)
-                    throw LegacyHold(id, closed: true);
+                    throw await LegacyHoldAsync(id, closed: true, ct);
                 return false;
             }
             if (row.GitHubRepositoryId is { } mapped)
                 return mapped == pr.RepositoryId;
             if (historicalId is null)
-                throw LegacyHold(id, closed: false);
+                throw await LegacyHoldAsync(id, closed: false, ct);
 
             var sameRepository = historicalId == pr.RepositoryId;
             var runs = db.ReviewRuns.Where(r => r.Id == id);
@@ -340,12 +349,16 @@ public sealed class ReviewService(
         {
             // Two historical rows can resolve to the same immutable key. Leave the second
             // row parked for an operator when the verified unique index refuses the update.
-            throw LegacyHold(id, closed: false);
+            throw await LegacyHoldAsync(id, closed: false, ct);
         }
     }
 
-    private static ConflictException LegacyHold(Guid id, bool closed)
+    private async Task<ConflictException> LegacyHoldAsync(Guid id, bool closed, CancellationToken ct)
     {
+        var code = closed ? LegacyClosedConflictCode : LegacyOpenConflictCode;
+        if (!reads.HasInstanceScope(viewer) && !await reads.Runs(viewer).AnyAsync(r => r.Id == id, ct))
+            return new ConflictException(LegacyRecoveryForScopedViewer, code);
+
         var extensions = new Dictionary<string, object?> { ["legacyRunId"] = id, ["recovery"] = LegacyRecovery };
         if (closed)
             return new ConflictException($"Closed historical review run {id:D} holds automatic intake. See {LegacyRecovery}.",
@@ -358,6 +371,9 @@ public sealed class ReviewService(
 
     private async Task<ReviewRunDetailDto> ReuseRunAsync(Guid runId, string requestedRepo, CodeHostPullRequest pr, CancellationToken ct)
     {
+        if (!reads.MayReadRepository(viewer, ReviewHost.GitHub, pr.RepositoryName ?? requestedRepo))
+            throw reads.RunNotFound(runId);
+
         // Adopt a renamed slug only after GitHub confirms both the immutable id and the slug used
         // to reach that id on this authority. Keep the current routing if the old name redirected.
         if (string.Equals(pr.RepositoryName, requestedRepo, StringComparison.OrdinalIgnoreCase))
@@ -368,7 +384,7 @@ public sealed class ReviewService(
             if (changed != 0)
                 await PublishAsync(runId, ct);
         }
-        return await GetRunAsync(runId, existing: true, ct);
+        return await GetRunDetailAsync(runId, reads.Runs(viewer), existing: true, ct);
     }
 
     internal static bool IsOpenRunConflict(DbUpdateException error) =>
@@ -382,6 +398,8 @@ public sealed class ReviewService(
     {
         var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
             ?? throw new NotFoundException("Review run", id);
+        if (!reads.HasInstanceScope(viewer) && !run.IsDemo && run.Subject.Host == ReviewHost.GitHub && run.GitHubRepositoryId is null)
+            throw reads.RunNotFound(id);
         if (!viewer.MayDecideOn(run.GitHubRepo ?? run.Subject.Repo))
             throw new ForbiddenException($"You need write access to {run.Subject.Repo} to close its review runs.", "review_run_close_forbidden");
         if (run.Status == ReviewRunStatus.Closed)
@@ -454,7 +472,7 @@ public sealed class ReviewService(
     private async Task<ReviewRunDetailDto> ReconcileClosedRunAsync(Guid id, CancellationToken ct)
     {
         await reviewerReconciler.ReconcileAsync(id, ct);
-        return await GetRunAsync(id, ct);
+        return await GetRunDetailAsync(id, ct);
     }
 
     private static ConflictException RunChanged(Guid id) =>
@@ -699,7 +717,7 @@ public sealed class ReviewService(
             await SaveRunAsync(run, ct);
             await PublishAsync(run.Id, ct);
             executor.Wake();
-            return await GetRunAsync(run.Id, ct);
+            return await GetRunDetailAsync(run.Id, ct);
         }
 
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
@@ -747,7 +765,7 @@ public sealed class ReviewService(
             await WithdrawApprovalAsync(run, who, ct);
         await PublishAsync(run.Id, ct);
         executor.Wake();
-        return await GetRunAsync(run.Id, ct);
+        return await GetRunDetailAsync(run.Id, ct);
     }
 
     /// <summary>
@@ -832,8 +850,7 @@ public sealed class ReviewService(
 
     public async Task<WorkflowGraphDto> GetWorkflowRevisionAsync(Guid id, CancellationToken ct)
     {
-        var revision = await db.ReviewWorkflowRevisions.AsNoTracking().SingleOrDefaultAsync(w => w.Id == id, ct)
-            ?? throw new NotFoundException("Review workflow revision", id);
+        var revision = await reads.GetRevisionAsync(id, viewer, ct);
         var graph = JsonSerializer.Deserialize<WorkflowGraphDto>(revision.GraphJson, GraphJson)
             ?? throw new InvalidOperationException($"Workflow revision {id} holds no graph.");
         return graph with { RevisionId = revision.Id, Hash = revision.Hash };
@@ -843,8 +860,7 @@ public sealed class ReviewService(
 
     public async Task<ReviewListDto<ReviewFindingDto>> ListFindingsAsync(Guid runId, ReviewFindingStatus? status, CancellationToken ct)
     {
-        if (!await db.ReviewRuns.AnyAsync(r => r.Id == runId, ct))
-            throw new NotFoundException("Review run", runId);
+        await reads.RequireRunAsync(runId, viewer, ct);
         var query = db.ReviewFindings.AsNoTracking().Include(f => f.Events).Where(f => f.RunId == runId);
         if (status is { } s)
             query = query.Where(f => f.Status == s);
@@ -1149,7 +1165,7 @@ public sealed class ReviewService(
         await PublishAsync(run.Id, ct);
         if (request.Decision == ReviewGateDecision.AnotherRound || (walked && request.Decision == ReviewGateDecision.Approve))
             executor.Wake();
-        return await GetRunAsync(run.Id, ct);
+        return await GetRunDetailAsync(run.Id, ct);
     }
 
     private async Task<ReviewGate> OpenGateAsync(Guid gateId, CancellationToken ct)

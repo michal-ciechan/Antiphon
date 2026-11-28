@@ -173,7 +173,9 @@ public sealed class ReviewPoller(
                 if (legacy.Count != 0)
                 {
                     var preview = string.Join(", ", legacy.Take(8).Select(r => $"{r.Id:D} ({r.Status})"));
-                    var code = legacy.Any(r => r.Status != ReviewRunStatus.Closed) ? $"{ReviewService.LegacyOpenConflictCode}: " : "";
+                    tally.LegacyHoldCode = legacy.Any(r => r.Status != ReviewRunStatus.Closed)
+                        ? ReviewService.LegacyOpenConflictCode : ReviewService.LegacyClosedConflictCode;
+                    var code = tally.LegacyHoldCode == ReviewService.LegacyOpenConflictCode ? $"{tally.LegacyHoldCode}: " : "";
                     tally.LegacyAttention = $"{code}{legacy.Count} unresolved historical review runs need verified repository IDs: {preview}.";
                 }
             }
@@ -331,6 +333,7 @@ public sealed class ReviewPoller(
             }
             catch (ConflictException ex) when (ex.Code == ReviewService.LegacyOpenConflictCode)
             {
+                tally.LegacyHoldCode = ex.Code;
                 tally.Error = $"comment {comment.Id} on #{comment.PrNumber}: {Describe(ex)}";
                 return;
             }
@@ -414,6 +417,8 @@ public sealed class ReviewPoller(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            if (ex is HttpException { Code: ReviewService.LegacyOpenConflictCode or ReviewService.LegacyClosedConflictCode } hold)
+                tally.LegacyHoldCode = hold.Code;
             tally.Error = $"{what}: {Describe(ex)}";
             logger.LogWarning(ex, "Polling {Repo} {What} failed: {Error}", tally.Repo, what, tally.Error);
         }
@@ -470,9 +475,11 @@ public sealed class ReviewPoller(
         public int Commands { get; set; }
         public string? Error { get; set; }
         public string? LegacyAttention { get; set; }
+        public string? LegacyHoldCode { get; set; }
 
         public ReviewPollingRepoPassDto ToDto() => new(Repo, Open, Started, Refreshed, Commands,
-            Error is null ? LegacyAttention : LegacyAttention is null ? Error : $"{Error} {LegacyAttention}");
+            Error is null ? LegacyAttention : LegacyAttention is null ? Error : $"{Error} {LegacyAttention}")
+        { LegacyHoldCode = LegacyHoldCode };
     }
 }
 
@@ -490,15 +497,31 @@ public sealed class ReviewPollingState
 
     public void SetRunning(bool running) => Volatile.Write(ref _running, running ? 1 : 0);
 
-    public ReviewPollingDto ToDto(ReviewPollingSettings settings) => new(
-        settings.Enabled,
-        (int)settings.Interval.TotalSeconds,
-        settings.Prefix,
-        settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo))
-            .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel))
-            .ToList(),
-        Running,
-        LastPass);
+    public ReviewPollingDto ToDto(ReviewPollingSettings settings, bool includeOperatorDetails)
+    {
+        var pass = LastPass;
+        if (!includeOperatorDetails && pass is not null)
+        {
+            pass = pass with
+            {
+                Repos = pass.Repos.Select(repo => repo with
+                {
+                    Error = repo.LegacyHoldCode is { } code ? $"{code}: {ReviewService.LegacyRecoveryForScopedViewer}"
+                        : repo.Error is null ? null : "An operator can inspect the polling error.",
+                }).ToArray(),
+            };
+        }
+
+        return new(
+            settings.Enabled,
+            (int)settings.Interval.TotalSeconds,
+            settings.Prefix,
+            settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo))
+                .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel))
+                .ToList(),
+            Running,
+            pass);
+    }
 }
 
 /// <summary>

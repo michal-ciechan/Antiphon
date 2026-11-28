@@ -44,8 +44,9 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)));
 
         // A reviewer's context pack as text, for a reviewer task whose pack is too large to inline in its brief.
-        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, AppDbContext db, CancellationToken ct) =>
+        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, AppDbContext db, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
+            await reads.RequireContextPackRunAsync(id, viewer, ct);
             var content = await db.ReviewContextPacks.AsNoTracking()
                 .Where(p => p.RunId == id && p.Iteration == iteration && p.GroupKey == group)
                 .Select(p => p.Content)
@@ -95,8 +96,10 @@ public static class ReviewRunEndpoints
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = app.MapGroup("/api/review-polling").WithTags("Review engine");
-        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings) => Results.Ok(state.ToDto(settings.Value)));
-        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings, CancellationToken ct) =>
+        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads, ReviewViewer viewer) =>
+            Results.Ok(state.ToDto(settings.Value, reads.HasInstanceScope(viewer))));
+        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
+            ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
@@ -109,7 +112,7 @@ public static class ReviewRunEndpoints
                 // Still waiting for a pass already running: the DTO says one is running.
             }
 
-            return Results.Ok(state.ToDto(settings.Value));
+            return Results.Ok(state.ToDto(settings.Value, reads.HasInstanceScope(viewer)));
         });
     }
 

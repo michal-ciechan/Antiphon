@@ -272,7 +272,10 @@ public sealed record ReviewPollingRepoPassDto(
     int RunsStarted,
     int RunsRefreshed,
     int CommandsHandled,
-    string? Error);
+    string? Error)
+{
+    internal string? LegacyHoldCode { get; init; }
+}
 
 /// <summary>Converts <c>params</c> values that arrive as <see cref="JsonElement"/> into plain CLR values.</summary>
 public static class ReviewJsonValues

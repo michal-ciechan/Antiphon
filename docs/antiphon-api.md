@@ -1232,14 +1232,16 @@ POST   /api/review/threads/{threadId}/comments | /dispatch | /resolve
 
 | Method | Route | Contract |
 |---|---|---|
-| GET | `/api/review-runs` | Filter by `status`, `repo`, `stage` or `q`. |
-| POST | `/api/review-runs` | Intake `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub `owner/name` is case-insensitive and a PR URL or `owner/name/number` can supply the number. Returns the run detail with `existing: false` (201) on creation or `existing: true` (200) for an open run with the verified GitHub identity. An unresolved historical run can hold intake with 409 `legacy_review_run_open`, its `legacyRunId` and a recovery pointer. |
-| GET | `/api/review-runs/{id}` | Get run detail and its `concurrencyToken`. |
+| GET | `/api/review-runs` | Filter by `status`, `repo`, `stage` or `q` within the viewer's repository grants. |
+| POST | `/api/review-runs` | Intake `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub `owner/name` is case-insensitive and a PR URL or `owner/name/number` can supply the number. Returns the run detail with `existing: false` (201) on creation or `existing: true` (200) for an open run with the verified GitHub identity. An unresolved historical run can hold intake with 409 `legacy_review_run_open`. The ID and recovery pointer require read scope on that run. |
+| GET | `/api/review-runs/{id}` | Run detail and its `concurrencyToken` within the viewer's repository grants. |
+| GET | `/api/review-runs/{id}/findings` | Findings within the viewer's repository grants. |
+| GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Reviewer context pack Markdown within the viewer's repository grants. |
 | POST | `/api/review-runs/{id}/refresh` | Re-read the code host. A failed run rechecks on the same run ID. |
 | POST | `/api/review-runs/{id}/rounds` | Request a further round on the same run. |
 | POST | `/api/review-runs/{id}/close` | Send `{ concurrencyToken, reason }`. Returns 200 with the `Closed` run and closure audit. Retry on a closed run returns its current detail. 409 `review_run_changed` for a stale token on an open run. |
 
-See the [review engine API](features/012-review-engine/api.md) for request details, gates and polling.
+With GitHub sign-in, missing and out-of-scope run and revision IDs return identical 404 bodies. Both polling routes show historical IDs to instance-wide operators. Restricted sessions receive the hold code and generic recovery text. Standalone mode uses instance-wide visibility. See the [review engine API](features/012-review-engine/api.md) for request details, gates and polling.
 
 ### Issue-tracker sync
 
