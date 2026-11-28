@@ -680,11 +680,14 @@ public sealed class RemoteControlRecoveryService
     {
         try
         {
-            return await _runtime.SendConditionalInputAsync(
+            return await _runtime.SendConditionalInputUnderQueueLockAsync(
                 sessionId,
                 new RunnerConditionalInputRequest(generation, sequence, input,
                     ExpectedInputRevision: custody?.InputRevision, ExpectedRuntimeEpoch: custody?.RuntimeEpoch,
-                    DialogIntent: input == "\u001b" ? ClaudeDialogInputIntent.RemoteControlDismiss : ClaudeDialogInputIntent.None),
+                    DialogIntent: input == "\u001b" ? ClaudeDialogInputIntent.RemoteControlDismiss : ClaudeDialogInputIntent.None,
+                    ExpectedComposerDigest: input == "/remote-control" ? ""
+                        : input == "\r" ? ComposerInput.Digest("/remote-control") : null,
+                    RequireOwnedComposer: input == "\r"),
                 ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

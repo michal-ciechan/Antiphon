@@ -107,7 +107,7 @@ public sealed partial class SessionMessageQueueService
         if (observation.Receipt.Identity) return ReceiptOutcome(observation.Receipt);
         if (!observation.CompleteComposer) return DeliveryOutcome.Of(DeliveryVerdict.NoComposerEvidence);
         PointerMilestone(sessionId, attempt, "enter");
-        await _runtime.SendInputAsync(sessionId, "\r", ct);
+        await _runtime.SendInputUnderQueueLockAsync(sessionId, "\r", ct);
         var outcome = await WaitForTranscriptConfirmAsync(sessionId, body, attempt.Baseline, submit.Sequence,
             submit.Screen, AgentKind.Codex, ct, ceilings, attempt.Started - TimeSpan.FromSeconds(
                 Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds)), firstInputDeadlineAt, attempt);

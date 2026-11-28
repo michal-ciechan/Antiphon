@@ -615,6 +615,7 @@ public sealed partial class SessionMessageQueueService
                     throw new ConflictException("Transcript receipt readiness is pending; input was deferred.");
                 await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
                 await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
+                await EnsureNoUnconfirmedChannelInputAsync(sessionId, ct);
                 await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
                 var nowBody = await SpillQueueBodyAsync(
                     sessionId, trimmed, NowModeFileStem(),
@@ -633,7 +634,8 @@ public sealed partial class SessionMessageQueueService
                         Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
 
                 var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
-                outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
+                outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline,
+                    claimedGeneration: capturedGeneration);
                 if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
                 {
                     await HandleForbiddenBodyAsync(sessionId, null, nowBody, outcome.RecordText, ct);
@@ -1096,6 +1098,7 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException("Transcript receipt readiness is pending; input was deferred.");
             await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
             await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
+            await EnsureNoUnconfirmedChannelInputAsync(sessionId, ct);
             await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
             if (expectedOpenQuestion is not null)
             {
@@ -1196,7 +1199,8 @@ public sealed partial class SessionMessageQueueService
 
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline,
-                pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration));
+                pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration),
+                claimedGeneration: row.LastDeliveryGeneration);
             if (outcome.SpillWriteFailedBeforeInput)
             {
                 if (!await TryCommitTaskInputFallbackAsync(db, sessionId, row, ct))
@@ -1692,8 +1696,8 @@ public sealed partial class SessionMessageQueueService
                     "This remote-control maintenance request cannot be forced through SendNow.");
             }
 
-            if (message.Origin == QueuedMessageOrigin.Channel
-                && await ReconcileUnknownInputLockedAsync(db, sessionId, ct) is { } reconciliation)
+            if (await ReconcileUnknownInputLockedAsync(db, sessionId, ct,
+                channelOnly: message.Origin != QueuedMessageOrigin.Channel) is { } reconciliation)
             {
                 var queue = await GetQueueAsync(sessionId, ct);
                 if (reconciliation is FlushResult.LateConfirmed or FlushResult.Failed)
@@ -1790,12 +1794,13 @@ public sealed partial class SessionMessageQueueService
                 await CancelJustClaimedExpiredBriefsAsync(db, [message], ct);
                 return await BuildQueueDtoAsync(db, sessionId, MaxAttempts, ct);
             }
-            if (message.Origin == QueuedMessageOrigin.Channel && outcome.Verdict == DeliveryVerdict.ModalBlocked)
+            if (outcome.Verdict == DeliveryVerdict.ModalBlocked)
             {
                 BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, message);
                 db.Entry(message).CurrentValues.SetValues(beforeCall);
                 await db.SaveChangesAsync(CancellationToken.None);
-                await RecordChannelInputRefusalAsync(db, sessionId, outcome.RecordText, ct);
+                if (message.Origin == QueuedMessageOrigin.Channel)
+                    await RecordChannelInputRefusalAsync(db, sessionId, outcome.RecordText, ct);
                 return await GetQueueAsync(sessionId, ct) with
                 {
                     ModalBlocked = true,
@@ -3051,7 +3056,7 @@ public sealed partial class SessionMessageQueueService
         var now = UtcNow();
         var baseline = await CaptureTranscriptBaselineAsync(db, sessionId, ct);
         if (await CancelExpiredBriefsAsync(db, run, ct)) return FlushResult.Nothing;
-        var beforeChannelAttempt = channelDelivery
+        var beforeAttempt = channelDelivery || sessionKind == AgentKind.ClaudeCode
             ? run.ToDictionary(m => m.Id, m => db.Entry(m).CurrentValues.Clone())
             : null;
         foreach (var m in run)
@@ -3145,16 +3150,17 @@ public sealed partial class SessionMessageQueueService
             return FlushResult.Failed;
         }
 
-        if (beforeChannelAttempt is not null && outcome.Verdict == DeliveryVerdict.ModalBlocked)
+        if (beforeAttempt is not null && outcome.Verdict == DeliveryVerdict.ModalBlocked)
         {
             // A definitive pre-body refusal leaves the previous attempt and its floor intact.
             foreach (var message in run)
             {
                 BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, message);
-                db.Entry(message).CurrentValues.SetValues(beforeChannelAttempt[message.Id]);
+                db.Entry(message).CurrentValues.SetValues(beforeAttempt[message.Id]);
             }
             await db.SaveChangesAsync(CancellationToken.None);
-            await RecordChannelInputRefusalAsync(db, sessionId, outcome.RecordText, ct);
+            if (channelDelivery)
+                await RecordChannelInputRefusalAsync(db, sessionId, outcome.RecordText, ct);
             return TemporaryBlock();
         }
 
@@ -3666,6 +3672,18 @@ public sealed partial class SessionMessageQueueService
                 && (m.Origin == QueuedMessageOrigin.Channel
                     || (s.AgentKind != AgentKind.ClaudeCode && s.AgentKind != AgentKind.Codex))));
 
+    internal static Task<bool> HasUnconfirmedChannelInputAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
+        UnresolvedInputAttempts(db).AnyAsync(m => m.AgentSessionId == sessionId
+            && m.Origin == QueuedMessageOrigin.Channel, ct);
+
+    private async Task EnsureNoUnconfirmedChannelInputAsync(Guid sessionId, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (await HasUnconfirmedChannelInputAsync(db, sessionId, ct))
+            throw new UnconfirmedChannelInputException();
+    }
+
     private async Task<TranscriptConfirm> FindOwningChannelReceiptAsync(
         AppDbContext db, IReadOnlyList<SessionQueuedMessage> attempt, TimeSpan tolerance, CancellationToken ct,
         string? wire = null)
@@ -3711,9 +3729,11 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task<FlushResult?> ReconcileUnknownInputLockedAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct, LateConfirmCollector? lateConfirmed = null)
+        AppDbContext db, Guid sessionId, CancellationToken ct, LateConfirmCollector? lateConfirmed = null,
+        bool channelOnly = false)
     {
-        var unknown = await UnresolvedInputAttempts(db).Where(m => m.AgentSessionId == sessionId)
+        var unknown = await UnresolvedInputAttempts(db).Where(m => m.AgentSessionId == sessionId
+                && (!channelOnly || m.Origin == QueuedMessageOrigin.Channel))
             .OrderBy(m => m.Sequence).ToListAsync(ct);
         if (unknown.Count == 0) return null;
 
@@ -3958,8 +3978,9 @@ public sealed partial class SessionMessageQueueService
         }
         try
         {
-            await _runtime.SendInputAsync(sessionId, "\r", ct,
-                expectedComposer: kind == AgentKind.ClaudeCode ? PtyInputEncoding.NormalizeBody(body) : null);
+            await _runtime.SendInputUnderQueueLockAsync(sessionId, "\r", ct,
+                expectedComposer: kind == AgentKind.ClaudeCode ? PtyInputEncoding.NormalizeBody(body) : null,
+                expectedGeneration: kind == AgentKind.ClaudeCode ? capturedGeneration : null);
         }
         catch (ProviderDialogInputRefusedException)
         {
@@ -3983,7 +4004,7 @@ public sealed partial class SessionMessageQueueService
                 ct, ceilings, unobservableFrom, firstInputDeadlineAt: FirstInputDeadline(run), pointerAttempt: pointerAttempt,
                 resumeNote: StandingResumeNote.IsNote(head),
                 channelAttempt: head.Origin == QueuedMessageOrigin.Channel ? run : null,
-                guardRecoveryEnter: kind == AgentKind.ClaudeCode);
+                guardedEnterGeneration: kind == AgentKind.ClaudeCode ? capturedGeneration : null);
             outcome = outcome with { PointerConsumed = pointerAttempt is not null };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -4424,7 +4445,6 @@ public sealed partial class SessionMessageQueueService
         if (channelDelivery && claimedGeneration is null)
             return DeliveryOutcome.Of(DeliveryVerdict.ModalBlocked, ConditionalInputOutcomes.GenerationMismatch);
         if (pointerAttempt is not null || channelDelivery) overlayRecovery = false;
-        var writeGeneration = channelDelivery ? claimedGeneration : null;
         // Line endings are normalized to LF before anything touches the PTY. Measured against real
         // Claude (probe runs 2026-07-31): a \n in written input is ALWAYS a literal newline in the
         // composer, while a \r MID-body acts as Enter and SUBMITS the fragment before it — and
@@ -4444,7 +4464,10 @@ public sealed partial class SessionMessageQueueService
         // Belt-and-braces for rows already in the queue when the EnqueueAsync pre-check lands, and
         // for any future caller that reaches DeliverAsync without going through EnqueueAsync.
         var kind = await TryGetSessionKindAsync(sessionId, ct);
-        var guardComposer = channelDelivery && kind == AgentKind.ClaudeCode;
+        var guardComposer = kind == AgentKind.ClaudeCode;
+        var writeGeneration = guardComposer
+            ? claimedGeneration ?? await CaptureSessionGenerationAsync(sessionId, ct)
+            : channelDelivery ? claimedGeneration : null;
         if (kind is { } refusedKind && TryGetForbiddenReason(refusedKind, trimmed, out var forbiddenReason))
         {
             _logger.LogError(
@@ -4623,7 +4646,7 @@ public sealed partial class SessionMessageQueueService
         if (pointerAttempt is not null) PointerMilestone(sessionId, pointerAttempt, "write-start", trimmed.Length);
         try
         {
-            await _runtime.SendInputAsync(sessionId, payload, ct, expectedComposer: guardComposer ? "" : null,
+            await _runtime.SendInputUnderQueueLockAsync(sessionId, payload, ct, expectedComposer: guardComposer ? "" : null,
                 expectedGeneration: writeGeneration);
         }
         catch (ProviderDialogInputRefusedException ex)
@@ -4672,7 +4695,8 @@ public sealed partial class SessionMessageQueueService
                         before = recoveredSnap;
                     try
                     {
-                        await _runtime.SendInputAsync(sessionId, payload, ct);
+                        await _runtime.SendInputUnderQueueLockAsync(sessionId, payload, ct,
+                            expectedComposer: guardComposer ? "" : null, expectedGeneration: writeGeneration);
                     }
                     catch (RemoteSpillUndeliverableException)
                     {
@@ -4705,7 +4729,7 @@ public sealed partial class SessionMessageQueueService
             await Task.Delay(TimeSpan.FromMilliseconds(20), _timeProvider, ct);
             // CARD-0693: the body already left, so an unreachable runner here is not a refund (see
             // the body write above): it propagates and the attempt keeps its floor.
-            await _runtime.SendInputAsync(sessionId, "\r", ct,
+            await _runtime.SendInputUnderQueueLockAsync(sessionId, "\r", ct,
                 expectedComposer: guardComposer ? trimmed : null, requireOwnedComposer: guardComposer,
                 expectedGeneration: writeGeneration);
 
@@ -4714,7 +4738,7 @@ public sealed partial class SessionMessageQueueService
                 return await WaitForTranscriptConfirmAsync(
                     sessionId, trimmed, baseline, submitBaseline.Sequence, submitBaseline.Screen, kind,
                     ct, ceilings, unobservableConfirmFrom, firstInputDeadlineAt, resumeNote: resumeNote,
-                    channelAttempt: channelAttempt);
+                    channelAttempt: channelAttempt, guardedEnterGeneration: guardComposer ? writeGeneration : null);
             }
 
             // TranscriptConfirmEnabled off: legacy screen-only path (unchanged).
@@ -4772,7 +4796,7 @@ public sealed partial class SessionMessageQueueService
         string screenBeforeSubmit, AgentKind? kind, CancellationToken ct,
         PtyDeliveryCeilings? ceilings = null, DateTime? unobservableConfirmFrom = null,
         DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false,
-        IReadOnlyList<SessionQueuedMessage>? channelAttempt = null, bool guardRecoveryEnter = false)
+        IReadOnlyList<SessionQueuedMessage>? channelAttempt = null, DateTime? guardedEnterGeneration = null)
     {
         var channelDelivery = channelAttempt is not null;
         var strong = PromptSubmissionMatch.RequiresTextMatch(body);
@@ -5004,11 +5028,12 @@ public sealed partial class SessionMessageQueueService
                     // an unreachable runner propagates rather than refunding the attempt.
                     try
                     {
-                        await _runtime.SendInputAsync(sessionId, "\r", ct,
-                            expectedComposer: guardRecoveryEnter ? PtyInputEncoding.NormalizeBody(body) : null);
+                        await _runtime.SendInputUnderQueueLockAsync(sessionId, "\r", ct,
+                            expectedComposer: guardedEnterGeneration is not null ? PtyInputEncoding.NormalizeBody(body) : null,
+                            expectedGeneration: guardedEnterGeneration);
                         entersSent++;
                     }
-                    catch (ProviderDialogInputRefusedException) when (guardRecoveryEnter)
+                    catch (ProviderDialogInputRefusedException) when (guardedEnterGeneration is not null)
                     {
                         // Continue receipt polling after the definitive refusal. The draft may
                         // already have submitted, or its composer may now belong to another writer.
@@ -6455,7 +6480,7 @@ public sealed partial class SessionMessageQueueService
             && snapshot is not null && ClaudeRemoteControlMenu.AllowsDismiss(snapshot.RenderedScreen))
             await _runtime.DismissRemoteControlAsync(sessionId, ct);
         else
-            await _runtime.SendInputAsync(sessionId, overlay.DismissKey, ct, trackManualTurn: false);
+            await _runtime.SendInputUnderQueueLockAsync(sessionId, overlay.DismissKey, ct, trackManualTurn: false);
         var settle = TimeSpan.FromMilliseconds(Math.Max(0, _verification.OverlaySettleMs));
         if (settle > TimeSpan.Zero)
             await Task.Delay(settle, _timeProvider, ct);
@@ -6547,6 +6572,8 @@ public sealed partial class SessionMessageQueueService
 
             if (!await CanWriteResumeInputAsync(db, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("receipt readiness pending");
+            if (await HasUnconfirmedChannelInputAsync(db, sessionId, ct))
+                return new LocalCommandPollResult.Skipped("unconfirmed channel input");
             if (!(await _runtime.ListLiveSessionsAsync(ct)).Contains(sessionId))
                 return new LocalCommandPollResult.Skipped("not live");
             if (!await IsAcceptingInputAsync(sessionId, ct))
@@ -6576,7 +6603,7 @@ public sealed partial class SessionMessageQueueService
             var settle = TimeSpan.FromMilliseconds(Math.Max(0, poll.OverlaySettleMs));
             if (poll.OpensOverlay)
             {
-                await _runtime.SendInputAsync(sessionId, "\u001b", ct, trackManualTurn: false);
+                await _runtime.SendInputUnderQueueLockAsync(sessionId, "\u001b", ct, trackManualTurn: false);
                 if (settle > TimeSpan.Zero)
                     await Task.Delay(settle, _timeProvider, ct);
             }
@@ -6587,7 +6614,7 @@ public sealed partial class SessionMessageQueueService
             if (typed != LocalCommandTypeResult.Sent)
             {
                 if (poll.OpensOverlay)
-                    await _runtime.SendInputAsync(sessionId, "\u001b", ct, trackManualTurn: false);
+                    await _runtime.SendInputUnderQueueLockAsync(sessionId, "\u001b", ct, trackManualTurn: false);
                 return new LocalCommandPollResult.PanelNotRendered();
             }
 
@@ -6595,7 +6622,7 @@ public sealed partial class SessionMessageQueueService
             {
                 if (string.IsNullOrEmpty(key))
                     continue;
-                await _runtime.SendInputAsync(sessionId, key, ct, trackManualTurn: false);
+                await _runtime.SendInputUnderQueueLockAsync(sessionId, key, ct, trackManualTurn: false);
                 if (settle > TimeSpan.Zero)
                     await Task.Delay(settle, _timeProvider, ct);
             }
@@ -6603,7 +6630,7 @@ public sealed partial class SessionMessageQueueService
             var snapshot = await _runtime.GetBufferSnapshotAsync(sessionId, ct);
 
             if (poll.OpensOverlay)
-                await _runtime.SendInputAsync(sessionId, "\u001b", ct, trackManualTurn: false);
+                await _runtime.SendInputUnderQueueLockAsync(sessionId, "\u001b", ct, trackManualTurn: false);
 
             return new LocalCommandPollResult.Sent(snapshot.Buffer);
         }
@@ -6628,7 +6655,10 @@ public sealed partial class SessionMessageQueueService
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before)
             return LocalCommandTypeResult.NotAccepted;
 
-        await _runtime.SendInputAsync(sessionId, command, ct, trackManualTurn: false);
+        var guardComposer = await TryGetSessionKindAsync(sessionId, ct) == AgentKind.ClaudeCode;
+        var generation = guardComposer ? await CaptureSessionGenerationAsync(sessionId, ct) : null;
+        await _runtime.SendInputUnderQueueLockAsync(sessionId, command, ct, trackManualTurn: false,
+            expectedComposer: guardComposer ? "" : null, expectedGeneration: generation);
 
         if (!await WaitForComposerEvidenceAsync(sessionId, before.RenderedScreen, command, ct))
             return LocalCommandTypeResult.NotAccepted;
@@ -6638,7 +6668,9 @@ public sealed partial class SessionMessageQueueService
             sequenceBefore = metaBefore.LastSequence;
 
         await Task.Delay(TimeSpan.FromMilliseconds(20), _timeProvider, ct);
-        await _runtime.SendInputAsync(sessionId, "\r", ct, trackManualTurn: false);
+        await _runtime.SendInputUnderQueueLockAsync(sessionId, "\r", ct, trackManualTurn: false,
+            expectedComposer: guardComposer ? command : null, requireOwnedComposer: guardComposer,
+            expectedGeneration: generation);
 
         if (!await WaitForSequenceAdvanceAsync(sessionId, sequenceBefore, ct, sequenceTimeoutSeconds))
             return LocalCommandTypeResult.NotAdvanced;

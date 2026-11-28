@@ -20,6 +20,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
     [Timeout(120_000)]
     public async Task SendNowCannotAppendToOrSubmitAnOpaqueChannelDraft(CancellationToken ct)
     {
+        const string opaqueToken = "[Pasted text #1 +3 lines]";
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await OpenProducerAsync(schema.ConnectionString, new OutageQueueClock());
         await h.InsertStoreVisibleTurnAsync("fixture prompt", "fixture idle");
@@ -30,7 +31,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         {
             if (h.Adapter.Inputs.Count == 1)
                 h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(
-                    draft: "[Pasted text #1 +4 lines]");
+                    draft: opaqueToken);
         };
         await bridge.HandleInboundAsync(Message(chat, "opaque-held", "one\ntwo\nthree\nfour"), ct);
         var opaque = h.Adapter.Inputs.ShouldHaveSingleItem();
@@ -49,7 +50,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         {
             if (input == other)
                 h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(
-                    draft: "[Pasted text #1 +4 lines] " + other);
+                    draft: opaqueToken + " " + other);
             return Task.CompletedTask;
         };
         h.Adapter.OnSubmitted = body => h.InsertStoreVisibleTurnAsync(body, "fixture answer");
@@ -64,6 +65,16 @@ public sealed partial class ChannelInputWithheldIncidentTests
         (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId
             && t.Sequence > floor && t.Kind == TranscriptKinds.UserPrompt, ct)).ShouldBe(0);
         (await db.SessionQueuedMessages.SingleAsync(m => m.Id == otherId, ct)).DeliveryAttempts.ShouldBe(0);
+
+        await Should.ThrowAsync<UnconfirmedChannelInputException>(
+            () => h.Queue.EnqueueAsync(h.SessionId, other, MessageSendMode.Now, ct));
+        await Should.ThrowAsync<UnconfirmedChannelInputException>(
+            () => h.Queue.EnqueueDeliveringNowAsync(h.SessionId, other, ct, QueuedMessageOrigin.Delegation));
+        await Should.ThrowAsync<UnconfirmedChannelInputException>(
+            () => h.Runtime.SendInputAsync(h.SessionId, "\r", ct));
+        await h.Queue.FlushSessionAsync(h.SessionId, ct);
+        h.Adapter.Inputs.ShouldBe([opaque]);
+        writeProbes.ShouldBe(0);
         (await HasUnconfirmedAttentionAsync(h, held.Id, ct)).ShouldBeTrue();
     }
 

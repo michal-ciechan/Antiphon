@@ -56,6 +56,8 @@ public sealed partial class SessionMessageQueueService
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 if (!await CanWriteResumeInputAsync(db, sessionId, ct))
                     return ExpectationSendResult.Refuse("receipt_readiness_pending");
+                if (await HasUnconfirmedChannelInputAsync(db, sessionId, ct))
+                    return ExpectationSendResult.Refuse("channel_input_unconfirmed");
                 var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
                 if (session is null || session.Status != SessionStatus.Running)
                     return ExpectationSendResult.Refuse("destination_not_running");

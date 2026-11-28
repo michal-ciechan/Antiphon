@@ -483,6 +483,7 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
                 ? ConditionalInputOutcomes.ObservationUnknown : ConditionalInputOutcomes.ModalBlocked);
             if (request.ExpectedComposerDigest is { } expected
                 && (!ClaudeScreen.TryReadComposer(screen, out var draft, preserveDraftWhitespace: true)
+                    || (request.RequireOwnedComposer && _ownedComposerDigest != expected)
                     || (expected.Length == 0 ? draft.Length != 0 : ComposerInput.Digest(draft) != expected)))
                 return new(Guid.Empty, ConditionalInputOutcomes.ComposerMismatch);
         }

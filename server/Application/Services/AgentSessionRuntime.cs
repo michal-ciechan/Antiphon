@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -2380,7 +2381,53 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    public async Task SendInputAsync(
+    public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
+        string.IsNullOrEmpty(input) ? Task.CompletedTask : WithOrdinaryInputLockAsync(sessionId,
+            () => SendInputUnderQueueLockAsync(sessionId, input, ct), ct);
+
+    internal Task SendDirectPromptAsync(Guid sessionId, string body, CancellationToken ct) =>
+        WithOrdinaryInputLockAsync(sessionId, async () =>
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
+            var claude = session.AgentKind == AgentKind.ClaudeCode;
+            var generation = claude ? SessionGeneration.Normalize(session.StartedAt) : (DateTime?)null;
+            var normalized = PtyInputEncoding.NormalizeBody(body);
+            await SendInputUnderQueueLockAsync(sessionId, PtyInputEncoding.WrapIfMultiline(normalized), ct,
+                expectedComposer: claude ? "" : null, expectedGeneration: generation);
+            if (claude)
+            {
+                var digest = ComposerInput.Digest(normalized);
+                var started = _timeProvider.GetTimestamp();
+                while ((await ObserveDialogAsync(sessionId, ct))?.OwnedComposerDigest != digest)
+                {
+                    if (_timeProvider.GetElapsedTime(started) >= TimeSpan.FromSeconds(2))
+                        throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ComposerMismatch);
+                    await Task.Delay(TimeSpan.FromMilliseconds(50), _timeProvider, ct);
+                }
+            }
+            await SendInputUnderQueueLockAsync(sessionId, "\r", ct, expectedComposer: claude ? normalized : null,
+                requireOwnedComposer: claude, expectedGeneration: generation);
+        }, ct);
+
+    private async Task WithOrdinaryInputLockAsync(Guid sessionId, Func<Task> write, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var gate = scope.ServiceProvider.GetService<SessionMessageQueueService>()?.GetLock(sessionId);
+        if (gate is not null) await gate.WaitAsync(ct);
+        try
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await SessionMessageQueueService.HasUnconfirmedChannelInputAsync(db, sessionId, ct))
+                throw new UnconfirmedChannelInputException();
+            await write();
+        }
+        finally { gate?.Release(); }
+    }
+
+    // The queue holds its seat lock and has admitted the write before calling this method.
+    internal async Task SendInputUnderQueueLockAsync(
         Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true,
         string? expectedComposer = null, bool requireOwnedComposer = false, DateTime? expectedGeneration = null)
     {
@@ -2407,6 +2454,8 @@ public sealed partial class AgentSessionRuntime
                 TryStartManualTurnTracking(sessionId, sequence);
             return;
         }
+        if (input.Contains('\r') && expectedComposer is not { Length: > 0 })
+            throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ComposerMismatch);
         var observation = await ObserveDialogAsync(sessionId, ct);
         if ((expectedComposer is not null || requireOwnedComposer) && observation?.ComposerGuardSupported != true)
             throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
@@ -2499,17 +2548,23 @@ public sealed partial class AgentSessionRuntime
         ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct));
     }
 
-    public async Task<RunnerConditionalInputResult> SendConditionalInputAsync(
+    internal async Task<RunnerConditionalInputResult> SendConditionalInputUnderQueueLockAsync(
         Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Refine and remote-control maintenance hold the queue lock while evaluating and writing.
+        if (request.DialogIntent == ClaudeDialogInputIntent.None
+            && await SessionMessageQueueService.HasUnconfirmedChannelInputAsync(db, sessionId, ct))
+            return new(sessionId, ConditionalInputOutcomes.ComposerMismatch);
         var kind = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.AgentKind).SingleAsync(ct);
         if (kind != AgentKind.ClaudeCode
             && (request.ExpectedComposerDigest is not null || request.RequireOwnedComposer))
             return new(sessionId, ConditionalInputOutcomes.GenerationMismatch);
         if (kind == AgentKind.ClaudeCode)
         {
+            if (request.Input.Contains('\r') && request.ExpectedComposerDigest is not { Length: > 0 })
+                return new(sessionId, ConditionalInputOutcomes.ComposerMismatch);
             var observation = await ObserveDialogAsync(sessionId, ct);
             if (observation is null || observation.OutputSequence != request.ExpectedLastSequence)
                 return new(sessionId, ConditionalInputOutcomes.StaleObservation);

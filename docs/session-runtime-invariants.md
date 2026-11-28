@@ -1942,7 +1942,11 @@ deadline becomes eligible, so input still depends on the live guard. An ambiguou
 submission requires an owning receipt or explicit recovery. While parking is
 disabled, a session keeps its seat for either wait.
 
-Explicit authenticated terminal input uses the named interactive entry point.
+An unconfirmed channel attempt fences ordinary writes under the session queue lock,
+including immediate sends and task replies or refinements. A new Claude write needs
+an empty composer and a full, runner-owned draft before its submitting Enter.
+Recovery of an earlier ordinary attempt needs the complete rendered body and the
+accepted generation. Explicit authenticated terminal input uses the named interactive entry point.
 Startup trust/effort, exact unsafe-delete `2` without Enter, and RC dismissal have
 finite typed intents and fresh matching-layout checks; none accepts task text.
 

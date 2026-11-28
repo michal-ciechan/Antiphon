@@ -567,6 +567,14 @@ public sealed partial class AgentTaskReplyService
                         sessionId, message.Trim(), ct, QueuedMessageOrigin.Delegation,
                         new ExpectedOpenQuestion(sessionId, liveAtEnqueue.Sequence, liveAtEnqueue.ToolUseId));
                 }
+                catch (UnconfirmedChannelInputException)
+                {
+                    task.RepliedAt = previousRepliedAt;
+                    db.AgentTaskEvents.Remove(replyEvent);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    saved = false;
+                    throw;
+                }
                 catch (OverlayQuestionClosedException)
                 {
                     task.RepliedAt = previousRepliedAt;
@@ -958,7 +966,7 @@ public sealed partial class AgentTaskReplyService
                     .SingleAsync(ct);
                 try
                 {
-                    var result = await runtime.SendConditionalInputAsync(
+                    var result = await runtime.SendConditionalInputUnderQueueLockAsync(
                         sessionId,
                         new RunnerConditionalInputRequest(startedAt, lastSequence, "\x03"),
                         ct);
