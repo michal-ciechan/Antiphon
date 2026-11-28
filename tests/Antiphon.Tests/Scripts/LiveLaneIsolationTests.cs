@@ -19,7 +19,7 @@ namespace Antiphon.Tests.Scripts;
 [NotInParallel]
 public class LiveLaneIsolationTests
 {
-    private static LiveClaudeProfileSpec Build(LiveClaudeProfile profile,string role,string session,string? overlay)
+    internal static LiveClaudeProfileSpec Build(LiveClaudeProfile profile,string role,string session,string? overlay)
     {
         using var f=new LiveClaudeExecutableCases(LiveClaudeCore.C680,
             (u,r,c,l)=>ClaudeDialogWatchdogCanaryTests.PrepareExecutable(r,c,l));
@@ -31,7 +31,6 @@ public class LiveLaneIsolationTests
     private static void Run(string v)
     {
         LiveClaudeProfileCases.Run(v,Build,project:ClaudeDialogWatchdogCanaryTests.ProjectProfile);
-        LiveClaudeProfileAudit.C680Callers(Build,ClaudeDialogWatchdogCanaryTests.ProjectProfile);
         LiveClaudeProfileMutants.Run(v);
     }
     [Test]
@@ -323,7 +322,7 @@ public class LiveLaneIsolationTests
         LiveClaudeParityCases.Run(context,captures,expected);
         LiveClaudeProfileMutants.Parity(context,captures,expected);
     }
-    private static AgentLaunchSpec Production(LiveClaudePortableContext context,string model)
+    internal static AgentLaunchSpec Production(LiveClaudePortableContext context,string model)
     {
         using var doc=JsonDocument.Parse(LiveClaudeExecutableAudit.Read("server/appsettings.json"));
         var definition=doc.RootElement.GetProperty("Agents").GetProperty("Definitions").GetProperty("claude");

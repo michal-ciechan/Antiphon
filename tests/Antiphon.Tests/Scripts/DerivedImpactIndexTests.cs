@@ -19,17 +19,17 @@ public sealed class DerivedImpactIndexTests
 {
     private const string MigrationPath = "server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.cs";
 
-    private const string LeakSweepPath = "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs";
+    internal const string LeakSweepPath = "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs";
 
-    private const string LandingGitPath = "server/Infrastructure/Git/LandingGit.cs";
+    internal const string LandingGitPath = "server/Infrastructure/Git/LandingGit.cs";
 
-    private const string NotificationServicePath = "server/Application/Services/AgentTaskLandNotificationService.cs";
+    internal const string NotificationServicePath = "server/Application/Services/AgentTaskLandNotificationService.cs";
 
     // The land-graph pre-check's rules: a change to the audit tool alone selects the budget method (the selector's tool-only rule).
     private const string PrecheckPath = "tools/Antiphon.LandGraphAudit.Core/LandGraphPrecheck.cs";
 
     // The land-graph-audit command (unit 11 of 2026-11-22-remaining-ps1-to-csharp.md; it replaced the audit-land-verification-*.ps1).
-    private const string AuditCommandPath = "scripts/lib/Antiphon.Nightly/LandGraphAuditRun.cs";
+    internal const string AuditCommandPath = "scripts/lib/Antiphon.Nightly/LandGraphAuditRun.cs";
 
     private static readonly string[] HandMigrationClasses =
     [
@@ -133,66 +133,6 @@ public sealed class DerivedImpactIndexTests
         ("17", "c8fc4a413cafc76f5e52c2262ba9419794f196ad", "TestLaneCategoryGuardTests"),
     ];
 
-    [Test]
-    public async Task committed_index_matches_the_builder()
-    {
-        var root = RepoRoot();
-        var started = Stopwatch.StartNew();
-        var index = DerivedImpactIndexBuilder.Build(root);
-        started.Stop();
-        started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), "derived index rebuild");
-        index.Cap.ShouldBe(DerivedImpactIndexBuilder.Cap);
-        index.Allowlist.ShouldBe(DerivedImpactIndexBuilder.Allowlist);
-        index.Utf8.Length.ShouldBeLessThanOrEqualTo(DerivedImpactIndexBuilder.ByteLimit);
-
-        // Hand windows:only classes are not derived windowsOnly. The override list and the
-        // class-level LinuxOnly declaration are.
-        index.WindowsOnly.ShouldContain("CodexAdapterLocalShellTests");
-        index.WindowsOnly.ShouldNotContain("RepositoryLeaseWindowsBoundaryTests");
-        index.LinuxOnly.ShouldContain("PlatformTaxonomyClassFilterTests");
-        index.LinuxOnly.ShouldNotContain("PlatformTaxonomyFilterTests");
-        index.WindowsOnly.ShouldNotContain("PlatformTaxonomyFilterTests");
-        index.LinuxOnly.ShouldNotContain("CodexAdapterLocalShellTests");
-
-        var path = Path.Combine(root, "tests", "derived-impact-index.json");
-        File.Exists(path).ShouldBeTrue(path);
-        var committed = await File.ReadAllBytesAsync(path);
-        using (var committedJson = JsonDocument.Parse(committed))
-        {
-            var windowsOnly = Strings(committedJson.RootElement, "windowsOnly");
-            windowsOnly.ShouldContain("CodexAdapterLocalShellTests");
-            windowsOnly.ShouldNotContain("RepositoryLeaseWindowsBoundaryTests");
-            var linuxOnly = Strings(committedJson.RootElement, "linuxOnly");
-            linuxOnly.ShouldContain("PlatformTaxonomyClassFilterTests");
-            linuxOnly.ShouldNotContain("PlatformTaxonomyFilterTests");
-            var committedText = System.Text.Encoding.UTF8.GetString(committed);
-            var blinded = committedText.Replace(
-                "\"PlatformTaxonomyClassFilterTests\"",
-                "\"PlatformTaxonomyClassFilterTestsBlind\"",
-                StringComparison.Ordinal);
-            blinded.ShouldNotBe(committedText);
-            using var broken = JsonDocument.Parse(blinded);
-            Strings(broken.RootElement, "linuxOnly")
-                .ShouldNotContain("PlatformTaxonomyClassFilterTests");
-        }
-
-        committed.ShouldBe(index.Utf8);
-
-        foreach (var broad in DerivedImpactIndexBuilder.Allowlist)
-            index.Edges.Any(edge => edge.Path == broad).ShouldBeFalse(broad);
-
-        committed.Any(b => b == (byte)'\r').ShouldBeFalse("committed index contains CR");
-
-        // A capped path keeps its 25 most specific classes. The remainder is owed, not dropped.
-        Capped(index, LandingGitPath);
-        Capped(index, LeakSweepPath);
-        Capped(index, NotificationServicePath);
-        Edge(index, LandingGitPath).ShouldContain("DispatchBaseNotificationTests");
-        Edge(index, NotificationServicePath).ShouldContain("PostLandMutationDeliveryTests");
-        Edge(index, LeakSweepPath).ShouldContain("PtyHostAdoptionTests");
-        Edge(index, AuditCommandPath).ShouldContain("LandGraphEvaluationTests");
-    }
-
     // CARD-1838. A stale committed index is rewritten by the Merge command, and a second run
     // is a no-op. The command runs in this process and starts the driver staged by the test build.
     [Test]
@@ -279,55 +219,6 @@ public sealed class DerivedImpactIndexTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLink(string newPath, string oldPath, IntPtr reserved);
 
-    // CARD-1838. The Merge process names the regenerate command as the last step before
-    // DerivedImpactIndexTests and the push, and the Merge guard union names the two missed rows.
-    [Test]
-    public void merge_process_names_the_regenerate_step()
-    {
-        var root = RepoRoot();
-        var loop = File.ReadAllText(Path.Combine(root, "docs", "orchestration-loop.md"));
-        var guide = File.ReadAllText(Path.Combine(root, "docs", "testing-and-build.md"));
-        AssertRegenDocs(loop, guide);
-        File.Exists(Path.Combine(root, "scripts", "regenerate-derived-impact-index.ps1")).ShouldBeFalse("the regeneration is a command (unit 41)");
-
-        var blinded = loop.Replace(
-            RegenStep,
-            "The last step before the push is a hand edit of tests/derived-impact-index.json.",
-            StringComparison.Ordinal);
-        blinded.ShouldNotBe(loop);
-        Should.Throw<ShouldAssertException>(() => AssertRegenDocs(blinded, guide));
-
-        var guardBlind = guide.Replace(
-            "A Merge brief adds DerivedImpactIndexTests and C1584_E2EExpandedBudget to that standing guard union",
-            "A Merge brief keeps the standing guard union",
-            StringComparison.Ordinal);
-        guardBlind.ShouldNotBe(guide);
-        Should.Throw<ShouldAssertException>(() => AssertRegenDocs(loop, guardBlind));
-    }
-
-    // rc run ae84478d g131. regenerate_command_reports_changed_then_unchanged runs the driver with
-    // --no-build. The qualification builds only Antiphon.sln, and the Merge step builds the driver
-    // itself, so only this read sees a driver that the solution build does not produce.
-    [Test]
-    public void solution_build_produces_the_regenerate_driver()
-    {
-        var solution = File.ReadAllText(Path.Combine(RepoRoot(), "Antiphon.sln"));
-        AssertSolutionBuildsDriver(solution);
-
-        var unbuilt = solution.Replace(".Debug|Any CPU.Build.0 = Debug|Any CPU", ".Debug|Any CPU.Skip = Debug|Any CPU", StringComparison.Ordinal);
-        unbuilt.ShouldNotBe(solution);
-        Should.Throw<ShouldAssertException>(() => AssertSolutionBuildsDriver(unbuilt));
-    }
-
-    private static void AssertSolutionBuildsDriver(string solution)
-    {
-        const string driver = "\"scripts\\regenerate-derived-impact-index\\Antiphon.DerivedImpactIndex.csproj\"";
-        var line = solution.Split('\n').SingleOrDefault(l => l.StartsWith("Project(", StringComparison.Ordinal) && l.Contains(driver, StringComparison.Ordinal));
-        line.ShouldNotBeNull("Antiphon.sln does not list the regenerate driver");
-        var guid = line.TrimEnd('\r').Split(", ")[^1].Trim('"');
-        solution.ShouldContain(guid + ".Debug|Any CPU.Build.0 = Debug|Any CPU", Case.Sensitive);
-    }
-
     private static void AssertChanged(string stdout)
     {
         stdout.ShouldContain("derived-impact-index changed", Case.Sensitive);
@@ -338,32 +229,6 @@ public sealed class DerivedImpactIndexTests
     {
         stdout.ShouldContain("derived-impact-index unchanged", Case.Sensitive);
         stdout.ShouldNotContain("derived-impact-index changed", Case.Sensitive);
-    }
-
-    // Unit 41: the step is the CLI command; scripts/regenerate-derived-impact-index.ps1 is gone.
-    private const string RegenStep =
-        "The last step before DerivedImpactIndexTests and the push is `scripts/antiphon regenerate-derived-impact-index`";
-
-    private static void AssertRegenDocs(string loop, string guide)
-    {
-        const string heading = "### Merge process (CARD-1783)";
-        var start = loop.IndexOf(heading, StringComparison.Ordinal);
-        start.ShouldBeGreaterThanOrEqualTo(0);
-        var end = loop.IndexOf("\n### ", start + heading.Length, StringComparison.Ordinal);
-        var section = end < 0 ? loop[start..] : loop[start..end];
-        section.ShouldContain(RegenStep, Case.Sensitive);
-        section.ShouldContain("DerivedImpactIndexBuilder.Build", Case.Sensitive);
-        section.ShouldContain("DerivedImpactIndexBuilder.Write", Case.Sensitive);
-        section.ShouldContain("commits nothing", Case.Sensitive);
-        section.ShouldContain(
-            "DerivedImpactIndexTests.committed_index_matches_the_builder keeps the full-byte compare",
-            Case.Sensitive);
-        section.ShouldContain("so a Merge that skips the command still fails", Case.Sensitive);
-
-        const string guard = "A Merge brief adds DerivedImpactIndexTests and C1584_E2EExpandedBudget to that standing guard union";
-        guide.ShouldContain(guard, Case.Sensitive);
-        guide.ShouldContain("/*/*/C1514LandingSplitBudgetTests/C1584_E2EExpandedBudget*", Case.Sensitive);
-        guide.ShouldContain("(DerivedImpactIndexTests*)", Case.Sensitive);
     }
 
     [Test]
@@ -1137,10 +1002,10 @@ public sealed class DerivedImpactIndexTests
         return Strings(index.RootElement, "windowsOnly").ToHashSet(StringComparer.Ordinal);
     }
 
-    private static List<string> Edge(DerivedImpactIndex index, string path) =>
+    internal static List<string> Edge(DerivedImpactIndex index, string path) =>
         index.Edges.Single(edge => edge.Path == path).Classes.ToList();
 
-    private static void Capped(DerivedImpactIndex index, string path)
+    internal static void Capped(DerivedImpactIndex index, string path)
     {
         var row = index.CappedPaths.Single(item => item.Path == path);
         row.Reason.ShouldBe("cap", path);
@@ -1260,18 +1125,15 @@ public sealed class DerivedImpactIndexTests
         foreach (var row in root.GetProperty(property).EnumerateArray())
         {
             var project = row.GetProperty("project").GetString() ?? "";
-            var body = (row.GetProperty("treenodeFilter").GetString() ?? "")["/*/*/".Length..];
-            var keys = new List<string>();
-            if (body.StartsWith('('))
-            {
-                body.EndsWith("/*", StringComparison.Ordinal).ShouldBeTrue(body);
-                keys.AddRange(body[..^2].Split('|').Select(part => part[1..^2]));
-            }
-            else
-            {
-                var slash = body.IndexOf('/');
-                keys.AddRange(body[(slash + 1)..].Split('|').Select(part => body[..slash] + "/" + part[1..^2]));
-            }
+            var filter = row.GetProperty("treenodeFilter").GetString() ?? "";
+            if (filter == Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter) continue;
+            var segments = filter.Split('/');
+            segments.Length.ShouldBe(5, filter);
+            static IEnumerable<string> Operands(string segment) =>
+                segment.Split('|').Select(part => part.Trim('(', ')').TrimEnd('*'));
+            var classes = Operands(segments[3]);
+            var keys = segments[4] == "*" ? classes : classes.SelectMany(name =>
+                Operands(segments[4]).Select(method => name + "/" + method));
 
             foreach (var key in keys)
             {
@@ -1307,7 +1169,7 @@ public sealed class DerivedImpactIndexTests
         return names;
     }
 
-    private static List<string> Strings(JsonElement root, string property) =>
+    internal static List<string> Strings(JsonElement root, string property) =>
         root.GetProperty(property).EnumerateArray().Select(item => item.GetString() ?? "").ToList();
 
     private static List<string> Git(string root, params string[] args)
@@ -1363,7 +1225,7 @@ public sealed class DerivedImpactIndexTests
         return (exit, stdout, stdout + error);
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))

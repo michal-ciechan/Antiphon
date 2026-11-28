@@ -74,10 +74,10 @@ internal static class WindowsUnitSkipRoster
     ];
     internal static readonly Entry[] Portable =
     [
-        new("Antiphon.Tests.Infrastructure", "JqRunnerImageContractTests", "Pinned_download_is_verified_before_root_owned_install_in_every_runner_target", 1, ""),
+        new("Antiphon.Tests.Invariants", "JqRunnerImageContractInvariantTests", "Pinned_download_is_verified_before_root_owned_install_in_every_runner_target", 1, ""),
         new("Antiphon.Tests.Infrastructure", "JqRunnerImageContractTests", "Qualification_grades_the_jq_row_for_both_targets", 1, ""),
-        new("Antiphon.Tests.Infrastructure", "CodexRootExecContractTests", "Entrypoint_heals_only_the_codex_tmp_directory", 1, ""),
-        new("Antiphon.Tests.Infrastructure", "CodexRootExecContractTests", "Provider_exec_into_the_runner_names_uid_1654", 1, ""),
+        new("Antiphon.Tests.Invariants", "CodexRootExecContractInvariantTests", "Entrypoint_heals_only_the_codex_tmp_directory", 1, ""),
+        new("Antiphon.Tests.Invariants", "CodexRootExecContractInvariantTests", "Provider_exec_into_the_runner_names_uid_1654", 1, ""),
     ];
     internal static readonly Entry[] Conditional =
     [
@@ -231,6 +231,7 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "C1364BoundLandWaitProofTests", "C1364_Host_recycle_post_removal_reports_waited_main_volumes", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "C1364BoundLandWaitProofTests", "C1364_Host_recycle_post_removal_reports_waited_temp_volumes", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "RetiredTempContainerHostTests", "RequireNativeLinux", 1, ExistingReason),
+        new("Antiphon.Tests.Invariants", "RetiredTempContainerHostInvariantTests", "Production_compose_mount_roster_is_complete", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "RollingProductionMountTests", "RequireNativeLinux", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "RetiredTempContainerScriptTests", "C994_Host_strict_volume_admission_remains_independent", 1, ExistingReason),
         new("Antiphon.Tests.Scripts", "RetiredTempContainerScriptTests", "C994_Host_resume_never_runs_container_cleanup", 1, ExistingReason),
