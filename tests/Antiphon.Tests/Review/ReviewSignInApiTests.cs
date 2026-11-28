@@ -91,6 +91,45 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     }
 
     [Test]
+    public async Task Reclaimed_slug_hold_masks_historical_run_for_restricted_caller(CancellationToken ct)
+    {
+        const int number = 209698;
+        const string oldSlug = "acme/retired-billing";
+        factory.Host.Open(number, "Moved repository", "author", new string('a', 40), new string('b', 40), [], "");
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/");
+        var legacy = await CreateAsync(boss, oldSlug, number, ct);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.ReviewRuns.Where(r => r.Id == legacy).ExecuteUpdateAsync(update => update
+                .SetProperty(r => r.GitHubRepo, oldSlug)
+                .SetProperty(r => r.GitHubRepositoryId, (long?)null), ct)).ShouldBe(1);
+        }
+
+        using var dev = NewClient();
+        await SignInAsync(dev, "dev-code", "/");
+        factory.Host.RepositoryLookup = (_, _) => Task.FromResult(24698L);
+        try
+        {
+            using var denied = await dev.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = WritableRepo, prNumber = number }, ct);
+            var body = await denied.Content.ReadAsStringAsync(ct);
+            denied.StatusCode.ShouldBe(HttpStatusCode.Conflict, body);
+            using var problem = JsonDocument.Parse(body);
+            problem.RootElement.GetProperty("code").GetString().ShouldBe("legacy_review_run_open");
+            problem.RootElement.GetProperty("detail").GetString().ShouldBe("An operator must resolve the historical review run for this pull request.");
+            body.ShouldNotContain("legacyRunId");
+            body.ShouldNotContain("recovery");
+            body.ShouldNotContain(legacy.ToString("D"));
+            body.ShouldNotContain(oldSlug);
+        }
+        finally
+        {
+            factory.Host.RepositoryLookup = null;
+        }
+    }
+
+    [Test]
     public async Task Historical_conflict_poll_and_run_reads_respect_signed_in_repository_scope(CancellationToken ct)
     {
         const int legacyNumber = 209691;
