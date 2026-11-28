@@ -4,6 +4,7 @@ using Antiphon.Messaging.Gateway;
 using Antiphon.Messaging.Service;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;

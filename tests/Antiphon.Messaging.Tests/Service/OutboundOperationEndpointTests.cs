@@ -74,10 +74,11 @@ public sealed class OutboundOperationEndpointTests
             repeated.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
             // Query by durable schema as the pre-fix witness also runs before the audit table exists.
-            var audit = await db.Database.SqlQuery<AuditProjection>($"""
+            var decisions = await db.Database.SqlQuery<AuditProjection>($"""
                 SELECT "Actor", "Reason", "ProviderMessageId", "RecordedAt" FROM "GatewayOutboundOperatorDecisions"
                 WHERE "OperationId" = {id}
-                """).SingleAsync();
+                """).ToListAsync();
+            var audit = decisions.ShouldHaveSingleItem();
             audit.Actor.ShouldBe(actor);
             audit.Reason.ShouldBe(reason);
             audit.ProviderMessageId.ShouldBe(nativeId);
