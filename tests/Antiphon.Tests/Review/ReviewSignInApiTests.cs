@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +12,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Realtime;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -89,6 +91,41 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         list.ShouldAllBe(i => i.GetProperty("subject").GetProperty("repo").GetString()!.Equals(WritableRepo, StringComparison.OrdinalIgnoreCase));
         var kpis = await client.GetFromJsonAsync<JsonElement>("/api/review-runs/kpis");
         kpis.GetProperty("waitingOnHumans").GetInt32().ShouldBe(visible.Length);
+    }
+
+    [Test]
+    public async Task A_restricted_hub_subscriber_receives_a_content_free_review_notification()
+    {
+        using var dev = NewClient();
+        var state = await StartAsync(dev, "/reviews");
+        using var callback = await dev.GetAsync($"/api/review-auth/callback?code=dev-code&state={Uri.EscapeDataString(state)}");
+        callback.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        var cookie = string.Join("; ", callback.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var hub = factory.Server.CreateWebSocketClient();
+        hub.ConfigureRequest = request => request.Headers.Cookie = cookie;
+        using var socket = await hub.ConnectAsync(new Uri("ws://localhost/hubs/antiphon"), ct);
+        await socket.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e").AsMemory(),
+            WebSocketMessageType.Text, true, ct);
+
+        var buffer = new byte[4096];
+        async Task<JsonElement> ReceiveAsync()
+        {
+            var received = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+            received.EndOfMessage.ShouldBeTrue();
+            received.MessageType.ShouldBe(WebSocketMessageType.Text);
+            using var message = JsonDocument.Parse(buffer.AsMemory(0, received.Count - 1));
+            return message.RootElement.Clone();
+        }
+
+        (await ReceiveAsync()).GetRawText().ShouldBe("{}");
+        var bus = ActivatorUtilities.CreateInstance<EventBus>(factory.Services);
+        await bus.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(Guid.NewGuid()), ct);
+        var notification = await ReceiveAsync();
+        notification.GetProperty("target").GetString().ShouldBe(ReviewService.RunChangedEvent);
+        notification.GetProperty("arguments")[0].GetRawText().ShouldBe("{}");
     }
 
     [Test]
