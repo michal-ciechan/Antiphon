@@ -5,10 +5,27 @@ import { server } from '../test/mocks/server'
 import { useCardFileStatus, usePrivateNotes } from '../api/cardFiles'
 import { agentTaskKeys, usePipeline, type AgentTaskPipelineDto } from '../api/agentTasks'
 import { dispatchConcurrencyKeys } from '../api/dispatchConcurrency'
+import { reviewEngineKeys } from '../api/reviewEngine'
 import { boardKeys, useCard, type CardDto } from '../api/boards'
 import { expect, it, vi } from 'vitest'
 import { renderHookWithProviders } from '../test/utils'
 import { useSignalRInvalidation } from './useSignalRInvalidation'
+
+it('a content-free review event invalidates open details and findings', () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const connection = { on: vi.fn((event: string, callback: (p: object) => void) => callbacks.set(event, callback)), off: vi.fn() }
+  const ref = { current: connection as unknown as HubConnection }
+  const view = renderHookWithProviders(() => useSignalRInvalidation(ref))
+  const keys = [reviewEngineKeys.run('visible-run'), reviewEngineKeys.findings('visible-run'), reviewEngineKeys.runs]
+  for (const key of keys) view.queryClient.setQueryData(key, { marker: 'cached' })
+  view.queryClient.setQueryData(['unrelated'], 'cached')
+
+  act(() => callbacks.get('ReviewRunChanged')!({}))
+
+  for (const key of keys) expect(view.queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+  expect(view.queryClient.getQueryState(['unrelated'])?.isInvalidated).toBe(false)
+  view.unmount()
+})
 
 it('runner default changes invalidate the settings queries', () => {
   const callbacks = new Map<string, (p: object) => void>()

@@ -248,8 +248,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         const string privateRepo = "acme/private-masking-witness";
         using var boss = NewClient();
         await SignInAsync(boss, "boss-code", "/");
-        var held = await SeedMaskedRunAsync(boss, WritableRepo, 209723, held: true, ct);
-        var hidden = await SeedMaskedRunAsync(boss, privateRepo, 209724, held: false, ct);
+        var held = await SeedMaskedRunAsync(boss, WritableRepo, factory.NextMaskPrNumber(), held: true, ct);
+        var hidden = await SeedMaskedRunAsync(boss, privateRepo, factory.NextMaskPrNumber(), held: false, ct);
         using var dev = NewClient();
         await SignInAsync(dev, "dev-code", "/");
         var missingId = Guid.NewGuid();
@@ -496,6 +496,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
     public sealed class Factory : AntiphonWebAppFactory
     {
+        private int _maskPrNumber = 209730;
+
+        internal int NextMaskPrNumber() => Interlocked.Increment(ref _maskPrNumber);
+
         public FakeGitHubSignIn GitHub { get; } = new();
         internal ScriptedCodeHost Host { get; } = new();
 
