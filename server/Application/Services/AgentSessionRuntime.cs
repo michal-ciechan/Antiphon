@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text;
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -61,6 +62,7 @@ public sealed partial class AgentSessionRuntime
     private readonly ISessionRunnerDirectory? _directory;
     private readonly SessionStateStore? _states;
     private readonly ProviderDialogObservationService _dialogs;
+    private readonly SessionInputAdmission? _inputAdmission;
 
     public AgentSessionRuntime(
         ISessionRunnerClient runnerClient,
@@ -74,9 +76,11 @@ public sealed partial class AgentSessionRuntime
         // CARD-0679 D-10: absent, only the local runner's sessions and test adapters are live.
         ISessionRunnerDirectory? directory = null,
         SessionStateStore? states = null,
-        ProviderDialogObservationService? dialogs = null)
+        ProviderDialogObservationService? dialogs = null,
+        SessionInputAdmission? inputAdmission = null)
     {
         _states = states;
+        _inputAdmission = inputAdmission;
         _dialogs = dialogs ?? new ProviderDialogObservationService(runnerClient);
         _directory = directory;
         _runnerClient = runnerClient;
@@ -2383,13 +2387,34 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true)
     {
         if (string.IsNullOrEmpty(input)) return;
+        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
+        var session = await ReadInputSessionAsync(sessionId, ct);
+        await SendInputCoreAsync(session, input, ct, trackManualTurn);
+    }
+
+    internal async Task SubmitInputAsync(Guid sessionId, string body, CancellationToken ct)
+    {
+        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
+        var session = await ReadInputSessionAsync(sessionId, ct);
+        await SendInputCoreAsync(session, PtyInputEncoding.EncodeBody(body), ct, trackManualTurn: true);
+        await Task.Delay(20, ct);
+        await SendInputCoreAsync(session, "\r", ct, trackManualTurn: true);
+    }
+
+    private async Task<AgentSession> ReadInputSessionAsync(Guid sessionId, CancellationToken ct)
+    {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
+        return await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
+    }
+
+    private async Task SendInputCoreAsync(AgentSession session, string input, CancellationToken ct, bool trackManualTurn)
+    {
+        var sessionId = session.Id;
         if (session.AgentKind != AgentKind.ClaudeCode)
         {
-            await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn);
+            await SendInteractiveInputCoreAsync(sessionId, input, ct, trackManualTurn);
             return;
         }
         var observation = await ObserveDialogAsync(sessionId, ct);
@@ -2412,19 +2437,33 @@ public sealed partial class AgentSessionRuntime
         if (string.IsNullOrEmpty(input))
             return;
 
-        if (_testAdapters.TryGetValue(sessionId, out var adapter))
+        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
+        await SendInteractiveInputCoreAsync(sessionId, input, ct, trackManualTurn);
+    }
+
+    private async Task SendInteractiveInputCoreAsync(
+        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn)
+    {
+        var isAdapter = _testAdapters.TryGetValue(sessionId, out var adapter);
+        var sequenceBeforeInput = isAdapter
+            ? GetDeltaSequenceOrDefault(sessionId)
+            : await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
+        try
         {
-            var testSequenceBeforeInput = GetDeltaSequenceOrDefault(sessionId);
-            var testSubmittedCommand = RecordTerminalInput(sessionId, input);
-            await adapter.SendInputAsync(input, ct);
-            if (testSubmittedCommand && trackManualTurn)
-                TryStartManualTurnTracking(sessionId, testSequenceBeforeInput);
-            return;
+            if (adapter is not null)
+                await adapter.SendInputAsync(input, ct);
+            else
+                await _runnerClient.SendInputAsync(sessionId, input, ct);
+        }
+        catch
+        {
+            // An interrupted write can leave text in the composer. Only an acknowledged
+            // submit, erase, or cancel may clear the pending-input record.
+            RecordTerminalInput(sessionId, input, acknowledged: false);
+            throw;
         }
 
-        var sequenceBeforeInput = await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
         var submittedCommand = RecordTerminalInput(sessionId, input);
-        await _runnerClient.SendInputAsync(sessionId, input, ct);
         if (submittedCommand && trackManualTurn)
             TryStartManualTurnTracking(sessionId, sequenceBeforeInput);
     }
@@ -2744,10 +2783,10 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    private bool RecordTerminalInput(Guid sessionId, string input)
+    private bool RecordTerminalInput(Guid sessionId, string input, bool acknowledged = true)
     {
         var pendingInput = _pendingInputs.GetOrAdd(sessionId, _ => new PendingTerminalInput());
-        return pendingInput.Append(input);
+        return pendingInput.Append(input, acknowledged);
     }
 
     private void TryStartManualTurnTracking(Guid sessionId, long sequenceAtSubmit)
@@ -2983,13 +3022,23 @@ public sealed partial class AgentSessionRuntime
             }
         }
 
-        public bool Append(string input)
+        public bool Append(string input, bool acknowledged)
         {
             var submittedCommand = false;
             lock (_gate)
             {
+                if (input.StartsWith(PtyInputEncoding.PasteStart, StringComparison.Ordinal)
+                    && input.EndsWith(PtyInputEncoding.PasteEnd, StringComparison.Ordinal)
+                    && input.Length >= PtyInputEncoding.PasteStart.Length + PtyInputEncoding.PasteEnd.Length)
+                {
+                    _buffer.Append(input.AsSpan(PtyInputEncoding.PasteStart.Length,
+                        input.Length - PtyInputEncoding.PasteStart.Length - PtyInputEncoding.PasteEnd.Length));
+                    return false;
+                }
                 foreach (var ch in input)
                 {
+                    if (!acknowledged && char.IsControl(ch))
+                        continue;
                     if (ch is '\r' or '\n')
                     {
                         submittedCommand |= _buffer.ToString().Trim().Length > 0;

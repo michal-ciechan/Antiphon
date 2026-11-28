@@ -87,20 +87,22 @@ public sealed class VerifiedSessionStopService(
         await RequireScopeAsync(authority, target, await LatestTaskAsync(id, ct),
             targetOwners.Count == 1 ? targetOwners[0] : null, ct);
 
-        if (!attachments.TryBeginStop(id))
-            throw new ConflictException("The seat has a browser attachment, terminal input or a stop in flight.",
-                "session_stop_attached");
+        // Queue operations hold this lock across the body, Enter, and delivery receipt.
+        // Reserving the runner write fence first could veto Enter in the middle of a queued prompt.
+        var gate = messages.GetLock(id);
+        await gate.WaitAsync(ct);
         try
         {
-            var gate = messages.GetLock(id);
-            await gate.WaitAsync(ct);
+            if (!attachments.TryBeginStop(id))
+                throw new ConflictException("The seat has a browser attachment, terminal input or a stop in flight.",
+                    "session_stop_attached");
             try
             {
                 return await StopUnderFenceAsync(id, expected, authority, reason, ct);
             }
-            finally { gate.Release(); }
+            finally { attachments.EndStop(id); }
         }
-        finally { attachments.EndStop(id); }
+        finally { gate.Release(); }
     }
 
     private async Task<VerifiedSessionStopReceipt> StopUnderFenceAsync(
