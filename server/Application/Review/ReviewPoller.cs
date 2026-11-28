@@ -291,16 +291,18 @@ public sealed class ReviewPoller(
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct)
     {
-        var commentTarget = binding.Target with { PrNumber = comment.PrNumber };
-        var target = commentTarget;
+        var target = binding.Target with { PrNumber = comment.PrNumber };
+        var latest = (await LatestRunsAsync(db, binding.Target, ct)).GetValueOrDefault(comment.PrNumber);
         string reply;
         if (!open.ContainsKey(comment.PrNumber))
         {
+            if (latest?.Status == ReviewRunStatus.Closed)
+                return;
+            target = target with { ReviewRunId = latest?.Id };
             reply = "This PR is not open, so Antiphon will not review it.";
         }
         else
         {
-            var latest = (await LatestRunsAsync(db, binding.Target, ct)).GetValueOrDefault(comment.PrNumber);
             try
             {
                 if (latest is null || latest.Status == ReviewRunStatus.Closed)
@@ -334,13 +336,16 @@ public sealed class ReviewPoller(
             }
             catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
             {
+                if (target.ReviewRunId is { } id
+                    && await db.ReviewRuns.AnyAsync(r => r.Id == id && r.Status == ReviewRunStatus.Closed, ct))
+                    return;
                 reply = $"Not queued: {ex.Message}";
             }
         }
 
         if (binding.Host.Capabilities.CanPostConversation)
         {
-            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(commentTarget, comment.Id, "eyes", ct), name, comment.Id);
+            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
             await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
         }
     }
