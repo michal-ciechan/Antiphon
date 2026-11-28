@@ -49,12 +49,17 @@ internal static class ChannelWithheldResolution
         if (string.IsNullOrWhiteSpace(row.Body)) return null;
         if (ChannelPromptCorrelation.OpeningMarker(row.Body) is { } marker)
             query = query.Where(p => p.Text!.Contains(marker));
+        var attempt = await ChannelPromptCorrelation.ReadAttemptMembersAsync(db, row, ct);
+        if (attempt.Count == 0) return null;
+        var marked = attempt.Any(m => ChannelPromptCorrelation.OpeningMarker(m.Body) is not null);
+        var wire = ChannelPromptCorrelation.ComposeAttemptWire(attempt);
         TranscriptEntry? proof = null;
         await foreach (var prompt in query.OrderBy(p => p.Sequence).AsAsyncEnumerable().WithCancellation(ct))
         {
-            if (!(await ChannelPromptCorrelation.MatchChannelRowsAsync(
-                db, prompt, TimeSpan.Zero, null, null, ct)).Any(m => m.Id == row.Id))
-                continue;
+            var matches = marked
+                ? ChannelPromptCorrelation.MatchesCompleteAttempt(attempt, wire, prompt, TimeSpan.Zero)
+                : ChannelPromptCorrelation.MatchesLegacy(row, prompt, TimeSpan.Zero, out _);
+            if (!matches) continue;
             proof = prompt;
             break;
         }
