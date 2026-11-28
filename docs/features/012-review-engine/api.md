@@ -189,7 +189,7 @@ interface WorkflowPolicyDto {
 | GET | `/api/review-runs` | `?status=&repo=&stage=&q=` | `{ items: ReviewRunSummaryDto[], total }` |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` |
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }` (manual intake through `ICodeHost`). `GitHub` needs `prNumber`. `Local` needs `baseSha` (any ref); `headSha` defaults to `HEAD`. The title defaults to the PR or commit title. | `ReviewRunDetailDto` (201) |
-| POST | `/api/review-runs/demo` | | `{ items: ReviewRunSummaryDto[], total }`. Seeds about 10 realistic runs. Enabled only when `Review:DemoSeedEnabled` is true (on in Development); otherwise 404, which the UI uses to hide "Load demo data". The executor never picks up demo runs. |
+| POST | `/api/review-runs/demo` | | `{ items: ReviewRunSummaryDto[], total }`. Requires instance-wide review access. Seeds about 10 realistic runs when `Review:DemoSeedEnabled` is true (on in Development); otherwise 404. The executor never picks up demo runs. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
 | GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | | Reviewer context pack as Markdown |
@@ -205,21 +205,38 @@ interface WorkflowPolicyDto {
 | GET | `/api/review-workflows/revisions/{id}` | | `WorkflowGraphDto` (the snapshot a run used) |
 | POST | `/api/review-workflows/validate` | Raw `WorkflowGraphDto` | `WorkflowValidationDto` (200 for semantic errors, including unknown textual and numeric node kinds; coded 400 for malformed JSON or validation limits) |
 | GET | `/api/review-runs/{id}/workflow-policy` | `?revisionId=` (optional; defaults to the run's pin or the embedded workflow for a legacy unpinned run) | `WorkflowPolicyDto`; 404 for a missing run or revision |
-| GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). |
-| POST | `/api/review-polling/poll` | | `ReviewPollingDto` after one pass over every configured repo, run now even when the timer is off. Waits for a pass already running instead of overlapping it; a pass cut short at 90 s records the repos it reached. A repo's failure is in its `error`, not the status code. |
+| GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists repositories and pass results in the viewer's scope. |
+| POST | `/api/review-polling/poll` | | Requires instance-wide review access. Returns `ReviewPollingDto` after one pass over every configured repo, run now even when the timer is off. Waits for a pass already running instead of overlapping it. A pass cut short at 90 s records the repos it reached. A repo's failure appears in `error`. |
 | GET | `/api/review-me` | | `ReviewViewerDto`. With sign-in on (`Review:Auth:Mode` GitHub), the signed-in GitHub login. With it off, the server resolves the viewer from `Review:DefaultViewerLogin`, overridable by the `X-Review-Viewer` header when `Review:AllowViewerHeader` is true (dev only). Mutations record this viewer as the actor. |
 | GET | `/api/review-auth/status` | | `{ mode: 'None' \| 'GitHub', signedIn, login, displayName }`. Always open. |
 | GET | `/api/review-auth/login?returnUrl=` | | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |
 | GET | `/api/review-auth/callback?code=&state=` | | Checks the state, reads the login, and sets the session cookie (302 to `returnUrl`, a path on this site). 400 for an expired or forged state, 403 (an HTML page) when the person may not sign in, 502 when GitHub fails. Always open. |
 | POST | `/api/review-auth/logout` | | Clears the session; answers with a "Signed out" page. |
 
-With sign-in on, every other `/api` route and `/hubs` answers **401** `{ error: 'sign_in_required', signInUrl }` without a session; the client sends the browser to `signInUrl` with `returnUrl` set to the current page. A gate on a repo where the viewer lacks `Review:Auth:RequiredRepoPermission` has `viewerCanDecide: false` and says why, and deciding it is a 403.
+With sign-in on, every other `/api` route and `/hubs` answers **401** `{ error: 'sign_in_required', signInUrl }` without a session. The client sends the browser to `signInUrl` with `returnUrl` set to the current page.
 
-In GitHub mode a repository-restricted session can read run details, findings, context packs, and
-workflow policy by run ID only for its granted GitHub repositories. A stored revision is readable
-through either workflow route when any run in scope pins it. Missing and out-of-scope IDs return the
-same `404` Problem Details body with code `not_found`. The correlation ID is in the response header.
-Standalone mode gives the viewer instance-wide access.
+A repository-restricted GitHub session can read and change review runs in its granted repositories.
+Run lists, KPIs and queue entries use the same grant. Queue entries and mutation responses show
+the pinned gate decisions only for in-scope runs. A stored revision is readable through either
+workflow route when any in-scope run pins it. For every route below, a denied ID yields the same
+`404` Problem Details as a missing ID for that route. The response body has code `not_found`, and
+the correlation ID is in the response header. Gate decision rules such as author exclusion apply
+after repository admission. Standalone mode and instance-wide GitHub logins can access every repo.
+
+| Route | Data loaded | Grant checked before load | Missing and denied IDs masked |
+|---|---|---|---|
+| `GET /api/review-runs/{id}` | Run, subject, iterations, executions, gates and pin | Yes | Yes |
+| `GET /api/review-runs/{id}/findings` | Run, findings and response history | Yes | Yes |
+| `GET /api/review-runs/{id}/packs/{iteration}/{group}` | Context pack for the run, iteration and group | Yes | Yes |
+| `GET /api/review-runs/{id}/workflow-policy` | Run's repository and pinned or requested revision | Yes | Yes |
+| `GET /api/review-workflows/revisions/{id}` | Revision referenced by an in-scope run | Yes | Yes |
+| `POST /api/review-runs/{id}/refresh` | Run, subject, iterations and executions before code-host refresh | Yes | Yes |
+| `POST /api/review-runs/{id}/rounds` | Run, subject, iterations and executions before starting a round | Yes | Yes |
+| `POST /api/review-runs/{id}/responses` | Run, supplied findings and response history | Yes | Yes |
+| `POST /api/review-findings/{id}/responses` | Finding, response history and parent run | Yes | Yes |
+| `POST /api/review-gates/{id}/assign` | Gate, passes, parent run and pin | Yes | Yes |
+| `POST /api/review-gates/{id}/pass` | Gate, passes, parent run and pin | Yes | Yes |
+| `POST /api/review-gates/{id}/decision` | Gate, passes, parent run, executions and pin | Yes | Yes |
 
 Validation checks the submitted graph against the server's registered work and chain capabilities.
 It adds located errors for invalid kinds, unknown steps, kind mismatches, child-only reviewer routes,

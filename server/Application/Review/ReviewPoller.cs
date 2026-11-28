@@ -415,15 +415,24 @@ public sealed class ReviewPollingState
 
     public void SetRunning(bool running) => Volatile.Write(ref _running, running ? 1 : 0);
 
-    public ReviewPollingDto ToDto(ReviewPollingSettings settings) => new(
-        settings.Enabled,
-        (int)settings.Interval.TotalSeconds,
-        settings.Prefix,
-        settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo))
+    public ReviewPollingDto ToDto(ReviewPollingSettings settings, Func<ReviewPollingRepo, bool>? mayRead = null)
+    {
+        var configured = settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo)).ToArray();
+        var repos = configured.Where(r => mayRead is null || mayRead(r))
             .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel))
-            .ToList(),
-        Running,
-        LastPass);
+            .ToList();
+        var pass = LastPass;
+        if (mayRead is not null && pass is not null)
+        {
+            // Pass rows identify a repo by name. If a name collides across hosts,
+            // include its history only when every configured row with that name is in scope.
+            var readableNames = configured.GroupBy(r => r.Repo.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.All(mayRead)).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var visible = pass.Repos.Where(r => readableNames.Contains(r.Repo)).ToArray();
+            pass = visible.Length == 0 ? null : pass with { Repos = visible, Ok = visible.All(r => r.Error is null) };
+        }
+        return new ReviewPollingDto(settings.Enabled, (int)settings.Interval.TotalSeconds, settings.Prefix, repos, Running, pass);
+    }
 }
 
 /// <summary>

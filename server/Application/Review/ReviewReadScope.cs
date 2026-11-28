@@ -8,12 +8,17 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>Repository grants for review data requested by run or revision ID.</summary>
+/// <summary>Repository grants for review queries and mutations.</summary>
 public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> settings)
 {
-    public IQueryable<ReviewRun> Runs(ReviewViewer viewer)
+    public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.IsGitHub || viewer.Repos is null;
+
+    public bool MayReadRepository(ReviewViewer viewer, ReviewHost host, string repo) =>
+        HasInstanceScope(viewer) || (host == ReviewHost.GitHub && viewer.MayDecideOn(repo));
+
+    public IQueryable<ReviewRun> Runs(ReviewViewer viewer, bool tracked = false)
     {
-        var runs = db.ReviewRuns.AsNoTracking();
+        var runs = tracked ? db.ReviewRuns.AsTracking() : db.ReviewRuns.AsNoTracking();
         if (!settings.Value.Auth.IsGitHub || viewer.Repos is not { } grants)
             return runs;
 
@@ -22,14 +27,20 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
         return runs.Where(run => run.Subject.Host == ReviewHost.GitHub && repos.Contains(EF.Functions.Collate(run.Subject.Repo, "C").ToLower()));
     }
 
+    public IQueryable<Guid> RunIds(ReviewViewer viewer) => Runs(viewer).Select(run => run.Id);
+
     public async Task RequireRunAsync(Guid id, ReviewViewer viewer, CancellationToken ct)
     {
         if (!await Runs(viewer).AnyAsync(run => run.Id == id, ct))
             throw RunNotFound(id);
     }
 
-    public Task RequireContextPackRunAsync(Guid id, ReviewViewer viewer, CancellationToken ct) =>
-        settings.Value.Auth.IsGitHub ? RequireRunAsync(id, viewer, ct) : Task.CompletedTask;
+    public IQueryable<ReviewContextPack> ContextPacks(ReviewViewer viewer)
+    {
+        var packs = db.ReviewContextPacks.AsNoTracking();
+        var runIds = RunIds(viewer);
+        return settings.Value.Auth.IsGitHub ? packs.Where(pack => runIds.Contains(pack.RunId)) : packs;
+    }
 
     public async Task<ReviewWorkflowRevision> GetRevisionAsync(Guid id, ReviewViewer viewer, CancellationToken ct)
     {
@@ -46,7 +57,7 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
 
     public NotFoundException RunNotFound(Guid id) => NotFound("Review run", id);
 
-    private NotFoundException NotFound(string entity, Guid id) => settings.Value.Auth.IsGitHub
+    public NotFoundException NotFound(string entity, object id, string? detail = null) => settings.Value.Auth.IsGitHub
         ? new MaskedNotFoundException(entity, id)
-        : new NotFoundException(entity, id);
+        : detail is null ? new NotFoundException(entity, id) : new NotFoundException(entity, id, detail);
 }

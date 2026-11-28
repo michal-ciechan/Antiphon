@@ -3,7 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -31,10 +30,12 @@ public static class ReviewRunEndpoints
         });
 
         // Demo data for the UI's http mode; off unless Review:DemoSeedEnabled (on by default in Development).
-        runs.MapPost("/demo", async (IOptions<ReviewSettings> settings, ReviewDemoSeeder seeder, ReviewService service, CancellationToken ct) =>
+        runs.MapPost("/demo", async (IOptions<ReviewSettings> settings, ReviewReadScope reads, ReviewViewer viewer, ReviewDemoSeeder seeder, ReviewService service, CancellationToken ct) =>
         {
             if (!settings.Value.DemoSeedEnabled)
                 throw new NotFoundException("Review demo seeding", "demo", "Review demo seeding is disabled (Review:DemoSeedEnabled).");
+            if (!reads.HasInstanceScope(viewer))
+                throw new ForbiddenException("Demo seeding needs instance-wide review access.", "review_instance_scope_required");
             var ids = await seeder.SeedAsync(ct);
             return Results.Ok(await service.GetSummariesAsync(ids, ct));
         });
@@ -45,14 +46,13 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)));
 
         // A reviewer's context pack as text, for a reviewer task whose pack is too large to inline in its brief.
-        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, AppDbContext db, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
-            await reads.RequireContextPackRunAsync(id, viewer, ct);
-            var content = await db.ReviewContextPacks.AsNoTracking()
+            var content = await reads.ContextPacks(viewer)
                 .Where(p => p.RunId == id && p.Iteration == iteration && p.GroupKey == group)
                 .Select(p => p.Content)
                 .SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("Review context pack", $"{id}/{iteration}/{group}",
+                ?? throw reads.NotFound("Review context pack", $"{id}/{iteration}/{group}",
                     $"Review run {id} has no context pack for group '{group}' in iteration {iteration}.");
             return Results.Text(content, "text/markdown; charset=utf-8");
         });
@@ -96,9 +96,14 @@ public static class ReviewRunEndpoints
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = app.MapGroup("/api/review-polling").WithTags("Review engine");
-        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings) => Results.Ok(state.ToDto(settings.Value)));
-        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings, CancellationToken ct) =>
+        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads, ReviewViewer viewer) =>
+            Results.Ok(state.ToDto(settings.Value, reads.HasInstanceScope(viewer)
+                ? null : repo => reads.MayReadRepository(viewer, repo.Host, repo.Repo.Trim()))));
+        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
+            ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
+            if (!reads.HasInstanceScope(viewer))
+                throw new ForbiddenException("An instance-wide poll needs instance-wide review access.", "review_instance_scope_required");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
             try
