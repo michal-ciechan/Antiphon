@@ -273,7 +273,7 @@ public class RunnerSessionGenerationTests
     public async Task Windows_reaper_stale_generation_and_host_epoch_leave_the_replacement_running(CancellationToken ct)
     {
         NativeWindowsGate.Require("Windows pool reaping must exercise the native child and detached host");
-        var logRoot = TestSessionLogRoot.Create("windows-pool-reap");
+        var logRoot = TestSessionLogRoot.Create("liveness-tests");
         await using var runner = await LocalHttpRunner.StartAsync(new SessionRunnerSettings { SessionLogPath = logRoot });
         var sessionId = Guid.NewGuid();
         var firstGeneration = SessionGeneration.Normalize(DateTime.UtcNow);
