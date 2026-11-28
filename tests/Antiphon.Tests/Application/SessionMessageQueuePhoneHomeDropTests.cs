@@ -247,8 +247,13 @@ public class SessionMessageQueuePhoneHomeDropTests
         host.Directory.MarkRecovered(liveA);
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
-        // The submit happens; its transcript record lags behind the confirm loop's first window.
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        // The first Enter submits. The transcript and rendered frame both lag, so the
+        // conditional retry still sees the exact draft when the connection drops.
+        h.Adapter.OnSubmitted = _ =>
+        {
+            h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(draft: Body);
+            return Task.CompletedTask;
+        };
         // A client still holding the first connection, as a delivery already under way does.
         var onA = new PhoneHomeRunnerClient(liveA);
 
@@ -265,9 +270,10 @@ public class SessionMessageQueuePhoneHomeDropTests
         };
 
         await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);
-        enters.ShouldBe(2, "the confirm loop re-pressed Enter after the connection dropped");
+        enters.ShouldBe(2, "the complete rendered draft allows a retry that hits the dropped connection");
         peerA.RequestCount(PhoneHomeOperation.Input).ShouldBe(2, "the body and the first Enter were carried");
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
+        h.Adapter.RenderedScreenOverride = null;
 
         SessionQueuedMessage afterDrop;
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
