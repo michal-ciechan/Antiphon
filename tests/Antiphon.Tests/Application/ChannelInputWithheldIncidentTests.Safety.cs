@@ -53,7 +53,9 @@ public sealed partial class ChannelInputWithheldIncidentTests
             return Task.CompletedTask;
         };
         h.Adapter.OnSubmitted = body => h.InsertStoreVisibleTurnAsync(body, "fixture answer");
-        var failure = await Record.ExceptionAsync(() => h.Queue.SendNowAsync(h.SessionId, otherId, ct));
+        ConflictException? failure = null;
+        try { await h.Queue.SendNowAsync(h.SessionId, otherId, ct); }
+        catch (ConflictException ex) { failure = ex; }
 
         h.Adapter.Inputs.ShouldBe([opaque], "the unrelated Send now must write zero additional bytes");
         writeProbes.ShouldBe(0, "the persisted attempt blocks before the runner's independent composer fence");
