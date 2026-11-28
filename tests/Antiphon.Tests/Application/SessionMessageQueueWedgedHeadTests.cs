@@ -1,3 +1,4 @@
+using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -329,10 +330,9 @@ public class SessionMessageQueueWedgedHeadTests
     }
 
     // CARD-1505. A large paste collapses to "[Pasted text #N +M lines]". The body head is not on
-    // the rendered screen, but the composer box still holds that paste. The head match treats the
-    // paste as gone and retypes it, so the same body is delivered twice.
-    private const string CollapsedBody =
-        "CARD-1505-collapsed-paste-body-that-is-not-on-the-rendered-screen";
+    // the rendered screen. The opaque draft blocks both Enter and another copy of the body.
+    private static readonly string CollapsedBody =
+        string.Join('\n', Enumerable.Range(0, 41).Select(line => $"line {line:00}"));
     private const string CollapsedPlaceholder = "[Pasted text #1 +40 lines]";
 
     private static void ShowCollapsedPaste(BridgeQueueHarness h)
@@ -342,7 +342,7 @@ public class SessionMessageQueueWedgedHeadTests
     }
 
     [Test]
-    public async Task C1505_Pending_retry_of_a_collapsed_paste_presses_enter_without_retyping()
+    public async Task C1505_Pending_retry_holds_a_collapsed_paste_without_enter_or_retyping()
     {
         await using var h = await CreateAsync();
         var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
@@ -351,18 +351,17 @@ public class SessionMessageQueueWedgedHeadTests
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
-        h.Adapter.Inputs.ShouldBe(["\r"],
-            "the collapsed paste is still in the composer — Enter only, the body is not retyped");
-        h.Adapter.SubmittedBodies.ShouldBe([CollapsedBody]);
-        await AssertUserPromptsAsync(h, [CollapsedBody]);
+        h.Adapter.Inputs.ShouldBeEmpty("the token cannot prove ownership or permission to retype");
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        await AssertUserPromptsAsync(h, []);
         var message = await MessageAsync(id);
-        message.Status.ShouldBe(QueuedMessageStatus.Sent);
-        message.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
-        message.DeliveryAttempts.ShouldBe(1, "Enter-only finishes the original attempt");
+        message.Status.ShouldBe(QueuedMessageStatus.Pending);
+        message.DeliveryVerdict.ShouldBeNull();
+        message.DeliveryAttempts.ShouldBe(1);
     }
 
     [Test]
-    public async Task C1505_Interrupted_collapsed_paste_presses_enter_without_retyping()
+    public async Task C1505_Interrupted_attempt_holds_a_collapsed_paste_without_enter_or_retyping()
     {
         await using var h = await CreateAsync();
         var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
@@ -372,13 +371,12 @@ public class SessionMessageQueueWedgedHeadTests
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
-        h.Adapter.Inputs.ShouldBe(["\r"],
-            "interrupted recovery uses the same composer-box judgement and does not retype the paste");
-        h.Adapter.SubmittedBodies.ShouldBe([CollapsedBody]);
-        await AssertUserPromptsAsync(h, [CollapsedBody]);
+        h.Adapter.Inputs.ShouldBeEmpty("interrupted recovery cannot authorize an opaque draft");
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        await AssertUserPromptsAsync(h, []);
         var message = await MessageAsync(id);
         message.Status.ShouldBe(QueuedMessageStatus.Sent);
-        message.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        message.DeliveryVerdict.ShouldBeNull();
         message.DeliveryAttempts.ShouldBe(1);
     }
 
@@ -418,7 +416,7 @@ public class SessionMessageQueueWedgedHeadTests
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
-        h.Adapter.Inputs.ShouldBe([CollapsedBody, "\r"]);
+        h.Adapter.Inputs.ShouldBe([PtyInputEncoding.WrapIfMultiline(CollapsedBody), "\r"]);
         h.Adapter.SubmittedBodies.ShouldBe([CollapsedBody]);
         await AssertUserPromptsAsync(h, [CollapsedBody]);
         var message = await MessageAsync(id);
@@ -437,8 +435,8 @@ public class SessionMessageQueueWedgedHeadTests
             lastDeliveryGeneration: SessionGeneration.Normalize(DateTime.UtcNow.AddMinutes(-30)));
         const string nextBody = "the next live queue message";
         var nextId = await h.SeedPendingMessageAsync(nextBody);
-        // The parked body is still painted on screen; only the generation says it is not ours.
-        h.Adapter.PrimeComposer(Body);
+        // The parked body can still be visible in history. The new generation has an empty draft.
+        h.Adapter.Emit(Body);
 
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
@@ -608,8 +606,8 @@ public class SessionMessageQueueWedgedHeadTests
 
         (await MessageAsync(id)).DeliveryAttempts.ShouldBe(2);
         (await MessageAsync(id)).DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
-        // The confirm loop spends all three allowed Enters before declaring the missing record.
-        h.Adapter.Inputs.ShouldBe(["\r", "\r", "\r"]);
+        // The first Enter leaves an empty composer and no receipt. Further Enters lack proof.
+        h.Adapter.Inputs.ShouldBe(["\r"]);
         h.Adapter.Killed.ShouldBeFalse();
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
