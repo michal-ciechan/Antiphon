@@ -150,6 +150,68 @@ public sealed class InboxConsumerServiceTests
         adapter.Calls.ShouldBe(1);
     }
 
+    [Test]
+    public async Task Outbound_replay_retries_admission_interrupted_before_provider_call()
+    {
+        if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
+        var bootstrap = _broker!.GetBootstrapAddress();
+        var topic = $"outbound-{Guid.NewGuid():N}";
+        using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build())
+            await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
+        var reply = new ChannelReply { Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"] };
+        Task PublishAsync(ChannelReply record) => producer.ProduceAsync(topic, new Message<string, string>
+        {
+            Key = "11", Value = JsonSerializer.Serialize(record, MessagingJson.Options),
+        });
+        await PublishAsync(reply);
+
+        var interrupt = new PauseAfterOutboundAdmission();
+        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(interceptor: interrupt);
+        var adapter = new AcceptanceProbe(false);
+        var options = Options.Create(new AntiphonGatewayOptions
+        {
+            BootstrapServers = bootstrap, ConsumerGroup = Guid.NewGuid().ToString("N"), OutboundTopic = topic,
+        });
+        GatewayOutboundService NewConsumer() => new([adapter], options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+
+        using (var first = NewConsumer())
+        {
+            await first.StartAsync(CancellationToken.None);
+            try
+            {
+                await interrupt.Admitted.Task.WaitAsync(TimeSpan.FromSeconds(45));
+                using var scope = store.Services.CreateScope();
+                scope.ServiceProvider.GetRequiredService<MessagingDbContext>().GatewayOutboundOperations.Count().ShouldBe(1);
+                adapter.Calls.ShouldBe(0);
+            }
+            finally { await first.StopAsync(CancellationToken.None); }
+        }
+
+        await PublishAsync(reply with { AnsweredMessageIds = ["13"] });
+        using var replay = NewConsumer();
+        await replay.StartAsync(CancellationToken.None);
+        try { await adapter.Barrier.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
+        finally { await replay.StopAsync(CancellationToken.None); }
+        adapter.Calls.ShouldBe(1, "the restarted gateway must send the durable admission exactly once");
+    }
+
+    private sealed class PauseAfterOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public TaskCompletionSource Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (result == 1 && command.CommandText.StartsWith("INSERT INTO \"GatewayOutboundOperations\"", StringComparison.Ordinal)
+                && Admitted.TrySetResult())
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            return result;
+        }
+    }
+
     private sealed class PauseAfterAcceptanceCommit : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
     {
         public bool Armed;
