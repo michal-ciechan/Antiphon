@@ -1195,6 +1195,8 @@ public sealed partial class SessionMessageQueueService
             row.LastDeliveryStartedAt = now;
             row.LastDeliveryGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             row.LastDeliveryBaselineSequence = nowBaseline.Observable ? nowBaseline.MaxSequence : null;
+            if (channelDelivery)
+                row.ContentDigest = ChannelPromptCorrelation.AttemptDigest(nowBody);
             ClearAttemptVerdict(row);
             await db.SaveChangesAsync(ct);
 
@@ -1779,6 +1781,8 @@ public sealed partial class SessionMessageQueueService
             message.LastDeliveryStartedAt = startedAt;
             message.LastDeliveryGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             message.LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null;
+            if (message.Origin == QueuedMessageOrigin.Channel)
+                message.ContentDigest = ChannelPromptCorrelation.AttemptDigest(sendNowBody);
             ClearAttemptVerdict(message);
             await db.SaveChangesAsync(ct);
             if (await CancelJustClaimedExpiredBriefsAsync(db, [message], ct))
@@ -3073,6 +3077,7 @@ public sealed partial class SessionMessageQueueService
         var beforeAttempt = channelDelivery || sessionKind == AgentKind.ClaudeCode
             ? run.ToDictionary(m => m.Id, m => db.Entry(m).CurrentValues.Clone())
             : null;
+        var channelAttemptDigest = channelDelivery ? ChannelPromptCorrelation.AttemptDigest(body) : null;
         foreach (var m in run)
         {
             if (m.RulesRefreshKey is not null && m.RulesDeadlineAt is null)
@@ -3088,6 +3093,8 @@ public sealed partial class SessionMessageQueueService
             m.LastDeliveryStartedAt = now;
             m.LastDeliveryGeneration = sessionGeneration;
             m.LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null;
+            if (channelDelivery)
+                m.ContentDigest = channelAttemptDigest;
             ClearAttemptVerdict(m);
             if (spilled)
                 m.Body = body;

@@ -480,10 +480,11 @@ public class RemoteControlMaintenanceQueueTests
         await h.Runtime.SendInteractiveInputAsync(h.SessionId, "operator draft", CancellationToken.None,
             trackManualTurn: false);
 
-        var result = await h.Runtime.SendConditionalInputAsync(h.SessionId,
+        var result = await h.Runtime.SendConditionalInputUnderQueueLockAsync(h.SessionId,
             new RunnerConditionalInputRequest(h.Generation, h.Adapter.SnapshotSequence, "\r",
                 RequireClaudeDialogClear: true, ExpectedInputRevision: before.InputRevision,
-                ExpectedRuntimeEpoch: before.RuntimeEpoch), CancellationToken.None);
+                ExpectedRuntimeEpoch: before.RuntimeEpoch, ExpectedComposerDigest: ComposerInput.Digest("/remote-control"),
+                RequireOwnedComposer: true), CancellationToken.None);
 
         result.Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
         h.Adapter.ConditionalInputs.ShouldBeEmpty();

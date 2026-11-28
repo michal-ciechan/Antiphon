@@ -27,7 +27,9 @@ public class ChannelPromptCorrelationUnitTests
     };
 
     private static bool Match(SessionQueuedMessage row, TranscriptEntry prompt) =>
-        ChannelPromptCorrelation.Matches(row, prompt, TimeSpan.FromSeconds(30), out _);
+        ChannelPromptCorrelation.OpeningMarker(row.Body) is null
+            ? ChannelPromptCorrelation.MatchesLegacy(row, prompt, TimeSpan.FromSeconds(30), out _)
+            : ChannelPromptCorrelation.MatchesCompleteAttempt([row], row.Body, prompt, TimeSpan.FromSeconds(30));
 
     [Test]
     public void Marker_generation_parsing_and_spoofed_input()
@@ -69,8 +71,9 @@ public class ChannelPromptCorrelationUnitTests
             "please deploy\rthe latest build", "please\tdeploy  the latest build",
             "please\u2003deploy\u00a0the latest build", "please deploythe latest build",
         })
-            Match(row, Prompt(row, "provider framing " + marker + " " + content + " end framing"))
+            Match(row, Prompt(row, "\u001b[32m" + marker + " " + content + "\u001b[0m"))
                 .ShouldBeTrue(content);
+        Match(row, Prompt(row, "operator quote: " + row.Body + "\nend quote")).ShouldBeFalse();
         row.Body = ChannelPromptCorrelation.Mark(row.Id, "[Telegram direct message — Tester 10:00] " + new string('x', 2000));
         var relative = TypedBodySpill.InboxRelativePath(row.Id.ToString("D"));
         var result = TypedBodySpill.Fit(new(row.Body, 1024, null, relative,
@@ -81,6 +84,29 @@ public class ChannelPromptCorrelationUnitTests
         System.Text.Encoding.UTF8.GetByteCount(result.ToType).ShouldBeLessThanOrEqualTo(1024);
         Should.Throw<Antiphon.Server.Application.Exceptions.ValidationException>(() =>
             TypedBodySpill.Fit(new(row.Body, 60, null, relative, ApiFallback: relative, ChannelMarker: marker)));
+    }
+
+    [Test]
+    public void AttemptDigestRetainsOrderedBatchProofAfterSiblingRetry()
+    {
+        var first = Row("complete first member");
+        var second = Row("complete current member");
+        second.Id = Guid.NewGuid();
+        first.Body = ChannelPromptCorrelation.Mark(first.Id, first.Body);
+        second.Body = ChannelPromptCorrelation.Mark(second.Id, second.Body);
+        var original = ChannelPromptCorrelation.ComposeAttemptWire([first, second]);
+        first.ContentDigest = ChannelPromptCorrelation.AttemptDigest(original);
+        second.ContentDigest = first.ContentDigest;
+        var tolerance = TimeSpan.FromSeconds(30);
+
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first, second], original,
+            Prompt(first, original), tolerance).ShouldBeTrue();
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first, second], original,
+            Prompt(first, ChannelPromptCorrelation.ComposeAttemptWire([second, first])), tolerance).ShouldBeFalse();
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first], first.Body,
+            Prompt(first, first.Body), tolerance).ShouldBeFalse("an original member is not an entire frame");
+        ChannelPromptCorrelation.MatchesCompleteAttempt([first], first.Body,
+            Prompt(first, original), tolerance).ShouldBeTrue("the retained digest proves the original frame");
     }
 
     [Test]

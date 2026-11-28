@@ -15,6 +15,7 @@ internal static class ChannelPromptCorrelation
 {
     private const string Prefix = "[antiphon-channel:";
     private const int MarkerLength = 51; // prefix + a complete GUID in N format + ']'
+    private const string AttemptDigestPrefix = "channel-frame-v1:";
 
     public static string Mark(Guid id, string body) => $"{Prefix}{id:N}] {body}";
 
@@ -127,12 +128,14 @@ internal static class ChannelPromptCorrelation
         AppDbContext db, SessionQueuedMessage member, CancellationToken ct)
     {
         if (member.LastDeliveryStartedAt is null) return [member];
+        var attemptDigest = HasAttemptDigest(member) ? member.ContentDigest : null;
         return await db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.AgentSessionId == member.AgentSessionId && m.Origin == QueuedMessageOrigin.Channel
                 && m.ConversationKey == member.ConversationKey && m.DeliveryAttempts > 0
                 && m.LastDeliveryStartedAt == member.LastDeliveryStartedAt
                 && m.LastDeliveryBaselineSequence == member.LastDeliveryBaselineSequence
-                && m.LastDeliveryGeneration == member.LastDeliveryGeneration)
+                && m.LastDeliveryGeneration == member.LastDeliveryGeneration
+                && (attemptDigest == null || m.ContentDigest == attemptDigest))
             .OrderBy(m => m.Sequence).ToListAsync(ct);
     }
 
@@ -146,8 +149,22 @@ internal static class ChannelPromptCorrelation
         // Strip terminal escapes and allow Grok's measured newline elision. The entire
         // remaining record must equal the original wire, including every member in order.
         var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
+        if (members.Any(HasAttemptDigest))
+        {
+            var digest = ComposerInput.Digest(actual);
+            return members.All(row => HasAttemptDigest(row)
+                && (row.ContentDigest!.StartsWith(AttemptDigestPrefix + digest + ":", StringComparison.Ordinal)
+                    || row.ContentDigest.EndsWith(":" + digest, StringComparison.Ordinal)));
+        }
         return actual == PromptSubmissionMatch.Normalize(wire) || actual == NormalizeElidedWire(wire);
     }
+
+    public static string AttemptDigest(string wire) => AttemptDigestPrefix
+        + ComposerInput.Digest(PromptSubmissionMatch.Normalize(wire)) + ":"
+        + ComposerInput.Digest(NormalizeElidedWire(wire));
+
+    private static bool HasAttemptDigest(SessionQueuedMessage row) =>
+        row.ContentDigest?.StartsWith(AttemptDigestPrefix, StringComparison.Ordinal) == true;
 
     private static string NormalizeElidedWire(string wire) => PromptSubmissionMatch.Normalize(
         wire.ReplaceLineEndings("\n").Replace("\n", "", StringComparison.Ordinal));
@@ -163,6 +180,8 @@ internal static class ChannelPromptCorrelation
         // A complete opening identity plus an exact prefix proves the same wire was clipped.
         // A quote in a different outer frame cannot park the channel attempt.
         var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
+        if (HasAttemptDigest(row) && row.ContentDigest != AttemptDigest(wire))
+            return false;
         return IsStrictPrefix(actual, PromptSubmissionMatch.Normalize(wire))
             || IsStrictPrefix(actual, NormalizeElidedWire(wire));
     }
@@ -259,6 +278,7 @@ internal static class ChannelPromptCorrelation
             || (row.Status == QueuedMessageStatus.Pending && row.Id == pendingCandidateId);
         foreach (var group in rows.GroupBy(m => (m.ConversationKey, m.LastDeliveryStartedAt,
             m.LastDeliveryBaselineSequence, m.LastDeliveryGeneration,
+            AttemptDigest: HasAttemptDigest(m) ? m.ContentDigest : null,
             SingleId: m.LastDeliveryStartedAt is null ? (Guid?)m.Id : null)))
         {
             var members = group.OrderBy(m => m.Sequence).ToArray();

@@ -260,7 +260,9 @@ the destination session and the original delivery attempt (CARD-0584). The nativ
 prompt must equal the entire marked transport frame after transcript normalization,
 which covers terminal escapes, line endings and Grok's measured newline deletion.
 Inline batches are reconstructed from the original attempt's queue sequence, generation
-and receipt floor. All members must match in the original order.
+and receipt floor. All members must match in the original order. Each attempted member
+retains the whole frame's digest so a later retry of a sibling cannot turn the original
+batch into a standalone receipt.
 The marker is transport metadata, carries no authority and is removed from human replies.
 Addressing comes from the queue row, never from prompt text. Inline batches retain each
 member's marker; a spilled batch retains one shared marked pointer and its original file.

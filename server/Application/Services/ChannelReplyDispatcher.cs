@@ -1043,9 +1043,14 @@ public sealed class ChannelReplyDispatcher
             .Where(t => t.AgentSessionId == message.AgentSessionId
                 && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
             .OrderBy(t => t.Sequence).ToListAsync(ct);
+        var marker = ChannelPromptCorrelation.OpeningMarker(message.Body);
         TranscriptEntry? prompt = null;
         foreach (var candidate in candidates)
         {
+            if (marker is not null
+                ? !PromptSubmissionMatch.Normalize(candidate.Text ?? "").Contains(marker, StringComparison.Ordinal)
+                : !ChannelPromptCorrelation.MatchesLegacy(message, candidate, _correlationTolerance, out _))
+                continue;
             if ((await MatchChannelRowsAsync(db, candidate, ct)).Any(m => m.Id == message.Id))
             {
                 prompt = candidate;
