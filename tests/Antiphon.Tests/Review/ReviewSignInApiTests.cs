@@ -232,6 +232,12 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var group = "queue-pack-" + Guid.NewGuid().ToString("N");
         var content = "# Reviewer context\n\n" + new string('x', 20_000);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var nodeId = Guid.NewGuid();
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = nodeId, RunId = runId, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+        });
         db.ReviewContextPacks.AddRange(
             new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group, Content = content, Hash = hash },
             new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group + "-other", Content = "other pack" });
@@ -239,7 +245,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         var request = new ReviewAgentRequest(runId, 1, 1, group, content, hash, ["SEED-0001"], WritableRepo, 441, new string('a', 40), 1);
         var create = DelegationReviewAgentRunner.BuildCreateRequest(request, new ReviewAgentSettings());
-        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group, 1);
+        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group, nodeId, 1);
         var (token, tokenHash) = AgentTaskService.NewToken();
         var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<SessionQueuedMessage>()
             .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == taskId));
@@ -268,6 +274,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             {
                 Id = taskId, RootTaskId = taskId, AgentId = agentId, AgentSessionId = sessionId, Goal = create.Goal,
                 Title = create.Title!, AgentKind = AgentKind.ClaudeCode, Role = create.Role, Workspace = WorkspaceMode.Worktree,
+                WorkingDirectory = harness.TempRoot,
                 Status = AgentTaskStatus.Dispatched, CreatedAt = started, DispatchedAt = started, TokenHash = tokenHash,
             };
             db.AgentTasks.Add(task);
@@ -327,7 +334,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         row.DeliveryAttempts.ShouldBe(1);
         var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
         PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text!).ShouldBeTrue();
-        var packRoute = Regex.Match(prompt.Text!, @"/api/review-runs/[0-9a-f-]+/packs/\d+/[A-Za-z0-9-]+").Value;
+        var brief = DispatchBriefEvidence.AbsoluteSpillPath(row.Body) is { } path ? await File.ReadAllTextAsync(path) : prompt.Text!;
+        var packRoute = Regex.Match(brief, @"/api/review-runs/[0-9a-f-]+/packs/\d+/[A-Za-z0-9-]+").Value;
         packRoute.ShouldBe($"/api/review-runs/{runId:D}/packs/1/{group}");
 
         using var reviewer = NewClient();
