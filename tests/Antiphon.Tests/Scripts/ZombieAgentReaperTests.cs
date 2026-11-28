@@ -54,7 +54,7 @@ public sealed class ZombieAgentReaperTests
     }
 
     [Test]
-    public void Incident_0ea601b2_is_a_PoolExpired_positive_that_execute_kills_through_the_server()
+    public void Incident_0ea601b2_is_a_PoolExpired_positive_that_execute_kills_its_bound_generation()
     {
         using var work = new Work();
         var machine = new Machine();
@@ -64,7 +64,7 @@ public sealed class ZombieAgentReaperTests
         inc.Positives.Count.ShouldBe(1, "incident 1 positive");
         var positive = inc.Positives[0];
         positive.Class.ShouldBe("PoolExpired", "incident class A PoolExpired");
-        positive.KillPath.ShouldBe("server", "incident kill path is server");
+        positive.KillPath.ShouldBe("runner");
         positive.IdentityMethod.ShouldBe("I1", "incident identity I1");
         positive.Pid.ShouldBe(17088, "incident pid 17088");
         positive.Agent.ShouldBe("task-0ea601b2");
@@ -77,11 +77,10 @@ public sealed class ZombieAgentReaperTests
         var incX = run.Result;
         incX.ExitCode.ShouldBe(0, "incident execute exit 0");
         execute.Posts.Count.ShouldBeGreaterThanOrEqualTo(1, "incident execute posted a kill");
-        execute.Posts[0].ShouldContain("/api/sessions/71bd54b1", Case.Sensitive, "incident execute uses server kill path");
-        execute.Posts[0].ShouldBe("http://localhost:17202/api/sessions/" + IncidentSession + "/kill");
+        execute.Posts[0].ShouldStartWith("http://localhost:17204/sessions/" + IncidentSession + "/reap-generation?");
         incX.KillCalls[0].Method.ShouldBe("POST", "incident execute is POST");
         execute.TreeKills.ShouldBeEmpty();
-        run.Output.ShouldContain("killed       pid 17088  PoolExpired  server  " + IncidentSession);
+        run.Output.ShouldContain("killed       pid 17088  PoolExpired  runner  " + IncidentSession);
         run.Output.ShouldContain("Killed and verified: 1   failed: 0   positives: 1   ignored: 0");
     }
 
@@ -243,30 +242,20 @@ public sealed class ZombieAgentReaperTests
     }
 
     [Test]
-    [Arguments(403)]
-    [Arguments(503)]
-    public void A_server_kill_that_fails_falls_back_to_the_runner_then_to_a_tree_kill(int status)
+    [Arguments(true)]
+    [Arguments(false)]
+    public void A_runner_failure_keeps_the_process_in_runner_custody(bool unavailable)
     {
         using var work = new Work();
-        var runnerFallback = new Machine { KillAnswer = uri => uri.StartsWith("http://localhost:17202/", StringComparison.Ordinal)
-            ? new NightlyReportHttpResponse(status, "refused") : null };
-        Incident(runnerFallback, 10756, 17088, IncidentSession, "2026-08-20T07:45:00Z");
-        var viaRunner = Run(work, runnerFallback, "2026-08-28T12:00:00Z", "--execute");
-        viaRunner.Result.ExitCode.ShouldBe(0, viaRunner.Output);
-        runnerFallback.Posts.ShouldBe(["http://localhost:17202/api/sessions/" + IncidentSession + "/kill", "http://localhost:17204/sessions/" + IncidentSession + "/kill"]);
-        viaRunner.Output.ShouldContain("server kill failed  " + IncidentSession + $"  HTTP {status} refused  falling back to runner");
-        viaRunner.Output.ShouldContain("killed       pid 17088  PoolExpired  runner  " + IncidentSession);
-        runnerFallback.TreeKills.ShouldBeEmpty();
-
-        var neither = new Machine { KillAnswer = _ => throw new HttpRequestException("refused") };
-        Incident(neither, 10756, 17088, IncidentSession, "2026-08-20T07:45:00Z");
-        var viaTree = Run(work, neither, "2026-08-28T12:00:00Z", "--execute", "--runner-url", "http://runner.test:9/", "--server-url", "http://server.test:9/");
-        viaTree.Result.ExitCode.ShouldBe(0, viaTree.Output);
-        neither.Posts.ShouldBe(["http://server.test:9/api/sessions/" + IncidentSession + "/kill", "http://runner.test:9/sessions/" + IncidentSession + "/kill"]);
-        neither.TreeKills.ShouldBe([10756], "the tree kill starts at the pty host");
-        viaTree.Result.KillCalls.Select(call => call.Method + " " + call.Uri).Last().ShouldBe("TASKKILL pid:10756");
-        viaTree.Output.ShouldContain("runner kill failed  " + IncidentSession + "  refused  falling through to taskkill");
-        viaTree.Output.ShouldContain("killed       pid 17088  PoolExpired  taskkill  " + IncidentSession);
+        var machine = new Machine { KillAnswer = _ => unavailable
+            ? throw new HttpRequestException("connection lost")
+            : new NightlyReportHttpResponse(503, "unavailable") };
+        Incident(machine, 10756, 17088, IncidentSession, "2026-08-20T07:45:00Z");
+        var run = Run(work, machine, "2026-08-28T12:00:00Z", "--execute", "--runner-url", "http://runner.test:9/");
+        run.Result.ExitCode.ShouldBe(1, run.Output);
+        machine.Posts.Single().ShouldStartWith($"http://runner.test:9/sessions/{IncidentSession}/reap-generation?");
+        machine.TreeKills.ShouldBeEmpty();
+        run.Output.ShouldContain(unavailable ? "connection lost" : "HTTP 503 unavailable");
     }
 
     [Test]
@@ -326,7 +315,7 @@ public sealed class ZombieAgentReaperTests
         run.Output.ShouldContain("--limit 2: killing the 2 oldest of 3 positives this run.");
         // The two oldest are the class C process (2026-08-20 07:00) and the older pool delegate; class C is not in --class.
         run.Output.ShouldContain("skip         pid 7002  class EndedButAlive not in --class PoolExpired");
-        machine.Posts.ShouldBe(["http://localhost:17202/api/sessions/" + older + "/kill"]);
+        machine.Posts.Single().ShouldStartWith($"http://localhost:17204/sessions/{older}/reap-generation?");
         machine.TreeKills.ShouldBeEmpty();
         run.Output.ShouldContain("Killed and verified: 1   failed: 0   positives: 3   ignored: 0");
 
@@ -335,7 +324,7 @@ public sealed class ZombieAgentReaperTests
         Incident(both, 10756, 17088, IncidentSession, "2026-08-20T07:45:00Z");
         Run(work, both, "2026-08-28T12:00:00Z", "--execute", "--class", "endedbutalive; POOLEXPIRED").Result.ExitCode.ShouldBe(0);
         both.TreeKills.ShouldBe([7001]);
-        both.Posts.ShouldBe(["http://localhost:17202/api/sessions/" + IncidentSession + "/kill"]);
+        both.Posts.Single().ShouldStartWith($"http://localhost:17204/sessions/{IncidentSession}/reap-generation?");
     }
 
     [Test]
@@ -535,6 +524,7 @@ public sealed class ZombieAgentReaperTests
         public void Runner(string session, int pid, int hostPid, string started) => RunnerSessions.Add(new JsonObject
         {
             ["sessionId"] = session, ["pid"] = pid, ["hostPid"] = hostPid, ["status"] = "Running", ["startedAt"] = started, ["backend"] = "PtyHost",
+            ["acceptedStartedAt"] = started, ["hostInstanceId"] = IncidentHost,
         });
 
         public void Session(string id, JsonNode status, string started, string? ended, string cwd = AntiphonCwd) => Db["sessions"]!.AsArray().Add(new JsonObject
@@ -567,7 +557,15 @@ public sealed class ZombieAgentReaperTests
             method.ShouldBe("POST");
             timeout.ShouldBe(TimeSpan.FromSeconds(30));
             Posts.Add(uri);
-            return KillAnswer?.Invoke(uri) ?? new NightlyReportHttpResponse(200, """{"ok":true}""");
+            if (KillAnswer?.Invoke(uri) is { } result) return result;
+            var sessionId = new Uri(uri).Segments[2].TrimEnd('/');
+            var target = RunnerSessions.Single(node => node!["sessionId"]!.GetValue<string>() == sessionId)!;
+            return new NightlyReportHttpResponse(200, new JsonObject
+            {
+                ["sessionId"] = sessionId, ["killed"] = true, ["outcome"] = "killed",
+                ["acceptedStartedAt"] = target["acceptedStartedAt"]!.DeepClone(),
+                ["hostInstanceId"] = target["hostInstanceId"]!.DeepClone(),
+            }.ToJsonString());
         }
 
         public ZombieDatabaseAnswer Query(string container, string user, string database, string sql)

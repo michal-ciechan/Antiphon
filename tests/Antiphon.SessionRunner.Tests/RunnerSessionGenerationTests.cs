@@ -4,6 +4,7 @@ using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -265,6 +266,79 @@ public class RunnerSessionGenerationTests
 
         payload.ShouldNotBeNull();
         payload!.AcceptedStartedAt.ShouldBe(generationA);
+    }
+
+    [Test]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task Windows_reaper_stale_generation_and_host_epoch_leave_the_replacement_running(CancellationToken ct)
+    {
+        NativeWindowsGate.Require("Windows pool reaping must exercise the native child and detached host");
+        var logRoot = TestSessionLogRoot.Create("windows-pool-reap");
+        await using var runner = await LocalHttpRunner.StartAsync(new SessionRunnerSettings { SessionLogPath = logRoot });
+        var sessionId = Guid.NewGuid();
+        var firstGeneration = SessionGeneration.Normalize(DateTime.UtcNow);
+        var replacementGeneration = SessionGeneration.Next(firstGeneration, DateTime.UtcNow);
+        var path = $"/sessions/{sessionId:D}";
+        var hosts = new List<(int Pid, DateTime StartedAtUtc)>();
+
+        async Task<RunnerSessionDto> StartAsync(DateTime generation)
+        {
+            using var response = await runner.Http.PostAsJsonAsync("/sessions", new RunnerLaunchRequest(
+                sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+                Path.GetTempPath(), 80, 24, AcceptedStartedAt: generation), ct);
+            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync(ct));
+            var started = (await response.Content.ReadFromJsonAsync<RunnerSessionDto>(ct)).ShouldNotBeNull();
+            hosts.Add(TestSessionTeardown.CaptureHost(started).ShouldNotBeNull());
+            return started;
+        }
+
+        async Task<RunnerKillGenerationResult> ReapAsync(DateTime generation, Guid host)
+        {
+            var encoded = Uri.EscapeDataString(generation.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            using var response = await runner.Http.PostAsync($"{path}/reap-generation"
+                + $"?expectedAcceptedStartedAt={encoded}&expectedHostInstanceId={host:D}", null, ct);
+            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync(ct));
+            return (await response.Content.ReadFromJsonAsync<RunnerKillGenerationResult>(ct)).ShouldNotBeNull();
+        }
+
+        try
+        {
+            var predecessor = await StartAsync(firstGeneration);
+            var predecessorHost = predecessor.HostInstanceId.ShouldNotBeNull();
+            var selectedExit = await ReapAsync(firstGeneration, predecessorHost);
+            selectedExit.Killed.ShouldBeTrue(selectedExit.Outcome);
+            var exited = (await runner.Http.GetFromJsonAsync<RunnerSessionDto>(path, ct)).ShouldNotBeNull();
+            exited.ExitStopIntent.ShouldNotBeNull();
+            WindowsPoolReap.ConfirmsIssued(exited.ExitStopIntent, sessionId, firstGeneration, predecessorHost).ShouldBeTrue();
+            exited.ExitSignal.ShouldBe(0);
+
+            var replacement = await StartAsync(replacementGeneration);
+            replacement.HostInstanceId.ShouldNotBe(predecessorHost);
+            using var child = Process.GetProcessById(replacement.Pid.ShouldNotBeNull());
+
+            var staleGeneration = await ReapAsync(firstGeneration, predecessorHost);
+            staleGeneration.Killed.ShouldBeFalse();
+            staleGeneration.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
+            var staleHost = await ReapAsync(replacementGeneration, predecessorHost);
+            staleHost.Killed.ShouldBeFalse();
+            staleHost.Outcome.ShouldBe(KillGenerationOutcomes.HostEpochMismatch);
+            child.HasExited.ShouldBeFalse();
+            var stillRunning = (await runner.Http.GetFromJsonAsync<RunnerSessionDto>(path, ct)).ShouldNotBeNull();
+            stillRunning.Status.ShouldBe("Running");
+            stillRunning.AcceptedStartedAt.ShouldBe(replacementGeneration);
+            stillRunning.HostInstanceId.ShouldBe(replacement.HostInstanceId);
+        }
+        finally
+        {
+            try
+            {
+                using var cleanup = await runner.Http.PostAsync($"{path}/kill", null, CancellationToken.None);
+            }
+            finally
+            {
+                foreach (var host in hosts) TestSessionTeardown.KillHost(host);
+            }
+        }
     }
 
     private static async Task<RunnerSessionExitedEvent> ReadExitAsync(

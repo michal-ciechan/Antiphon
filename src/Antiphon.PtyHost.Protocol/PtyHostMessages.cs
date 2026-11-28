@@ -19,6 +19,7 @@ namespace Antiphon.PtyHost.Protocol;
 [JsonDerivedType(typeof(SendLineMessage), "sendLine")]
 [JsonDerivedType(typeof(ResizeMessage), "resize")]
 [JsonDerivedType(typeof(KillMessage), "kill")]
+[JsonDerivedType(typeof(WindowsPoolReapMessage), "windowsPoolReap")]
 [JsonDerivedType(typeof(ClearLiveBufferMessage), "clearLiveBuffer")]
 [JsonDerivedType(typeof(StatusRequestMessage), "status")]
 [JsonDerivedType(typeof(ShutdownMessage), "shutdown")]
@@ -104,6 +105,8 @@ public sealed record SendLineMessage(string Line) : PtyHostMessage;
 public sealed record ResizeMessage(int Cols, int Rows) : PtyHostMessage;
 
 public sealed record KillMessage(int TimeoutMs) : PtyHostMessage;
+
+public sealed record WindowsPoolReapMessage(DateTime ExpectedAcceptedStartedAt, Guid ExpectedHostInstanceId) : PtyHostMessage;
 
 public sealed record ClearLiveBufferMessage : PtyHostMessage;
 

@@ -222,6 +222,9 @@ public sealed class PtyHostClient : IAsyncDisposable
     public Task KillAsync(TimeSpan timeout, CancellationToken ct) =>
         SendAsync(new KillMessage((int)timeout.TotalMilliseconds), ct);
 
+    public Task ReapWindowsPoolAsync(DateTime generation, Guid hostInstanceId, CancellationToken ct) =>
+        SendAsync(new WindowsPoolReapMessage(generation, hostInstanceId), ct);
+
     public Task ClearLiveBufferAsync(CancellationToken ct) => SendAsync(new ClearLiveBufferMessage(), ct);
 
     /// <summary>Final ack: host deletes its manifest and exits. The pipe drops right after.</summary>

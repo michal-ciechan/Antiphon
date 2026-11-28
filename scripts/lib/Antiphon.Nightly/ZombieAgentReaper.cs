@@ -28,8 +28,8 @@
 //       (~\.claude\projects\<encoded cwd>\*.jsonl) is older than --quiet-hours
 //   Z6  the process is older than --min-done-minutes
 //   Z7  --execute acts only on the classes --class names (default PoolExpired; e.g. PoolExpired,EndedButAlive)
-// Kill path: the most coherent path that still exists. Class A runner-claimed: POST {server}/api/sessions/{S}/kill, else POST
-// {runner}/sessions/{S}/kill, else a tree kill; class A runner-unclaimed and class C: taskkill /T /F from the nearest
+// Kill path: class A runner-claimed: POST {runner}/sessions/{S}/reap-generation with the observed session generation
+// and host instance; class A runner-unclaimed and class C: taskkill /T /F from the nearest
 // Antiphon-shaped ancestor (else the topmost cmd.exe/node.exe wrapper, else the leaf); then the leaf must be gone within
 // --kill-verify-seconds. --min-working-set-gb is REPORT-ONLY. --limit kills the oldest positives first.
 //
@@ -72,7 +72,7 @@ namespace Antiphon.Nightly
         /// <summary>The session runner, without a trailing slash.</summary>
         public string RunnerUrl { get; init; } = "http://localhost:17204";
 
-        /// <summary>The server, without a trailing slash.</summary>
+        /// <summary>Legacy CLI option preserved for existing scheduled invocations.</summary>
         public string ServerUrl { get; init; } = "http://localhost:17202";
 
         /// <summary>The session runner's log root (ansi logs, pty-host manifests).</summary>
@@ -224,7 +224,7 @@ namespace Antiphon.Nightly
         /// <summary>The rules that failed, "; " separated.</summary>
         public string RulesFailed { get; init; } = "";
 
-        /// <summary>server or taskkill for a zombie class, else empty.</summary>
+        /// <summary>runner or taskkill for a zombie class, else empty.</summary>
         public string KillPath { get; init; } = "";
 
         /// <summary>A runner session claims the process (I1).</summary>
@@ -450,6 +450,7 @@ namespace Antiphon.Nightly
         }
 
         private sealed record Identity(string Method, string SessionId, bool RunnerClaimed);
+        private sealed record ReapTarget(DateTime Generation, Guid HostInstanceId);
 
         private sealed class Pass
         {
@@ -459,6 +460,7 @@ namespace Antiphon.Nightly
             private readonly IZombieAgentSeams _seams;
             private readonly List<ZombieKillCall> _killCalls = new List<ZombieKillCall>();
             private readonly Dictionary<int, string> _runnerByPid = new Dictionary<int, string>();
+            private readonly Dictionary<string, ReapTarget> _reapTargets = new Dictionary<string, ReapTarget>(StringComparer.Ordinal);
             private readonly Dictionary<string, DbSession> _sessions = new Dictionary<string, DbSession>(StringComparer.Ordinal);
             private readonly List<DbAgent> _agents = new List<DbAgent>();
             private readonly Dictionary<string, DbAgent> _agentBySession = new Dictionary<string, DbAgent>(StringComparer.Ordinal);
@@ -595,6 +597,10 @@ namespace Antiphon.Nightly
                     var hostPid = Int(Field(session, "hostPid"));
                     if (child > 0) _runnerByPid[child] = id;
                     if (hostPid > 0) _runnerByPid[hostPid] = id;
+                    if (Str(Field(session, "status")) == "Running" && Guid.TryParse(id, out _)
+                        && Utc(Field(session, "acceptedStartedAt")) is DateTime generation
+                        && Guid.TryParse(Str(Field(session, "hostInstanceId")), out var host) && host != Guid.Empty)
+                        _reapTargets[id] = new ReapTarget(generation, host);
                 }
                 return null;
             }
@@ -760,7 +766,7 @@ namespace Antiphon.Nightly
                 if (LiveSession.Contains(session.Status) && pool && !open && doneOld)
                 {
                     className = "PoolExpired";
-                    killPath = identity.RunnerClaimed ? "server" : "taskkill";
+                    killPath = identity.RunnerClaimed ? "runner" : "taskkill";
                 }
                 else if (TerminalSession.Contains(session.Status) && identity.RunnerClaimed)
                 {
@@ -944,27 +950,10 @@ namespace Antiphon.Nightly
                     var path = row.KillPath;
                     if (row.Class == "PoolExpired" && row.RunnerClaimed)
                     {
-                        var server = Post(_options.ServerUrl + "/api/sessions/" + row.SessionId + "/kill");
-                        if (server == null)
-                        {
-                            ok = true;
-                            path = "server";
-                        }
-                        else
-                        {
-                            output.WriteLine("server kill failed  " + row.SessionId + "  " + server + "  falling back to runner");
-                            var runner = Post(_options.RunnerUrl + "/sessions/" + row.SessionId + "/kill");
-                            if (runner == null)
-                            {
-                                ok = true;
-                                path = "runner";
-                            }
-                            else
-                            {
-                                output.WriteLine("runner kill failed  " + row.SessionId + "  " + runner + "  falling through to taskkill");
-                                path = "taskkill";
-                            }
-                        }
+                        var failure = ReapClaimedGeneration(row.SessionId);
+                        ok = failure == null;
+                        if (!ok)
+                            output.WriteLine("runner kill refused  " + row.SessionId + "  " + failure);
                     }
                     else if (row.Class == "PoolExpired") path = "taskkill";
 
@@ -1008,14 +997,30 @@ namespace Antiphon.Nightly
                 return failedKills;
             }
 
-            // One kill request: null when it answered 2xx, else why not.
-            private string Post(string uri)
+            // A runner-claimed PID remains the runner's responsibility after a refusal or
+            // lost response. Only the generation-bound route can act on the census selection.
+            private string ReapClaimedGeneration(string sessionId)
             {
+                if (!_reapTargets.TryGetValue(sessionId, out var selected) || _sessions[sessionId].StartedAt != selected.Generation)
+                    return "bound-reap-identity-unavailable";
+
+                var generation = Uri.EscapeDataString(selected.Generation.ToString("O", CultureInfo.InvariantCulture));
+                var uri = _options.RunnerUrl + "/sessions/" + sessionId + "/reap-generation"
+                    + "?expectedAcceptedStartedAt=" + generation + "&expectedHostInstanceId=" + selected.HostInstanceId.ToString("D");
                 _killCalls.Add(new ZombieKillCall("POST", uri));
                 try
                 {
                     var answer = _seams.Http("POST", uri, KillDeadline);
-                    return OperatorApi.Succeeded(answer) ? null : OperatorApi.Failure(answer);
+                    if (!OperatorApi.Succeeded(answer)) return OperatorApi.Failure(answer);
+                    var receipt = JsonNode.Parse(answer.Body ?? "");
+                    var outcome = Str(Field(receipt, "outcome"));
+                    if (outcome != "killed")
+                        return outcome.Length == 0 ? "bound-reap-receipt-missing" : outcome;
+                    return Field(receipt, "killed") is JsonValue killed && killed.GetValueKind() == JsonValueKind.True
+                        && Str(Field(receipt, "sessionId")) == sessionId
+                        && Utc(Field(receipt, "acceptedStartedAt")) == selected.Generation
+                        && Guid.TryParse(Str(Field(receipt, "hostInstanceId")), out var host) && host == selected.HostInstanceId
+                        ? null : "bound-reap-receipt-mismatch";
                 }
                 catch (Exception e) when (IsTransportFailure(e))
                 {

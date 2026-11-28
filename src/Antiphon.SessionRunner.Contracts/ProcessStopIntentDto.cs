@@ -22,6 +22,6 @@ public record ProcessStopIntentDto
 }
 
 public enum ProcessStopTarget { Unknown, Child, Host, Custody, Helper }
-public enum ProcessStopPath { Unknown, ProcessTree, PortaFallback, Disposal, OwnerShutdown, CustodyRelease, Recovery, LaunchCleanup }
+public enum ProcessStopPath { Unknown, ProcessTree, PortaFallback, Disposal, OwnerShutdown, CustodyRelease, Recovery, LaunchCleanup, WindowsPoolReap }
 public enum ProcessStopOutcome { Requested, Issued, Failed }
 public enum ProcessStopProvenance { RecoveredUnverified, LiveIssuer }

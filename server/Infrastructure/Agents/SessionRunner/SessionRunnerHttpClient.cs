@@ -1113,7 +1113,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
                         exited.ExitCode,
                         MapExitReason(exited.ExitReason),
                         exited.LastSequence,
-                        exited.AcceptedStartedAt, exited.ExitSignal, exited.ExitStopIntent));
+                        exited.AcceptedStartedAt, exited.ExitSignal, exited.ExitStopIntent, exited.HostInstanceId));
         }
 
         if (eventName == SessionRunnerEventNames.SessionAdopted)
@@ -1415,7 +1415,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
             dto.GrokRulesReceipt,
             dto.AcceptedStartedAt,
             dto.LabelObservation is { Version: 1, Intent.Version: 1 } observation ? observation : null,
-            ExitSignal: dto.ExitSignal, ExitStopIntent: dto.ExitStopIntent);
+            ExitSignal: dto.ExitSignal, ExitStopIntent: dto.ExitStopIntent, HostInstanceId: dto.HostInstanceId);
 
     private static AgentExitReason MapExitReason(string reason) =>
         Enum.TryParse<AgentExitReason>(reason, ignoreCase: true, out var parsed)

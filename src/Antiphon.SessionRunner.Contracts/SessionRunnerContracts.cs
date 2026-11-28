@@ -287,7 +287,8 @@ public sealed record RunnerSessionDto(
     DateTime? AcceptedStartedAt = null,
     HerdrLabelObservation? LabelObservation = null,
     int? ExitSignal = null,
-    ProcessStopIntentDto? ExitStopIntent = null);
+    ProcessStopIntentDto? ExitStopIntent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HostInstanceId = null);
 
 public sealed record RunnerBufferDto(
     Guid SessionId,
@@ -321,7 +322,8 @@ public sealed record RunnerSessionExitedEvent(
     long LastSequence,
     DateTime? AcceptedStartedAt = null,
     int? ExitSignal = null,
-    ProcessStopIntentDto? ExitStopIntent = null);
+    ProcessStopIntentDto? ExitStopIntent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HostInstanceId = null);
 
 /// <summary>
 /// A restarted runner re-attached to a still-live pty-host (the session kept running the whole

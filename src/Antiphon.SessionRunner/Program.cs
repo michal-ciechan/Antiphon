@@ -403,6 +403,18 @@ app.MapPost("/sessions/{id:guid}/kill-generation", async (
     return Results.Ok(result);
 });
 
+app.MapPost("/sessions/{id:guid}/reap-generation", async (
+    Guid id,
+    DateTime expectedAcceptedStartedAt,
+    Guid expectedHostInstanceId,
+    SessionRunnerRuntime runtime,
+    CancellationToken cancellationToken) =>
+{
+    var result = await runtime.KillGenerationAsync(id, expectedAcceptedStartedAt, TimeSpan.FromSeconds(5),
+        cancellationToken, expectedHostInstanceId);
+    return Results.Ok(result);
+});
+
 app.MapGet("/sessions/{id:guid}/compaction-observation", async (
     Guid id,
     SessionRunnerRuntime runtime,

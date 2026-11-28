@@ -37,7 +37,8 @@ public sealed record SessionRunnerSessionDto(
     global::Antiphon.SessionRunner.Contracts.HerdrLabelObservation? LabelObservation = null,
     global::Antiphon.SessionRunner.Contracts.VerificationExecutionBinding? VerificationBinding = null,
     int? ExitSignal = null,
-    ProcessStopIntentDto? ExitStopIntent = null);
+    ProcessStopIntentDto? ExitStopIntent = null,
+    Guid? HostInstanceId = null);
 
 public sealed record SessionRunnerBufferDto(
     Guid SessionId,
@@ -65,7 +66,8 @@ public sealed record SessionRunnerExitedEvent(
     long LastSequence,
     DateTime? AcceptedStartedAt = null,
     int? ExitSignal = null,
-    ProcessStopIntentDto? ExitStopIntent = null);
+    ProcessStopIntentDto? ExitStopIntent = null,
+    Guid? HostInstanceId = null);
 
 public sealed record SessionRunnerTranscriptEvent(
     Guid SessionId,

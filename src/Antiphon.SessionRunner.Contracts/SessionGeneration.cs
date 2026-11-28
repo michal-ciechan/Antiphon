@@ -47,6 +47,9 @@ public static class KillGenerationOutcomes
     public const string Mismatch = "mismatch";
     public const string Missing = "missing";
     public const string AlreadyExited = "already-exited";
+    public const string HostEpochMismatch = "host-epoch-mismatch";
+    public const string Unsupported = "bound-reap-unsupported";
+    public const string ExitUnconfirmed = "bound-reap-exit-unconfirmed";
 }
 
 public sealed record RunnerKillGenerationRequest(DateTime ExpectedAcceptedStartedAt);
@@ -56,4 +59,19 @@ public sealed record RunnerKillGenerationResult(
     bool Killed,
     string Outcome,
     DateTime? AcceptedStartedAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitReason = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HostInstanceId = null);
+
+public static class WindowsPoolReap
+{
+    public const string HostFeature = "windowsPoolReapV1";
+
+    public static bool ConfirmsIssued(ProcessStopIntentDto? evidence, Guid sessionId, DateTime generation,
+        Guid? hostInstanceId) =>
+        evidence is { Outcome: ProcessStopOutcome.Issued, Provenance: ProcessStopProvenance.LiveIssuer,
+            Target: ProcessStopTarget.Child, Path: ProcessStopPath.WindowsPoolReap, AttemptedSignal: 0,
+            TargetPid: > 0, TargetStartedAtUtc: not null }
+        && evidence.RequestId != Guid.Empty && evidence.IssuerBootId != Guid.Empty
+        && evidence.HostInstanceId != Guid.Empty && evidence.HostInstanceId == hostInstanceId
+        && evidence.SessionId == sessionId && SessionGeneration.Equal(evidence.AcceptedStartedAt, generation);
+}

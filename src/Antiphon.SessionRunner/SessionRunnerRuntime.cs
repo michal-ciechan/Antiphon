@@ -1284,7 +1284,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     }
 
     public async Task<RunnerKillGenerationResult> KillGenerationAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct,
+        Guid? expectedHostInstanceId = null)
     {
         var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -1297,6 +1298,27 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             {
                 return new RunnerKillGenerationResult(
                     sessionId, false, KillGenerationOutcomes.Mismatch, session.AcceptedStartedAt, session.ToDto().ExitReason);
+            }
+
+            if (expectedHostInstanceId is Guid host)
+            {
+                var before = session.ToDto();
+                if (host == Guid.Empty || host != before.HostInstanceId)
+                    return new(sessionId, false, KillGenerationOutcomes.HostEpochMismatch, before.AcceptedStartedAt,
+                        before.ExitReason, before.HostInstanceId);
+                if (session.HasExited)
+                    return new(sessionId, false, KillGenerationOutcomes.AlreadyExited, before.AcceptedStartedAt,
+                        before.ExitReason, before.HostInstanceId);
+                if (!await session.TryReapWindowsPoolAsync(expectedAcceptedStartedAt, host, timeout, ct))
+                    return new(sessionId, false, KillGenerationOutcomes.Unsupported, before.AcceptedStartedAt,
+                        before.ExitReason, before.HostInstanceId);
+
+                var after = session.ToDto();
+                var confirmed = after.Status == "Exited" && after.ExitSignal == 0 && after.ExitCode is not null
+                    && after.HostInstanceId == host
+                    && WindowsPoolReap.ConfirmsIssued(after.ExitStopIntent, sessionId, expectedAcceptedStartedAt, host);
+                return new(sessionId, confirmed, confirmed ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.ExitUnconfirmed,
+                    after.AcceptedStartedAt, after.ExitReason, after.HostInstanceId);
             }
 
             if (session.HasExited)
@@ -3039,7 +3061,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         }
 
         private RunnerSessionExitedEvent ExitEnvelope(int? exitCode, string reason, long lastSequence, int? exitSignal = null, ProcessStopIntentDto? exitStopIntent = null) =>
-            new(_sessionId, exitCode, reason, lastSequence, AcceptedStartedAt: _acceptedStartedAt, ExitSignal: exitSignal, ExitStopIntent: exitStopIntent);
+            new(_sessionId, exitCode, reason, lastSequence, AcceptedStartedAt: _acceptedStartedAt,
+                ExitSignal: exitSignal, ExitStopIntent: exitStopIntent, HostInstanceId: _client?.Hello.HostInstanceId);
 
         public RunnerSession(
             Guid sessionId,
@@ -4437,7 +4460,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                         GrokRulesReceipt: GrokRulesReceipt,
                         VerificationBinding: VerificationBinding,
                         AcceptedStartedAt: _acceptedStartedAt,
-                        ExitSignal: _exitSignal, ExitStopIntent: _exitStopIntent);
+                        ExitSignal: _exitSignal, ExitStopIntent: _exitStopIntent, HostInstanceId: _client?.Hello.HostInstanceId);
             }
         }
 
@@ -4700,6 +4723,20 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             var client = await AwaitClientAsync(ct);
             await client.ResizeAsync(cols, rows, ct);
+        }
+
+        internal async Task<bool> TryReapWindowsPoolAsync(DateTime generation, Guid hostInstanceId, TimeSpan timeout, CancellationToken ct)
+        {
+            if (!OperatingSystem.IsWindows() || VerificationBinding is not null
+                || _client is not { } client || _backend != SessionBackends.PtyHost
+                || client.Hello.HostInstanceId != hostInstanceId
+                || client.Hello.Features?.Contains(WindowsPoolReap.HostFeature) != true)
+                return false;
+
+            await client.ReapWindowsPoolAsync(generation, hostInstanceId, ct);
+            await Task.WhenAny(_exited.Task, Task.Delay(timeout + TimeSpan.FromSeconds(2), ct));
+            ct.ThrowIfCancellationRequested();
+            return true;
         }
 
         public async Task KillAsync(TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null)

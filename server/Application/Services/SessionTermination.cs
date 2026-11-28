@@ -26,11 +26,12 @@ public static class SessionTermination
     }
 
     internal static async Task<bool> RecordObservedPoolStopAsync(
-        AppDbContext db, AgentSession session, AgentExitReason reason, CancellationToken ct)
+        AppDbContext db, AgentSession session, ProcessStopIntentDto? evidence, Guid? hostInstanceId, CancellationToken ct)
     {
         // The Windows runner reports an actual exit code and an observed absence of POSIX
         // signal. Scope its requested cause to an idle pool seat, as used by the reaper fallback.
-        if (reason != AgentExitReason.KilledByRequest || session.ExitSignal != 0 || session.ExitCode is null
+        if (!WindowsPoolReap.ConfirmsIssued(evidence, session.Id, session.StartedAt, hostInstanceId)
+            || session.ExitSignal != 0 || session.ExitCode is null
             || session.Status is not (SessionStatus.Starting or SessionStatus.Running or SessionStatus.Stopping)
             || session.StandingAgentId is not null || session.CardId is not null)
             return false;

@@ -136,14 +136,10 @@ public class SessionGenerationExitTests
                 u.SetProperty(a => a.IsPoolDelegate, true).SetProperty(a => a.AlwaysOn, false));
         }
 
-        var captured = await CaptureKilledExitAsync(scenario.SessionId, scenario.GenerationA,
-            () => RefuseHeaderlessReaperRequestAsync(scenario));
-        var exit = JsonSerializer.Deserialize<RunnerSessionExitedEvent>(captured.Json, WebJson)!;
-        if (!OperatingSystem.IsWindows())
-            exit = exit with { ExitCode = 1, ExitSignal = 0, ExitStopIntent = null };
-        exit.AcceptedStartedAt.ShouldBe(scenario.GenerationA);
-        exit.ExitCode.ShouldNotBe(0);
-        exit.ExitSignal.ShouldBe(0);
+        await RefuseHeaderlessReaperRequestAsync(scenario);
+        var host = Guid.NewGuid();
+        var exit = new RunnerSessionExitedEvent(scenario.SessionId, 1, "ProcessExited", 0, scenario.GenerationA,
+            ExitSignal: 0, ExitStopIntent: BoundReaperEvidence(scenario, host, scenario.GenerationA), HostInstanceId: host);
         await scenario.Handler.WriteSseAsync(SessionRunnerEventNames.SessionExited, JsonSerializer.Serialize(exit, WebJson));
         await WaitUntilAsync(async () =>
         {
@@ -161,9 +157,11 @@ public class SessionGenerationExitTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task A_requested_flag_or_another_generations_exit_evidence_cannot_create_a_pool_stop(bool staleEvidence)
+    [Arguments("flag-only")]
+    [Arguments("old-generation")]
+    [Arguments("old-host")]
+    [Arguments("failed-issue")]
+    public async Task A_requested_flag_or_another_generations_exit_evidence_cannot_create_a_pool_stop(string evidence)
     {
         await using var scenario = await ExitScenario.CreateAsync(failed: false, captureExit: false);
         await using (var db = scenario.Db())
@@ -173,15 +171,16 @@ public class SessionGenerationExitTests
             await db.Agents.Where(a => a.Id == scenario.AgentId).ExecuteUpdateAsync(u =>
                 u.SetProperty(a => a.IsPoolDelegate, true).SetProperty(a => a.AlwaysOn, false));
         }
-        var intent = staleEvidence ? new ProcessStopIntentDto
+        var host = Guid.NewGuid();
+        var intent = evidence switch
         {
-            SessionId = scenario.SessionId, AcceptedStartedAt = scenario.GenerationA.AddSeconds(-1),
-            RequestId = Guid.NewGuid(), IssuerBootId = Guid.NewGuid(), HostInstanceId = Guid.NewGuid(),
-            Target = ProcessStopTarget.Child, Outcome = ProcessStopOutcome.Issued, Provenance = ProcessStopProvenance.LiveIssuer,
-            TargetPid = 123, AttemptedSignal = 0, TargetStartedAtUtc = scenario.GenerationA,
-        } : null;
+            "flag-only" => null,
+            "old-generation" => BoundReaperEvidence(scenario, host, scenario.GenerationA.AddSeconds(-1)),
+            "old-host" => BoundReaperEvidence(scenario, Guid.NewGuid(), scenario.GenerationA),
+            _ => BoundReaperEvidence(scenario, host, scenario.GenerationA) with { Outcome = ProcessStopOutcome.Failed },
+        };
         var exit = new RunnerSessionExitedEvent(scenario.SessionId, 1, "KilledByRequest", 0,
-            scenario.GenerationA, ExitSignal: 0, ExitStopIntent: intent);
+            scenario.GenerationA, ExitSignal: 0, ExitStopIntent: intent, HostInstanceId: host);
         await scenario.Handler.WriteSseAsync(SessionRunnerEventNames.SessionExited, JsonSerializer.Serialize(exit, WebJson));
         await WaitUntilAsync(async () =>
         {
@@ -194,6 +193,15 @@ public class SessionGenerationExitTests
         session.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
         session.Status.ShouldBe(SessionStatus.Failed);
     }
+
+    private static ProcessStopIntentDto BoundReaperEvidence(ExitScenario scenario, Guid host, DateTime generation) => new()
+    {
+        SessionId = scenario.SessionId, AcceptedStartedAt = generation,
+        RequestId = Guid.NewGuid(), IssuerBootId = Guid.NewGuid(), HostInstanceId = host,
+        Target = ProcessStopTarget.Child, Path = ProcessStopPath.WindowsPoolReap,
+        Outcome = ProcessStopOutcome.Issued, Provenance = ProcessStopProvenance.LiveIssuer,
+        TargetPid = 123, AttemptedSignal = 0, TargetStartedAtUtc = generation,
+    };
 
     private static async Task RefuseHeaderlessReaperRequestAsync(ExitScenario scenario)
     {
@@ -758,10 +766,9 @@ public class SessionGenerationExitTests
         }
     }
 
-    private static async Task<(string Json, DateTime Generation)> CaptureKilledExitAsync(
-        Guid? targetId = null, DateTime? acceptedGeneration = null, Func<Task>? beforeKill = null)
+    private static async Task<(string Json, DateTime Generation)> CaptureKilledExitAsync()
     {
-        var generation = acceptedGeneration ?? SessionGeneration.Normalize(DateTime.UtcNow);
+        var generation = SessionGeneration.Normalize(DateTime.UtcNow);
         var logRoot = Path.Combine(Path.GetTempPath(), $"c502-exit-cap-{Guid.NewGuid():N}");
         await using var runtime = new SessionRunnerRuntime(
             Options.Create(new Antiphon.SessionRunner.SessionRunnerSettings
@@ -771,7 +778,7 @@ public class SessionGenerationExitTests
                 CpuWatchdogEnabled = false,
             }),
             NullLogger<SessionRunnerRuntime>.Instance);
-        var sessionId = targetId ?? Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var events = runtime.Subscribe(cts.Token);
         // cmd.exe /k stays up until KillAsync on Windows. On Linux that path is not a live
@@ -785,7 +792,6 @@ public class SessionGenerationExitTests
             args,
             new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generation), cts.Token);
-        if (beforeKill is not null) await beforeKill();
         await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (DateTime.UtcNow < deadline)

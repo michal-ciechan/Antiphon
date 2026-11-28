@@ -193,6 +193,10 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
                 await session.KillAsync(TimeSpan.FromMilliseconds(kill.TimeoutMs));
                 return false;
 
+            case WindowsPoolReapMessage reap:
+                session.ReapWindowsPool(reap);
+                return false;
+
             case ClearLiveBufferMessage:
                 session.ClearLiveBuffer();
                 return false;

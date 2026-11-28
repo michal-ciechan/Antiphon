@@ -1,4 +1,6 @@
 using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Porta.Pty;
 
 namespace Antiphon.Agents.Pty;
@@ -609,6 +611,35 @@ public sealed class PtyAgentRunner(string? backendOverride = null) : IAsyncDispo
         var done = await Task.WhenAny(_exitTcs.Task, deadline ?? Task.Delay(timeout));
         return done == _exitTcs.Task;
     }
+
+    /// <summary>Issues a native terminate against the child selected by the live host.</summary>
+    public bool TryTerminateWindowsPoolChild(DateTime expectedStartedAtUtc)
+    {
+        if (!OperatingSystem.IsWindows() || _conn is not { } connection) return false;
+        const uint terminate = 0x0001;
+        const uint queryLimitedInformation = 0x1000;
+        using var child = OpenProcess(terminate | queryLimitedInformation, false, connection.Pid);
+        // The birth stamp and the termination both use the same open handle. A PID lookup
+        // followed by a second open could instead stop the process that inherited the PID.
+        if (child.IsInvalid || !GetProcessTimes(child, out var started, out var exited, out _, out _)
+            || started != expectedStartedAtUtc.ToFileTimeUtc() || exited != 0
+            || !TerminateProcess(child, 1))
+            return false;
+
+        if (connection is ModernConPtyConnection modern) modern.TerminateCustodyJob();
+        _jobObject?.TryTerminate();
+        return true;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeProcessHandle OpenProcess(uint access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long started, out long exited,
+        out long kernel, out long user);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 
     /// <summary>
     /// Irreversibly close this producer's input gate before observing OS accounting. A timeout

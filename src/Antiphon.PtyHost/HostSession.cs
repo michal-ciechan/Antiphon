@@ -426,6 +426,25 @@ public sealed class HostSession : IAsyncDisposable
 
     public Task<bool> KillAsync(TimeSpan timeout) => _runner.KillAsync(timeout);
 
+    public void ReapWindowsPool(WindowsPoolReapMessage request)
+    {
+        if (!OperatingSystem.IsWindows() || request.ExpectedHostInstanceId != _hostInstanceId
+            || !SessionGeneration.Equal(request.ExpectedAcceptedStartedAt, _stopGeneration)
+            || Status != PtyHostStatus.Running || _custody is not null
+            || _runner.Pid is not int pid || _stopChildStart is not DateTime childStart)
+            return;
+
+        StopIntents ??= new ProcessStopIntentStore(
+            Path.Combine(Path.GetDirectoryName(_options.ManifestDir)!, "stop-intents"), warning: _log.Warn);
+        StopIntents.Attempt(new()
+        {
+            RequestId = Guid.NewGuid(), SessionId = _options.SessionId, AcceptedStartedAt = _stopGeneration,
+            HostInstanceId = _hostInstanceId, RequestedAtUtc = DateTime.UtcNow, TargetPid = pid,
+            TargetStartedAtUtc = childStart, Target = ProcessStopTarget.Child, AttemptedSignal = 0,
+            Path = ProcessStopPath.WindowsPoolReap,
+        }, () => _runner.TryTerminateWindowsPoolChild(childStart));
+    }
+
     public void ClearLiveBuffer() => _runner.ClearLiveBuffer();
 
     public StatusReplyMessage GetStatus()
@@ -452,8 +471,10 @@ public sealed class HostSession : IAsyncDisposable
     public HelloAckMessage GetHelloAck(string hostVersion) =>
         new(PtyHostProtocol.Version, hostVersion, _options.SessionId, Status,
             AdvertisesCustody
-                ? OperatingSystem.IsLinux() ? ["verificationCustodyV1", LinuxPlacementLaunch.Feature] : ["verificationCustodyV1"]
-                : [], _hostInstanceId);
+                ? OperatingSystem.IsLinux()
+                    ? ["verificationCustodyV1", LinuxPlacementLaunch.Feature]
+                    : ["verificationCustodyV1", WindowsPoolReap.HostFeature]
+                : OperatingSystem.IsWindows() ? [WindowsPoolReap.HostFeature] : [], _hostInstanceId);
 
     private static bool PlatformAdmitsBackend(string backend) =>
         OperatingSystem.IsWindows()
