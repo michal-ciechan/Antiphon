@@ -185,8 +185,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         using var refresh = await boss.PostAsJsonAsync($"/api/review-runs/{findingRunId}/refresh", new { });
         refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        factory.Events.PublishedEvents.ShouldContain(e => e.EventName == ReviewService.RunChangedEvent
-            && e.Payload is ReviewRunChangedEvent changed && changed.RunId == findingRunId);
+        factory.Events.PublishedEvents.Where(e => e.EventName == ReviewService.RunChangedEvent)
+            .Select(e => e.Payload).OfType<ReviewRunChangedEvent>().ShouldContain(e => e.RunId == findingRunId);
         using var assign = await boss.PostAsJsonAsync($"/api/review-gates/{gate}/assign", new { login = "dev" });
         assign.StatusCode.ShouldBe(HttpStatusCode.OK);
         var assigned = await assign.Content.ReadFromJsonAsync<JsonElement>();
