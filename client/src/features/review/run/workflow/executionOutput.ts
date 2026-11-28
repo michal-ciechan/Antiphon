@@ -45,10 +45,6 @@ export function graphSummaryPreview(summary: string | null): string {
   return first.length > GRAPH_PREVIEW_SIZE ? first.slice(0, textBoundary(first, GRAPH_PREVIEW_SIZE - 1)) + '…' : first
 }
 
-export type GraphExecution = Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & {
-  preview: string
-}
-
-export function graphExecution({ status, outcome, model, inputTokens, summary }: NodeExecutionDto): GraphExecution {
+export function graphExecution({ status, outcome, model, inputTokens, summary }: NodeExecutionDto) {
   return { status, outcome, model, inputTokens, preview: status === 'Succeeded' ? graphSummaryPreview(summary) : '' }
 }

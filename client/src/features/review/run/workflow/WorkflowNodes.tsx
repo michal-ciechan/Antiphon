@@ -13,10 +13,9 @@ import {
   TbRobot,
   TbUserCheck,
 } from 'react-icons/tb'
-import type { NodeKind, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import type { NodeExecutionDto, NodeKind, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { NODE_KIND_META, NODE_STATUS_META, modelColor, modelShort } from '../../reviewMeta'
 import { fmtTokens } from '../../reviewFormat'
-import type { GraphExecution } from './executionOutput'
 import { NODE_H, NODE_W, type Dir } from './workflowLayout'
 
 const KIND_ICON: Record<NodeKind, ReactNode> = {
@@ -52,6 +51,10 @@ function StepHandles({ dir }: { dir: Dir }) {
       <Handle type="target" id="back-in" position={Position.Left} style={{ ...hidden, top: '75%' }} />
     </>
   )
+}
+
+type GraphExecution = Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & {
+  preview: string
 }
 
 export type StepData = {
