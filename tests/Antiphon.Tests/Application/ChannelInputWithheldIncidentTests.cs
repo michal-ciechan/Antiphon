@@ -348,12 +348,13 @@ public sealed partial class ChannelInputWithheldIncidentTests
     private sealed class ChannelHoldClock(bool useSystemTimers = false)
         : FakeTimeProvider(new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero))
     {
+        public bool UsesSystemTimers { get; } = useSystemTimers;
         public TimeSpan UtcAdjustment { get; set; }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + UtcAdjustment;
         public override long GetTimestamp() => base.GetUtcNow().Ticks;
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            useSystemTimers ? TimeProvider.System.CreateTimer(callback, state, dueTime, period)
+            UsesSystemTimers ? TimeProvider.System.CreateTimer(callback, state, dueTime, period)
                 : base.CreateTimer(callback, state, dueTime, period);
     }
 
@@ -1394,6 +1395,9 @@ public sealed partial class ChannelInputWithheldIncidentTests
             AttachSessionId = sessionId,
             AttachAgentId = agentId,
             ConfigureDbContext = configureDb,
+            ConfigureDeliveryVerification = clock is ChannelHoldClock { UsesSystemTimers: true }
+                ? v => v.PostEvidenceSettleMs = 0
+                : null,
             Bridge = new ChannelBridgeSettings
             {
                 Enabled = true,

@@ -41,10 +41,23 @@ public sealed partial class ChannelInputWithheldIncidentTests
         held.DeliveryVerdict.ShouldBeNull();
         (await HasUnconfirmedAttentionAsync(h, held.Id, ct)).ShouldBeTrue();
 
-        var otherId = await h.SeedPendingMessageAsync("different queued UI message");
-        await h.Queue.SendNowAsync(h.SessionId, otherId, ct);
+        const string other = "different queued UI message";
+        var otherId = await h.SeedPendingMessageAsync(other);
+        var writeProbes = 0;
+        h.Adapter.BeforeConditionalInput = () => writeProbes++;
+        h.Adapter.BeforeInput = (input, _) =>
+        {
+            if (input == other)
+                h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.ComposerScreen(
+                    draft: "[Pasted text #1 +4 lines] " + other);
+            return Task.CompletedTask;
+        };
+        h.Adapter.OnSubmitted = body => h.InsertStoreVisibleTurnAsync(body, "fixture answer");
+        var failure = await Record.ExceptionAsync(() => h.Queue.SendNowAsync(h.SessionId, otherId, ct));
 
         h.Adapter.Inputs.ShouldBe([opaque], "the unrelated Send now must write zero additional bytes");
+        writeProbes.ShouldBe(0, "the persisted attempt blocks before the runner's independent composer fence");
+        failure.ShouldBeNull();
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
         (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId
             && t.Sequence > floor && t.Kind == TranscriptKinds.UserPrompt, ct)).ShouldBe(0);
