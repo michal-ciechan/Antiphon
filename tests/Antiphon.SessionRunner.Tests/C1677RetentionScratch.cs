@@ -267,8 +267,13 @@ internal sealed class C1677RetentionScratch : IDisposable
     /// <summary>A commit in the mirror pushed by URL: live origin has it, refs/remotes/origin does not.</summary>
     public string PushByUrl(MirrorTree m)
     {
+        var tracking = "refs/remotes/origin/" + m.Branch;
+        var stale = Git(Repository, "rev-parse", tracking).Trim();
         CommitIn(m.Path, "by-url.txt");
         Git(m.Path, "push", "-q", OriginGit, "HEAD:refs/heads/" + m.Branch);
+        // Newer git (2.56 here, not 2.43) also moves the tracking ref when the pushed URL is the configured remote's;
+        // put it back so the tracking ref is stale on every git, which is the case under test.
+        Git(Repository, "update-ref", tracking, stale);
         return Git(m.Path, "rev-parse", "HEAD").Trim();
     }
 
