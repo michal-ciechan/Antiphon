@@ -70,6 +70,33 @@ public sealed class OuterRowBuildStampTests
     }
 
     [Test]
+    public void C1050_Stamp_older_than_a_rebuilt_assembly_is_recorded_again()
+    {
+        using var world = QualificationOutput.Create();
+        var stale = new SourceObservation(new string('b', 40), 0, new string('2', 64),
+            new DateTimeOffset(2026, 10, 28, 0, 0, 0, TimeSpan.Zero), "known");
+        var earlier = OuterRowBuildStamp.EnsureForBuildOutput(world.AssemblyDirectory, world.Root, stale);
+        File.SetLastWriteTimeUtc(earlier.PathName, DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(Path.Combine(world.AssemblyDirectory, "Antiphon.Tests.dll"), DateTime.UtcNow);
+        var again = OuterRowBuildStamp.EnsureForBuildOutput(world.AssemblyDirectory, world.Root, QualificationOutput.CleanSource);
+        again.Check().ShouldBe("verified", "c1050-child-source: a reused output records the current build");
+        File.ReadAllText(again.PathName).ShouldBe(JsonSerializer.Serialize(again, CheckpointApp.Json),
+            "c1050-child-source: stamp bytes are CheckpointBuildBinding.Write");
+    }
+
+    [Test]
+    public void C1050_Unedited_stamp_from_an_earlier_source_is_recorded_again()
+    {
+        using var world = QualificationOutput.Create();
+        var earlier = new SourceObservation(new string('b', 40), 3, new string('2', 64),
+            new DateTimeOffset(2026, 10, 28, 0, 0, 0, TimeSpan.Zero), "known");
+        OuterRowBuildStamp.EnsureForBuildOutput(world.AssemblyDirectory, world.Root, earlier).Check().ShouldBe("verified");
+        var again = OuterRowBuildStamp.EnsureForBuildOutput(world.AssemblyDirectory, world.Root, QualificationOutput.CleanSource);
+        again.Check().ShouldBe("verified", "c1050-child-source: the helper's own stamp follows the current source");
+        File.ReadAllText(again.PathName).ShouldBe(JsonSerializer.Serialize(again, CheckpointApp.Json));
+    }
+
+    [Test]
     public void C1050_Row_built_stamp_stays_required_and_is_not_rewritten()
     {
         using var world = QualificationOutput.CreateWithoutAssemblyDirectory();

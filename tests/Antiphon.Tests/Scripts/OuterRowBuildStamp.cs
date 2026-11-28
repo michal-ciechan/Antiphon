@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Antiphon.Checkpoints;
 using Shouldly;
 
@@ -36,6 +39,16 @@ internal static class OuterRowBuildStamp
         }
         // A row-built stamp stays where the runner wrote it, including a corrupt or stale one.
         // Qualification output has none: CheckpointBuildBinding.Write records this build.
+        // A reused bin directory keeps the stamp an earlier run of this helper recorded. That stamp
+        // is recorded again when its bytes are still the ones this helper wrote (the receipt beside
+        // it holds their digest), or when it is older than the assembly beside it (an earlier build).
+        // A runner-written stamp has no receipt and is written after its build exits, and an
+        // edited stamp no longer matches its receipt, so both stay and are refused.
+        if (File.Exists(binding.PathName) && binding.Check() != "verified" && (WrittenHere(binding) || PredatesAssembly(binding)))
+        {
+            File.Delete(binding.PathName);
+            File.Delete(Path.Combine(binding.OutputPath, ".checkpoint-output-ledger.json"));
+        }
         if (!File.Exists(binding.PathName))
             WriteMissing(binding);
         AssertPresent(binding);
@@ -54,9 +67,23 @@ internal static class OuterRowBuildStamp
             var owned = SafeWrite.Text(owner, Guid.NewGuid().ToString("N"), SafeWrite.Under(binding.OutputPath));
             owned.ShouldBeNull("c1050-child-source: checkpoint output owner");
         }
+        File.WriteAllText(Receipt(binding), Digest(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(binding, CheckpointApp.Json))));
         var written = binding.Write();
         if (written == "pre-existing-build-source") return;
         written.ShouldBeNull("c1050-child-source: checkpoint build stamp writer");
+    }
+
+    private static string Receipt(CheckpointBuildBinding binding) => Path.Combine(binding.OutputPath, ".outer-row-stamp.sha256");
+
+    private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    private static bool WrittenHere(CheckpointBuildBinding binding) =>
+        File.Exists(Receipt(binding)) && File.ReadAllText(Receipt(binding)) == Digest(Encoding.UTF8.GetBytes(File.ReadAllText(binding.PathName)));
+
+    private static bool PredatesAssembly(CheckpointBuildBinding binding)
+    {
+        var assembly = Path.Combine(binding.OutputPath, "Antiphon.Tests.dll");
+        return File.Exists(assembly) && File.GetLastWriteTimeUtc(binding.PathName) < File.GetLastWriteTimeUtc(assembly);
     }
 
     public static void AssertPresent(CheckpointBuildBinding binding) =>
