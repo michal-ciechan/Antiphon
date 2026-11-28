@@ -1,0 +1,63 @@
+# EF Core database migrations
+
+## Add a migration
+
+Change the EF model in `server/Infrastructure/Data` and its entity mappings. From the repository root, restore the pinned tool and scaffold the migration with the EF CLI.
+
+```text
+dotnet tool restore
+scripts/antiphon build-slot --label migration-scaffold -- dotnet ef migrations add <DescriptivePascalCaseName> --project server
+```
+
+`dotnet-ef` is pinned to 9.0.20 in `.config/dotnet-tools.json`. `DotnetToolManifestContractTests` checks the exact pin and its major-version match with the server’s EF Design package. If desktop Aspire is holding the build outputs open, follow the stop and restart steps in [bootstrap](bootstrap.md#creating-ef-migrations).
+
+Keep the generated `yyyyMMddHHmmss_Name` ID, migration, designer and updated `AppDbContextModelSnapshot.cs` together in `server/Migrations`. Review the generated operations and any data SQL. Every new ID must sort after master’s latest migration. If master lands a newer migration first, remove and re-scaffold the unpublished migration on the updated base. Keep published history intact.
+
+## Keep upgrades additive
+
+Add schema without removing existing data or breaking the previous server during a rollout. Introduce new storage alongside existing storage and backfill where needed. Review generated drops, renames and constraints for compatibility with existing rows and writers. Reverse changes in `Down` only where reversal preserves data. Where reversal would discard durable data, make `Down` fail safely with a clear exception before making changes.
+
+`AdditiveMigrationRuleWitnessTests` pins the written rule, ordering requirement and verification instructions in the guides and stage briefs. Code and Review inspect the actual operations and run the affected checks. Migration-specific tests can exercise a safe reversal or a refusal where that behavior matters. See the [additive rule and downgrade selector](testing-and-build.md#additive-migrations-operator-rule-2026-11-07).
+
+## Check the landing inputs
+
+Changes under `server/Migrations/**`, to `AppDbContext.cs`, or to the mapped `*Model.cs` files select the migrations row in `tests/impacted-classes.json`. Resolve the affected checks with `scripts/antiphon impacted-classes --range <base>..<tip> --json`. Merge adds `--merge-subset` and runs the emitted filters as checkpoint rows. While the dedicated lane is being wired, this row still selects model tests and historical migration and downgrade callers.
+
+Scaffolding adds compiled files to the land verification graph. Use `scripts/antiphon land-graph-audit --check` on the batch. If only the batch’s own records differ, use the prescribed `land-graph-land-refresh --base <batch-base>` before land. Merge also regenerates `tests/derived-impact-index.json` with `scripts/antiphon regenerate-derived-impact-index`, commits it when changed and verifies it with `DerivedImpactIndexTests`. Follow the [land-graph refresh procedure](orchestration-loop.md#land-graph-refresh) and [Merge verification steps](orchestration-loop.md#merge-verification-is-short-2026-11-18).
+
+## Apply and verify
+
+The server applies pending migrations to its configured PostgreSQL database on startup and then seeds initial data. In this checkout, [server startup](../server/Program.cs) calls EF Core’s synchronous `Database.Migrate()`. The test database fixture and historical test helper use `MigrateAsync`. EF records applied IDs in `__EFMigrationsHistory`.
+
+- **Desktop.** Start or restart AppHost from the canonical checkout to apply the migrations in the server it builds. Follow the [AppHost runbook](apphost-runbook.md). Use `scripts\antiphon.cmd deploy-local --report` to compare the checkout’s migration IDs with production without restarting. Verify the running SHA and check startup logs and migration history after activation.
+- **Production on server2.** After the CARD-1744 cutover, the production server container applies migrations on startup against server2 PostgreSQL. Use the production deploy or `scripts/antiphon restart-linux-server` procedure. Before cutover the desktop AppHost is the production writer. The desktop rollback path after cutover requires stopping the Linux writer first. Follow the [server2 production and rollback runbook](docker-stack.md#production-server-on-the-server2-host-card-1744).
+
+## How the current test database works
+
+1. `TestDbFixture` starts one isolated PostgreSQL container per test process that needs the shared database. Selections that never request the database can run without a container.
+2. Startup first looks for the local baked image `antiphon-test-pg:<key>`, which contains migrated `antiphon_test` and protected `antiphon_tmpl`. The key includes the migration IDs and their `Up` operations, the base PostgreSQL image, a format version and the EF and Npgsql versions. The fixture checks the baked database’s migration history against the assembly.
+3. Without a baked image, startup tries the host-local SQL schema cache. It restores a dump of the migrated schema and data and checks the same history. A cache miss or failed restore falls back to migrating a fresh database. A baked image with wrong history also falls back to migration. The fixture can publish the SQL dump and bake an image for later processes.
+4. The fixture protects `antiphon_tmpl` by disabling connections. `CreateIsolatedSchemaAsync` gives each caller a separate database cloned from that template with PostgreSQL `STRATEGY FILE_COPY`. The background clone pool keeps up to 20 fresh clones ready by default. Each clone is handed out once and disposed after use. A pool miss clones on demand.
+
+Use `ANTIPHON_TEST_PG_IMAGE=off` to disable image lookup and baking, `ANTIPHON_TEST_SCHEMA_CACHE=off` to disable SQL cache reads and writes, and `ANTIPHON_TEST_PG_POOL=off` to disable clone prefill. See the [fixture details](testing-and-build.md#lazy-postgresql-and-restart-preflight-cache-card-0476).
+
+## Migration testing policy (2026-11-28)
+
+Migration tests run in their own lane, project and process. The project path `tests/Antiphon.Migrations.Tests` is provisional. Recent-migration tests clone a per-process template built forward to their starting schema. Each distinct starting schema is prepared once per process.
+
+Keep individual data tests only for recent migrations. The window is the union of the last five migrations by ID and all migrations whose ID timestamps are within seven days of the newest migration’s ID timestamp, inclusive. The newest ID anchors the window, so the result is independent of the date the tests run.
+
+Once a migration leaves the window, treat its upgrade as already applied across existing databases. Retire its individual data tests, including row-by-row forward and reverse checks. The guard test fails when a new migration pushes a tested migration out of the window and names the per-migration test to delete. Delete the named tests.
+
+The migration lane always runs two whole-history checks:
+
+- **Empty to tip.** Start with an empty database and apply the full migration chain. Verify that the tip matches the current EF model and that the actual PostgreSQL schema matches the expected schema. This check must exercise migration replay even when a cached or baked tip is available.
+- **Tip to tip.** Run the migrator on an already-migrated database. Verify that it applies zero migrations and leaves the migration history, schema and data unchanged.
+
+While this policy is being implemented, existing per-migration tests still live in `Antiphon.Tests`, and `MigrationTestDatabase.CreateAsync` creates an empty database and migrates it to the requested baseline for each call.
+
+## Write a test for a new migration
+
+Add a data test when the migration transforms existing data or must preserve data through a schema change. Start at the predecessor schema. Seed representative rows there using columns and values valid for that schema, apply the new migration, and assert the exact transformed values and the data and relationships that must survive. Include relevant nulls, defaults or backfill boundaries. If reversal is part of the contract, assert that it preserves the data or refuses before changing it.
+
+The whole-history checks cover ordinary schema-only additions. Retire the migration’s individual tests when it leaves the recent window.
