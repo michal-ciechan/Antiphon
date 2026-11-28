@@ -1057,9 +1057,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
 
     private async Task<bool> IsAncestorAsync(string repository, string source, string target, CancellationToken ct)
     {
-        var result = await git.RunAsync(repository, ["merge-base", "--is-ancestor", source, target], ct);
-        Require(result.ExitCode is 0 or 1, "ancestry_error");
-        return result.ExitCode == 0;
+        try { return await git.Open(repository).IsAncestorAsync(source, target, ct); }
+        catch (Antiphon.GitApi.GitCommandException) { throw new LandingRefusal("ancestry_error", null); }
     }
 
     private const int IndexRebaseRoundLimit = 32;

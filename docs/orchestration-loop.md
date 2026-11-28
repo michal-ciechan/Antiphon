@@ -582,6 +582,8 @@ the operator's 2026-10-01 ruling, and is recorded here so a fresh seat starts fr
 session override it for that session; nothing below needs restating to apply. The delivered copy
 is the `orchestrator` bundle; this section carries the reasons.
 
+For a commissioned architecture survey, delegate one area through Investigate with a named question and a time budget. File confirmed structural defects immediately under the standing pipeline policy. Route follow-up work through the ordinary queue.
+
 1. **Each pipeline stage at up to four; at most six tasks on server2 across all stages.** These
    are the operator's defaults. Before dispatching, read the effective-settings route
    (CARD-0881): `GET /api/agent-tasks/pipeline?projectId=<id>` (or `?unscoped=true` for the null
@@ -873,6 +875,8 @@ A Merge batch's final-tree run always appends one cheap fixed high-radius subset
 Code and Merge briefs name the guard filter in the default Code/Review recipe. It includes `TestLaneCategoryGuardTests` for the Unit-xor-Integration census `TestFixtureCleanupGuardTests` for Git fixture cleanup, and `PlanCheckpointClassSelectionGuardTests` for plan checkpoint rows that select deleted test classes (CARD-2071). [Default Code/Review recipe](testing-and-build.md#default-codereview-recipe)
 
 The fixed classes are always `TestTimingOperationLabelTests`, `AppDbContextModelTests`, `ContractSnapshotTests`, `CheckpointReceiptSafetyTests`, and `HostCleanupCheckpointReceiptTests`, plus the land notification family (CARD-1801): `AgentTaskLandHeldNotificationTests`, `AgentTaskLandNotificationParkFollowUpTests`, `AgentTaskLandNotificationPersistenceTests`, `AgentTaskLandNotificationReconcileLoadTests`, `AgentTaskLandNotificationRecoveryTests`, `AgentTaskLandNotificationRescanTests`, `AgentTaskLandReceiptWatermarkSafetyTests`, `AgentTaskLandReceiptWatermarkTests`, and `ReceiptScanDestinationIntegrationTests`. The fixed methods are the A5 pair, the `ReleaseGatePlatformTests` cases `LinuxOnlyWindowsExclusionPolicy` and `C1686_LinuxOnlyCensus`.
+
+`LinuxOnlyWindowsExclusionPolicy` also resolves every entry in `tests/expected-platform-skips.json` against qualified test declarations on both platforms. A moved or removed test must update its skip entry in the same change.
 
 The subset also runs every impacted-classes row the batch diff selects (CARD-1801). Each 2026-11-08 why-missed note proposed a selector row that no stage ran; resolving the rows on the batch range and running them as CHECKPOINT rows is what executes the table before a land. A migrations row match (`server/Migrations/**`, `AppDbContext.cs`, or a `*Model.cs`) brings the downgrade selector: every `MigrateAsync(<target>)`, `IMigrator`, `MigrationTestDatabase`, and `.Down(` caller. Resolve the filters with:
 

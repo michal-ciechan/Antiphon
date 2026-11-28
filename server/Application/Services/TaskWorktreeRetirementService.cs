@@ -629,8 +629,8 @@ public sealed class TaskWorktreeRetirementService
             var registrations = await _gitIo.RegistrationsAsync(retirement.RepositoryPath, ct);
             if (!registrations.Any(r => PathsEqual(r.Path, retirement.WorktreePath)))
                 return false;
-            var head = await _gitIo.RunAsync(retirement.WorktreePath, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            return head.Succeeded && string.Equals(head.Output.Trim(), retirement.SourceSha, StringComparison.Ordinal);
+            var head = await _gitIo.Open(retirement.WorktreePath).ResolveCommitAsync("HEAD", ct);
+            return head is not null && string.Equals(head, retirement.SourceSha, StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -836,8 +836,11 @@ public sealed class TaskWorktreeRetirementService
     {
         if (_gitIo is not null)
         {
-            var parsed = await _gitIo.RunAsync(task.RepoPath!, ["rev-parse", "--verify", sourceFullRef + "^{commit}"], ct);
-            if (parsed.Succeeded && GitObjectId.IsFull(parsed.Output.Trim())) return parsed.Output.Trim();
+            try
+            {
+                if (await _gitIo.Open(task.RepoPath!).ResolveCommitAsync(sourceFullRef, ct) is { } sha) return sha;
+            }
+            catch (Antiphon.GitApi.GitCommandException) { }
         }
 
         if (GitObjectId.IsFull(task.WorktreeBaseSha)) return task.WorktreeBaseSha!;

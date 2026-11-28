@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Antiphon.SessionRunner.Tests;
@@ -68,42 +69,71 @@ internal sealed class C0824SlotScratch : IDisposable
         return scratch;
     }
 
+    /// <summary>
+    /// The origin and clone are the same for every test, so they are built with git once per test process and
+    /// cloned with <see cref="GitTreeTemplate"/> (file copies, no git processes).
+    /// <c>ANTIPHON_TEST_GIT_TEMPLATE=off</c> builds each one with git again.
+    /// </summary>
     private void Build()
     {
-        Directory.CreateDirectory(Origin);
         Directory.CreateDirectory(Work);
-        Git(Origin, "init", "--initial-branch=main");
-        Git(Origin, "config", "user.email", "c0824@localhost");
-        Git(Origin, "config", "user.name", "c0824");
-        File.WriteAllText(Path.Combine(Origin, "README.md"), "c0824");
-        File.WriteAllText(Path.Combine(Origin, ".gitignore"), Ignore.Replace("\r\n", "\n") + "\n");
-        Directory.CreateDirectory(Path.Combine(Origin, "src", "P"));
-        Directory.CreateDirectory(Path.Combine(Origin, "src", "Q"));
-        File.WriteAllText(Path.Combine(Origin, "src", "P", "P.csproj"), "<Project />");
-        File.WriteAllText(Path.Combine(Origin, "src", "Q", "Q.csproj"), "<Project />");
-        Git(Origin, "add", "-A");
-        Git(Origin, "commit", "-m", "base");
-        Base = Git(Origin, "rev-parse", "HEAD").Trim();
-        ShaA = Branch(BranchA, "a.txt", "task a");
-        ShaB = Branch(BranchB, "b.txt", "task b");
-        Git(Origin, "checkout", "-b", BranchC, Base);
-        Git(Origin, "rm", "-r", "-q", "src/Q");
-        Git(Origin, "commit", "-m", "delete project Q");
-        ShaC = Git(Origin, "rev-parse", "HEAD").Trim();
-        Git(Origin, "checkout", "main");
-        Git(Root, "clone", Origin, Clone);
-        Git(Clone, "config", "user.email", "c0824@localhost");
-        Git(Clone, "config", "user.name", "c0824");
+        IReadOnlyDictionary<string, string> values;
+        if (GitTreeTemplate.Enabled)
+        {
+            var template = GitTreeTemplate.BuildOnceAsync("c0824-slot-scratch", [],
+                (root, _) => Task.FromResult(BuildRepositories(root))).GetAwaiter().GetResult();
+            template.CloneTo(Root);
+            values = template.Values;
+        }
+        else
+        {
+            values = BuildRepositories(Root);
+        }
+
+        Base = values["base"];
+        ShaA = values["a"];
+        ShaB = values["b"];
+        ShaC = values["c"];
     }
 
-    private string Branch(string branch, string file, string text)
+    private static Dictionary<string, string> BuildRepositories(string root)
     {
-        Git(Origin, "checkout", "-b", branch, "main");
-        File.WriteAllText(Path.Combine(Origin, file), text);
-        Git(Origin, "add", file);
-        Git(Origin, "commit", "-m", branch);
-        var sha = Git(Origin, "rev-parse", "HEAD").Trim();
-        Git(Origin, "checkout", "main");
+        var origin = Path.Combine(root, "origin");
+        var clone = Path.Combine(root, "repo");
+        Directory.CreateDirectory(origin);
+        Git(origin, "init", "--initial-branch=main");
+        Git(origin, "config", "user.email", "c0824@localhost");
+        Git(origin, "config", "user.name", "c0824");
+        File.WriteAllText(Path.Combine(origin, "README.md"), "c0824");
+        File.WriteAllText(Path.Combine(origin, ".gitignore"), Ignore.Replace("\r\n", "\n") + "\n");
+        Directory.CreateDirectory(Path.Combine(origin, "src", "P"));
+        Directory.CreateDirectory(Path.Combine(origin, "src", "Q"));
+        File.WriteAllText(Path.Combine(origin, "src", "P", "P.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(origin, "src", "Q", "Q.csproj"), "<Project />");
+        Git(origin, "add", "-A");
+        Git(origin, "commit", "-m", "base");
+        var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["base"] = Git(origin, "rev-parse", "HEAD").Trim() };
+        values["a"] = Branch(origin, BranchA, "a.txt", "task a");
+        values["b"] = Branch(origin, BranchB, "b.txt", "task b");
+        Git(origin, "checkout", "-b", BranchC, values["base"]);
+        Git(origin, "rm", "-r", "-q", "src/Q");
+        Git(origin, "commit", "-m", "delete project Q");
+        values["c"] = Git(origin, "rev-parse", "HEAD").Trim();
+        Git(origin, "checkout", "main");
+        Git(root, "clone", origin, clone);
+        Git(clone, "config", "user.email", "c0824@localhost");
+        Git(clone, "config", "user.name", "c0824");
+        return values;
+    }
+
+    private static string Branch(string origin, string branch, string file, string text)
+    {
+        Git(origin, "checkout", "-b", branch, "main");
+        File.WriteAllText(Path.Combine(origin, file), text);
+        Git(origin, "add", file);
+        Git(origin, "commit", "-m", branch);
+        var sha = Git(origin, "rev-parse", "HEAD").Trim();
+        Git(origin, "checkout", "main");
         return sha;
     }
 
@@ -119,18 +149,53 @@ internal sealed class C0824SlotScratch : IDisposable
         var emptyConfig = Path.Combine(Root, "empty.gitconfig");
         if (!File.Exists(emptyConfig))
             File.WriteAllText(emptyConfig, "");
-        var service = new RunnerWorkspaceService(Clone, Work, Origin, psi =>
+        var service = new RunnerWorkspaceService(Clone, Work, Origin, new Starter(this, emptyConfig).Start,
+            publishedBranch: "main");
+        service.BindRecipient("runner-a", Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        return service;
+    }
+
+    /// <summary>
+    /// The service's git starter: every command is recorded in <see cref="Argv"/> and may meet a scripted
+    /// <see cref="Faults"/> entry. A read with no fault waiting for it may be answered in process, as in production,
+    /// and is still recorded.
+    /// </summary>
+    private sealed class Starter(C0824SlotScratch scratch, string emptyConfig) : RunnerWorkspaceService.IInProcessGitStarter
+    {
+        private void Isolate(ProcessStartInfo psi)
         {
             psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
             psi.Environment["GIT_CONFIG_GLOBAL"] = emptyConfig;
             psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        }
+
+        private void Record(ProcessStartInfo psi)
+        {
+            lock (scratch.Argv)
+                scratch.Argv.Add([psi.WorkingDirectory.Replace('\\', '/'), .. psi.ArgumentList]);
+        }
+
+        public bool MayAnswerInProcess(ProcessStartInfo psi)
+        {
             var args = psi.ArgumentList.ToArray();
-            lock (Argv)
-                Argv.Add([psi.WorkingDirectory.Replace('\\', '/'), .. args]);
+            lock (scratch.Faults)
+                if (scratch.Faults.Any(item => item.Remaining > 0 && item.Match(psi.WorkingDirectory.Replace('\\', '/'), args)))
+                    return false;
+            Isolate(psi);
+            return true;
+        }
+
+        public void AnsweredInProcess(ProcessStartInfo psi) => Record(psi);
+
+        public Process? Start(ProcessStartInfo psi)
+        {
+            Isolate(psi);
+            var args = psi.ArgumentList.ToArray();
+            Record(psi);
             GitFault? fault;
-            lock (Faults)
+            lock (scratch.Faults)
             {
-                fault = Faults.FirstOrDefault(item => item.Remaining > 0 && item.Match(psi.WorkingDirectory.Replace('\\', '/'), args));
+                fault = scratch.Faults.FirstOrDefault(item => item.Remaining > 0 && item.Match(psi.WorkingDirectory.Replace('\\', '/'), args));
                 if (fault is not null)
                     fault.Remaining--;
             }
@@ -141,7 +206,7 @@ internal sealed class C0824SlotScratch : IDisposable
                 var shell = new ProcessStartInfo
                 {
                     FileName = "/bin/sh",
-                    WorkingDirectory = Root,
+                    WorkingDirectory = scratch.Root,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -155,9 +220,7 @@ internal sealed class C0824SlotScratch : IDisposable
             }
 
             return Process.Start(psi);
-        }, publishedBranch: "main");
-        service.BindRecipient("runner-a", Guid.Parse("11111111-1111-1111-1111-111111111111"));
-        return service;
+        }
     }
 
     public RunnerWorkspaceSlotPool Pool(PhoneHomeWorkspaceSlotSettings? settings = null, int capacity = 2,

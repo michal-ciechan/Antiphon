@@ -142,11 +142,15 @@ public sealed class DelegationWorktreeService
         if (string.IsNullOrWhiteSpace(branch) || !Directory.Exists(repo)) return null;
         try
         {
-            var result = await GitAsync(repo, ct, "rev-parse", "--verify", "--quiet", $"refs/heads/{branch}^{{commit}}");
-            var tip = result.Ok ? SiblingWarningReducer.NormalizeTip(result.StdOut.Trim()) : null;
+            var tip = SiblingWarningReducer.NormalizeTip(await Repo(repo).ResolveCommitAsync($"refs/heads/{branch}", ct));
             if (tip is null)
-                _logger.LogWarning("Sibling tip observation unavailable (exit {ExitCode})", result.ExitCode);
+                _logger.LogWarning("Sibling tip observation unavailable (branch absent or not a commit)");
             return tip;
+        }
+        catch (Antiphon.GitApi.GitCommandException ex)
+        {
+            _logger.LogWarning("Sibling tip observation unavailable (exit {ExitCode})", ex.Result.ExitCode);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -165,10 +169,12 @@ public sealed class DelegationWorktreeService
             || ancestor == descendant || !Directory.Exists(repo)) return false;
         try
         {
-            var result = await GitAsync(repo, ct, "merge-base", "--is-ancestor", ancestor, descendant);
-            if (!result.Ok && result.ExitCode != 1)
-                _logger.LogWarning("Sibling ancestry observation unavailable (exit {ExitCode})", result.ExitCode);
-            return result.Ok;
+            return await Repo(repo).IsAncestorAsync(ancestor, descendant, ct);
+        }
+        catch (Antiphon.GitApi.GitCommandException ex)
+        {
+            _logger.LogWarning("Sibling ancestry observation unavailable (exit {ExitCode})", ex.Result.ExitCode);
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -188,9 +194,14 @@ public sealed class DelegationWorktreeService
         if (string.IsNullOrWhiteSpace(branch) || string.IsNullOrWhiteSpace(baseRef)
             || !Directory.Exists(repo))
             return new(CommitContainment.Unknown, "missing_ref_or_repository");
-        var ancestor = await GitAsync(repo, ct, "merge-base", "--is-ancestor", branch, baseRef);
-        if (ancestor.Ok) return new(CommitContainment.Contained);
-        if (ancestor.ExitCode != 1) return new(CommitContainment.Unknown, "ancestry_error");
+        try
+        {
+            if (await Repo(repo).IsAncestorAsync(branch, baseRef, ct)) return new(CommitContainment.Contained);
+        }
+        catch (Antiphon.GitApi.GitCommandException)
+        {
+            return new(CommitContainment.Unknown, "ancestry_error");
+        }
         // `git cherry` omits merge commits. An off-target merge can therefore report only
         // equivalent linear patches while still carrying integration that was never landed.
         var merges = await GitAsync(repo, ct, "rev-list", "--max-count=1", "--min-parents=2",
@@ -235,16 +246,28 @@ public sealed class DelegationWorktreeService
     {
         if (string.IsNullOrWhiteSpace(theRef) || !Directory.Exists(repo))
             return false;
-        var result = await GitAsync(repo, ct, "rev-parse", "--verify", "--quiet", theRef + "^{commit}");
-        return result.Ok;
+        try
+        {
+            return await Repo(repo).ResolveCommitAsync(theRef, ct) is not null;
+        }
+        catch (Antiphon.GitApi.GitCommandException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Resolve an explicit dispatch ref to a full commit identity for sibling landing checks.</summary>
     public async Task<string?> ResolveCommitAsync(string repo, string revision, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(revision) || !Directory.Exists(repo)) return null;
-        var result = await GitAsync(repo, ct, "rev-parse", "--verify", "--quiet", revision + "^{commit}");
-        return result.Ok ? SiblingWarningReducer.NormalizeTip(result.StdOut.Trim()) : null;
+        try
+        {
+            return SiblingWarningReducer.NormalizeTip(await Repo(repo).ResolveCommitAsync(revision, ct));
+        }
+        catch (Antiphon.GitApi.GitCommandException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Project, then Git settings, then <c>master</c>, probed as a commit in <paramref name="task"/>'s repo.</summary>
@@ -948,8 +971,14 @@ public sealed class DelegationWorktreeService
         string repo, string sourceSha, string target, string expected, string? expectedCheckout, CancellationToken ct)
     {
         if (await ReadCleanTargetAsync(repo, target, ct) != expected) return "target_changed";
-        if (!(await GitAsync(repo, ct, "merge-base", "--is-ancestor", expected, sourceSha)).Ok)
+        try
+        {
+            if (!await Repo(repo).IsAncestorAsync(expected, sourceSha, ct)) return "target_not_fast_forward";
+        }
+        catch (Antiphon.GitApi.GitCommandException)
+        {
             return "target_not_fast_forward";
+        }
         var checkout = await FindCheckoutOfBranchAsync(repo, target[11..], ct);
         if (checkout != expectedCheckout) return "target_checkout_changed";
         var advance = checkout is null
@@ -1039,6 +1068,19 @@ public sealed class DelegationWorktreeService
     }
 
     private sealed record GitResult(bool Ok, string StdOut, string StdErr, string? RebaseHeadSha = null, int ExitCode = -1);
+
+    private Antiphon.GitApi.IGitRepository Repo(string path) =>
+        _landingGit?.Open(path) ?? new Antiphon.GitApi.GitCommandRepository(new ProcessGitRunner(this), path);
+
+    /// <summary>The intent questions' git commands through <see cref="GitAsync"/> when no landing runner is wired.</summary>
+    private sealed class ProcessGitRunner(DelegationWorktreeService owner) : Antiphon.GitApi.IGitCommandRunner
+    {
+        public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var result = await owner.GitAsync(repository, ct, [.. arguments]);
+            return new(result.ExitCode, result.StdOut, result.StdErr);
+        }
+    }
 
     private async Task<GitResult> GitAsync(string workingDirectory, CancellationToken ct, params string[] args)
     {

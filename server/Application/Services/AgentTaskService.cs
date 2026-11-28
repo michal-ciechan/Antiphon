@@ -221,14 +221,16 @@ public sealed class AgentTaskService
                 if ((await _landingGit.RegistrationsAsync(context.GitWorkingDirectory, ct)).Any(r => r.Branch == context.FullRef))
                     throw new ConflictException("The source ref has a checkout.", "ref_only_source_checkout_attached");
                 var direct = await _landingGit.RunAsync(context.GitWorkingDirectory, ["symbolic-ref", "-q", context.FullRef], ct);
-                var source = await _landingGit.RunAsync(context.GitWorkingDirectory,
-                    ["rev-parse", "--verify", context.FullRef + "^{commit}"], ct);
-                if (direct.ExitCode != 1 || !source.Succeeded || !GitObjectId.IsFull(source.Output.Trim()))
+                var repository = _landingGit.Open(context.GitWorkingDirectory);
+                string? sha;
+                try { sha = await repository.ResolveCommitAsync(context.FullRef, ct); }
+                catch (Antiphon.GitApi.GitCommandException) { sha = null; }
+                if (direct.ExitCode != 1 || sha is null)
                     throw new ConflictException("The recorded source cannot be proven.", "ref_only_source_unavailable");
-                var sha = source.Output.Trim();
-                var ancestor = await _landingGit.RunAsync(context.GitWorkingDirectory,
-                    ["merge-base", "--is-ancestor", context.BaseSha!, sha], ct);
-                if (!ancestor.Succeeded)
+                bool ancestor;
+                try { ancestor = await repository.IsAncestorAsync(context.BaseSha!, sha, ct); }
+                catch (Antiphon.GitApi.GitCommandException) { ancestor = false; }
+                if (!ancestor)
                     throw new ConflictException("The recorded source changed lineage.", "ref_only_source_unavailable");
                 return new Caller(task, task.AgentSessionId, context.ExecutionDirectory!)
                 { WorkspaceContext = context, FrozenSourceSha = sha };
