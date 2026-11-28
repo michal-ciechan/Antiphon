@@ -122,7 +122,13 @@ internal static class BuildObservationReplay
                     try { attributes = File.GetAttributes(path); }
                     catch (FileNotFoundException) { continue; }
                     if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        // Replay reports staged entries by name. Do not traverse them or count their targets.
+                        if (directory.Depth == 1 && Path.GetFileName(directory.Path) == "spool"
+                            && (path.EndsWith(".json", StringComparison.Ordinal) || path.EndsWith(".tmp", StringComparison.Ordinal)))
+                            continue;
                         return false;
+                    }
                     if (attributes.HasFlag(FileAttributes.Directory))
                     {
                         if (directory.Depth >= 4)

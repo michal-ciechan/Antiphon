@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Checkpoints.Coverage;
 
 namespace Antiphon.Checkpoints;
 
@@ -95,7 +96,7 @@ public sealed class TimingJournal
         var spool = SpoolPath(ev.EventId);
         if (File.Exists(spool))
         {
-            var prior = JsonSerializer.Deserialize<TimingEvent>(ReadText(spool, byteLimit), Json);
+            var prior = JsonSerializer.Deserialize<TimingEvent>(ReadText(Root, spool, byteLimit, cancellationToken), Json);
             if (prior?.PayloadIdentity != ev.PayloadIdentity)
                 throw new TimingIntegrityException("event-conflict");
         }
@@ -148,7 +149,7 @@ public sealed class TimingJournal
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (shards is null || !shards.TryGetValue(path, out var existing))
         {
-            existing = ReadShard(path, byteLimit);
+            existing = ReadShard(Root, path, byteLimit, cancellationToken);
             shards?.Add(path, existing);
         }
         var match = existing.Events.FirstOrDefault(item => item.EventId == ev.EventId);
@@ -211,7 +212,8 @@ public sealed class TimingJournal
         {
             // Observation replay has already checked the bounded task inventory. Bound
             // this enumeration as well, so additions after that scan cannot expand it.
-            var files = Directory.EnumerateFiles(dir).Take(byteLimit.HasValue ? 2 * CheckpointBuildObservation.EventLimit + 1 : int.MaxValue)
+            var entries = byteLimit.HasValue ? Directory.EnumerateFileSystemEntries(dir) : Directory.EnumerateFiles(dir);
+            var files = entries.Take(byteLimit.HasValue ? 2 * CheckpointBuildObservation.EventLimit + 1 : int.MaxValue)
                 .OrderBy(path => path, StringComparer.Ordinal).ToArray();
             if (byteLimit.HasValue && files.Length > 2 * CheckpointBuildObservation.EventLimit)
                 throw new TimingReadBoundException();
@@ -227,7 +229,7 @@ public sealed class TimingJournal
                     continue;
                 try
                 {
-                    var ev = JsonSerializer.Deserialize<TimingEvent>(ReadText(file, byteLimit), Json)
+                    var ev = JsonSerializer.Deserialize<TimingEvent>(ReadText(Root, file, byteLimit, cancellationToken), Json)
                         ?? throw new JsonException();
                     RequireComponent(ev.EventId);
                     RequireComponent(ev.RunId);
@@ -239,13 +241,14 @@ public sealed class TimingJournal
                 {
                     continue;
                 }
-                catch (Exception ex) when (read && ex is JsonException or TimingRootException or TimingIntegrityException or OverflowException or DecoderFallbackException)
+                catch (Exception ex) when (read && ex is JsonException or TimingRootException or TimingIntegrityException
+                                           or OverflowException or DecoderFallbackException or InvalidDataException)
                 {
                     failure ??= "observation-invalid-stage:" + Path.GetFileName(file);
                 }
             }
         }
-        return (read ? ReadRoots([Root], byteLimit, shards) : new(), failure);
+        return (read ? ReadRoots([Root], byteLimit, shards, cancellationToken) : new(), failure);
     }
 
     // FileShare.None is an OS-backed exclusion on the supported hosts. Keep the
@@ -268,9 +271,10 @@ public sealed class TimingJournal
         }
     }
 
-    public static TimingReadResult Read(params string[] roots) => ReadRoots(roots, null, null);
+    public static TimingReadResult Read(params string[] roots) => ReadRoots(roots, null, null, CancellationToken.None);
 
-    private static TimingReadResult ReadRoots(string[] roots, int? byteLimit, Dictionary<string, TimingReadResult>? shards)
+    private static TimingReadResult ReadRoots(string[] roots, int? byteLimit, Dictionary<string, TimingReadResult>? shards,
+        CancellationToken cancellationToken)
     {
         var events = new List<TimingEvent>();
         var warnings = new List<string>();
@@ -291,9 +295,10 @@ public sealed class TimingJournal
                 throw new TimingReadBoundException();
             foreach (var file in files)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 TimingReadResult shard;
-                try { shard = shards?.GetValueOrDefault(file) ?? ReadShard(file, byteLimit); }
-                catch (DecoderFallbackException) when (byteLimit.HasValue)
+                try { shard = shards?.GetValueOrDefault(file) ?? ReadShard(root, file, byteLimit, cancellationToken); }
+                catch (Exception ex) when (byteLimit.HasValue && ex is DecoderFallbackException or InvalidDataException)
                 {
                     warnings.Add("observation-invalid-shard:" + Path.GetRelativePath(root, file));
                     continue;
@@ -348,11 +353,13 @@ public sealed class TimingJournal
 
     public static string? GitCommonTimingRoot(string? gitCommonDirectory) => Fallback(gitCommonDirectory);
 
-    private static TimingReadResult ReadShard(string path, int? byteLimit)
+    private static TimingReadResult ReadShard(string root, string path, int? byteLimit, CancellationToken cancellationToken)
     {
-        if (!File.Exists(path))
+        if (!byteLimit.HasValue && !File.Exists(path))
             return new TimingReadResult();
-        var text = ReadText(path, byteLimit);
+        string text;
+        try { text = ReadText(root, path, byteLimit, cancellationToken); }
+        catch (FileNotFoundException) { return new TimingReadResult(); }
         if (text.Length == 0)
             return new TimingReadResult();
         var torn = !text.EndsWith('\n');
@@ -385,18 +392,17 @@ public sealed class TimingJournal
         return new TimingReadResult { Events = events, Warnings = warnings, CorruptLines = corrupt, TornTails = torn && lines[^1].Length > 0 ? 1 : 0 };
     }
 
-    internal static string ReadText(string path, int? byteLimit)
+    private static string ReadText(string root, string path, int? byteLimit, CancellationToken cancellationToken)
     {
         if (byteLimit is not int limit)
             return File.ReadAllText(path);
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        if (stream.Length > limit)
+        var metadata = CheckpointCleanupDefaults.Context.Io.Stat(path);
+        if (metadata.Kind == "absent")
+            throw new FileNotFoundException(null, path);
+        if (metadata.Kind == "file" && metadata.Size > limit)
             throw new TimingReadBoundException();
-        var buffer = new byte[limit + 1];
-        var count = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        if (count > limit)
-            throw new TimingReadBoundException();
-        return new UTF8Encoding(false, true).GetString(buffer, 0, count);
+        var bytes = ConfinedFileReader.ReadBytes(root, path, limit, cancellationToken: cancellationToken);
+        return new UTF8Encoding(false, true).GetString(bytes);
     }
 
     private string ShardPath(TimingEvent ev)
