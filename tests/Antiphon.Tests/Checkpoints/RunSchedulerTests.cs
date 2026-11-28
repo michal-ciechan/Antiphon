@@ -999,6 +999,15 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
         var held = BuildObservationReplay.MeasureProducerHold(binding, history);
         held.ShouldBe(new BrokerCoverage("known", null, 5, binding));
+
+        var phase = observation.BuildPhase.ShouldNotBeNull();
+        foreach (var invocation in new[] { "standalone-composite", "standalone-replay" })
+        {
+            observation.BuildPhase = phase with { Invocation = invocation };
+            BuildObservationReplay.Classify(observation, producer, request, held, custody)
+                .ShouldBe(new BuildAvailabilityResult("ineligible", "producer-lease-required"), invocation);
+        }
+        observation.BuildPhase = phase;
         BuildObservationReplay.Classify(observation, producer, request, held, custody).Status.ShouldBe("eligible-ready");
 
         var unknown = BuildObservationReplay.MeasureProducerHold(binding, null);
