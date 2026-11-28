@@ -42,10 +42,11 @@ public sealed partial class EfInboxReceiptStore
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        var now = DateTimeOffset.UtcNow;
         if (await db.GatewayOutboundOperations
             .Where(o => o.Id == operationId && o.State == OutboundOperationState.Sending)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.State, OutboundOperationState.Uncertain)
-                .SetProperty(o => o.UncertainAt, DateTimeOffset.UtcNow), ct) == 1)
+                .SetProperty(o => o.UncertainAt, now), ct) == 1)
             logger.LogCritical("Provider send outcome is uncertain for outbound operation {OperationId}", operationId);
     }
 

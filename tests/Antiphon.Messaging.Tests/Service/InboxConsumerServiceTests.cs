@@ -138,7 +138,7 @@ public sealed class InboxConsumerServiceTests
         using (var replay = NewConsumer(Guid.NewGuid().ToString("N")))
         {
             await replay.StartAsync(CancellationToken.None);
-            try { await adapter.Barrier.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
+            try { await AwaitGatewayBarrierAsync(replay, adapter.Barrier.Task); }
             finally { await replay.StopAsync(CancellationToken.None); }
         }
         adapter.Calls.ShouldBe(1, "one broker operation can enter the provider only once");
@@ -203,9 +203,16 @@ public sealed class InboxConsumerServiceTests
         await PublishAsync(reply with { AnsweredMessageIds = ["13"] });
         using var replay = NewConsumer();
         await replay.StartAsync(CancellationToken.None);
-        try { await adapter.Barrier.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
+        try { await AwaitGatewayBarrierAsync(replay, adapter.Barrier.Task); }
         finally { await replay.StopAsync(CancellationToken.None); }
         adapter.Calls.ShouldBe(1, "the restarted gateway must send the durable admission exactly once");
+    }
+
+    private static async Task AwaitGatewayBarrierAsync(GatewayOutboundService gateway, Task barrier)
+    {
+        var completed = await Task.WhenAny(barrier, gateway.ExecuteTask!).WaitAsync(TimeSpan.FromSeconds(45));
+        await completed;
+        completed.ShouldBeSameAs(barrier);
     }
 
     private sealed class PauseAfterOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
