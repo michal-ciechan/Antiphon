@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Messaging.Client;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -28,6 +29,10 @@ public static class ChannelEndpoints
         // CARD-1716 heartbeat: the inbound wake worker's last completed pass (null until one completes).
         channels.MapGet("/wake-worker", (ChannelInboundWakeSignal wake) =>
             Results.Ok(new { lastPass = wake.LastPass }));
+
+        channels.MapGet("/operator-alerts", async (AppDbContext db, IOptions<ChannelBridgeSettings> settings,
+            Guid? after, CancellationToken ct) => Results.Ok(await ChannelBridgeService.OpenOperatorAlertsAsync(
+                db, settings.Value.ProviderReceiptActivationAtUtc, after, ct)));
 
         channels.MapGet("/outbound-profiles", (ChatChannelService service) =>
             Results.Ok(service.GetOutboundProfiles()));

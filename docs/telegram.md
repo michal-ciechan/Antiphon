@@ -95,6 +95,10 @@ Require a fresh snapshot and a successful scratch restore for each database. The
 gateway and Antiphon server use separate databases and separate EF migration histories.
 Record both snapshot IDs and both scratch-restore receipts before the server restart and the
 am-service deployment. A missing or unsuccessful restore is a stop condition.
+Drain and stop the old outbound consumer before establishing a fixed UTC cutover time. Preserve
+it across restarts in `ChannelBridge:ProviderReceiptActivationAtUtc`. The deadline scan exempts
+pre-cutover inbounds with completed pre-cutover publication markers. Older unresolved inbounds
+and new replies still require provider evidence.
 
 1. Apply the migrations to both databases in their own EF order.
    - Gateway database, `MessagingDbContext`. Apply `20261127101000_AddInboxAnswerReceipts`,
@@ -156,7 +160,10 @@ acceptance. [Slack history](https://docs.slack.dev/reference/methods/conversatio
 
 The gateway publishes committed inbound answer receipts to the outbound topic with the suffix `.provider-acceptances`. The server records each provider, conversation and native message ID once, including receipts that precede its inbound row. Permit the gateway producer and server consumer to use that topic at activation. A broker-published reply still awaits provider acceptance. The group deadline uses elapsed time on the running bridge. After a restart it recovers prior inbound age from persisted UTC at startup.
 
-Operator notifications retain the incident ID across the toast and attention invalidation. The client can recover a missed toast from the invalidation and deduplicates that ID in the tab. Both events stay on the operator bus.
+Operator notifications retain the incident ID across the toast and attention invalidation.
+The client reads open channel incidents on connection and window focus and deduplicates them by
+incident ID in the tab. Server replay excludes closed withholds and inbounds with provider receipts.
+Both live events stay on the operator bus.
 
 The inbound wake worker (CARD-1716) waits at most 1 s for one session's queue lock; a busy session's rows
 are skipped unchanged, in order, and retried 5 s later, so one held lock cannot stall every agent. Each

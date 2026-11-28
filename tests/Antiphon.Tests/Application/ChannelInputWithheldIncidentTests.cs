@@ -1138,6 +1138,17 @@ public sealed partial class ChannelInputWithheldIncidentTests
         (await db.AgentIncidents.AnyAsync(i => i.Id == old.InboundId, ct)).ShouldBe(alreadyPaged);
         (await db.AgentIncidents.AnyAsync(i => i.Id == current.InboundId && i.HumanNotifiedAt != null, ct)).ShouldBeTrue();
         h.EventBus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
+        var open = await ChannelBridgeService.OpenOperatorAlertsAsync(db, settings.ProviderReceiptActivationAtUtc, null, ct);
+        open.Select(a => a.Id).ShouldContain(current.InboundId);
+        open.Any(a => a.Id == old.InboundId).ShouldBe(alreadyPaged && !historical);
+
+        await Antiphon.Server.Infrastructure.Messaging.ProviderAnswerConsumer.RecordAsync(db, new ProviderAnswerReceipt
+        {
+            Channel = "telegram", ConversationId = current.ConversationId, ChannelMessageId = current.NativeMessageId,
+            AnsweredAt = clock.GetUtcNow(),
+        }, ct);
+        var remaining = await ChannelBridgeService.OpenOperatorAlertsAsync(db, settings.ProviderReceiptActivationAtUtc, null, ct);
+        remaining.Select(a => a.Id).ShouldNotContain(current.InboundId);
     }
 
     private static ChannelBridgeService Bridge(BridgeQueueHarness h, TimeProvider? clock = null,
