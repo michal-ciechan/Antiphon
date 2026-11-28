@@ -107,7 +107,8 @@ public sealed class TimingJournal
 
         if (Fault == TimingFault.AfterSpoolBeforeAppend)
             throw new TimingPersistenceException("append-not-started");
-        return await AppendStagedAsync(ev, spool, recovering: false, cancellationToken).ConfigureAwait(false);
+        var append = PrepareAppend(ev, spool, cancellationToken);
+        return await PersistAppendAsync(append, recovering: false, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task StageAsync(string spool, TimingEvent ev, CancellationToken cancellationToken)
@@ -142,11 +143,12 @@ public sealed class TimingJournal
         }
     }
 
-    private async Task<TimingAppendResult> AppendStagedAsync(TimingEvent ev, string spool, bool recovering,
-        CancellationToken cancellationToken, Dictionary<string, TimingReadResult>? shards = null)
+    private sealed record StagedAppend(string Spool, string Path, byte[]? Bytes, TimingAppendResult Result);
+
+    private StagedAppend PrepareAppend(TimingEvent ev, string spool, CancellationToken cancellationToken,
+        Dictionary<string, TimingReadResult>? shards = null)
     {
         var path = ShardPath(ev);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (shards is null || !shards.TryGetValue(path, out var existing))
         {
             existing = ReadShard(Root, path, byteLimit, cancellationToken);
@@ -157,41 +159,54 @@ public sealed class TimingJournal
         {
             if (!string.Equals(match.PayloadIdentity, ev.PayloadIdentity, StringComparison.Ordinal))
                 throw new TimingIntegrityException("event-conflict");
-            TryDelete(spool);
-            return new TimingAppendResult { Acknowledged = true, Idempotent = true, Sequence = match.Sequence };
+            return new(spool, path, null,
+                new TimingAppendResult { Acknowledged = true, Idempotent = true, Sequence = match.Sequence });
         }
 
         if (ev.EventKind == "set-completed" && existing.Events.Any(item => item.EventKind == "set-completed"
                 && item.SetId == ev.SetId && item.SetKind == ev.SetKind && item.Producer != ev.Producer))
         {
-            TryDelete(spool);
-            return new TimingAppendResult { Acknowledged = true, SuppressedProducer = true, TimingPersistence = "complete" };
+            return new(spool, path, null,
+                new TimingAppendResult { Acknowledged = true, SuppressedProducer = true, TimingPersistence = "complete" });
         }
 
         // Preserve the torn bytes for diagnosis and never join a new JSON object to a damaged line.
         if (existing.TornTails > 0 || existing.CorruptLines.Count > 0)
             throw new TimingIntegrityException("malformed-journal");
         ev.Sequence = existing.Events.Count == 0 ? 1 : checked(existing.Events.Max(item => item.Sequence) + 1);
-        if (AfterSequenceAssigned is not null)
-            await AfterSequenceAssigned().ConfigureAwait(false);
-
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(ev, Json) + "\n");
-        cancellationToken.ThrowIfCancellationRequested();
-        using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
-        if (byteLimit is int limit && (stream.Length + bytes.Length > limit
+        if (byteLimit is int limit && (existing.ByteCount + bytes.Length > limit
             || existing.Events.Count >= CheckpointBuildObservation.EventLimit))
             throw new TimingReadBoundException();
-        stream.Write(bytes);
-        FlushEntered?.TrySetResult(true);
-        if (FlushGate is not null)
-            await FlushGate().ConfigureAwait(false);
-        stream.Flush(true);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!recovering && Fault == TimingFault.AfterFlushBeforeAck)
-            throw new TimingPersistenceException("ack-not-returned");
         existing.Events.Add(ev);
-        TryDelete(spool);
-        return new TimingAppendResult { Acknowledged = true, Sequence = ev.Sequence };
+        existing.ByteCount += bytes.Length;
+        return new(spool, path, bytes, new TimingAppendResult { Acknowledged = true, Sequence = ev.Sequence });
+    }
+
+    private async Task<TimingAppendResult> PersistAppendAsync(StagedAppend append, bool recovering,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (append.Bytes is { } bytes)
+        {
+            if (AfterSequenceAssigned is not null)
+                await AfterSequenceAssigned().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.GetDirectoryName(append.Path)!);
+            using var stream = new FileStream(append.Path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            if (byteLimit is int limit && stream.Length + bytes.Length > limit)
+                throw new TimingReadBoundException();
+            stream.Write(bytes);
+            FlushEntered?.TrySetResult(true);
+            if (FlushGate is not null)
+                await FlushGate().ConfigureAwait(false);
+            stream.Flush(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!recovering && Fault == TimingFault.AfterFlushBeforeAck)
+                throw new TimingPersistenceException("ack-not-returned");
+        }
+        TryDelete(append.Spool);
+        return append.Result;
     }
 
     public async Task ImportSpoolAsync(CancellationToken cancellationToken = default)
@@ -200,13 +215,15 @@ public sealed class TimingJournal
     }
 
     internal async Task<(TimingReadResult Read, string? Failure)> RecoverAndReadAsync(bool read,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<int, long, bool>? reserve = null)
     {
         if (!Directory.Exists(Root))
             return (new(), null);
         using var gate = await LockAsync(Path.Combine(Root, ".journal.lock"), cancellationToken).ConfigureAwait(false);
         string? failure = null;
-        var shards = read ? new Dictionary<string, TimingReadResult>(StringComparer.Ordinal) : null;
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var shards = read ? new Dictionary<string, TimingReadResult>(pathComparer) : null;
+        var pending = reserve is null ? null : new List<(StagedAppend Append, int StageBytes)>();
         var dir = SpoolDirectory();
         if (Directory.Exists(dir))
         {
@@ -229,13 +246,17 @@ public sealed class TimingJournal
                     continue;
                 try
                 {
-                    var ev = JsonSerializer.Deserialize<TimingEvent>(ReadText(Root, file, byteLimit, cancellationToken), Json)
-                        ?? throw new JsonException();
+                    var text = ReadText(Root, file, byteLimit, cancellationToken);
+                    var ev = JsonSerializer.Deserialize<TimingEvent>(text, Json) ?? throw new JsonException();
                     RequireComponent(ev.EventId);
                     RequireComponent(ev.RunId);
                     if (Path.GetFileNameWithoutExtension(file) != ev.EventId || ev.Attempt <= 0)
                         throw new JsonException();
-                    await AppendStagedAsync(ev, file, recovering: true, cancellationToken, shards).ConfigureAwait(false);
+                    var append = PrepareAppend(ev, file, cancellationToken, shards);
+                    if (pending is null)
+                        await PersistAppendAsync(append, recovering: true, cancellationToken).ConfigureAwait(false);
+                    else
+                        pending.Add((append, Encoding.UTF8.GetByteCount(text)));
                 }
                 catch (FileNotFoundException)
                 {
@@ -247,6 +268,28 @@ public sealed class TimingJournal
                     failure ??= "observation-invalid-stage:" + Path.GetFileName(file);
                 }
             }
+        }
+        if (pending is { Count: > 0 })
+        {
+            var newShards = new HashSet<string>(pathComparer);
+            long growth = 0;
+            long peak = 0;
+            foreach (var (append, stageBytes) in pending)
+            {
+                if (append.Bytes is { } bytes)
+                {
+                    if (!File.Exists(append.Path))
+                        newShards.Add(append.Path);
+                    growth += bytes.Length;
+                    // An append is flushed while its staged copy still exists.
+                    peak = Math.Max(peak, growth);
+                }
+                growth -= stageBytes;
+            }
+            if (!reserve!(newShards.Count, peak))
+                throw new TimingReadBoundException();
+            foreach (var (append, _) in pending)
+                await PersistAppendAsync(append, recovering: true, cancellationToken).ConfigureAwait(false);
         }
         return (read ? ReadRoots([Root], byteLimit, shards, cancellationToken) : new(), failure);
     }
@@ -389,7 +432,12 @@ public sealed class TimingJournal
 
         if (torn && lines[^1].Length > 0)
             warnings.Add("torn-tail");
-        return new TimingReadResult { Events = events, Warnings = warnings, CorruptLines = corrupt, TornTails = torn && lines[^1].Length > 0 ? 1 : 0 };
+        return new TimingReadResult
+        {
+            Events = events, Warnings = warnings, CorruptLines = corrupt,
+            TornTails = torn && lines[^1].Length > 0 ? 1 : 0,
+            ByteCount = byteLimit.HasValue ? Encoding.UTF8.GetByteCount(text) : 0,
+        };
     }
 
     private static string ReadText(string root, string path, int? byteLimit, CancellationToken cancellationToken)

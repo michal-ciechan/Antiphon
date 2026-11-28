@@ -57,7 +57,9 @@ internal static class BuildObservationReplay
             if (!WithinTaskBudget(ownedRunDirectory, 0, 0, budget.Token))
                 return new([], "observation-read-bound-exceeded");
             var (read, failure) = await TimingJournal.Open(path, CheckpointBuildObservation.ByteLimit)
-                .RecoverAndReadAsync(read: true, budget.Token).ConfigureAwait(false);
+                .RecoverAndReadAsync(read: true, budget.Token, (newShards, peakBytes) =>
+                    InventoryTask(ownedRunDirectory, 0, 0, budget.Token)?.CanRecover(newShards, peakBytes) == true)
+                .ConfigureAwait(false);
             var events = read.Events.Where(item => item.BuildPhase is { Version: "antiphon-timing-phase-v1" }).ToArray();
             var issue = failure ?? read.Warnings.FirstOrDefault(warning => warning.StartsWith("observation-", StringComparison.Ordinal));
             if (issue is not null)
@@ -89,17 +91,31 @@ internal static class BuildObservationReplay
     // staged bytes and unacknowledged duplicates, under the same cross-process
     // lock used by observers and their replay readers.
     internal static bool WithinTaskBudget(string runDirectory, int additionalShards, int additionalBytes,
+        CancellationToken cancellationToken) =>
+        InventoryTask(runDirectory, additionalShards, additionalBytes, cancellationToken) is not null;
+
+    private sealed record TaskInventory(int Shards, int RunShards, long Bytes)
+    {
+        internal bool CanRecover(int newShards, long peakBytes) =>
+            Shards - Math.Max(1, RunShards) + Math.Max(1, RunShards + newShards) <= TaskShardLimit
+            && Bytes + peakBytes <= TaskByteLimit;
+    }
+
+    private static TaskInventory? InventoryTask(string runDirectory, int additionalShards, int additionalBytes,
         CancellationToken cancellationToken)
     {
+        runDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory));
         var task = TaskRoot(runDirectory);
         var entries = 0;
         var shards = additionalShards;
+        var currentRunShards = 0;
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         long bytes = additionalBytes;
         foreach (var run in Directory.EnumerateFileSystemEntries(task))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (++entries > TaskEntryLimit)
-                return false;
+                return null;
             var runAttributes = File.GetAttributes(run);
             if (!runAttributes.HasFlag(FileAttributes.Directory) || runAttributes.HasFlag(FileAttributes.ReparsePoint))
                 continue;
@@ -112,12 +128,12 @@ internal static class BuildObservationReplay
             while (paths.TryPop(out var directory))
             {
                 if (File.GetAttributes(directory.Path).HasFlag(FileAttributes.ReparsePoint))
-                    return false;
+                    return null;
                 foreach (var path in Directory.EnumerateFileSystemEntries(directory.Path))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (++entries > TaskEntryLimit)
-                        return false;
+                        return null;
                     FileAttributes attributes;
                     try { attributes = File.GetAttributes(path); }
                     catch (FileNotFoundException) { continue; }
@@ -127,12 +143,12 @@ internal static class BuildObservationReplay
                         if (directory.Depth == 1 && Path.GetFileName(directory.Path) == "spool"
                             && (path.EndsWith(".json", StringComparison.Ordinal) || path.EndsWith(".tmp", StringComparison.Ordinal)))
                             continue;
-                        return false;
+                        return null;
                     }
                     if (attributes.HasFlag(FileAttributes.Directory))
                     {
                         if (directory.Depth >= 4)
-                            return false;
+                            return null;
                         paths.Push((path, directory.Depth + 1));
                         continue;
                     }
@@ -140,14 +156,16 @@ internal static class BuildObservationReplay
                         runShards++;
                     bytes += new FileInfo(path).Length;
                     if (bytes > TaskByteLimit)
-                        return false;
+                        return null;
                 }
             }
             shards += Math.Max(1, runShards);
             if (shards > TaskShardLimit)
-                return false;
+                return null;
+            if (string.Equals(run, runDirectory, pathComparison))
+                currentRunShards = runShards;
         }
-        return true;
+        return new(shards, currentRunShards, bytes);
     }
 
     private static string TaskRoot(string runDirectory) =>

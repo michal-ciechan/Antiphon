@@ -97,6 +97,7 @@ public sealed class TimingAppendResult
 
 public sealed class TimingReadResult
 {
+    internal int ByteCount { get; set; }
     public List<TimingEvent> Events { get; init; } = [];
     public List<string> Warnings { get; init; } = [];
     public List<string> CorruptLines { get; init; } = [];
