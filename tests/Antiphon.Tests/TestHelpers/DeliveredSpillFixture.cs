@@ -124,7 +124,8 @@ internal sealed class DeliveredSpillFixture(BridgeQueueHarness harness, ScaledTi
         Before.LastDeliveryGeneration.ShouldNotBeNull();
         Before.DeliveryAttempts.ShouldBe(1);
         Before.Status.ShouldBe(QueuedMessageStatus.Sent);
-        Before.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        Before.DeliveryVerdict.ShouldBe(Before.Origin == QueuedMessageOrigin.Channel
+            ? null : DeliveryVerdict.Delivered, "a channel attempt still needs its complete native receipt");
         Before.RemoteSpillBody.ShouldBe("[antiphon-task:c1056abc] complete original spill " + new string('e', 3000),
             "screen-spill-retained");
         (await TranscriptCountAsync()).ShouldBe(0, "screen-has-no-receipt");

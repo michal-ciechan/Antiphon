@@ -45,14 +45,16 @@ internal static class ChannelWithheldResolution
         var query = db.TranscriptEntries.AsNoTracking().Where(p => p.AgentSessionId == row.AgentSessionId
             && p.Kind == TranscriptKinds.UserPrompt && p.Sequence > floor && p.Text != null);
         if (requestedSequence != null) query = query.Where(p => p.Sequence == requestedSequence);
-        // The complete marker/body remains in the persisted prompt, including each member of a batch.
+        // The marker is only a search filter. The complete original attempt owns the receipt.
         if (string.IsNullOrWhiteSpace(row.Body)) return null;
         if (ChannelPromptCorrelation.OpeningMarker(row.Body) is { } marker)
             query = query.Where(p => p.Text!.Contains(marker));
         TranscriptEntry? proof = null;
         await foreach (var prompt in query.OrderBy(p => p.Sequence).AsAsyncEnumerable().WithCancellation(ct))
         {
-            if (!ChannelPromptCorrelation.Matches(row, prompt, TimeSpan.Zero, out _)) continue;
+            if (!(await ChannelPromptCorrelation.MatchChannelRowsAsync(
+                db, prompt, TimeSpan.Zero, null, null, ct)).Any(m => m.Id == row.Id))
+                continue;
             proof = prompt;
             break;
         }

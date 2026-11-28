@@ -586,8 +586,8 @@ public sealed class ChannelReplyDispatcher
         // ChannelReplyLost incident is the designed backstop (no second timeout here).
         if (containsApiErrorStub)
         {
-            var withheld = historicalPrompt is null ? open
-                : open.Where(m => ChannelPromptCorrelation.Matches(m, userPrompt, _correlationTolerance, out _)).ToList();
+            var matched = (await MatchChannelRowsAsync(db, userPrompt, ct)).Select(m => m.Id).ToHashSet();
+            var withheld = open.Where(m => matched.Contains(m.Id)).ToList();
             await HandleApiErrorWithholdAsync(
                 db, sessionId, userPrompt.Sequence, withheld, ct);
             return new ChannelReplyDispatchResult(
@@ -603,9 +603,8 @@ public sealed class ChannelReplyDispatcher
 
         // Only answer turns WE started: match the turn's prompt against the queued bodies still owed
         // a reply. A human typing directly into the terminal produces turns that match nothing and
-        // are skipped. A BATCHED turn (several queued channel messages coalesced into one body)
-        // matches — and settles — every constituent row by containment, exactly as the in-memory
-        // queue did: the row's Body IS the string the bridge enqueued and the queue typed.
+        // are skipped. A batched turn owns its constituent rows only when the complete ordered
+        // frame matches the one delivery attempt.
         var matchedIds = (await MatchChannelRowsAsync(db, userPrompt, ct)).Select(m => m.Id).ToHashSet();
         var matches = open.Where(m => matchedIds.Contains(m.Id)).ToList();
         if (matches.Count == 0)
@@ -1047,8 +1046,6 @@ public sealed class ChannelReplyDispatcher
         TranscriptEntry? prompt = null;
         foreach (var candidate in candidates)
         {
-            if (!ChannelPromptCorrelation.Matches(message, candidate, _correlationTolerance, out _))
-                continue;
             if ((await MatchChannelRowsAsync(db, candidate, ct)).Any(m => m.Id == message.Id))
             {
                 prompt = candidate;

@@ -1185,7 +1185,8 @@ public sealed partial class SessionMessageQueueService
             if (!await HoldSpillBodyForDeliveryAsync(db, sessionId, row, nowBody, ct))
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
 
-            nowBaseline = _verification.TranscriptConfirmEnabled
+            var channelDelivery = row.Origin == QueuedMessageOrigin.Channel;
+            nowBaseline = _verification.TranscriptConfirmEnabled || channelDelivery
                 ? await CaptureTranscriptBaselineAsync(db, sessionId, ct)
                 : default;
             row.Status = QueuedMessageStatus.Sent;
@@ -1200,7 +1201,7 @@ public sealed partial class SessionMessageQueueService
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
             outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline,
                 pointerAttempt: PointerFor(session.AgentKind, row, capturedGeneration),
-                claimedGeneration: row.LastDeliveryGeneration);
+                channelAttempt: channelDelivery ? [row] : null, claimedGeneration: row.LastDeliveryGeneration);
             if (outcome.SpillWriteFailedBeforeInput)
             {
                 if (!await TryCommitTaskInputFallbackAsync(db, sessionId, row, ct))
@@ -1251,6 +1252,11 @@ public sealed partial class SessionMessageQueueService
 
             if (outcome.Verdict == DeliveryVerdict.SpillBodyMissing)
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
+            if (RequiresChannelReconciliation(row, outcome))
+            {
+                await RecordUnknownInputAttentionAsync(sessionId, [row], ct);
+                return await GetQueueAsync(sessionId, ct);
+            }
             if (outcome.Verdict == DeliveryVerdict.Delivered)
             {
                 if (AcceptedByCompleteUserPrompt(outcome))
@@ -2172,9 +2178,10 @@ public sealed partial class SessionMessageQueueService
             // Boot is not the moment to compact — cancel-not-strand, a later sweep re-derives.
             var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
             await CancelPendingSupervisionLockedAsync(db, sessionId, "boot-flush", ct);
-            result = await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct)
-                ? await DeliverNextLockedAsync(db, sessionId, ct)
-                : FlushResult.Nothing;
+            result = await ReconcileUnknownInputLockedAsync(db, sessionId, ct, channelOnly: true)
+                ?? (await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct)
+                    ? await DeliverNextLockedAsync(db, sessionId, ct)
+                    : FlushResult.Nothing);
             if (result == FlushResult.Nothing && receipts.Confirmed > 0)
                 result = FlushResult.LateConfirmed;
         }
@@ -2226,7 +2233,10 @@ public sealed partial class SessionMessageQueueService
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
-            if (await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct))
+            var channel = await ReconcileUnknownInputLockedAsync(db, sessionId, ct, channelOnly: true);
+            if (channel is { } reconciled)
+                result = reconciled;
+            else if (await CanWriteResumeInputAsync(db, sessionId, ct) && !await ReadWorkingAsync(db, sessionId, ct))
             {
                 // A pending auto-compact after a *manual* compact is redundant; drop it.
                 await CancelPendingSupervisionLockedAsync(db, sessionId, "idle-flush", ct);
@@ -2974,10 +2984,8 @@ public sealed partial class SessionMessageQueueService
         foreach (var member in run)
             ChannelPromptCorrelation.PrepareFirstAttempt(member);
 
-        var composed = run.Count == 1 || (head.Origin == QueuedMessageOrigin.Channel
-            && ChannelPromptCorrelation.IsSpillPointer(head.Body)
-            && run.All(m => m.Body == head.Body))
-            ? head.Body
+        var composed = head.Origin == QueuedMessageOrigin.Channel
+            ? ChannelPromptCorrelation.ComposeAttemptWire(run)
             : ChannelPromptFormat.FormatBatch(
                 run.Take(run.Count - 1).Select(m => m.Body).ToList(), run[^1].Body);
 
@@ -2986,7 +2994,7 @@ public sealed partial class SessionMessageQueueService
         // PromptsMatch and CARD-0024 completeness all compare the stored Body against the
         // transcript; leaving the original while typing a pointer would fire Truncated on
         // every successful spill and leave Channel replies unroutable. Under-ceiling batches
-        // keep their original per-row bodies so each still matches by containment.
+        // retain the per-row bodies so the original wire can be reconstructed in sequence order.
         var channelEnvelope = head.Origin == QueuedMessageOrigin.Channel
             ? TypedBodySpill.TryReadChannelEnvelope(run[^1].Body)
             : null;
@@ -3271,21 +3279,30 @@ public sealed partial class SessionMessageQueueService
             if (!PromptSubmissionMatch.RequiresTextMatch(message.Body))
                 continue;
 
-            var receipts = db.TranscriptEntries.AsNoTracking()
-                .Where(e => e.AgentSessionId == sessionId && e.Kind == TranscriptKinds.UserPrompt);
-            if (message.LastDeliveryBaselineSequence is { } baseline)
-                receipts = receipts.Where(e => e.Sequence > baseline);
-            else if (message.LastDeliveryStartedAt is { } started)
+            if (message.Origin == QueuedMessageOrigin.Channel)
             {
-                var from = started - tolerance;
-                receipts = receipts.Where(e => e.Timestamp != null && e.Timestamp >= from);
+                var attempt = await ChannelPromptCorrelation.ReadAttemptMembersAsync(db, message, ct);
+                var match = await FindOwningChannelReceiptAsync(db, attempt, tolerance, ct);
+                if (!match.Complete) continue;
             }
             else
-                continue;
+            {
+                var receipts = db.TranscriptEntries.AsNoTracking()
+                    .Where(e => e.AgentSessionId == sessionId && e.Kind == TranscriptKinds.UserPrompt);
+                if (message.LastDeliveryBaselineSequence is { } baseline)
+                    receipts = receipts.Where(e => e.Sequence > baseline);
+                else if (message.LastDeliveryStartedAt is { } started)
+                {
+                    var from = started - tolerance;
+                    receipts = receipts.Where(e => e.Timestamp != null && e.Timestamp >= from);
+                }
+                else
+                    continue;
 
-            var texts = await receipts.OrderBy(e => e.Sequence).Select(e => e.Text).ToListAsync(ct);
-            if (!texts.Any(text => text != null && PromptSubmissionMatch.IsCompleteIn(message.Body, text)))
-                continue;
+                var texts = await receipts.OrderBy(e => e.Sequence).Select(e => e.Text).ToListAsync(ct);
+                if (!texts.Any(text => text != null && PromptSubmissionMatch.IsCompleteIn(message.Body, text)))
+                    continue;
+            }
 
             message.RemoteSpillBody = null;
             await CompletionNoteStamp.RecordReceiptsAsync(db, [message], ct);
@@ -3429,7 +3446,11 @@ public sealed partial class SessionMessageQueueService
 
             TranscriptConfirm match;
             if (m.Origin == QueuedMessageOrigin.Channel)
-                match = await FindOwningChannelReceiptAsync(db, [m], tolerance, ct);
+            {
+                var attempt = await ChannelPromptCorrelation.ReadAttemptMembersAsync(db, m, ct);
+                match = await FindOwningChannelReceiptAsync(db, attempt, tolerance, ct,
+                    pendingCandidateId: m.Id);
+            }
             else if (pointer)
             {
                 if (currentGeneration is not { } generation || DeliveryGenerationChanged(m, generation)) continue;
@@ -3469,11 +3490,13 @@ public sealed partial class SessionMessageQueueService
                 continue;
             }
 
+            var confirmedAt = UtcNow();
+            if (m.Origin != QueuedMessageOrigin.Channel || m.Status != QueuedMessageStatus.Sent)
+                m.SentAt = confirmedAt;
             m.Status = QueuedMessageStatus.Sent;
-            m.SentAt = UtcNow();
             await CompletionNoteStamp.RecordReceiptsAsync(db, [m], ct);
             m.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
-            m.DeliveryVerdictAt = m.SentAt;
+            m.DeliveryVerdictAt = confirmedAt;
             m.RemoteSpillBody = null;
             confirmed++;
             confirmedMessageIds.Add(m.Id);
@@ -3686,10 +3709,12 @@ public sealed partial class SessionMessageQueueService
 
     private async Task<TranscriptConfirm> FindOwningChannelReceiptAsync(
         AppDbContext db, IReadOnlyList<SessionQueuedMessage> attempt, TimeSpan tolerance, CancellationToken ct,
-        string? wire = null)
+        string? wire = null, Guid? pendingCandidateId = null)
     {
-        // A live batch has one wire and one receipt floor. Recovery may inspect one member at a time.
+        if (attempt.Count == 0) return TranscriptConfirm.None;
         var message = attempt[0];
+        wire ??= ChannelPromptCorrelation.ComposeAttemptWire(attempt);
+        var marked = attempt.Any(row => ChannelPromptCorrelation.OpeningMarker(row.Body) is not null);
         var prompts = db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == message.AgentSessionId && t.Kind == TranscriptKinds.UserPrompt);
         if (message.LastDeliveryBaselineSequence is { } floor)
@@ -3704,17 +3729,20 @@ public sealed partial class SessionMessageQueueService
         var incomplete = TranscriptConfirm.None;
         foreach (var prompt in await prompts.OrderBy(t => t.Sequence).ToListAsync(ct))
         {
-            if ((wire is null || PromptSubmissionMatch.IsCompleteIn(wire, prompt.Text ?? ""))
-                && attempt.All(row => ChannelPromptCorrelation.Matches(row, prompt, tolerance, out _)))
+            if (marked)
+            {
+                if (ChannelPromptCorrelation.MatchesCompleteAttempt(attempt, wire, prompt, tolerance))
+                    return new TranscriptConfirm(true, true, prompt.Text);
+                if (!incomplete.Identity && ChannelPromptCorrelation.MatchesTruncatedPrefix(message, prompt, wire, tolerance))
+                    incomplete = new TranscriptConfirm(true, false, prompt.Text);
+            }
+            else if (attempt.All(row => ChannelPromptCorrelation.MatchesLegacy(row, prompt, tolerance, out _)))
             {
                 var owners = await ChannelPromptCorrelation.MatchChannelRowsAsync(
-                    db, prompt, tolerance, _logger, message.Id, ct);
+                    db, prompt, tolerance, _logger, pendingCandidateId, ct);
                 if (attempt.All(member => owners.Any(row => row.Id == member.Id)))
                     return new TranscriptConfirm(true, true, prompt.Text);
             }
-            else if (!incomplete.Identity
-                && ChannelPromptCorrelation.MatchesTruncatedPrefix(message, prompt, wire ?? message.Body, tolerance))
-                incomplete = new TranscriptConfirm(true, false, prompt.Text);
         }
         return incomplete;
     }

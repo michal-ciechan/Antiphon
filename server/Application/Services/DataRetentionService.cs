@@ -184,6 +184,7 @@ public sealed class DataRetentionService
                 // Sequence is the original attempt floor when present. Otherwise require the
                 // native timestamp relative to the original write (or legacy SentAt fallback).
                 long sequence = owner.LastDeliveryBaselineSequence ?? 0;
+                var marker = ChannelPromptCorrelation.OpeningMarker(owner.Body);
                 var confirmed = false;
                 var hasCompleteReceipt = false;
                 while (true)
@@ -196,7 +197,9 @@ public sealed class DataRetentionService
                     if (prompts.Count == 0) break;
                     foreach (var prompt in prompts)
                     {
-                        if (ChannelPromptCorrelation.Matches(owner, prompt, tolerance, out _))
+                        if ((marker is null || prompt.Text?.Contains(marker, StringComparison.Ordinal) == true)
+                            && (await ChannelPromptCorrelation.MatchChannelRowsAsync(
+                                _db, prompt, tolerance, _logger, null, ct)).Any(m => m.Id == owner.Id))
                         {
                             hasCompleteReceipt = true;
                             if (prompt.CreatedAt <= cutoff)
@@ -437,6 +440,15 @@ public sealed class DataRetentionService
                 && (m.SourceLandNotificationId == null || _db.AgentTaskLandNotifications.Any(n =>
                     n.Id == m.SourceLandNotificationId && n.ConfirmedAt != null))
                 && (m.Origin != QueuedMessageOrigin.Channel || m.ChannelReplySettledAt != null)
+                // Retain a settled member while a sibling still needs the original batch frame.
+                && (m.Origin != QueuedMessageOrigin.Channel || m.LastDeliveryStartedAt == null
+                    || !_db.SessionQueuedMessages.Any(member => member.Id != m.Id
+                        && member.AgentSessionId == m.AgentSessionId && member.Origin == QueuedMessageOrigin.Channel
+                        && member.ConversationKey == m.ConversationKey && member.ChannelReplySettledAt == null
+                        && member.LastDeliveryStartedAt == m.LastDeliveryStartedAt
+                        && member.LastDeliveryGeneration == m.LastDeliveryGeneration
+                        && member.LastDeliveryBaselineSequence == m.LastDeliveryBaselineSequence
+                        && (member.Status == QueuedMessageStatus.Sent || member.Status == QueuedMessageStatus.Pending)))
                 && (m.ReviewThreadId == null || m.ReviewReplyConsumedAt != null)
                 && !outboundSources.Any(s => s.Id == m.Id)
                 && !_db.ChannelInbounds.Any(i => i.EnvelopeJson != null && i.QueueMessageId == m.Id)

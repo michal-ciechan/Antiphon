@@ -89,49 +89,68 @@ internal static class ChannelPromptCorrelation
             row.Body = Mark(row.Id, row.Body);
     }
 
-    public static bool Matches(SessionQueuedMessage row, TranscriptEntry prompt,
+    public static bool MatchesLegacy(SessionQueuedMessage row, TranscriptEntry prompt,
         TimeSpan tolerance, out string reason)
     {
         reason = "wrong-origin";
-        if (row.Origin != QueuedMessageOrigin.Channel)
+        if (row.Origin != QueuedMessageOrigin.Channel || OpeningMarker(row.Body) is not null)
             return false;
-        var marker = OpeningMarker(row.Body);
-        if (!HasEligibleAttempt(row, prompt, tolerance, allowLegacySentAt: marker is null, out reason))
+        if (!HasEligibleAttempt(row, prompt, tolerance, allowLegacySentAt: true, out reason))
             return false;
 
-        if (marker is not null)
-        {
-            reason = "empty-marked-body";
-            if (string.IsNullOrWhiteSpace(WithoutOuterMarker(row.Body))) return false;
-            reason = "missing-marker";
-            if (!prompt.Text!.Contains(marker, StringComparison.Ordinal)) return false;
-            reason = "incomplete-marked-body";
-            if (!PromptSubmissionMatch.RequiresTextMatch(row.Body)
-                || !PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text))
-                return false;
-        }
-        else
-        {
-            // Legacy compatibility is only for unmarked receipts. A legacy body can be wholly
-            // contained inside a marked member, even when its actual owner is stale, settled or
-            // absent from the candidate set. Never let that substring create another recipient.
-            // Complete markers also exclude provider-wrapped receipts and mixed inline batches.
-            reason = "legacy-marked-receipt";
-            if (HasMarkedTransportFrame(prompt.Text!) || ContainsMarker(prompt.Text!))
-                return false;
-            reason = "legacy-content-mismatch";
-            var expected = row.Body.ReplaceLineEndings("\n").Trim();
-            var actual = prompt.Text!.ReplaceLineEndings("\n").Trim();
-            // A short raw legacy 'done' cannot claim a task header. No weak arm and no lossy
-            // whitespace fallback for legacy traffic, including old Grok newline-elided turns.
-            if (!PromptSubmissionMatch.RequiresTextMatch(expected)
-                ? !string.Equals(expected, actual, StringComparison.Ordinal)
-                : !actual.Contains(expected, StringComparison.Ordinal))
-                return false;
-        }
+        // A legacy substring cannot claim a marked receipt, even when its owner is absent.
+        reason = "legacy-marked-receipt";
+        if (HasMarkedTransportFrame(prompt.Text!) || ContainsMarker(prompt.Text!))
+            return false;
+        reason = "legacy-content-mismatch";
+        var expected = row.Body.ReplaceLineEndings("\n").Trim();
+        var actual = prompt.Text!.ReplaceLineEndings("\n").Trim();
+        if (!PromptSubmissionMatch.RequiresTextMatch(expected)
+            ? !string.Equals(expected, actual, StringComparison.Ordinal)
+            : !actual.Contains(expected, StringComparison.Ordinal))
+            return false;
         reason = "matched";
         return true;
     }
+
+    public static string ComposeAttemptWire(IReadOnlyList<SessionQueuedMessage> members)
+    {
+        var first = members[0].Body;
+        return IsSpillPointer(first) && members.All(m => m.Body == first) ? first
+            : ChannelPromptFormat.FormatBatch(members.Take(members.Count - 1).Select(m => m.Body).ToArray(),
+                members[^1].Body);
+    }
+
+    // Inline members are committed together before input, with one attempt start, generation
+    // and transcript floor. Include canceled and parked members to reconstruct the original frame.
+    internal static async Task<IReadOnlyList<SessionQueuedMessage>> ReadAttemptMembersAsync(
+        AppDbContext db, SessionQueuedMessage member, CancellationToken ct)
+    {
+        if (member.LastDeliveryStartedAt is null) return [member];
+        return await db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == member.AgentSessionId && m.Origin == QueuedMessageOrigin.Channel
+                && m.ConversationKey == member.ConversationKey && m.DeliveryAttempts > 0
+                && m.LastDeliveryStartedAt == member.LastDeliveryStartedAt
+                && m.LastDeliveryBaselineSequence == member.LastDeliveryBaselineSequence
+                && m.LastDeliveryGeneration == member.LastDeliveryGeneration)
+            .OrderBy(m => m.Sequence).ToListAsync(ct);
+    }
+
+    public static bool MatchesCompleteAttempt(IReadOnlyList<SessionQueuedMessage> members,
+        string wire, TranscriptEntry prompt, TimeSpan tolerance)
+    {
+        if (!members.All(row => HasEligibleAttempt(row, prompt, tolerance, allowLegacySentAt: false, out _)
+            && !string.IsNullOrWhiteSpace(WithoutOuterMarker(row.Body))))
+            return false;
+
+        // Strip terminal escapes and allow Grok's measured newline elision. The entire
+        // remaining record must equal the original wire, including every member in order.
+        var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
+        return actual == PromptSubmissionMatch.Normalize(wire) || actual == NormalizeElidedWire(wire);
+    }
+
+    private static string NormalizeElidedWire(string wire) => PromptSubmissionMatch.Normalize(
+        wire.ReplaceLineEndings("\n").Replace("\n", "", StringComparison.Ordinal));
 
     public static bool MatchesTruncatedPrefix(
         SessionQueuedMessage row, TranscriptEntry prompt, string wire, TimeSpan tolerance)
@@ -144,9 +163,12 @@ internal static class ChannelPromptCorrelation
         // A complete opening identity plus an exact prefix proves the same wire was clipped.
         // A quote in a different outer frame cannot park the channel attempt.
         var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
-        var expected = PromptSubmissionMatch.Normalize(wire);
-        return actual.Length < expected.Length && expected.StartsWith(actual, StringComparison.Ordinal);
+        return IsStrictPrefix(actual, PromptSubmissionMatch.Normalize(wire))
+            || IsStrictPrefix(actual, NormalizeElidedWire(wire));
     }
+
+    private static bool IsStrictPrefix(string actual, string expected) =>
+        actual.Length < expected.Length && expected.StartsWith(actual, StringComparison.Ordinal);
 
     /// <summary>
     /// Resolve a channel-body quote only when the outer machine delivery has its own complete
@@ -220,26 +242,36 @@ internal static class ChannelPromptCorrelation
     // Include settled rows: they still own their turn after a process restart. Limit candidates
     // to this session and the attempt window before looking at text, including in machine gate 2.
     internal static async Task<List<SessionQueuedMessage>> MatchChannelRowsAsync(
-        AppDbContext db, TranscriptEntry prompt, TimeSpan tolerance, ILogger logger,
+        AppDbContext db, TranscriptEntry prompt, TimeSpan tolerance, ILogger? logger,
         Guid? pendingCandidateId, CancellationToken ct)
     {
         var latestStart = prompt.Timestamp?.Add(tolerance);
         var rows = await db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.AgentSessionId == prompt.AgentSessionId && m.Origin == QueuedMessageOrigin.Channel
-                && (m.Status == QueuedMessageStatus.Sent
-                    || (m.Status == QueuedMessageStatus.Pending && m.Id == pendingCandidateId))
+                && (m.Status == QueuedMessageStatus.Sent || m.LastDeliveryStartedAt != null)
                 && m.DeliveryAttempts > 0
                 && ((m.LastDeliveryBaselineSequence != null && m.LastDeliveryBaselineSequence < prompt.Sequence)
                     || (m.LastDeliveryBaselineSequence == null && latestStart != null
                         && (m.LastDeliveryStartedAt ?? m.SentAt) <= latestStart)))
             .ToListAsync(ct);
         var matches = new List<SessionQueuedMessage>();
-        foreach (var row in rows)
+        bool CanOwn(SessionQueuedMessage row) => row.Status == QueuedMessageStatus.Sent
+            || (row.Status == QueuedMessageStatus.Pending && row.Id == pendingCandidateId);
+        foreach (var group in rows.GroupBy(m => (m.ConversationKey, m.LastDeliveryStartedAt,
+            m.LastDeliveryBaselineSequence, m.LastDeliveryGeneration,
+            SingleId: m.LastDeliveryStartedAt is null ? (Guid?)m.Id : null)))
         {
-            if (ChannelPromptCorrelation.Matches(row, prompt, tolerance, out var reason))
+            var members = group.OrderBy(m => m.Sequence).ToArray();
+            if (members.Any(row => OpeningMarker(row.Body) is not null)
+                && MatchesCompleteAttempt(members, ComposeAttemptWire(members), prompt, tolerance))
+                matches.AddRange(members.Where(CanOwn));
+        }
+        foreach (var row in rows.Where(CanOwn).Where(m => OpeningMarker(m.Body) is null))
+        {
+            if (MatchesLegacy(row, prompt, tolerance, out var reason))
                 matches.Add(row);
             else
-                logger.LogDebug("Channel correlation {MessageId} on session {SessionId}: {Reason}; prompt {Sequence}, floor {Floor}",
+                logger?.LogDebug("Channel correlation {MessageId} on session {SessionId}: {Reason}; prompt {Sequence}, floor {Floor}",
                     row.Id, row.AgentSessionId, reason, prompt.Sequence, row.LastDeliveryBaselineSequence);
         }
         // A complete earlier Channel body can occur inside a genuine task/Check report. Its
@@ -263,7 +295,7 @@ internal static class ChannelPromptCorrelation
         var legacy = matches.Where(m => ChannelPromptCorrelation.OpeningMarker(m.Body) is null).ToList();
         if (legacy.Count > 1 && !legacy.All(m => ChannelPromptCorrelation.SameDeliveredBatch(legacy[0], m)))
         {
-            logger.LogWarning("Ambiguous legacy channel correlation on session {SessionId}, prompt {Sequence}: {Count} rows remain unclaimed",
+            logger?.LogWarning("Ambiguous legacy channel correlation on session {SessionId}, prompt {Sequence}: {Count} rows remain unclaimed",
                 prompt.AgentSessionId, prompt.Sequence, legacy.Count);
             matches.RemoveAll(m => legacy.Contains(m));
         }
