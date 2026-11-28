@@ -98,7 +98,13 @@ public sealed class ChannelOutboundFailureRecorder(AppDbContext db, TimeProvider
             var owner = await db.Agents.Where(a => a.PersistentSessionId == sessionText)
                 .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct)
                 ?? destinations.Select(c => c.AgentId).FirstOrDefault(id => id != null);
-            foreach (var row in current) row.ChannelReplySettledAt = clock.GetUtcNow().UtcDateTime;
+            var settledAt = clock.GetUtcNow().UtcDateTime;
+            foreach (var row in current)
+            {
+                row.ChannelReplySettledAt = settledAt;
+                if (row.DirectReplyPendingThroughSequence != null)
+                    row.DirectReplyTailClosedAt = settledAt;
+            }
             alert = AddLoss(owner, sessionId,
                 $"Session {sessionId}; sources {string.Join(", ", current.Select(m => m.Id))}. {message}",
                 reason, $"channel-source:{current[0].Id}");

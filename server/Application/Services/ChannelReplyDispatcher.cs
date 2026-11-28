@@ -153,6 +153,7 @@ public sealed class ChannelReplyDispatcher
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChannelReplyDispatcher> _logger;
     private readonly TimeSpan _correlationTolerance;
+    private Guid? _directPublicationRecoveryCursor;
 
     public ChannelReplyDispatcher(
         IServiceScopeFactory scopeFactory,
@@ -505,7 +506,9 @@ public sealed class ChannelReplyDispatcher
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            return await AbandonStaleCorrelationsAsync(db, sessionId: null, ct);
+            var abandoned = await AbandonStaleCorrelationsAsync(db, sessionId: null, ct);
+            await RecoverDirectPublicationsAsync(db, ct);
+            return abandoned;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -708,7 +711,9 @@ public sealed class ChannelReplyDispatcher
             {
                 // A conversation-id route without a catalog cannot own a captured delivery.
                 // Keep its existing preparation and direct publication contract when enabled.
-                var captureReply = outbound.UnifiedRecoveryEnabled && target.HasCatalog;
+                var targetRows = matches.Where(m => target.CorrelationIds.Contains(m.Id)).ToList();
+                var retryDirect = targetRows.Any(m => m.DirectReplyPendingThroughSequence != null);
+                var captureReply = outbound.UnifiedRecoveryEnabled && target.HasCatalog && !retryDirect;
                 var (targetBody, targetAttachments) = outbound.UnifiedRecoveryEnabled && !captureReply
                     ? PrepareReplyBody(responseText, sessionId) : (bodyText, attachments);
                 var targetText = Truncate(targetBody);
@@ -722,7 +727,6 @@ public sealed class ChannelReplyDispatcher
                     Kind = ClassifyKind(targetBody),
                     Attachments = targetAttachments,
                 };
-                var targetRows = matches.Where(m => target.CorrelationIds.Contains(m.Id)).ToList();
                 ChannelOutboundSendOutcome outcome;
                 var source = new ChannelOutboundSource(sessionId, userPrompt.Sequence,
                     userPrompt.Sequence + 1, maxTextSeq, "main", target.CorrelationIds,
@@ -732,6 +736,10 @@ public sealed class ChannelReplyDispatcher
                     var delivery = await outbound.CaptureAsync(reply, source, descriptor, _settings, ct);
                     outcome = delivery.State == ChannelOutboundDeliveryState.Published
                         ? ChannelOutboundSendOutcome.Published : ChannelOutboundSendOutcome.Deferred;
+                }
+                else if (retryDirect)
+                {
+                    outcome = await outbound.PublishDirectAsync(reply, source, ct);
                 }
                 else
                 {
@@ -756,8 +764,6 @@ public sealed class ChannelReplyDispatcher
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Only the outbound owner may release a failed direct claim. These tracked
-                // matches may predate a concurrent successful publication or durable capture.
                 _logger.LogError(ex,
                     "Producing the channel reply for session {SessionId} failed; target {ConversationId} remains owed",
                     sessionId, target.ConversationId);
@@ -1432,12 +1438,45 @@ public sealed class ChannelReplyDispatcher
                 && i.Provider == provider && i.ConversationId == conversationId)
             .OrderBy(i => i.AcceptanceSequence).Select(i => i.NativeMessageId).ToListAsync(ct);
 
+    private async Task RecoverDirectPublicationsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var query = db.SessionQueuedMessages.Where(m => m.DirectReplyPendingPublicationJson != null
+                && m.ChannelReplySettledAt != null && m.DirectReplyTailClosedAt == null)
+            .Select(m => m.AgentSessionId).Distinct();
+        if (_directPublicationRecoveryCursor is Guid after)
+            query = query.Where(id => id.CompareTo(after) > 0);
+        var sessions = await query.Order().Take(ChannelOutboundDiscoveryService.PageSize).ToListAsync(ct);
+        _directPublicationRecoveryCursor = sessions.Count == ChannelOutboundDiscoveryService.PageSize ? sessions[^1] : null;
+        foreach (var sessionId in sessions)
+        {
+            try { await DispatchFollowUpAsync(sessionId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning("Recovering a saved direct reply for session {SessionId} failed with {FailureType}",
+                    sessionId, ex.GetType().Name);
+            }
+        }
+    }
+
     private async Task DispatchFollowUpAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var outbound = scope.ServiceProvider.GetRequiredService<ChannelOutboundService>();
         var channels = scope.ServiceProvider.GetRequiredService<ChatChannelService>();
+        var pending = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
+                && m.DirectReplyPendingPublicationJson != null
+                && m.ChannelReplySettledAt != null && m.DirectReplyTailClosedAt == null)
+            .OrderBy(m => m.DirectReplyPromptSequence).ThenBy(m => m.Id)
+            .Select(m => m.Id).Take(ChannelOutboundDiscoveryService.PageSize).ToListAsync(ct);
+        foreach (var anchor in pending)
+        {
+            var replayed = await outbound.RetryDirectPublicationAsync(anchor, ct);
+            if (replayed is null) continue;
+            try { await channels.StampLastReplyAsync(replayed.Channel, replayed.ConversationId!, replayed.Text ?? "", ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            { _logger.LogWarning("Direct reply preview update failed for session {SessionId}; failure {FailureType}", sessionId, ex.GetType().Name); }
+        }
         // Each queue member retains the original route. Group complete batches before the
         // bounded page so splitting a batch cannot mint a second publication owner.
         var open = db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == sessionId
@@ -1446,14 +1485,14 @@ public sealed class ChannelReplyDispatcher
             || m.DirectReplyThroughSequence == null, ct);
         if (uncertain > 0)
         {
-            try { _logger.LogWarning("Direct publication pending or uncertain for session {SessionId}; {PendingCount} members retained without replay",
+            try { _logger.LogWarning("Direct publication awaiting a broker acknowledgement for session {SessionId}; {PendingCount} members retained",
                 sessionId, uncertain); } catch { }
         }
         // Uncertain claims are retained but cannot occupy the recoverable page forever.
         var roots = await open.Where(m => m.DirectReplyPendingThroughSequence == null
                 && m.DirectReplyThroughSequence != null)
-            .Select(m => new { Prompt = m.DirectReplyPromptSequence, Through = m.DirectReplyThroughSequence,
-                Pending = m.DirectReplyPendingThroughSequence, Provider = m.DirectReplyProvider,
+            .Select(m => new { Prompt = m.DirectReplyPromptSequence!.Value, Through = m.DirectReplyThroughSequence!.Value,
+                Provider = m.DirectReplyProvider,
                 Conversation = m.DirectReplyConversationId, Handle = m.DirectReplyHandle })
             .Distinct().OrderBy(m => m.Prompt).ThenBy(m => m.Conversation)
             .Take(SessionRuntimeActionCoordinator.PageSize).ToListAsync(ct);
@@ -1461,20 +1500,15 @@ public sealed class ChannelReplyDispatcher
             : await ChannelOutboundTerminalTranscript.CatchUpAsync(scope.ServiceProvider, sessionId, ct);
         foreach (var root in roots)
         {
-            if (root.Pending != null || root.Through is not long through)
-            {
-                try { _logger.LogWarning("Direct publication pending or uncertain for session {SessionId}, prompt {PromptSequence}; retained without replay",
-                    sessionId, root.Prompt); } catch { }
-                continue;
-            }
+            var through = root.Through;
             var members = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == sessionId
                 && m.DirectReplyPromptSequence == root.Prompt && m.DirectReplyProvider == root.Provider
                 && m.DirectReplyConversationId == root.Conversation && m.DirectReplyHandle == root.Handle
                 && m.DirectReplyThroughSequence == through && m.DirectReplyPendingThroughSequence == null
                 && m.DirectReplyTailClosedAt == null).Select(m => m.Id).ToArrayAsync(ct);
             if (members.Length == 0) continue;
-            var (next, late) = await QueryTurnWindowAsync(db, sessionId, root.Prompt!.Value, through, ct);
-            var (_, _, apiError) = await ExtractTurnResponseAsync(db, sessionId, root.Prompt.Value, ct);
+            var (next, late) = await QueryTurnWindowAsync(db, sessionId, root.Prompt, through, ct);
+            var (_, _, apiError) = await ExtractTurnResponseAsync(db, sessionId, root.Prompt, ct);
             var joined = string.Join("\n\n", late.Where(l => !string.IsNullOrWhiteSpace(l.Text)).Select(l => l.Text!)).Trim();
             if (!apiError && joined.Length > 0)
             {
@@ -1484,7 +1518,7 @@ public sealed class ChannelReplyDispatcher
                 var reply = new ChannelReply { Channel = root.Provider!, ConversationId = root.Conversation!, AnsweredMessageIds = nativeIds,
                     ReplyHandle = root.Handle, Text = text.Length == 0 ? null : text,
                     Kind = ClassifyKind(body), Attachments = attachments };
-                var source = new ChannelOutboundSource(sessionId, root.Prompt.Value, through + 1,
+                var source = new ChannelOutboundSource(sessionId, root.Prompt, through + 1,
                     late[^1].Sequence, "trailing", members, DirectTail: true);
                 var outcome = ChannelContracts.IsNoReply(joined)
                     ? await outbound.SuppressDirectAsync(reply, source, ct)
@@ -1500,9 +1534,9 @@ public sealed class ChannelReplyDispatcher
             }
             // Sending may have yielded to another transcript writer. Never close over a
             // suffix that arrived after the first read, even when the next opener is known.
-            var (_, remaining) = await QueryTurnWindowAsync(db, sessionId, root.Prompt.Value, through, ct);
+            var (_, remaining) = await QueryTurnWindowAsync(db, sessionId, root.Prompt, through, ct);
             if (!apiError && remaining.Any(l => !string.IsNullOrWhiteSpace(l.Text))) continue;
-            var terminalGeneration = terminalProof?.StoredSequences.Contains(root.Prompt.Value) == true
+            var terminalGeneration = terminalProof?.StoredSequences.Contains(root.Prompt) == true
                 ? terminalProof.Generation : (DateTime?)null;
             if (next is not null || terminalGeneration is not null)
             {

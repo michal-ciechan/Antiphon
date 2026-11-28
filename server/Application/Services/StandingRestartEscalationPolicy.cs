@@ -45,5 +45,6 @@ public sealed class StandingRestartEscalationPolicy(SupervisionSettings settings
         && message.DirectReplyProvider is null && message.DirectReplyConversationId is null
         && message.DirectReplyHandle is null && message.DirectReplyPromptSequence is null
         && message.DirectReplyThroughSequence is null && message.DirectReplyPendingThroughSequence is null
+        && message.DirectReplyPendingPublicationJson is null && message.DirectReplyPublishedAt is null
         && message.SubmissionStartedAt is null && message.LastDeliveryGeneration is null;
 }

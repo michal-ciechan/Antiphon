@@ -28,6 +28,7 @@ internal static class AbsentLaunchPolicy
         "ChannelReplyDiscoveryClosedAt ChannelReplySettledAt CapacityRecoveryActionKey CapacityWaitId " +
         "ReviewThreadId ReviewReplyConsumedAt RuntimeActionKey DirectReplyPromptSequence " +
         "DirectReplyThroughSequence DirectReplyPendingThroughSequence DirectReplyProvider " +
+        "DirectReplyPendingPublicationJson DirectReplyPublishedAt " +
         "DirectReplyConversationId DirectReplyHandle DirectReplyTailClosedAt " +
         "CapacityWaitVersion MaintenanceKind MaintenanceAcceptedStartedAt MaintenanceResult " +
         "MaintenanceResultAt MaintenanceEvidence SubmissionStartedAt MaintenanceSlotActive DeferredFromRunAttemptId";
@@ -68,6 +69,7 @@ internal static class AbsentLaunchPolicy
             ReviewThreadId: null, ReviewReplyConsumedAt: null, RuntimeActionKey: null,
             DirectReplyPromptSequence: null, DirectReplyThroughSequence: null,
             DirectReplyPendingThroughSequence: null, DirectReplyProvider: null,
+            DirectReplyPendingPublicationJson: null, DirectReplyPublishedAt: null,
             DirectReplyConversationId: null, DirectReplyHandle: null, DirectReplyTailClosedAt: null,
             CapacityRecoveryActionKey: null, CapacityWaitId: null, CapacityWaitVersion: null,
             MaintenanceKind: RemoteControlMaintenanceKind.None, MaintenanceAcceptedStartedAt: null,

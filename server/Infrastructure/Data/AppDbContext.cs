@@ -1919,6 +1919,9 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(m => new { m.Origin, m.Status })
                 .HasDatabaseName("IX_SessionQueuedMessages_OpenChannelCorrelations")
                 .HasFilter("\"ChannelReplySettledAt\" IS NULL");
+            entity.HasIndex(m => new { m.AgentSessionId, m.Id })
+                .HasDatabaseName("IX_SessionQueuedMessages_PendingDirectPublications")
+                .HasFilter("\"DirectReplyPendingPublicationJson\" IS NOT NULL");
 
             entity.HasOne(m => m.AgentSession)
                 .WithMany()

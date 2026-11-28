@@ -116,7 +116,7 @@ public sealed class ChannelOutboundService
                 await transaction.CommitAsync(ct);
                 return existing;
             }
-            if (members.Any(m => m.ChannelReplySettledAt != null))
+            if (members.Any(m => m.ChannelReplySettledAt != null || m.DirectReplyPendingThroughSequence != null))
                 throw new ConflictException("A historical settled source cannot acquire a new owner.", "channel_outbound_source_settled");
             if (members.Any(m => m.ChannelReplyDiscoveryClosedAt != null))
                 throw new ConflictException("A classified machine source cannot acquire a new owner.", "channel_outbound_source_closed");
@@ -460,86 +460,157 @@ public sealed class ChannelOutboundService
     internal Task<ChannelOutboundSendOutcome> SuppressDirectAsync(ChannelReply reply,
         ChannelOutboundSource source, CancellationToken ct) => PublishDirectAsync(reply, source, ct, suppress: true);
 
-    private async Task<ChannelOutboundSendOutcome> PublishDirectAsync(
+    private sealed record DirectPublication(Guid OperationId, ChannelOutboundSource Source, ChannelReply Reply);
+
+    internal async Task<ChannelOutboundSendOutcome> PublishDirectAsync(
         ChannelReply reply, ChannelOutboundSource source, CancellationToken ct, bool suppress = false)
     {
         if (ProbeBarrierAsync is { } admission)
             await admission("direct-admission", source.CorrelationIds.FirstOrDefault(), ct);
-        var now = _clock.GetUtcNow().UtcDateTime;
+
         var memberIds = source.CorrelationIds.Distinct().Order().ToArray();
-        if (memberIds.Length > 0)
+        var operationId = new Guid(Convert.FromHexString(SourceKey(source, reply).AsSpan(0, 32)), bigEndian: true);
+        if (memberIds.Length == 0)
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-            // Reuse capture's durable source identity and claim, including its lock ordering.
-            // A stale dispatcher must not overwrite another direct publisher, capture or loss.
-            var members = await LockSourceMembersAsync(source.SessionId, memberIds, ct);
-            if (source.DirectTail)
-            {
-                if (members.Any(m => m.DirectReplyPromptSequence != source.PromptSequence
-                    || m.DirectReplyThroughSequence != source.FirstTextSequence - 1
-                    || m.DirectReplyPendingThroughSequence != null || m.DirectReplyTailClosedAt != null
-                    || m.DirectReplyProvider != reply.Channel || m.DirectReplyConversationId != reply.ConversationId))
-                    return ChannelOutboundSendOutcome.OwnedElsewhere;
-            }
-            else if (members.Any(m => m.ChannelOutboundDeliveryId != null || m.ChannelReplySettledAt != null
-                    || m.ChannelReplyDiscoveryClosedAt != null)
-                || !await ClaimSourceMembersAsync(memberIds, null, now, ct))
-                return ChannelOutboundSendOutcome.OwnedElsewhere;
-            await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)).ExecuteUpdateAsync(s =>
-                s.SetProperty(m => m.DirectReplyPromptSequence, source.PromptSequence)
-                    .SetProperty(m => m.DirectReplyPendingThroughSequence, source.LastTextSequence)
-                    .SetProperty(m => m.DirectReplyProvider, reply.Channel)
-                    .SetProperty(m => m.DirectReplyConversationId, reply.ConversationId)
-                    .SetProperty(m => m.DirectReplyHandle, reply.ReplyHandle), ct);
-            await transaction.CommitAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (!suppress)
+                await _producer.SendAsync(reply with { OutboundOperationId = operationId }, CancellationToken.None);
+            return ChannelOutboundSendOutcome.Published;
         }
-        var accepted = false;
+
+        var anchorId = memberIds[0];
+        return await WithDirectReplyLeaseAsync(anchorId, ChannelOutboundSendOutcome.OwnedElsewhere, async () =>
+        {
+            DirectPublication? publication;
+            await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+            {
+                var members = await LockSourceMembersAsync(source.SessionId, memberIds, ct);
+                if (members[0].DirectReplyPendingPublicationJson is { } pending)
+                {
+                    publication = ReadDirectPublication(pending);
+                    if (publication.Source.PromptSequence != source.PromptSequence
+                        || publication.Source.SendKind != source.SendKind
+                        || !publication.Source.CorrelationIds.SequenceEqual(memberIds)
+                        || members.Any(m => m.DirectReplyTailClosedAt != null || m.ChannelOutboundDeliveryId != null))
+                        return ChannelOutboundSendOutcome.OwnedElsewhere;
+                    if (!source.DirectTail)
+                    {
+                        var claimedAt = _clock.GetUtcNow().UtcDateTime;
+                        await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id) && m.ChannelReplySettledAt == null)
+                            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, claimedAt), ct);
+                    }
+                }
+                else
+                {
+                    var now = _clock.GetUtcNow().UtcDateTime;
+                    if (source.DirectTail)
+                    {
+                        if (members.Any(m => m.DirectReplyPromptSequence != source.PromptSequence
+                            || m.DirectReplyThroughSequence != source.FirstTextSequence - 1
+                            || m.DirectReplyPendingThroughSequence != null || m.DirectReplyTailClosedAt != null
+                            || m.DirectReplyProvider != reply.Channel || m.DirectReplyConversationId != reply.ConversationId))
+                            return ChannelOutboundSendOutcome.OwnedElsewhere;
+                    }
+                    else if (members.Any(m => m.ChannelOutboundDeliveryId != null || m.ChannelReplySettledAt != null
+                            || m.ChannelReplyDiscoveryClosedAt != null)
+                        || !await ClaimSourceMembersAsync(memberIds, null, now, ct))
+                        return ChannelOutboundSendOutcome.OwnedElsewhere;
+
+                    publication = suppress ? null : new DirectPublication(operationId,
+                        source with { CorrelationIds = memberIds }, reply);
+                    var payload = publication is null ? null : JsonSerializer.Serialize(publication, MessagingJson.Options);
+                    // Store the complete prepared wire payload once per batch. Every member
+                    // reserves the same frontier, so another dispatcher cannot extend it.
+                    await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)).ExecuteUpdateAsync(s =>
+                        s.SetProperty(m => m.DirectReplyPromptSequence, source.PromptSequence)
+                            .SetProperty(m => m.DirectReplyPendingThroughSequence, suppress ? (long?)null : source.LastTextSequence)
+                            .SetProperty(m => m.DirectReplyThroughSequence,
+                                m => suppress ? source.LastTextSequence : m.DirectReplyThroughSequence)
+                            .SetProperty(m => m.DirectReplyProvider, reply.Channel)
+                            .SetProperty(m => m.DirectReplyConversationId, reply.ConversationId)
+                            .SetProperty(m => m.DirectReplyHandle, reply.ReplyHandle)
+                            .SetProperty(m => m.DirectReplyPendingPublicationJson, m => m.Id == anchorId ? payload : null), ct);
+                }
+                await transaction.CommitAsync(ct);
+            }
+
+            if (publication is not null)
+                await SendDirectPublicationAsync(publication, ct);
+            return ChannelOutboundSendOutcome.Published;
+        }, ct);
+    }
+
+    internal Task<ChannelReply?> RetryDirectPublicationAsync(Guid anchorId, CancellationToken ct) =>
+        WithDirectReplyLeaseAsync<ChannelReply?>(anchorId, null, async () =>
+        {
+            var payload = await _db.SessionQueuedMessages.Where(m => m.Id == anchorId
+                    && m.ChannelReplySettledAt != null && m.DirectReplyTailClosedAt == null)
+                .Select(m => m.DirectReplyPendingPublicationJson).SingleOrDefaultAsync(ct);
+            if (payload is null) return null;
+            var publication = ReadDirectPublication(payload);
+            await SendDirectPublicationAsync(publication, ct);
+            return publication.Reply;
+        }, ct);
+
+    private static DirectPublication ReadDirectPublication(string payload) =>
+        JsonSerializer.Deserialize<DirectPublication>(payload, MessagingJson.Options)
+            ?? throw new InvalidDataException("The saved direct reply publication is empty.");
+
+    private async Task SendDirectPublicationAsync(DirectPublication publication, CancellationToken ct)
+    {
+        var source = publication.Source;
+        var memberIds = source.CorrelationIds.ToArray();
+        var reserved = _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
+            && m.DirectReplyPromptSequence == source.PromptSequence
+            && m.DirectReplyPendingThroughSequence == source.LastTextSequence);
         try
         {
             ct.ThrowIfCancellationRequested();
-            // Once publication starts, await its actual outcome. Producer cancellation may
-            // abandon only the wait while the transport continues (Kafka ProduceAsync). It
-            // cannot authorize releasing this claim and starting a second publication.
-            // The producer's delivery deadline is unchanged; no detached timeout or expiring claim.
-            if (!suppress)
-            {
-                // The durable source window is the claim identity even when a failed broker
-                // acknowledgement releases the markers and the dispatcher reclaims it.
-                var operationId = new Guid(Convert.FromHexString(SourceKey(source, reply).AsSpan(0, 32)), bigEndian: true);
-                await _producer.SendAsync(reply with { OutboundOperationId = operationId }, CancellationToken.None);
-            }
-            accepted = true;
-            if (memberIds.Length > 0)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.DirectReplyPromptSequence == source.PromptSequence
-                    && m.DirectReplyPendingThroughSequence == source.LastTextSequence)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyThroughSequence, source.LastTextSequence)
-                        .SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null), CancellationToken.None);
-            return ChannelOutboundSendOutcome.Published;
+            // Once Kafka publication starts, wait for its actual outcome before changing ownership.
+            await _producer.SendAsync(publication.Reply with { OutboundOperationId = publication.OperationId },
+                CancellationToken.None);
         }
         catch
         {
-            // The send has ended. Release only this invocation's marker, never a durable owner
-            // or a newer marker. Caller cancellation must not prevent the failed claim cleanup.
-            // A producer error can follow broker acceptance. A retry of this exact range
-            // carries the same operation ID. Retain the claim once the producer has returned success.
-            if (!accepted && memberIds.Length > 0 && source.DirectTail)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.DirectReplyPendingThroughSequence == source.LastTextSequence
-                    && m.DirectReplyThroughSequence == source.FirstTextSequence - 1)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null), CancellationToken.None);
-            else if (!accepted && memberIds.Length > 0)
-                await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
-                    && m.ChannelReplySettledAt == now && m.ChannelOutboundDeliveryId == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, (DateTime?)null)
-                        .SetProperty(m => m.DirectReplyPromptSequence, (long?)null)
-                        .SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null)
-                        .SetProperty(m => m.DirectReplyProvider, (string?)null)
-                        .SetProperty(m => m.DirectReplyConversationId, (string?)null)
-                        .SetProperty(m => m.DirectReplyHandle, (string?)null),
-                        CancellationToken.None);
+            // Main replies remain eligible for the existing ordered debt retry. The
+            // frozen payload and pending frontier survive the failed acknowledgement.
+            if (!source.DirectTail)
+                await reserved.ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, (DateTime?)null),
+                    CancellationToken.None);
             throw;
         }
+        var publishedAt = _clock.GetUtcNow().UtcDateTime;
+        await using var finalize = await _db.Database.BeginTransactionAsync(CancellationToken.None);
+        var updated = await reserved.ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyThroughSequence, source.LastTextSequence)
+                .SetProperty(m => m.DirectReplyPendingThroughSequence, (long?)null)
+                .SetProperty(m => m.DirectReplyPendingPublicationJson, (string?)null)
+                .SetProperty(m => m.DirectReplyPublishedAt, publishedAt), CancellationToken.None);
+        if (updated != memberIds.Length)
+            throw new InvalidOperationException("A direct reply lost its reserved source members.");
+        await finalize.CommitAsync(CancellationToken.None);
+    }
+
+    private async Task<T> WithDirectReplyLeaseAsync<T>(Guid anchorId, T busy, Func<Task<T>> action, CancellationToken ct)
+    {
+        // Use one PostgreSQL connection for the lease and journal writes. Only the short
+        // reserve and finalize sections run inside transactions.
+        var key = "direct-reply:" + anchorId.ToString("N");
+        await _db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            if (!await _db.Database.SqlQuery<bool>($"""
+                SELECT pg_try_advisory_lock(hashtextextended({key}, 0)) AS "Value"
+                """).SingleAsync(ct))
+                return busy;
+            try { return await action(); }
+            finally
+            {
+                await _db.Database.SqlQuery<bool>($"""
+                    SELECT pg_advisory_unlock(hashtextextended({key}, 0)) AS "Value"
+                    """).SingleAsync(CancellationToken.None);
+            }
+        }
+        finally { await _db.Database.CloseConnectionAsync(); }
     }
 
     private async Task<List<SessionQueuedMessage>> LockSourceMembersAsync(Guid sessionId,
@@ -564,6 +635,7 @@ public sealed class ChannelOutboundService
         DateTime? settledAt, CancellationToken ct) =>
         await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
             && m.ChannelOutboundDeliveryId == null && m.ChannelReplySettledAt == null
+            && m.DirectReplyPendingThroughSequence == null
             && m.ChannelReplyDiscoveryClosedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelOutboundDeliveryId, deliveryId)
                 .SetProperty(m => m.ChannelReplySettledAt, settledAt), ct) == memberIds.Length;

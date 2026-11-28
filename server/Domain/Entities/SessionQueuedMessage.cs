@@ -11,10 +11,14 @@ namespace Antiphon.Server.Domain.Entities;
 public class SessionQueuedMessage
 {
     // Direct transport retains its original route and accepted text frontier across restart.
-    // A pending frontier is an in-flight/uncertain publication, never permission to replay.
+    // A pending frontier reserves the same window for each member of the reply batch.
     public long? DirectReplyPromptSequence { get; set; }
     public long? DirectReplyThroughSequence { get; set; }
     public long? DirectReplyPendingThroughSequence { get; set; }
+    /// <summary>The frozen publication on one batch member, retained until the broker acknowledges it.</summary>
+    public string? DirectReplyPendingPublicationJson { get; set; }
+    /// <summary>The broker acknowledgement time of the latest direct publication.</summary>
+    public DateTime? DirectReplyPublishedAt { get; set; }
     public string? DirectReplyProvider { get; set; }
     public string? DirectReplyConversationId { get; set; }
     public string? DirectReplyHandle { get; set; }

@@ -435,6 +435,8 @@ public class ChannelReplyLateConfirmDispatchTests
         failed.Status.ShouldBe(QueuedMessageStatus.Sent);
         failed.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         failed.ChannelReplySettledAt.ShouldBeNull();
+        failed.DirectReplyPendingPublicationJson.ShouldNotBeNull();
+        failed.DirectReplyPublishedAt.ShouldBeNull();
         (await h.Dispatcher.PendingCountAsync(h.SessionId)).ShouldBe(1);
         await Restarted(h).OnTurnEndAsync(h.SessionId, CancellationToken.None);
         await h.Dispatcher.OnTurnEndAsync(h.SessionId, CancellationToken.None);
