@@ -2384,38 +2384,25 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
+    internal async Task SubmitInputAsync(Guid sessionId, string body, CancellationToken ct)
+    {
+        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
+        await SendInputAsync(sessionId, PtyInputEncoding.EncodeBody(body), ct);
+        await Task.Delay(20, ct);
+        await SendInputAsync(sessionId, "\r", ct);
+    }
+
     public async Task SendInputAsync(
         Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true)
     {
         if (string.IsNullOrEmpty(input)) return;
-        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
-        var session = await ReadInputSessionAsync(sessionId, ct);
-        await SendInputCoreAsync(session, input, ct, trackManualTurn);
-    }
-
-    internal async Task SubmitInputAsync(Guid sessionId, string body, CancellationToken ct)
-    {
-        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
-        var session = await ReadInputSessionAsync(sessionId, ct);
-        await SendInputCoreAsync(session, PtyInputEncoding.EncodeBody(body), ct, trackManualTurn: true);
-        await Task.Delay(20, ct);
-        await SendInputCoreAsync(session, "\r", ct, trackManualTurn: true);
-    }
-
-    private async Task<AgentSession> ReadInputSessionAsync(Guid sessionId, CancellationToken ct)
-    {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
+        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
-    }
-
-    private async Task SendInputCoreAsync(AgentSession session, string input, CancellationToken ct, bool trackManualTurn)
-    {
-        var sessionId = session.Id;
         if (session.AgentKind != AgentKind.ClaudeCode)
         {
-            await SendInteractiveInputCoreAsync(sessionId, input, ct, trackManualTurn);
+            await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn);
             return;
         }
         var observation = await ObserveDialogAsync(sessionId, ct);
@@ -2438,13 +2425,6 @@ public sealed partial class AgentSessionRuntime
         if (string.IsNullOrEmpty(input))
             return;
 
-        using var admission = _inputAdmission is null ? null : await _inputAdmission.RequireAsync(sessionId, ct);
-        await SendInteractiveInputCoreAsync(sessionId, input, ct, trackManualTurn);
-    }
-
-    private async Task SendInteractiveInputCoreAsync(
-        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn)
-    {
         var isAdapter = _testAdapters.TryGetValue(sessionId, out var adapter);
         var sequenceBeforeInput = isAdapter
             ? GetDeltaSequenceOrDefault(sessionId)
