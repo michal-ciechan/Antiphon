@@ -157,20 +157,22 @@ public sealed class VerifiedSessionStopService(
                 {
                     // Task and transcript changes since preparation can still veto the command.
                     await VerifyAsync(current, expected, authority, checkRunner: retry, ct);
+                    // The marker becomes visible only after commit. Re-read the caller after
+                    // staging the write and immediately before making it durable.
+                    SessionStopAudit.MarkCommandPossiblySent(audit);
+                    await db.SaveChangesAsync(ct);
                     await RequireCurrentAuthorityAsync(authority, ct);
                 }
                 catch (Exception ex) when (ex is ConflictException or ForbiddenException)
                 {
-                    SessionStopAudit.SetOutcome(audit, "Preconditions changed before command");
+                    await SessionStopAudit.ReleaseUnsentAsync(db, audit, current, expected.ExpectedGeneration,
+                        "Preconditions changed before command", clock.GetUtcNow().UtcDateTime, ct);
                     await db.SaveChangesAsync(ct);
                     await mark.CommitAsync(ct);
                     throw;
                 }
-
-                // After this commit a crash can no longer prove the command was never sent.
-                SessionStopAudit.MarkCommandPossiblySent(audit);
-                await db.SaveChangesAsync(ct);
             }
+            // After this commit a crash can no longer prove the command was never sent.
             await mark.CommitAsync(ct);
         }
 
@@ -186,7 +188,8 @@ public sealed class VerifiedSessionStopService(
                 await db.Entry(audit).ReloadAsync(ct);
                 if (await SessionStopAudit.Pending(db, id, current.StartedAt).AnyAsync(a => a.Id == audit.Id, ct))
                 {
-                    SessionStopAudit.SetOutcome(audit, "Caller binding changed before command");
+                    await SessionStopAudit.ReleaseUnsentAsync(db, audit, current, expected.ExpectedGeneration,
+                        "Caller binding changed before command", clock.GetUtcNow().UtcDateTime, ct);
                     await db.SaveChangesAsync(ct);
                 }
                 await release.CommitAsync(ct);

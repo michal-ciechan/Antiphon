@@ -158,7 +158,7 @@ public sealed class SessionReconciliationService
             await using var transaction = _db.Database.CurrentTransaction is null
                 ? await _db.Database.BeginTransactionAsync(ct) : null;
             // The command's durable transition uses this same row lock. Re-read after waiting.
-            await _db.AgentSessions.FromSqlInterpolated(
+            var current = await _db.AgentSessions.FromSqlInterpolated(
                 $"""SELECT * FROM "AgentSessions" WHERE "Id" = {id} FOR UPDATE""")
                 .AsNoTracking().SingleOrDefaultAsync(ct);
             var audit = await SessionStopAudit.Pending(_db, id, generation)
@@ -166,7 +166,8 @@ public sealed class SessionReconciliationService
             if (audit is null) continue;
             await _db.Entry(audit).ReloadAsync(ct);
             if (!SessionStopAudit.IsPrepared(audit)) continue;
-            SessionStopAudit.SetOutcome(audit, SessionStopAudit.PreparationExpired);
+            await SessionStopAudit.ReleaseUnsentAsync(_db, audit, current, generation,
+                SessionStopAudit.PreparationExpired, now, ct);
             await _db.SaveChangesAsync(ct);
             if (transaction is not null)
             {

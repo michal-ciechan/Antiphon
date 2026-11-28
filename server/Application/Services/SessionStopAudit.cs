@@ -72,6 +72,34 @@ public static class SessionStopAudit
     internal static void MarkCommandPossiblySent(AuditRecord audit) =>
         SetOutcome(audit, "Command may have been sent", settleIntent: false);
 
+    internal static async Task ReleaseUnsentAsync(
+        AppDbContext db, AuditRecord audit, AgentSession? current, DateTime generation,
+        string outcome, DateTime now, CancellationToken ct)
+    {
+        SetOutcome(audit, outcome);
+        if (current is not { Status: SessionStatus.Running }
+            || !SessionGeneration.Equal(current.StartedAt, generation)
+            || !await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == current.Id
+                && m.Status == QueuedMessageStatus.Pending, ct))
+            return;
+
+        // The existing action worker discovers this row even if release commits before a
+        // wakeup can be published. Later transcript turns continue draining in order.
+        var tail = await db.TranscriptEntries.Where(t => t.AgentSessionId == current.Id)
+            .MaxAsync(t => (long?)t.Sequence, ct);
+        db.SessionRuntimeActions.Add(new SessionRuntimeAction
+        {
+            Id = Guid.NewGuid(),
+            AgentSessionId = current.Id,
+            AcceptedGeneration = current.StartedAt,
+            Sequence = tail ?? 0,
+            TriggerKind = $"stop:{audit.Id:N}",
+            Phase = SessionRuntimeActionCoordinator.QueuePhase,
+            CreatedAt = now,
+            DueAt = now,
+        });
+    }
+
     internal static void SetOutcome(AuditRecord audit, string outcome, bool settleIntent = true)
     {
         if (settleIntent && audit.Summary.StartsWith(PendingPrefix, StringComparison.Ordinal))
