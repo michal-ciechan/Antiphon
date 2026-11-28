@@ -9285,6 +9285,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("DirectReplyHandle")
                         .HasColumnType("text");
 
+                    b.Property<string>("DirectReplyPendingPublicationJson")
+                        .HasColumnType("text");
+
                     b.Property<long?>("DirectReplyPendingThroughSequence")
                         .HasColumnType("bigint");
 
@@ -9293,6 +9296,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<string>("DirectReplyProvider")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("DirectReplyPublishedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("DirectReplyTailClosedAt")
                         .HasColumnType("timestamp with time zone");
@@ -9485,6 +9491,10 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("SourceTaskSupervisionNoticeId")
                         .IsUnique()
                         .HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");
+
+                    b.HasIndex("AgentSessionId", "Id")
+                        .HasDatabaseName("IX_SessionQueuedMessages_PendingDirectPublications")
+                        .HasFilter("\"DirectReplyPendingPublicationJson\" IS NOT NULL");
 
                     b.HasIndex("AgentSessionId", "MaintenanceAcceptedStartedAt")
                         .IsUnique()

@@ -352,7 +352,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
         loseTailAcknowledgement.LostAcknowledgement.ShouldBeTrue();
 
         await h.InsertTranscriptEntryAsync("AssistantText", suffix);
-        await h.Dispatcher.OnTurnEndAsync(h.SessionId, ct);
+        var restartedDispatcher = ActivatorUtilities.CreateInstance<ChannelReplyDispatcher>(h.Provider);
+        await restartedDispatcher.OnTurnEndAsync(h.SessionId, ct);
         await producer.SendAsync(new ChannelReply { Channel = "telegram", ConversationId = chat }, ct);
 
         var adapter = new DirectWindowProbe();
