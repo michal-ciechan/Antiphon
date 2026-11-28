@@ -345,13 +345,16 @@ public sealed partial class ChannelInputWithheldIncidentTests
         h.Adapter.ConditionalInputs.ShouldHaveSingleItem();
     }
 
-    private sealed class ChannelHoldClock()
+    private sealed class ChannelHoldClock(bool useSystemTimers = false)
         : FakeTimeProvider(new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero))
     {
         public TimeSpan UtcAdjustment { get; set; }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + UtcAdjustment;
         public override long GetTimestamp() => base.GetUtcNow().Ticks;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            useSystemTimers ? TimeProvider.System.CreateTimer(callback, state, dueTime, period)
+                : base.CreateTimer(callback, state, dueTime, period);
     }
 
     [Test]
