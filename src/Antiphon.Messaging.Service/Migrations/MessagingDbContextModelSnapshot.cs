@@ -34,6 +34,11 @@ namespace Antiphon.Messaging.Service.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("AttemptGeneration")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasColumnType("text");
@@ -44,13 +49,13 @@ namespace Antiphon.Messaging.Service.Migrations
                     b.Property<string>("ProviderMessageId")
                         .HasColumnType("text");
 
-                    b.Property<DateTimeOffset>("StartedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("ReplyJson")
                         .HasColumnType("text");
 
                     b.Property<DateTimeOffset?>("RetryRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("State")
@@ -83,6 +88,9 @@ namespace Antiphon.Messaging.Service.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long?>("AttemptGeneration")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Decision")
                         .IsRequired()
                         .HasColumnType("text");
@@ -103,7 +111,9 @@ namespace Antiphon.Messaging.Service.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OperationId");
+                    b.HasIndex("OperationId", "AttemptGeneration")
+                        .IsUnique()
+                        .HasFilter("\"Decision\" = 'RetryVerifiedNoSend' AND \"AttemptGeneration\" IS NOT NULL");
 
                     b.ToTable("GatewayOutboundOperatorDecisions", (string)null);
                 });

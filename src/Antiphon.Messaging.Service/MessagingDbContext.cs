@@ -17,8 +17,10 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         operations.HasIndex(o => o.UncertainAt).HasFilter("\"State\" = 0 AND \"UncertaintyPublishedAt\" IS NULL");
         var decision = modelBuilder.Entity<GatewayOutboundOperatorDecision>();
         decision.ToTable("GatewayOutboundOperatorDecisions");
+        decision.HasIndex(o => o.OperationId);
         decision.HasIndex(o => new { o.OperationId, o.AttemptGeneration }).IsUnique()
-            .HasFilter("\"Decision\" = 'RetryVerifiedNoSend' AND \"AttemptGeneration\" IS NOT NULL");
+            .HasFilter("\"Decision\" = 'RetryVerifiedNoSend' AND \"AttemptGeneration\" IS NOT NULL")
+            .HasDatabaseName("IX_GatewayOutboundOperatorDecisions_RetryAttempt");
         decision.HasOne<GatewayOutboundOperation>().WithMany().HasForeignKey(o => o.OperationId)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_GatewayOutboundOperatorDecisions_Operation");
         modelBuilder.Entity<InboxAnswerReceipt>().HasKey(a => new { a.Channel, a.ConversationId, a.ChannelMessageId });

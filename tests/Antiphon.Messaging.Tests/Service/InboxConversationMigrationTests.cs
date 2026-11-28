@@ -60,20 +60,30 @@ public sealed class InboxConversationMigrationTests
 
         const string publicationMigration = "20261127133533_PublishProviderAnswerReceipts";
         const string dispatchMigration = "20261128115900_TrackGatewayOutboundSendState";
+        const string generationMigration = "20261128170059_BindGatewayOutboundRetryAttempts";
         await migrator.MigrateAsync(publicationMigration);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO "GatewayOutboundOperations" ("Id", "Channel", "AnsweredMessageIdsJson", "StartedAt")
             VALUES ('fixture/0/0', 'telegram', '[]', NOW())
             """);
         await migrator.MigrateAsync(dispatchMigration);
-        var old = await db.GatewayOutboundOperations.AsNoTracking().SingleAsync();
-        old.State.ShouldBe(OutboundOperationState.Uncertain);
+        var old = await db.Database.SqlQuery<LegacyDispatch>($"""
+            SELECT "State", "StartedAt", "UncertainAt" FROM "GatewayOutboundOperations"
+            """).SingleAsync();
+        old.State.ShouldBe((int)OutboundOperationState.Uncertain);
         old.UncertainAt.ShouldBe(old.StartedAt);
         var refusedDispatch = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(publicationMigration));
         refusedDispatch.MessageText.ShouldContain("GatewayOutboundOperations");
         (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(dispatchMigration);
+
+        await migrator.MigrateAsync(generationMigration);
+        (await db.GatewayOutboundOperations.Select(o => o.AttemptGeneration).SingleAsync()).ShouldBe(0L);
+        var refusedGeneration = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(dispatchMigration));
+        refusedGeneration.MessageText.ShouldContain("provider attempt evidence");
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(generationMigration);
         await db.GatewayOutboundOperations.ExecuteDeleteAsync();
         await migrator.MigrateAsync(publicationMigration);
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(generationMigration);
         (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(dispatchMigration);
     }
 
@@ -133,4 +143,6 @@ public sealed class InboxConversationMigrationTests
         Id = Guid.NewGuid(), Channel = "telegram", ChannelMessageId = "1068", ConversationId = chat,
         ReceivedAt = DateTimeOffset.UnixEpoch, ReplyHandle = chat, EnvelopeJson = "{}",
     };
+
+    private sealed record LegacyDispatch(int State, DateTimeOffset StartedAt, DateTimeOffset? UncertainAt);
 }
