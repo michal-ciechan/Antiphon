@@ -578,10 +578,12 @@ public sealed class RunnerWorkspaceBindingTests
                 restoredAcl.SetSecurityDescriptorBinaryForm(originalRegistrationAcl.GetSecurityDescriptorBinaryForm(),
                     AccessControlSections.Access);
                 registration.SetAccessControl(restoredAcl);
-                registration.GetAccessControl(AccessControlSections.Access)
-                    .GetSecurityDescriptorSddlForm(AccessControlSections.Access)
-                    .ShouldBe(originalRegistrationAcl.GetSecurityDescriptorSddlForm(AccessControlSections.Access),
-                        "registration ACL must be restored exactly");
+                // The same rules, in order. Writing a DACL back sets its auto-inherited control flag ("D:AI(...)"
+                // where the file was created "D:(...)"): a descriptor flag, not a rule, so it is not compared.
+                static string Rules(FileSecurity acl) =>
+                    acl.GetSecurityDescriptorSddlForm(AccessControlSections.Access).Replace("D:AI(", "D:(", StringComparison.Ordinal);
+                Rules(registration.GetAccessControl(AccessControlSections.Access))
+                    .ShouldBe(Rules(originalRegistrationAcl), "registration ACL rules must be restored exactly");
                 File.ReadAllText(storePath).ShouldBe(custodyText, "registration must be readable after ACL restoration");
             }
             if (setup == "unreadable" && OperatingSystem.IsLinux() && File.Exists(storePath))
