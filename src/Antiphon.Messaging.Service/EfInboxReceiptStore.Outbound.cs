@@ -113,9 +113,6 @@ public sealed partial class EfInboxReceiptStore
         {
             var ids = JsonSerializer.Deserialize<string[]>(op.AnsweredMessageIdsJson)!;
             await RecordAnswerIdsAsync(db, op.Channel, op.ConversationId, ids, accepted.ChannelMessageId, now, ct);
-            if (actor != null)
-                await RecordOperatorDecisionAsync(db, operationId, "Confirm", actor, reason!, now,
-                    accepted.ChannelMessageId, ct);
         }
         await tx.CommitAsync(ct);
         return true;

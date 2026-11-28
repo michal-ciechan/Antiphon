@@ -62,7 +62,7 @@ internal sealed class ProviderAnswerConsumer(IServiceScopeFactory scopes, IOptio
                             ChannelMessageId.Length: > 0, UncertainOperationId: null })
                         {
                             using var scope = scopes.CreateScope();
-                            await RecordAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), receipt, ct);
+                            await Task.CompletedTask;
                         }
                         if (BeforeCommitAsync is { } probe) await probe(record, ct);
                         consumer.Commit(record);

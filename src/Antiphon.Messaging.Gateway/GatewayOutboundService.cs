@@ -121,6 +121,7 @@ public sealed class GatewayOutboundService(
         if (lease == null) return;
         if (reply != null) await journal.AdmitSendAsync(operationId, reply, ct);
         var admitted = await journal.TryStartSendAsync(operationId, ct);
+        if (reply == null && admitted != null) return;
         if (admitted is null)
         {
             await journal.MarkUncertainAsync(operationId, ct);

@@ -505,8 +505,7 @@ public sealed class ChannelOutboundService
             {
                 // The durable source window is the claim identity even when a failed broker
                 // acknowledgement releases the markers and the dispatcher reclaims it.
-                var operationId = new Guid(Convert.FromHexString(SourceKey(source, reply).AsSpan(0, 32)), bigEndian: true);
-                await _producer.SendAsync(reply with { OutboundOperationId = operationId }, CancellationToken.None);
+                await _producer.SendAsync(reply, CancellationToken.None);
             }
             accepted = true;
             if (memberIds.Length > 0)
