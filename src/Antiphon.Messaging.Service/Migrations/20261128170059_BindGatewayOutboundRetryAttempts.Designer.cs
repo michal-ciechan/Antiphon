@@ -114,8 +114,11 @@ namespace Antiphon.Messaging.Service.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OperationId");
+
                     b.HasIndex("OperationId", "AttemptGeneration")
                         .IsUnique()
+                        .HasDatabaseName("IX_GatewayOutboundOperatorDecisions_RetryAttempt")
                         .HasFilter("\"Decision\" = 'RetryVerifiedNoSend' AND \"AttemptGeneration\" IS NOT NULL");
 
                     b.ToTable("GatewayOutboundOperatorDecisions", (string)null);
