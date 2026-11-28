@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using Testcontainers.PostgreSql;
 using Testcontainers.Redpanda;
 using TUnit.Core;
 
@@ -248,12 +249,23 @@ public sealed class InboxConsumerServiceTests
         });
 
         var pause = new PauseBeforeOutboundAdmission();
-        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(interceptor: pause);
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+        await postgres.StartAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<MessagingDbContext>(options =>
+            options.UseNpgsql(postgres.GetConnectionString()).AddInterceptors(pause));
+        services.AddSingleton<EfInboxReceiptStore>();
+        await using var store = services.BuildServiceProvider();
+        using var scope = store.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        await db.Database.MigrateAsync();
         var adapter = new AcceptanceProbe();
         GatewayOutboundService NewConsumer(string group) => new([adapter], Options.Create(new AntiphonGatewayOptions
         {
             BootstrapServers = bootstrap, ConsumerGroup = group, OutboundTopic = topic,
-        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance,
+            store.GetRequiredService<EfInboxReceiptStore>());
 
         // A separate group deterministically gives the replacement the same record while
         // the first consumer still holds its PostgreSQL lock, as overlapping assignments do.
@@ -275,8 +287,6 @@ public sealed class InboxConsumerServiceTests
             try
             {
                 await AwaitGatewayBarrierAsync(replacement, pause.ReplacementTriedLock.Task);
-                using var scope = store.Services.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
                 var observationEnds = DateTime.UtcNow.AddSeconds(2);
                 while (Committed() == Offset.Unset && DateTime.UtcNow < observationEnds)
                     await Task.Delay(50);
