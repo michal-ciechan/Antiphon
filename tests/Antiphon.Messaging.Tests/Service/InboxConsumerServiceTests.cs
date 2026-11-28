@@ -232,6 +232,70 @@ public sealed class InboxConsumerServiceTests
         adapter.Calls.ShouldBe(1, "the restarted gateway must send the durable admission exactly once");
     }
 
+    [Test]
+    public async Task Outbound_replacement_does_not_commit_while_the_send_lock_owner_has_not_admitted()
+    {
+        if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
+        var bootstrap = _broker!.GetBootstrapAddress();
+        var topic = $"outbound-lock-miss-{Guid.NewGuid():N}";
+        using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build())
+            await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
+        var reply = new ChannelReply { Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"] };
+        await producer.ProduceAsync(topic, new Message<string, string>
+        {
+            Key = "11", Value = JsonSerializer.Serialize(reply, MessagingJson.Options),
+        });
+
+        var pause = new PauseBeforeOutboundAdmission();
+        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(interceptor: pause);
+        var adapter = new AcceptanceProbe();
+        GatewayOutboundService NewConsumer(string group) => new([adapter], Options.Create(new AntiphonGatewayOptions
+        {
+            BootstrapServers = bootstrap, ConsumerGroup = group, OutboundTopic = topic,
+        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+
+        // A separate group deterministically gives the replacement the same record while
+        // the first consumer still holds its PostgreSQL lock, as overlapping assignments do.
+        var replacementGroup = topic + "-replacement";
+        using var observer = new ConsumerBuilder<string, string>(new ConsumerConfig
+        {
+            BootstrapServers = bootstrap, GroupId = replacementGroup + "-outbound", EnableAutoCommit = false,
+        }).Build();
+        var partition = new TopicPartition(topic, 0);
+        Offset Committed() => observer.Committed([partition], TimeSpan.FromSeconds(5)).Single().Offset;
+
+        using var first = NewConsumer(topic);
+        using var replacement = NewConsumer(replacementGroup);
+        await first.StartAsync(CancellationToken.None);
+        try
+        {
+            await AwaitGatewayBarrierAsync(first, pause.BeforeInsert.Task);
+            await replacement.StartAsync(CancellationToken.None);
+            try
+            {
+                await AwaitGatewayBarrierAsync(replacement, pause.ReplacementTriedLock.Task);
+                using var scope = store.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+                var observationEnds = DateTime.UtcNow.AddSeconds(2);
+                while (Committed() == Offset.Unset && DateTime.UtcNow < observationEnds)
+                    await Task.Delay(50);
+                Committed().ShouldBe(Offset.Unset, "a lock miss cannot commit a reply that has no durable admission");
+                (await db.GatewayOutboundOperations.CountAsync()).ShouldBe(0);
+
+                await first.StopAsync(CancellationToken.None);
+                await AwaitGatewayBarrierAsync(replacement, adapter.Accepted.Task);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                while (Committed() != new Offset(1))
+                    await Task.Delay(50, deadline.Token);
+                (await db.GatewayOutboundOperations.SingleAsync()).State.ShouldBe(OutboundOperationState.Confirmed);
+                adapter.Calls.ShouldBe(1);
+            }
+            finally { await replacement.StopAsync(CancellationToken.None); }
+        }
+        finally { await first.StopAsync(CancellationToken.None); }
+    }
+
     private static async Task AwaitGatewayBarrierAsync(GatewayOutboundService gateway, Task barrier)
     {
         var completed = await Task.WhenAny(barrier, gateway.ExecuteTask!).WaitAsync(TimeSpan.FromSeconds(45));
@@ -305,6 +369,31 @@ public sealed class InboxConsumerServiceTests
         confirmed.ReplyJson.ShouldBeNull();
         confirmed.ProviderMessageId.ShouldBe("14");
         observer.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(5)).High.Value.ShouldBe(1L);
+    }
+
+    private sealed class PauseBeforeOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public TaskCompletionSource BeforeInsert { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReplacementTriedLock { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("INSERT INTO \"GatewayOutboundOperations\"", StringComparison.Ordinal)
+                && BeforeInsert.TrySetResult())
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            return result;
+        }
+
+        public override ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData,
+            System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (BeforeInsert.Task.IsCompleted && command.CommandText.Contains("pg_try_advisory_lock", StringComparison.Ordinal))
+                ReplacementTriedLock.TrySetResult();
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class PauseAfterOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
