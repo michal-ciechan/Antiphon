@@ -265,6 +265,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         const string privateRepo = "acme/orders-polling";
         const string devRepo = "acme/dev-polling";
+        using var dev = NewClient();
+        using var other = NewClient();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
@@ -283,8 +285,6 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         Task<HttpResponseMessage>? otherPass = null;
         try
         {
-            using var dev = NewClient();
-            using var other = NewClient();
             await SignInAsync(dev, "dev-code", "/reviews");
             await SignInAsync(other, "orders-code", "/reviews");
             otherPass = other.PostAsync("/api/review-polling/poll", null, cancellation);
@@ -305,6 +305,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
             release.TrySetResult();
             using var checkedByOther = await otherPass;
+            otherPass = null;
             checkedByOther.EnsureSuccessStatusCode();
             var after = await dev.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
             after.GetProperty("lastPass").GetRawText().ShouldBe(devHistory.GetRawText());
@@ -312,13 +313,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         finally
         {
             release.TrySetResult();
+            factory.PollingHost.BeforeListOpen = null;
+            settings.Repos = original;
             if (otherPass is not null)
             {
                 try { using var finished = await otherPass; }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             }
-            factory.PollingHost.BeforeListOpen = null;
-            settings.Repos = original;
         }
     }
 

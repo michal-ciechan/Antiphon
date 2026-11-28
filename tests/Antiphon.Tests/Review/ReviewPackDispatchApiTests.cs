@@ -31,10 +31,18 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewPackDispatchApiTests
 {
     [Test]
-    [Arguments("launch")]
-    [Arguments("enqueue-recovery")]
-    [Arguments("confirmation-recovery")]
-    public async Task A_dispatched_reviewer_receives_one_complete_brief_and_reads_its_pack(string mode)
+    public Task A_dispatched_reviewer_receives_one_complete_brief_and_reads_its_pack() =>
+        VerifyDeliveryAsync("launch");
+
+    [Test]
+    public Task A_dispatched_reviewer_recovers_a_brief_that_was_not_enqueued() =>
+        VerifyDeliveryAsync("enqueue-recovery");
+
+    [Test]
+    public Task A_restarted_reviewer_confirms_its_prompt_without_resubmitting() =>
+        VerifyDeliveryAsync("confirmation-recovery");
+
+    private static async Task VerifyDeliveryAsync(string mode)
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var ct = budget.Token;
@@ -96,7 +104,7 @@ public sealed class ReviewPackDispatchApiTests
             await using (var dispatch = host.Services.CreateAsyncScope())
             {
                 var result = await dispatch.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(ct);
-                result.Dispatched.ShouldBe(1, "the real dispatcher must claim the task");
+                result.Dispatched.ShouldBe(1, $"the real dispatcher must claim the task: {result}");
             }
             var launch = host.Launch.Next.ShouldNotBeNull();
             sessionId = launch.SessionId;
@@ -299,6 +307,8 @@ public sealed class ReviewPackDispatchApiTests
                 settings.PublicBaseUrl = null;
             });
             services.PostConfigure<ReviewAgentSettings>(settings => settings.Runner = "local");
+            // Admission pacing for the live fleet can hold the fixture task before it reaches delivery.
+            services.PostConfigure<SupervisionSettings>(settings => settings.CapacityRecovery.Enabled = false);
             services.PostConfigure<DelegationSettings>(settings =>
             {
                 settings.Enabled = true;
