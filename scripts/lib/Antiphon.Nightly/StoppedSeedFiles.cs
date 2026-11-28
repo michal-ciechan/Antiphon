@@ -40,7 +40,7 @@ namespace Antiphon.Nightly
         private static readonly Regex TimingName = new Regex("^timing-.+$");
         private static readonly Regex ShortRunId = new Regex("-([A-Za-z0-9]{8})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OwnerFile = new Regex(@"^.*owner.*\.json$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex OrphanTrx = new Regex(@"^(antiphon|session-runner|pty-host|agents-pty|messaging|e2e|markdown-pdf|observability|server-git|resilience|git-in-process)-([A-Za-z0-9_-]+)\.trx$");
+        private static readonly Regex OrphanTrx = new Regex(@"^(antiphon|session-runner|pty-host|agents-pty|messaging|e2e|markdown-pdf|observability|server-git|resilience|git-in-process|migrations)-([A-Za-z0-9_-]+)\.trx$");
         private static readonly string[] FailedOutcomes = { "Failed", "Error", "Timeout", "Aborted" };
         private static readonly string[] ClosedSummaries = { "Completed", "Passed", "Failed", "Error", "Timeout", "Aborted" };
         private static readonly string[] RanToEnd = { "Completed", "Passed", "Failed" };

@@ -2,6 +2,37 @@
   "activation": "unqualified",
   "rules": [
     {
+      "paths": [
+        "tests/Shared/TestTraceOtlp.cs",
+        "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
+        "tests/Antiphon.Tests/TestHelpers/RequestedModelAliasSchema.cs",
+        "tests/Antiphon.Tests/TestHelpers/SessionTranscriptSummaryMigrationFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbBakedImages.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbClonePool.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbContainerOwnership.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFailureEvidence.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbServerSettings.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestMigrationFingerprint.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestSchemaCache.cs",
+        "tests/Shared/TestTiming.cs",
+        "tests/Shared/TestTrace.cs"
+      ],
+      "sets": ["migrations"],
+      "full": false,
+      "id": "P-MIGRATIONS-LINKED-INPUTS"
+    },
+    {
+      "pattern": "^(server/Migrations/|server/Infrastructure/Data/(AppDbContext\\.cs$|(?:.*/)?[^/]*Model\\.cs$)|tests/Antiphon\\.Migrations\\.Tests/).*$",
+      "sets": [
+        "migrations"
+      ],
+      "full": false,
+      "id": "P-MIGRATIONS"
+    },
+    {
       "partition": "provider",
       "paths": [
         "src/Antiphon.Agents.Pty/ClaudeDetectors.cs"
@@ -1231,6 +1262,36 @@
     }
   ],
   "sets": [
+    {
+      "id": "migrations",
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Replay the database history, check tip stability and test recent upgrades in one PostgreSQL process.",
+      "owner": "database-migrations",
+      "members": [],
+      "prerequisites": [
+        "app-db"
+      ],
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
     {
       "categories": [],
       "eligibility": "unattended",
@@ -3583,7 +3644,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "fce3d9e570c2f0cee7c30f90b18d1206d37f56fdc0cc0e22ff347f1b81d41826",
+  "catalogHash": "5cb475b1de7d469071bf0a29ffff3fa5e7e36224ede85dc3273e11725909df33",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

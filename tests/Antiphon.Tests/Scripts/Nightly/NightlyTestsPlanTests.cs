@@ -153,6 +153,20 @@ public sealed class NightlyTestsPlanTests
     }
 
     [Test]
+    [Arguments("nightly")]
+    [Arguments("rc")]
+    public void Migrations_run_in_one_process_to_share_the_database_templates(string profile)
+    {
+        const string suite = "migrations";
+        var policy = Policy();
+        NightlyTestsPlan.SuiteIsNative(policy.Object.Suites[suite], suite).ShouldBeTrue();
+        var exclusions = Exclusions(policy, profile, suite, "windows");
+        var chunks = AllChunk();
+        NightlyTestsPlan.SuiteChunks([], chunks, exclusions, profile == "rc", true, suite, policy.Object, Costs())
+            .ShouldBe(chunks);
+    }
+
+    [Test]
     public void C1397_RcAntiphonLaunchGroups()
     {
         // RC antiphon discovery is one class launch per fully included class plus one exact launch per remaining method

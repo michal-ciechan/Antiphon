@@ -151,6 +151,9 @@
     "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj": [
       "messaging"
     ],
+    "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj": [
       "claude-runner",
       "codex-runner",

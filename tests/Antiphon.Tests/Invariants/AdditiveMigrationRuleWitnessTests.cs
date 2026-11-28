@@ -124,19 +124,19 @@ public sealed class AdditiveMigrationRuleWitnessTests
         RejectWithout(text, NotReviewed, AssertSkill);
         RejectWithout(text, SortClause, AssertSkill);
         RejectWithout(text, MigratorToken, AssertSkill);
-        RejectWithout(text, "MigrationTestDatabase.CreateAsync", AssertSkill);
+        RejectWithout(text, "MigrationDatabase.ClonePredecessorAsync", AssertSkill);
     }
 
     private static void AssertOwner(string text)
     {
         text.ShouldContain(Rule, Case.Sensitive);
         text.ShouldContain(SortClause, Case.Sensitive);
-        text.ShouldContain("MigrationTestDatabase.CreateAsync(<predecessor>)", Case.Sensitive);
+        text.ShouldContain("MigrationDatabase.ClonePredecessorAsync(<target>, ct)", Case.Sensitive);
         text.ShouldContain("instead of downgrading a latest clone", Case.Sensitive);
         text.ShouldContain("MigrateAsync(<target>)", Case.Sensitive);
         text.ShouldContain(MigratorToken, Case.Sensitive);
         text.ShouldNotContain("`IMigrator.Migrate`", Case.Sensitive);
-        text.ShouldContain("MigrationTestDatabase.CreateAsync", Case.Sensitive);
+        text.ShouldContain("MigrationDatabase.ClonePredecessorAsync", Case.Sensitive);
         text.ShouldContain(".Down(", Case.Sensitive);
         text.ShouldContain("CreateIsolatedSchemaAsync", Case.Sensitive);
         text.ShouldContain("backwards", Case.Sensitive);
@@ -169,7 +169,7 @@ public sealed class AdditiveMigrationRuleWitnessTests
         text.ShouldContain("server/Migrations/**", Case.Sensitive);
         text.ShouldContain("MigrateAsync(<target>)", Case.Sensitive);
         text.ShouldContain(MigratorToken, Case.Sensitive);
-        text.ShouldContain("MigrationTestDatabase.CreateAsync", Case.Sensitive);
+        text.ShouldContain("MigrationDatabase.ClonePredecessorAsync", Case.Sensitive);
         text.ShouldContain(".Down(", Case.Sensitive);
         text.ShouldContain("CreateIsolatedSchemaAsync", Case.Sensitive);
         text.ShouldContain("report red/green counts", Case.Sensitive);

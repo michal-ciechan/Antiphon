@@ -89,11 +89,11 @@ namespace Antiphon.Nightly
         private static readonly string[] Boundaries =
         {
             "host", "core", "persistence", "git", "runners", "integrations", "application", "scripts", "checkpoints", "tui", "e2e", "client",
-            "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "unassigned",
+            "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "migrations", "unassigned",
         };
         private static readonly string[] LaneSuites =
         {
-            "scripts", "checkpoints", "tui", "e2e", "client", "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf",
+            "scripts", "checkpoints", "tui", "e2e", "client", "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "migrations",
         };
 
         private static Exception Map(string what) => new RcBoundaryRefusal("boundary-map: " + what);

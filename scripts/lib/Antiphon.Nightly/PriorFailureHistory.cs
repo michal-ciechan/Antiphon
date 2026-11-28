@@ -28,7 +28,7 @@ namespace Antiphon.Nightly
         private const string SeedKind = "operator-seed-from-stopped-run";
 
         private static readonly string[] Suites =
-            { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process" };
+            { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process", "migrations" };
         private static readonly string[] EvidenceKinds = { "summary", "trx", "diagnostic", "discovery", "planned", "planned-index", "timing" };
         private static readonly string[] FailureStates = { "Failed", "Error", "NotExecuted", "InProgress", "Timeout", "Cancelled", "Aborted" };
         private static readonly string[] OmitBulk = { "suites[].exclusions", "dispatchProgress.suites[].exclusions", "suiteExclusions" };
