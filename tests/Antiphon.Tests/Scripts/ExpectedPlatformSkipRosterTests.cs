@@ -162,12 +162,19 @@ public sealed class ExpectedPlatformSkipRosterTests
         rows.Check(digest.Length == 64 && digest == digestAgain && toleratedIds.Length == 1 && toleratedIds[0] == Cleanup && toleratedClass == "platform",
             "EPS tolerated-list-and-digest", "digest=" + digest + " ids=" + string.Join(",", toleratedIds) + " class=" + toleratedClass);
 
-        // W2-nightly S13: suite completion (the stale-roster warnings) is Antiphon.Nightly/NightlySuiteRunner.cs.
-        var knownIds = SuiteCompletionParts.KnownIdentities([new PlainObject(("ClassName", "Antiphon.Tests.Application.C0824RefOnlyCleanupTests"),
-            ("Method", "Remote_cleanup_still_uses_its_binding_and_generation"))]);
-        var knownWarnings = NightlyChunkVerdict.StaleWarnings("windows", roster, knownIds);
-        rows.Check(knownIds.Contains(Cleanup) && knownWarnings.Contains("stale-roster:" + Sync) && !knownWarnings.Contains("stale-roster:" + Cleanup),
-            "EPS discovery-known-identities", "known=" + string.Join(",", knownIds) + " warnings=" + string.Join(",", knownWarnings));
+        // The nightly run derives stale-roster warnings from qualified declarations in the repository.
+        using var fixture = NightlyFixture.Create("eps-stale-source");
+        var tests = Directory.CreateDirectory(Path.Combine(fixture.Root, "tests")).FullName;
+        File.WriteAllText(Path.Combine(tests, "CleanupTests.cs"), """
+            namespace Antiphon.Tests.Application;
+
+            public class C0824RefOnlyCleanupTests
+            {
+                [Test] public void Remote_cleanup_still_uses_its_binding_and_generation() { }
+            }
+            """);
+        var sourceGaps = NightlyExpectedSkips.SourceGaps(fixture.Root, "windows", roster, null);
+        rows.Check(sourceGaps.SequenceEqual([Sync, Missing]), "EPS source-known-identities", "gaps=" + string.Join(",", sourceGaps));
 
         rows.ShouldAllPass(15);
     }
