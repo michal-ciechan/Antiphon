@@ -161,10 +161,11 @@ public sealed class ReviewService(
         {
             if (authority is null || repositoryId is not > 0 || pr.Number != prNumber)
                 throw new ServiceUnavailableException("GitHub did not confirm the pull request's repository identity.", "review_github_identity_unavailable");
-            if (await FindOpenRunAsync(authority, repositoryId.Value, prNumber!.Value, ct) is { } existingRun)
+            var number = prNumber!.Value;
+            if (await FindOpenRunAsync(authority, repositoryId.Value, number, ct) is { } existingRun)
                 return await ReuseRunAsync(existingRun, repo, pr, ct);
             await ResolveLegacyIntakeAsync(binding, pr, trigger, ct);
-            if (await FindOpenRunAsync(authority, repositoryId.Value, pr.Number, ct) is { } mappedRun)
+            if (await FindOpenRunAsync(authority, repositoryId.Value, number, ct) is { } mappedRun)
                 return await ReuseRunAsync(mappedRun, repo, pr, ct);
         }
 
