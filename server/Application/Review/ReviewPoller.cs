@@ -169,7 +169,7 @@ public sealed class ReviewPoller(
                 var legacy = await ReviewService.UnresolvedGitHubRuns(db)
                     .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubRepo == slug && r.GitHubPrNumber != null)
                     .OrderBy(r => r.Id).Select(r => new { r.Id, r.GitHubPrNumber, r.Status }).ToListAsync(ct);
-                legacyPrs = legacy.Select(r => r.GitHubPrNumber!.Value).ToHashSet();
+                legacyPrs = legacy.Where(r => r.Status == ReviewRunStatus.Closed).Select(r => r.GitHubPrNumber!.Value).ToHashSet();
                 if (legacy.Count != 0)
                 {
                     var preview = string.Join(", ", legacy.Take(8).Select(r => $"{r.Id:D} ({r.Status})"));

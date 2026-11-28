@@ -336,6 +336,29 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     }
 
     [Test]
+    public async Task Polling_through_new_owner_reuses_the_open_legacy_run(CancellationToken ct)
+    {
+        const int number = 209694;
+        using var client = OpenPullRequest(number);
+        factory.Host.Pr(number).RepositoryId = number;
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+        factory.Host.RepositoryIdForTarget = _ => number;
+        try
+        {
+            var pass = await PollRepoAsync(TransferredRepo, ct, number);
+            pass.Error.ShouldBeNull();
+            (pass.RunsStarted, pass.RunsRefreshed).ShouldBe((0, 0));
+            await AssertStoredRunsAsync(number, 1, ct);
+            await AssertRepositoryIdAsync(legacy, number, ct);
+        }
+        finally
+        {
+            factory.Host.RepositoryIdForTarget = null;
+        }
+    }
+
+    [Test]
     public async Task Historical_slug_resolving_to_a_different_repository_does_not_block_intake(CancellationToken ct)
     {
         const int number = 209685;
@@ -408,6 +431,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
             return 1234;
         };
         var request = new { host = "GitHub", repo = TransferredRepo, prNumber = number };
+        factory.Race.Arm(number);
         var first = client.PostAsJsonAsync("/api/review-runs", request, ct);
         var second = client.PostAsJsonAsync("/api/review-runs", request, ct);
         try
@@ -432,7 +456,9 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         await AssertStoredRunsAsync(number, 2, ct);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        (await db.ReviewRuns.SingleAsync(r => r.Id == legacy, ct)).Status.ShouldBe(ReviewRunStatus.Closed);
+        var closed = await db.ReviewRuns.SingleAsync(r => r.Id == legacy, ct);
+        closed.Status.ShouldBe(ReviewRunStatus.Closed);
+        closed.GitHubRepositoryId.ShouldBeNull();
     }
 
     private async Task AssertRepositoryIdAsync(Guid id, long repositoryId, CancellationToken ct)
@@ -484,6 +510,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         factory.Host.Comment(number, "209682", "maintainer", "OWNER", "/antiphon review");
 
         factory.Host.IncludedPollPullRequests = new HashSet<int> { number };
+        factory.Host.RepositoryIdForTarget = _ => number;
         try
         {
             using var response = await client.PostAsync("/api/review-polling/poll", null, ct);
@@ -499,11 +526,43 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         finally
         {
             factory.Host.IncludedPollPullRequests = null;
+            factory.Host.RepositoryIdForTarget = null;
         }
 
         var pr = factory.Host.Pr(number);
         pr.Read(p => p.ConversationReplies.Count + p.Reactions.Count + p.Reviews.Count + p.Statuses.Count).ShouldBe(0);
         await AssertOnlyLegacyRunAsync(number, legacy, ct);
+    }
+
+    [Test]
+    [Arguments("review", 209688)]
+    [Arguments("recheck", 209689)]
+    public async Task Trusted_commands_through_the_new_owner_hold_instead_of_writing(string verb, int number, CancellationToken ct)
+    {
+        using var client = OpenPullRequest(number);
+        factory.Host.Pr(number).RepositoryId = number;
+        var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
+        await MarkLegacyAsync(legacy, Repo, ct);
+        factory.Host.Comment(number, number.ToString(), "maintainer", "OWNER", $"/antiphon {verb}");
+        factory.Host.RepositoryIdForTarget = _ => number;
+        try
+        {
+            var pass = await PollRepoAsync(TransferredRepo, ct, number);
+            (pass.RunsStarted, pass.RunsRefreshed, pass.CommandsHandled).ShouldBe((0, 0, 1));
+            pass.Error.ShouldNotBeNull().ShouldContain("legacy_review_run_open");
+            await AssertStoredRunsAsync(number, 1, ct);
+            await AssertRepositoryIdAsync(legacy, number, ct);
+            var pr = factory.Host.Pr(number);
+            pr.Read(p => p.ConversationReplies.Count + p.Reactions.Count + p.Reviews.Count + p.Statuses.Count).ShouldBe(0);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.AgentTasks.AnyAsync(t => t.ReviewerRunId == legacy, ct)).ShouldBeFalse();
+            (await db.ReviewIterations.CountAsync(i => i.RunId == legacy, ct)).ShouldBe(1);
+        }
+        finally
+        {
+            factory.Host.RepositoryIdForTarget = null;
+        }
     }
 
     [Test]
@@ -1185,11 +1244,16 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     // Both requests have passed the existing-run query and are ready to insert in independent DbContexts.
     internal sealed class IntakeRace : SaveChangesInterceptor
     {
-        private readonly TaskCompletionSource _bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _number;
         private int _arrived;
 
-        public void Arm(int number) => Volatile.Write(ref _number, number);
+        public void Arm(int number)
+        {
+            _bothReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _arrived = 0;
+            Volatile.Write(ref _number, number);
+        }
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)

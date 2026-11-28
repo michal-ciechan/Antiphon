@@ -35,9 +35,11 @@ public sealed class ReviewService(
     public const string RunChangedEvent = "ReviewRunChanged";
     internal const string AutomaticIntakeTrigger = "opened";
     internal const string LegacyOpenConflictCode = "legacy_review_run_open";
+    internal const string LegacyClosedConflictCode = "legacy_review_run_closed";
     internal const string LegacyRecovery = "docs/features/012-review-engine/api.md#recover-an-unresolved-github-run";
     private const string CloseAuditNode = "review-run-close";
     private const int MaxCloseReasonLength = 4000;
+    private static readonly TimeSpan LegacyLookupBudget = TimeSpan.FromSeconds(15);
 
     /// <summary>Working minutes after which a queue item warns, and is breached (design 11.3).</summary>
     public const int SlaWarnWorkingMinutes = 240;
@@ -156,7 +158,9 @@ public sealed class ReviewService(
                 throw new ServiceUnavailableException("GitHub did not confirm the pull request's repository identity.", "review_github_identity_unavailable");
             if (await FindOpenRunAsync(authority, repositoryId.Value, prNumber!.Value, ct) is { } existingRun)
                 return await ReuseRunAsync(existingRun, repo, pr, ct);
-            await EnsureNoLegacyIntakeHoldAsync(authority, repo, pr, trigger, ct);
+            await ResolveLegacyIntakeAsync(binding, pr, trigger, ct);
+            if (await FindOpenRunAsync(authority, repositoryId.Value, pr.Number, ct) is { } mappedRun)
+                return await ReuseRunAsync(mappedRun, repo, pr, ct);
         }
 
         var snapshot = await ReadIntakeAsync(() => ReviewIntake.ReadFilesAsync(binding, pr, ct));
@@ -201,7 +205,7 @@ public sealed class ReviewService(
         run.BaseTipSha = pr.BaseSha;
         run.Iterations.Add(iteration);
         run.Nodes.Add(intakeNode);
-        while (true)
+        for (var conflicts = 0; ; conflicts++)
         {
             db.ReviewRuns.Add(run);
             try
@@ -216,6 +220,8 @@ public sealed class ReviewService(
                 db.ChangeTracker.Clear();
                 if (await FindOpenRunAsync(authority!, repositoryId!.Value, prNumber!.Value, ct) is { } winner)
                     return await ReuseRunAsync(winner, repo, pr, ct);
+                if (conflicts == 2)
+                    throw new ConflictException("The open review run changed during intake. Retry the request.", "review_run_changed");
             }
         }
         await PublishAsync(run.Id, ct);
@@ -231,27 +237,122 @@ public sealed class ReviewService(
     internal static IQueryable<ReviewRun> UnresolvedGitHubRuns(AppDbContext db) =>
         db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo && r.Subject.Host == ReviewHost.GitHub && r.GitHubRepositoryId == null);
 
-    private async Task EnsureNoLegacyIntakeHoldAsync(string authority, string repo, CodeHostPullRequest pr, string trigger, CancellationToken ct)
+    private async Task ResolveLegacyIntakeAsync(CodeHostBinding binding, CodeHostPullRequest pr, string trigger, CancellationToken ct)
     {
-        // A redirect can identify the current repository's slug. It cannot identify a historical run.
+        var repo = binding.Target.Repo;
         var currentRepo = pr.RepositoryName?.ToLowerInvariant() ?? repo;
         var automatic = trigger == AutomaticIntakeTrigger;
-        var legacy = await UnresolvedGitHubRuns(db)
-            .Where(r => r.GitHubAuthority == authority && r.GitHubPrNumber == pr.Number
-                && (r.GitHubRepo == repo || r.GitHubRepo == currentRepo)
-                && (automatic || r.Status != ReviewRunStatus.Closed))
+        var candidates = await UnresolvedGitHubRuns(db)
+            .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubPrNumber == pr.Number
+                && (r.Status != ReviewRunStatus.Closed || (automatic && (r.GitHubRepo == repo || r.GitHubRepo == currentRepo))))
             .OrderBy(r => r.Status == ReviewRunStatus.Closed).ThenBy(r => r.Id)
-            .Select(r => new { r.Id, r.Status }).FirstOrDefaultAsync(ct);
-        if (legacy is null)
-            return;
+            .Select(r => new { r.Id, r.GitHubRepo, r.Status }).ToListAsync(ct);
+        using var lookupBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lookupBudget.CancelAfter(LegacyLookupBudget);
+        var resolved = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
 
-        var extensions = new Dictionary<string, object?> { ["legacyRunId"] = legacy.Id, ["recovery"] = LegacyRecovery };
-        if (legacy.Status == ReviewRunStatus.Closed)
-            throw new ConflictException($"Closed historical review run {legacy.Id:D} holds automatic intake. See {LegacyRecovery}.",
-                "legacy_review_run_closed", extensions);
+        foreach (var candidate in candidates)
+        {
+            var matchesSlug = candidate.GitHubRepo == repo || candidate.GitHubRepo == currentRepo;
+            long? historicalId = null;
+            // An unchanged slug can be a reused name. Its current occupant alone cannot
+            // establish a historical identity; keep the existing hold in that case.
+            if (candidate.Status != ReviewRunStatus.Closed && candidate.GitHubRepo is { } slug
+                && slug != currentRepo)
+            {
+                if (!resolved.TryGetValue(slug, out historicalId))
+                {
+                    historicalId = await TryGetHistoricalRepositoryIdAsync(binding, slug, lookupBudget.Token, ct);
+                    resolved.Add(slug, historicalId);
+                }
+            }
 
-        throw new ConflictException($"Historical review run {legacy.Id:D} is still open. An authorized operator can close it with "
-            + $"POST /api/review-runs/{legacy.Id:D}/close or review-run close {legacy.Id:D}. See {LegacyRecovery}.",
+            var mapped = await BackfillLegacyRunAsync(candidate.Id, historicalId, pr, currentRepo, automatic && matchesSlug, ct);
+            if (mapped)
+            {
+                if (trigger.StartsWith("comment:", StringComparison.Ordinal))
+                    throw LegacyHold(candidate.Id, closed: false);
+                return;
+            }
+        }
+    }
+
+    private static async Task<long?> TryGetHistoricalRepositoryIdAsync(
+        CodeHostBinding binding, string slug, CancellationToken budget, CancellationToken ct)
+    {
+        if (budget.IsCancellationRequested)
+            return null;
+        try
+        {
+            var repositoryId = await binding.Host.GetRepositoryIdAsync(binding.Target with { Repo = slug, PrNumber = null }, budget);
+            return repositoryId > 0 ? repositoryId : null;
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> BackfillLegacyRunAsync(
+        Guid id, long? historicalId, CodeHostPullRequest pr, string currentRepo, bool holdIfClosed, CancellationToken ct)
+    {
+        try
+        {
+            // Use the same row lock as close and take it only after the network read.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await ReviewRunWrites.LockAsync(db, id, ct);
+            var row = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id)
+                .Select(r => new { r.Status, r.GitHubRepositoryId, r.SubjectId }).SingleOrDefaultAsync(ct);
+            if (row is null)
+                return false;
+            if (row.Status == ReviewRunStatus.Closed)
+            {
+                if (holdIfClosed && row.GitHubRepositoryId is null)
+                    throw LegacyHold(id, closed: true);
+                return false;
+            }
+            if (row.GitHubRepositoryId is { } mapped)
+                return mapped == pr.RepositoryId;
+            if (historicalId is null)
+                throw LegacyHold(id, closed: false);
+
+            var sameRepository = historicalId == pr.RepositoryId;
+            var runs = db.ReviewRuns.Where(r => r.Id == id);
+            if (sameRepository)
+            {
+                await runs.ExecuteUpdateAsync(update => update
+                    .SetProperty(r => r.GitHubRepositoryId, historicalId).SetProperty(r => r.GitHubRepo, (string?)null), ct);
+                await db.ReviewSubjects.Where(s => s.Id == row.SubjectId)
+                    .ExecuteUpdateAsync(update => update.SetProperty(s => s.Repo, currentRepo).SetProperty(s => s.Url, pr.Url), ct);
+            }
+            else
+            {
+                await runs.ExecuteUpdateAsync(update => update.SetProperty(r => r.GitHubRepositoryId, historicalId), ct);
+            }
+            await transaction.CommitAsync(ct);
+            return sameRepository;
+        }
+        catch (PostgresException ex) when (IsOpenRunConflict(ex))
+        {
+            // Two historical rows can resolve to the same immutable key. Leave the second
+            // row parked for an operator when the verified unique index refuses the update.
+            throw LegacyHold(id, closed: false);
+        }
+    }
+
+    private static ConflictException LegacyHold(Guid id, bool closed)
+    {
+        var extensions = new Dictionary<string, object?> { ["legacyRunId"] = id, ["recovery"] = LegacyRecovery };
+        if (closed)
+            return new ConflictException($"Closed historical review run {id:D} holds automatic intake. See {LegacyRecovery}.",
+                LegacyClosedConflictCode, extensions);
+
+        return new ConflictException($"Historical review run {id:D} is still open. An authorized operator can close it with "
+            + $"POST /api/review-runs/{id:D}/close or review-run close {id:D}. See {LegacyRecovery}.",
             LegacyOpenConflictCode, extensions);
     }
 
@@ -271,8 +372,10 @@ public sealed class ReviewService(
     }
 
     internal static bool IsOpenRunConflict(DbUpdateException error) =>
-        error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AppDbContext.OpenReviewRunIndex };
+        error.InnerException is PostgresException postgres && IsOpenRunConflict(postgres);
+
+    private static bool IsOpenRunConflict(PostgresException error) =>
+        error is { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AppDbContext.OpenReviewRunIndex };
 
     /// <summary>Close the run and its outstanding work, with a compare-and-swap on the displayed version.</summary>
     public async Task<ReviewRunDetailDto> CloseAsync(Guid id, CloseReviewRunRequest request, CancellationToken ct)
