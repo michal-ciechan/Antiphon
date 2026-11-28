@@ -920,13 +920,14 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     {
         var error = GetString(root, "error");
         var retryAfter = ReadRetryAfter(resp);
+        var verifiedNoSend = root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False
+            && (error is "channel_not_found" or "not_in_channel" or "invalid_auth" or "missing_scope"
+                or "msg_too_long" or "no_text" or "is_archived" or "ratelimited");
+        if (!_settings.RetryUnconfirmedSends && !verifiedNoSend)
+            return (SendResult.Failed(failureMessage), null);
         if (lastAttempt || !IsTransient(error, (int)resp.StatusCode, retryAfter))
-        {
-            var verifiedNoSend = !_settings.RetryUnconfirmedSends &&
-                (error is "channel_not_found" or "not_in_channel" or "invalid_auth" or "missing_scope"
-                    or "msg_too_long" or "no_text" or "is_archived" or "ratelimited");
-            return (verifiedNoSend ? SendResult.Rejected(failureMessage) : SendResult.Failed(failureMessage), null);
-        }
+            return (verifiedNoSend && !_settings.RetryUnconfirmedSends
+                ? SendResult.Rejected(failureMessage) : SendResult.Failed(failureMessage), null);
         return (null, retryAfter is { } ra ? CapRetryAfter(ra) : ErrorBackoff);
     }
 

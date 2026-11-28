@@ -511,7 +511,8 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
             {
                 // Formatting must never cost a delivery: if Telegram rejects the rendered HTML
                 // entities, resend the original text plain (with a fresh retry budget).
-                if (!result.Ok && formatted && IsEntityParseError(result.Error))
+                if (!result.Ok && formatted && (result.VerifiedNoSend || _settings.RetryUnconfirmedSends)
+                    && IsEntityParseError(result.Error))
                 {
                     _logger.LogWarning(
                         "[telegram] rendered HTML rejected; resending as plain text. {Error}", result.Error);
@@ -577,7 +578,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                 var root = doc.RootElement;
                 if (root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
                 {
-                    var sentId = root.TryGetProperty("result", out var result) && GetLong(result, "message_id") is { } sid
+                    var sentId = root.TryGetProperty("result", out var result) && GetLong(result, "message_id") is > 0 and { } sid
                         ? sid.ToString(CultureInfo.InvariantCulture)
                         : null;
                     return (SendResult.Sent(sentId), null);
@@ -586,10 +587,11 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                 if (!_settings.RetryUnconfirmedSends && ok.ValueKind != JsonValueKind.False)
                     return (SendResult.Failed("Native send response unavailable."), null);
                 var (code, _, retryAfter) = ReadError(root);
-                if (lastAttempt || !IsTransient(code, retryAfter))
+                var verifiedNoSend = ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500;
+                if (lastAttempt || !IsTransient(code, retryAfter) || (!_settings.RetryUnconfirmedSends && !verifiedNoSend))
                 {
                     var failure = $"Telegram sendDocument failed: {body}";
-                    return (!_settings.RetryUnconfirmedSends && ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500
+                    return (!_settings.RetryUnconfirmedSends && verifiedNoSend
                         ? SendResult.Rejected(failure) : SendResult.Failed(failure), null);
                 }
 
@@ -680,7 +682,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                 var root = doc.RootElement;
                 if (root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
                 {
-                    var sentId = root.TryGetProperty("result", out var result) && GetLong(result, "message_id") is { } sid
+                    var sentId = root.TryGetProperty("result", out var result) && GetLong(result, "message_id") is > 0 and { } sid
                         ? sid.ToString(CultureInfo.InvariantCulture)
                         : null;
                     return (SendResult.Sent(sentId), null);
@@ -689,10 +691,11 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                 if (!_settings.RetryUnconfirmedSends && ok.ValueKind != JsonValueKind.False)
                     return (SendResult.Failed("Native send response unavailable."), null);
                 var (code, _, retryAfter) = ReadError(root);
-                if (lastAttempt || !IsTransient(code, retryAfter))
+                var verifiedNoSend = ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500;
+                if (lastAttempt || !IsTransient(code, retryAfter) || (!_settings.RetryUnconfirmedSends && !verifiedNoSend))
                 {
                     var failure = $"Telegram sendMessage failed: {body}";
-                    return (!_settings.RetryUnconfirmedSends && ok.ValueKind == JsonValueKind.False && code is >= 400 and < 500
+                    return (!_settings.RetryUnconfirmedSends && verifiedNoSend
                         ? SendResult.Rejected(failure) : SendResult.Failed(failure), null);
                 }
 

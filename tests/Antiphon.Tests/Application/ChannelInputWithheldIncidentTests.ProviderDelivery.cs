@@ -54,7 +54,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
         var accepted = await SeedUnansweredGroupAsync(h, ct);
         var rejected = await SeedUnansweredGroupAsync(h, ct);
         var uncertain = await SeedUnansweredGroupAsync(h, ct);
-        using var http = new HttpClient(new TelegramSendBoundary(rejected.ConversationId, uncertain.ConversationId));
+        var providerBoundary = new TelegramSendBoundary(rejected.ConversationId, uncertain.ConversationId);
+        using var http = new HttpClient(providerBoundary);
         var adapter = new TelegramChannelAdapter(http,
             new TelegramSettings { BotToken = "fixture", RetryUnconfirmedSends = false },
             NullLogger<TelegramChannelAdapter>.Instance);
@@ -84,6 +85,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
             (await publisher.PublishPageAsync(ct)).ShouldBe(0);
         }
         finally { await gateway.StopAsync(CancellationToken.None); }
+        providerBoundary.UncertainCalls.ShouldBe(1, "a provider-side 5xx leaves the first invocation uncertain");
 
         using var bridge = Bridge(h);
         await using var db = Db(schema.ConnectionString);
@@ -123,6 +125,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
 
     private sealed class TelegramSendBoundary(string rejectedConversation, string uncertainConversation) : HttpMessageHandler
     {
+        public int UncertainCalls;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             using var content = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
@@ -131,8 +135,9 @@ public sealed partial class ChannelInputWithheldIncidentTests
             {
                 var value when value == rejectedConversation => new HttpResponseMessage(HttpStatusCode.Forbidden)
                     { Content = new StringContent("""{"ok":false,"error_code":403,"description":"Forbidden"}""") },
-                var value when value == uncertainConversation => new HttpResponseMessage(HttpStatusCode.BadGateway)
-                    { Content = new StringContent("") },
+                var value when value == uncertainConversation && Interlocked.Increment(ref UncertainCalls) == 1 =>
+                    new HttpResponseMessage(HttpStatusCode.BadGateway)
+                        { Content = new StringContent("""{"ok":false,"error_code":500,"description":"Internal Server Error"}""") },
                 _ => new HttpResponseMessage(HttpStatusCode.OK)
                     { Content = new StringContent("""{"ok":true,"result":{"message_id":21}}""") },
             };

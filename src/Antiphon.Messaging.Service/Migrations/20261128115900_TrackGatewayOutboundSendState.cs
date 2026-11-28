@@ -38,9 +38,9 @@ public partial class TrackGatewayOutboundSendState : Migration
             "GatewayOutboundOperatorDecisions", "OperationId");
         migrationBuilder.Sql("""
             UPDATE "GatewayOutboundOperations"
-                SET "State" = 3 WHERE "AcceptedAt" IS NOT NULL;
+                SET "State" = 3 WHERE "AcceptedAt" IS NOT NULL AND btrim("ProviderMessageId") <> '';
             UPDATE "GatewayOutboundOperations"
-                SET "UncertainAt" = "StartedAt" WHERE "AcceptedAt" IS NULL;
+                SET "UncertainAt" = "StartedAt" WHERE "State" = 0;
             """);
     }
 
