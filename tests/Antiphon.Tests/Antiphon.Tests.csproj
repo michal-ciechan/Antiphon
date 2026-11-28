@@ -127,6 +127,7 @@
     <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit.Core\Antiphon.LandGraphAudit.Core.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Client.Testing\Antiphon.Messaging.Client.Testing.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.Messaging.Service\Antiphon.Messaging.Service.csproj" Aliases="MessagingService" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
     <!-- Build the fake providers for queue->PTY tests. CopyStagedHelpers owns their output;
          Private=false keeps extensionless apphosts out of the consumer root on Linux. -->
