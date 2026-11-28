@@ -38,6 +38,51 @@ internal static class MigrationDatabase
         return new IsolatedTestSchema(clone, connection.ConnectionString, Lifecycle);
     }
 
+    internal static async Task<IsolatedTestSchema> CreateEmptyAsync(CancellationToken ct)
+    {
+        var ready = await Lifecycle.EnsureReadyAsync();
+        var name = $"test_{Guid.NewGuid():N}";
+        await using var maintenance = new NpgsqlConnection(ready.MaintenanceConnectionString);
+        await maintenance.OpenAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        await CopyAsync(maintenance, name, "template0");
+        var connection = new NpgsqlConnectionStringBuilder(ready.SharedConnectionString) { Database = name };
+        return new IsolatedTestSchema(name, connection.ConnectionString, Lifecycle);
+    }
+
+    internal static async Task ApplySqlFixtureAsync(IsolatedTestSchema database, string fixture, CancellationToken ct)
+    {
+        var container = (await Lifecycle.EnsureReadyAsync()).Container.Real!;
+        var path = $"/tmp/legacy-chain-{Guid.NewGuid():N}.sql";
+        try
+        {
+            await container.CopyAsync(await File.ReadAllBytesAsync(fixture, ct), path, ct: ct);
+            await RunInContainerAsync(database,
+                ["psql", "-X", "--quiet", "--set=ON_ERROR_STOP=1", "--file", path], ct);
+        }
+        finally
+        {
+            var result = await container.ExecAsync(["rm", "-f", path]);
+            if (result.ExitCode != 0)
+                throw new InvalidOperationException($"Could not remove SQL fixture from the test container: {result.Stderr}");
+        }
+    }
+
+    internal static Task<string> DumpSchemaAsync(IsolatedTestSchema database, CancellationToken ct) =>
+        RunInContainerAsync(database, ["pg_dump", "--schema-only"], ct);
+
+    private static async Task<string> RunInContainerAsync(
+        IsolatedTestSchema database, string[] command, CancellationToken ct)
+    {
+        var ready = await Lifecycle.EnsureReadyAsync();
+        var connection = new NpgsqlConnectionStringBuilder(database.ConnectionString);
+        var result = await ready.Container.Real!.ExecAsync(
+            [.. command, "--username", connection.Username!, "--dbname", connection.Database!], ct);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"{command[0]} exited {result.ExitCode}: {result.Stderr}");
+        return result.Stdout;
+    }
+
     private static Task CopyAsync(NpgsqlConnection maintenance, string name, string source)
     {
         TestDbFixtureLifecycle.ValidateDatabaseName(name);

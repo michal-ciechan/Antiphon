@@ -81,6 +81,7 @@
         "StandingSessionOwnershipTests",
         "WorktreeBaseSelectionTests",
         "MigrationWindowGuardTests",
+        "BaselineEquivalenceTests",
         "WholeMigrationHistoryTests"
       ],
       "derive": {

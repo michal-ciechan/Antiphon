@@ -56,6 +56,49 @@ The migration lane always runs two whole-history checks:
 
 Run the lane with `scripts/antiphon build-slot --label migrations -- dotnet run --project tests/Antiphon.Migrations.Tests`.
 
+### Reproduce the frozen legacy chain
+
+Run these commands in PowerShell from the last checkout containing the complete legacy chain.
+The pinned EF CLI generates the non-idempotent replay from migration zero through the assembly
+tip. The manifest comes from its history inserts, and `BaselineEquivalenceTests` checks both files
+against the assembly. Update the minimum commit only if the legacy chain changes before the squash.
+The migration lane reads both fixtures from the checkout.
+Three handwritten SQL operations omit the final semicolon. EF executes those operations as
+separate commands during migration, so the recipe adds the terminators before replaying the script
+with `psql`.
+
+```powershell
+dotnet tool restore
+if ($LASTEXITCODE) { throw 'EF tool restore failed' }
+./scripts/antiphon build-slot --label legacy-chain -- dotnet build server -c Release '-m:1' '-nodeReuse:false' '-p:UseSharedCompilation=false'
+if ($LASTEXITCODE) { throw 'Server build failed' }
+
+# Use local, unused endpoints if EF resolves the context through the design-time host.
+$env:ConnectionStrings__DefaultConnection = 'Host=127.0.0.1;Port=1;Database=ef_design_only;Username=unused'
+$env:SessionRunner__BaseUrl = 'http://127.0.0.1:1'
+$env:Delegation__CheckInterpreterEnabled = 'false'
+$env:Delegation__DiagnoseEnabled = 'false'
+$env:Delegation__OutputDistillerEnabled = 'false'
+
+$fixture = 'tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql'
+dotnet ef migrations script 0 --project server --configuration Release --no-build --output (Join-Path $PWD $fixture)
+if ($LASTEXITCODE) { throw 'EF migration script failed' }
+$sql = [IO.File]::ReadAllText((Resolve-Path $fixture)).ReplaceLineEndings("`n")
+$sql = [regex]::Replace($sql, '(?m)^[ \t]+$', '').TrimEnd("`n") + "`n"
+# AgentQueuesFoundation's two composite foreign keys.
+$sql = [regex]::Replace($sql, '(?m)^ON DELETE SET NULL \("(ActiveWorkflowRunId|CurrentStageId)"\)$', '$0;')
+# ExtendChannelOutboundRecovery's metadata backfill.
+$sql = [regex]::Replace($sql, '(?m)^WHERE "State" = 4(?=\n\nCREATE INDEX "IX_ChannelOutboundDeliveries_MetadataRepair")', '$0;')
+$pattern = @'
+INSERT INTO "__EFMigrationsHistory" \("MigrationId", "ProductVersion"\)\s+VALUES \('([^']+)', '[^']+'\);
+'@
+$ids = [string[]][regex]::Matches($sql, $pattern).ForEach({ $_.Groups[1].Value })
+if ($ids.Length -eq 0) { throw 'The script contains no migration history inserts' }
+[Array]::Sort($ids, [StringComparer]::Ordinal)
+[IO.File]::WriteAllText((Resolve-Path $fixture), $sql)
+Set-Content server/Migrations/legacy-chain.txt (@("# Minimum version: 492ad3d6d; tip: $($ids[-1])") + $ids)
+```
+
 ## Write a test for a new migration
 
 Add a data test when the migration transforms existing data or must preserve data through a schema change. Mark the class with `[MigrationTarget(Target, needsPredecessor: true)]` using the exact migration ID and call `MigrationDatabase.ClonePredecessorAsync(Target, ct)`. Seed representative rows using columns and values valid at the predecessor, apply the new migration, and assert the exact transformed values and the data and relationships that must survive. Include relevant nulls, defaults or backfill boundaries. If reversal is part of the contract, assert that it preserves the data or refuses before changing it.

@@ -31,7 +31,9 @@ public sealed class MigrationWindowGuardTests
         var failures = new List<string>();
         foreach (var type in MigrationTestClasses)
         {
-            if (type == typeof(MigrationWindowGuardTests) || type == typeof(WholeMigrationHistoryTests))
+            if (type == typeof(MigrationWindowGuardTests)
+                || type == typeof(WholeMigrationHistoryTests)
+                || type == typeof(BaselineEquivalenceTests))
                 continue;
 
             var targets = type.GetCustomAttributes<MigrationTargetAttribute>().ToArray();

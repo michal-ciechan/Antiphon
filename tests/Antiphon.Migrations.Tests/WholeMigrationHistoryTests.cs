@@ -126,11 +126,20 @@ public sealed class WholeMigrationHistoryTests
             ORDER BY "Value"
             """).ToListAsync(ct);
 
-    private static Task<List<string>> CatalogAsync(AppDbContext db, CancellationToken ct) =>
+    internal static Task<List<string>> CatalogAsync(AppDbContext db, CancellationToken ct) =>
         db.Database.SqlQueryRaw<string>("""
-            WITH tables AS (
-                SELECT c.oid, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')
+            WITH namespaces AS (
+                SELECT oid, nspname FROM pg_namespace
+                WHERE nspname NOT IN ('pg_catalog', 'information_schema')
+                    AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%'
+            ), relations AS (
+                SELECT c.oid, c.relkind,
+                    CASE WHEN n.nspname = current_schema() THEN c.relname::text
+                        ELSE format('%I.%I', n.nspname, c.relname) END AS relname
+                FROM pg_class c JOIN namespaces n ON n.oid = c.relnamespace
+                WHERE c.relkind IN ('r', 'p', 'f', 'v', 'm')
+            ), tables AS (
+                SELECT oid, relname FROM relations WHERE relkind IN ('r', 'p', 'f')
             ), entries AS (
                 SELECT 'table:' || relname AS entry FROM tables
                 UNION ALL
@@ -139,9 +148,13 @@ public sealed class WholeMigrationHistoryTests
                 UNION ALL
                 SELECT 'column-definition:' || relname || ':' || attname || ':' ||
                     format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull::text || ':' ||
-                    coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+                    coalesce(pg_get_expr(d.adbin, d.adrelid), '') || ':' ||
+                    coalesce(quote_ident(cn.nspname) || '.' || quote_ident(co.collname), '') || ':' ||
+                    a.attidentity::text || ':' || a.attgenerated::text
                 FROM tables t JOIN pg_attribute a ON a.attrelid = t.oid
                 LEFT JOIN pg_attrdef d ON d.adrelid = t.oid AND d.adnum = a.attnum
+                LEFT JOIN pg_collation co ON co.oid = a.attcollation
+                LEFT JOIN pg_namespace cn ON cn.oid = co.collnamespace
                 WHERE (a.attnum > 0 OR a.attname = 'xmin') AND NOT a.attisdropped
                 UNION ALL
                 SELECT 'constraint:' || relname || ':' || conname || ':' || convalidated::text
@@ -156,11 +169,30 @@ public sealed class WholeMigrationHistoryTests
                 SELECT 'index-definition:' || pg_get_indexdef(i.indexrelid)
                 FROM tables t JOIN pg_index i ON i.indrelid = t.oid JOIN pg_class c ON c.oid = i.indexrelid
                 UNION ALL
+                SELECT 'sequence:' || format('%I.%I', n.nspname, c.relname) || ':' ||
+                    concat_ws(':', format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement,
+                        s.seqmin, s.seqmax, s.seqcache, s.seqcycle)
+                FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
+                JOIN namespaces n ON n.oid = c.relnamespace
+                UNION ALL
+                SELECT 'view:' || format('%I.%I', n.nspname, c.relname) || ':' ||
+                    c.relkind::text || ':' || pg_get_viewdef(c.oid)
+                FROM pg_class c JOIN namespaces n ON n.oid = c.relnamespace
+                WHERE c.relkind IN ('v', 'm')
+                UNION ALL
+                SELECT 'function:' || format('%I.%I', n.nspname, p.proname) ||
+                    '(' || pg_get_function_identity_arguments(p.oid) || '):' || pg_get_functiondef(p.oid)
+                FROM pg_proc p JOIN namespaces n ON n.oid = p.pronamespace
+                WHERE p.prokind IN ('f', 'p', 'w')
+                UNION ALL
+                SELECT 'extension:' || e.extname || ':' || n.nspname || ':' || e.extversion
+                FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                UNION ALL
                 SELECT 'trigger:' || relname || ':' || tgname || ':' || tgenabled::text
-                FROM tables t JOIN pg_trigger g ON g.tgrelid = t.oid WHERE NOT g.tgisinternal
+                FROM relations t JOIN pg_trigger g ON g.tgrelid = t.oid WHERE NOT g.tgisinternal
                 UNION ALL
                 SELECT 'trigger-definition:' || pg_get_triggerdef(g.oid)
-                FROM tables t JOIN pg_trigger g ON g.tgrelid = t.oid WHERE NOT g.tgisinternal
+                FROM relations t JOIN pg_trigger g ON g.tgrelid = t.oid WHERE NOT g.tgisinternal
             )
             SELECT entry AS "Value" FROM entries ORDER BY entry COLLATE "C"
             """).ToListAsync(ct);
