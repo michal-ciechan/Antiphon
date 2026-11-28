@@ -614,6 +614,25 @@ migrations that may still run somewhere, a clean install from empty, and that re
 applied, frozen migration), propose retiring it behind a whole-history check rather than making it cheaper."
 
 ---
+## 2026-11-28 - A recorded baseline is trusted
+
+**Context:** The plan to collapse the server's migrations into one baseline adds a startup check on the migration
+history: all of the old migrations or none.
+
+**What the agent did:** Its startup table refused a database that had the baseline recorded but was missing some old
+migration rows, reading that as an edited history.
+
+**What the owner preferred:** "Baseline recorded, but some old migrations missing. I think that should be okay to
+start. If we record the baseline, that means we were happy, and we should move on as if baseline onwards."
+
+**Principle (the agent's reading):** The baseline row is the checkpoint. The legacy chain is checked once, when the
+baseline is recorded; after that only the baseline and later migrations matter, and re-checking history that has
+already been accepted adds a failure mode without protecting anything.
+
+**Candidate guidance:** "Once a one-time check has passed and left a durable marker, trust the marker; do not
+re-validate the inputs it summarised on every start."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

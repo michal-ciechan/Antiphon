@@ -72,10 +72,9 @@ before any change is made.
 |---|---|
 | absent or empty, and no tables in the application schema | fresh database: `Migrate` applies the baseline |
 | absent or empty, but application tables exist | refuse startup: the schema is not a database this build can identify |
-| contains the baseline ID and every legacy ID, or the baseline ID and no legacy IDs | already cut over or created after the squash: nothing |
+| contains the baseline ID, with any or none of the legacy IDs | already cut over or created after the squash: nothing. Recording the baseline means the legacy chain was accepted once; from then on only the baseline and what follows it count, and the legacy rows are never read again |
 | contains exactly the 242 legacy IDs, ending with the expected tip, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
 | contains some legacy IDs but not all (including every ID except the tip) | refuse startup: name the missing IDs and say "start `<minimum version>` once to finish the legacy migrations, then start this build" |
-| contains the baseline ID and some but not all legacy IDs | refuse startup: the history was edited |
 | contains IDs that are neither legacy, baseline nor in the assembly | unchanged EF behaviour (a newer build has run) |
 
 The refusal is an exception with a fixed `legacy-chain-incomplete:` prefix, raised before
@@ -136,7 +135,8 @@ breaks every existing database on startup.
     previous migration): startup refuses with `legacy-chain-incomplete:`, names the missing ID and
     the minimum version, and the history, schema and data are unchanged;
   - with a row from the middle deleted: the same refusal;
-  - with the baseline row present but legacy rows missing: refuses as edited history;
+  - with the baseline row present and some or all legacy rows deleted: starts, applies nothing
+    before the baseline, and changes nothing;
   - application tables but an empty history: refuses;
   - fresh database: only the baseline is applied;
   - with legacy rows and the baseline present, every legacy ID is still recorded, so a
