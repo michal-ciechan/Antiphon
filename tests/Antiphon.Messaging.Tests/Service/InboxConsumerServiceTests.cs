@@ -95,8 +95,12 @@ public sealed class InboxConsumerServiceTests
         if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
         var bootstrap = _broker!.GetBootstrapAddress();
         var topic = $"outbound-{Guid.NewGuid():N}";
+        var feed = ProviderAnswerReceipt.Topic(topic);
         using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build())
-            await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+            await admin.CreateTopicsAsync([
+                new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 },
+                new TopicSpecification { Name = feed, NumPartitions = 1, ReplicationFactor = 1 },
+            ]);
         using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
         var reply = new ChannelReply { Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"] };
         await producer.ProduceAsync(topic, new Message<string, string>
@@ -136,7 +140,8 @@ public sealed class InboxConsumerServiceTests
         }
         await producer.ProduceAsync(topic, new Message<string, string>
         {
-            Key = "11", Value = JsonSerializer.Serialize(reply with { AnsweredMessageIds = ["13"] }, MessagingJson.Options),
+            Key = "11", Value = JsonSerializer.Serialize(reply with
+                { AnsweredMessageIds = ["13"], Kind = ChannelReplyKind.Progress }, MessagingJson.Options),
         });
         using (var replay = NewConsumer(Guid.NewGuid().ToString("N")))
         {
@@ -156,6 +161,22 @@ public sealed class InboxConsumerServiceTests
                 journal.UncertainAt.ShouldNotBeNull();
                 journal.ReplyJson.ShouldNotBeNull();
             }
+        }
+        if (cutBeforeConfirmation)
+        {
+            var publisher = new ProviderAnswerPublisher(store.Services.GetRequiredService<IServiceScopeFactory>(), producer,
+                Options.Create(new AntiphonGatewayOptions { BootstrapServers = bootstrap, OutboundTopic = topic }),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ProviderAnswerPublisher>.Instance);
+            (await publisher.PublishPageAsync(CancellationToken.None)).ShouldBe(1);
+            (await publisher.PublishPageAsync(CancellationToken.None)).ShouldBe(0);
+            using var noticeReader = new ConsumerBuilder<string, string>(new ConsumerConfig
+                { BootstrapServers = bootstrap, GroupId = Guid.NewGuid().ToString("N"), EnableAutoCommit = false }).Build();
+            noticeReader.Assign(new TopicPartitionOffset(feed, 0, Offset.Beginning));
+            var notice = noticeReader.Consume(TimeSpan.FromSeconds(10));
+            notice.ShouldNotBeNull();
+            var disposition = JsonSerializer.Deserialize<ProviderAnswerReceipt>(notice.Message.Value, MessagingJson.Options)!;
+            disposition.UncertainOperationId.ShouldBe(topic + "/0/0");
+            disposition.ChannelMessageId.ShouldBeEmpty();
         }
         // Reconcile the interrupted operation using independently observed native acceptance.
         (await store.Store.ConfirmSendAsync(topic + "/0/0", SendResult.Sent("14"), CancellationToken.None)).ShouldBeTrue();
