@@ -108,19 +108,9 @@ namespace Antiphon.Nightly
             || (a.Length == 4 && a[0] == "rev-parse" && a[1] == "--verify" && a[2] == "--quiet" && BlobAtCommit.IsMatch(a[3]))
             || (a.Length == 3 && a[0] == "merge-base" && FullSha.IsMatch(a[1]) && FullSha.IsMatch(a[2]))
             || (a.Length == 4 && a[0] == "show" && a[1] == "-s" && a[2] == "--format=%ct" && FullSha.IsMatch(a[3]))
-            || (a.Length == 3 && a[0] == "cat-file" && (a[1] == "-t" && AnyCaseSha.IsMatch(a[2]) || a[1] == "blob" && (AnyCaseSha.IsMatch(a[2]) || BlobAtCommit.IsMatch(a[2]))))
-            || FixedDiff(a);
-
-        private static readonly HashSet<string> DiffFlags = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "--no-ext-diff", "--no-renames", "--find-renames", "--name-status", "--name-only", "-z",
-        };
-
-        // diff [listing flags] <full sha> <full sha> --: a name listing between two commits.
-        private static bool FixedDiff(string[] a) =>
-            a.Length >= 4 && a[0] == "diff" && a[^1] == "--" && FullSha.IsMatch(a[^2]) && FullSha.IsMatch(a[^3])
-            && a.Skip(1).Take(a.Length - 4).All(DiffFlags.Contains)
-            && a.Contains("-z") && (a.Contains("--name-status") || a.Contains("--name-only"));
+            || (a.Length == 3 && a[0] == "cat-file" && (a[1] == "-t" && AnyCaseSha.IsMatch(a[2]) || a[1] == "blob" && (AnyCaseSha.IsMatch(a[2]) || BlobAtCommit.IsMatch(a[2]))));
+        // Diffs between two commits are not kept: a diff walks every tree object between them, and a missing object
+        // must still refuse the selection (C1313_InputRefusal).
 
         /// <summary>
         /// Read-TestSelectionBlobBatch: the text of many paths at one full commit id, two git processes per hundred paths
