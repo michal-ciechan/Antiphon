@@ -13,6 +13,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Collections.Specialized;
 using System.IO;
 using System.Text;
@@ -37,6 +38,8 @@ namespace Antiphon.Nightly
 
     public static class NightlyDispatch
     {
+        internal const string InvariantPrefixWriteFailed = "repository-invariant-prefix-write-failed";
+
         /// <summary>
         /// New-NightlyDispatchSchedule: the canonical rows of the prepared suites, the prior failures first (or the previous
         /// run's order), as DispatchSchedule.Build makes them; its refusal is thrown.
@@ -59,29 +62,37 @@ namespace Antiphon.Nightly
         /// suite, chunk, canonicalOrdinal, dispatchOrdinal and priorFailure (ConvertTo-Json's indented layout, no byte-order
         /// mark, written beside and moved into place). A failure is thrown.
         /// </summary>
-        public static void WriteSchedule(object schedule, string directory)
+        public static void WriteSchedule(object schedule, string directory) =>
+            WriteSchedule(schedule, directory, requireDurableWrite: false);
+
+        private static void WriteSchedule(object schedule, string directory, bool requireDurableWrite)
         {
             var document = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
             foreach (var field in new[] { "format", "runId", "attempt", "historyDigest", "canonicalPlanDigest", "preparationComplete", "unresolved" })
                 document[field] = PsValue.Prop(schedule, field);
-            foreach (var field in new[] { "historyFallbackReason", "orderingReason", "lanes" })
+            foreach (var field in new[] { "historyFallbackReason", "orderingReason", "lanes", "invariantPrefix" })
                 if (PsOps.HasName(schedule, field)) document[field] = PsValue.Prop(schedule, field);
             var entries = new List<object>();
             foreach (var entry in Each(PsValue.Prop(schedule, "entries")))
             {
                 var row = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
                 foreach (var field in new[] { "suite", "chunk", "canonicalOrdinal", "dispatchOrdinal", "priorFailure" }) row[field] = PsValue.Prop(entry, field);
+                if (NightlyTestsPlan.IsInvariantChunk(PsValue.Prop(entry, "ChunkRef"))) row["phase"] = "repository-invariant";
                 entries.Add(row);
             }
             document["entries"] = entries.ToArray();
-            WriteAtomic(Path.Combine(directory ?? "", "dispatch-schedule.json"), JsonText(document));
+            var path = Path.Combine(directory ?? "", "dispatch-schedule.json");
+            var text = JsonText(document);
+            WriteAtomic(path, text, requireDurableWrite);
+            if (requireDurableWrite && File.ReadAllText(path, Encoding.UTF8) != text)
+                throw new InvalidDataException("Completed dispatch schedule differs on read-back.");
         }
 
         /// <summary>
         /// Invoke-NightlyDispatchCoordinator over the selected suites. Priority members, unresolved rows, a nonempty
         /// history or a previous run make it a barrier (prepare all, then one schedule); otherwise each suite is prepared,
-        /// run and completed in turn. state.DispatchSchedule is each schedule it makes; a schedule write failure is a
-        /// warning and the dispatch-schedule-write-failed marker. Preparation stops once the prerequisites failed.
+        /// run and completed in turn. Diagnostic schedule write failures warn and leave a marker. Ordinary dispatch
+        /// stops when invariant prefix completion cannot be published. Preparation stops once the prerequisites fail.
         /// </summary>
         public static void Coordinate(NightlyRunState state, NightlyDispatchSteps steps, object[] suites, object[] priorityMembers, object[] unresolved,
             string historyDigest, object history, object previousRun, string fallbackReason)
@@ -95,29 +106,45 @@ namespace Antiphon.Nightly
             // @($history.members).Count: a missing list counts one, as @($null) does.
             if (PsValue.IsTrue(history) && (PsValue.AsArray(PsValue.Prop(history, "members")).Length > 0 || PsValue.AsArray(PsValue.Prop(history, "unresolved")).Length > 0)) barrier = true;
             if (PsValue.IsTrue(previousRun)) barrier = true;
-            var needsDiscovery = barrier;
-            foreach (var suiteValue in suites ?? new object[0])
+            var needsDiscovery = barrier || state.RequiresInvariantPrefix;
+            var selectedSuites = suites ?? Array.Empty<object>();
+            var finishedPrefix = new HashSet<(string Suite, string Chunk)>();
+            foreach (var suiteValue in selectedSuites)
             {
-                if (!state.NpmOk || state.LintBlocksPipeline || !state.DotnetOk) break;
                 var suiteId = PsValue.Str(suiteValue);
                 object suite;
-                try { suite = steps.Prepare(suiteId, needsDiscovery); }
-                catch (Exception)
+                try
                 {
-                    if (barrier) PartialSchedule(state, prepared, priorityMembers, unresolved, historyDigest);
+                    if (!state.NpmOk || state.LintBlocksPipeline || !state.DotnetOk)
+                    {
+                        if (state.RequiresInvariantPrefix) throw new NightlyRefusal("dispatch-preparation-blocked:" + suiteId);
+                        break;
+                    }
+                    suite = steps.Prepare(suiteId, needsDiscovery);
+                    if (suite == null && needsDiscovery)
+                        throw new NightlyRefusal("dispatch-preparation-incomplete:" + suiteId);
+                }
+                catch (Exception ex)
+                {
+                    if (needsDiscovery) PartialSchedule(state, prepared, priorityMembers, unresolved, historyDigest);
+                    if (state.RequiresInvariantPrefix)
+                        RecordIncompletePrefix(state, (suiteId, "discovery-pending"), ex.Message, finishedPrefix, selectedSuites);
                     throw;
                 }
-                if (suite == null)
-                {
-                    if (barrier)
-                    {
-                        PartialSchedule(state, prepared, priorityMembers, unresolved, historyDigest);
-                        throw new NightlyRefusal("dispatch-preparation-incomplete:" + suiteId);
-                    }
-                    continue;
-                }
+                if (suite == null) continue;
                 prepared.Add(suite);
                 if (barrier) continue;
+                if (state.RequiresInvariantPrefix)
+                {
+                    var prefix = Each(PsValue.Prop(suite, "chunks")).Where(NightlyTestsPlan.IsInvariantChunk).ToArray();
+                    if (prefix.Length == 0) continue;
+                    state.DispatchSchedule = Schedule(prepared.ToArray(), null, "", null, false, state.InvocationId, state.Attempt,
+                        null, state.Sha, state.UtcNow, fallbackReason);
+                    WriteBestEffort(state, state.DispatchSchedule);
+                    foreach (var chunk in prefix)
+                        RunInvariantChunk(state, steps, suite, chunk, finishedPrefix, selectedSuites);
+                    continue;
+                }
                 try
                 {
                     state.DispatchSchedule = Schedule(prepared.ToArray(), null, "", null, false, state.InvocationId, state.Attempt, null, "", DateTime.UtcNow, fallbackReason);
@@ -127,7 +154,7 @@ namespace Antiphon.Nightly
                 foreach (var chunk in PsValue.AsArray(PsValue.Prop(suite, "chunks"))) steps.RunChunk(suite, chunk);
                 steps.Complete(suite);
             }
-            if (!barrier)
+            if (!barrier && !state.RequiresInvariantPrefix)
             {
                 try
                 {
@@ -145,10 +172,10 @@ namespace Antiphon.Nightly
                 unresolved = Each(PsValue.Prop(resolved, "unresolved"));
             }
             var schedule = Schedule(prepared.ToArray(), priorityMembers, historyDigest, unresolved, true, state.InvocationId, state.Attempt, previousRun, state.Sha,
-                state.UtcNow, "");
+                state.UtcNow, fallbackReason);
             state.DispatchSchedule = schedule;
             WriteBestEffort(state, schedule);
-            RunPrepared(state, steps, schedule);
+            RunPrepared(state, steps, schedule, finishedPrefix, selectedSuites);
         }
 
         /// <summary>
@@ -172,7 +199,11 @@ namespace Antiphon.Nightly
         /// once and bound to its own suite and chunk, runs in its order; a suite completes after its last entry. The
         /// caller keeps the run verdict and custody.
         /// </summary>
-        public static void RunPrepared(NightlyRunState state, NightlyDispatchSteps steps, object schedule)
+        public static void RunPrepared(NightlyRunState state, NightlyDispatchSteps steps, object schedule) =>
+            RunPrepared(state, steps, schedule, new HashSet<(string Suite, string Chunk)>(), Array.Empty<object>());
+
+        private static void RunPrepared(NightlyRunState state, NightlyDispatchSteps steps, object schedule,
+            HashSet<(string Suite, string Chunk)> finishedPrefix, object[] selectedSuites)
         {
             if (steps == null) throw new ArgumentNullException(nameof(steps));
             if (!PsValue.IsTrue(PsValue.Prop(schedule, "preparationComplete"))) throw new NightlyRefusal("dispatch-preparation-incomplete");
@@ -182,6 +213,7 @@ namespace Antiphon.Nightly
                     expected.Add(PsValue.Str(PsValue.Prop(suite, "id")) + "\0" + PsValue.Str(PsValue.Prop(chunk, "id")));
             var entries = Each(PsValue.Prop(schedule, "entries"));
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var prefixRemaining = entries.Count(entry => NightlyTestsPlan.IsInvariantChunk(PsValue.Prop(entry, "ChunkRef")));
             foreach (var entry in entries)
             {
                 var suiteId = PsValue.Prop(entry, "suite");
@@ -202,12 +234,167 @@ namespace Antiphon.Nightly
             foreach (var entry in entries)
             {
                 var suite = PsValue.Prop(entry, "SuiteState");
-                steps.RunChunk(suite, PsValue.Prop(entry, "ChunkRef"));
+                var chunk = PsValue.Prop(entry, "ChunkRef");
+                if (NightlyTestsPlan.IsInvariantChunk(chunk))
+                {
+                    if (!finishedPrefix.Contains(Identity(suite, chunk)))
+                        RunInvariantChunk(state, steps, suite, chunk, finishedPrefix, selectedSuites);
+                    if (--prefixRemaining == 0)
+                    {
+                        PsValue.AddMemberForce(schedule, "invariantPrefix", PsValue.Record(("complete", true),
+                            ("executedGroups", finishedPrefix.Count)));
+                        try { WriteSchedule(schedule, state.LogRoot, requireDurableWrite: true); }
+                        catch (Exception ex)
+                        {
+                            state.Warn(InvariantPrefixWriteFailed + ": " + ex.Message);
+                            RecordIncompletePrefix(state, Identity(suite, chunk), ex.Message, finishedPrefix, selectedSuites);
+                            throw new NightlyRefusal(InvariantPrefixWriteFailed);
+                        }
+                    }
+                }
+                else steps.RunChunk(suite, chunk);
                 var key = PsValue.Str(PsValue.Prop(entry, "suite"));
                 remaining[key]--;
                 if (remaining[key] == 0) steps.Complete(suite);
             }
         }
+
+        private static (string Suite, string Chunk) Identity(object suite, object chunk) =>
+            (PsValue.Str(PsValue.Prop(suite, "id")), PsValue.Str(PsValue.Prop(chunk, "id")));
+
+        internal static RcIncrementalExecution RunIncremental(NightlyRunState state, NightlySuiteRunner runner,
+            string[] selectedSuites, NightlyRunOptions binding)
+        {
+            if (!state.NpmOk || state.LintBlocksPipeline || !state.DotnetOk)
+                throw new NightlyRefusal("incremental-preparation-blocked");
+            var suites = selectedSuites.Select(id => runner.Prepare(id, true)
+                ?? throw new NightlyRefusal("incremental-preparation-incomplete:" + id)).ToArray();
+            var plan = suites.SelectMany(suite => suite.Chunks.Select(chunk =>
+                (Suite: suite, Chunk: chunk, Planned: IncrementalChunk(state, suite, chunk)))).ToArray();
+            var byId = plan.ToDictionary(entry => entry.Planned.Id, StringComparer.Ordinal);
+            state.DispatchSchedule = Schedule(suites, null, "", null, true, state.InvocationId, state.Attempt,
+                null, state.Sha, state.UtcNow, "");
+            WriteBestEffort(state, state.DispatchSchedule);
+
+            var execution = RcIncrementalCut.Execute(binding, plan.Select(entry => entry.Planned).ToArray(),
+                state.LogRoot, planned =>
+                {
+                    var entry = byId[planned.Id];
+                    var before = state.SuiteResults.Count;
+                    runner.RunChunk(entry.Suite, entry.Chunk);
+                    if (state.SuiteResults.Count != before + 1 || !(state.SuiteResults[before] is IDictionary row))
+                        throw new NightlyRefusal("incremental-launch-no-row:" + planned.Id);
+                    var receipt = CopyRow(row);
+                    receipt["chunk"] = planned.Id;
+                    return receipt;
+                }, state.Platform, deferFullFallback: true);
+            if (execution.Receipts.Count > 0)
+            {
+                // A carried or resumed chunk contributes its sealed receipt to the summary. Keep the
+                // current schedule's suite/chunk key separate from the ledger's qualified identity.
+                state.SuiteResults = execution.Receipts.Select(receipt =>
+                {
+                    var entry = byId[PsValue.Str(receipt["chunk"])];
+                    var row = CopyRow(receipt);
+                    row["id"] = entry.Suite.Id;
+                    row["chunk"] = PsValue.Prop(entry.Chunk, "id");
+                    return (object)row;
+                }).ToList();
+            }
+            return execution;
+        }
+
+        private static OrderedDictionary CopyRow(IDictionary row)
+        {
+            var copy = new OrderedDictionary(StringComparer.Ordinal);
+            foreach (DictionaryEntry field in row) copy[field.Key] = field.Value;
+            return copy;
+        }
+
+        private static RcPlannedChunk IncrementalChunk(NightlyRunState state, NightlyPreparedSuite suite, object chunk)
+        {
+            var plan = new RcPlannedChunk
+            {
+                Id = suite.Id + "/" + PsValue.Str(PsValue.Prop(chunk, "id")),
+                Project = PsValue.Str(PsValue.Prop(suite.State.Suite, "project")),
+                RepositoryInvariant = NightlyTestsPlan.IsInvariantChunk(chunk),
+            };
+            if (!suite.State.IsNative) return plan; // No case evidence is available for a carry.
+            var classes = Each(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray();
+            var nodes = Each(PsValue.Prop(chunk, "nodes"));
+            if (nodes.Length == 0) nodes = suite.State.DiscoveryNodes;
+            var members = RcChunkReceipt.RosterFromNodes(Path.GetFileNameWithoutExtension(suite.State.Host.AssemblyPath),
+                nodes.Where(node => !NightlyCensus.Excluded(node, suite.State.ProfileExclusions, state.ProfileAware)).ToArray(), classes);
+            plan.Classes = members.Select(member => member.Class).Distinct(StringComparer.Ordinal).ToArray();
+            plan.Cases = members.Select(member => member.CaseKey).ToArray();
+            plan.ContentDigest = RcChunkReceipt.ContentDigest(suite.Id, "native", members)
+                ?? throw new NightlyRefusal("incremental-chunk-membership:" + plan.Id);
+            return plan;
+        }
+
+        private static void RunInvariantChunk(NightlyRunState state, NightlyDispatchSteps steps, object suite, object chunk,
+            HashSet<(string Suite, string Chunk)> finished, object[] selectedSuites)
+        {
+            var id = Identity(suite, chunk);
+            var before = state.SuiteResults.Count;
+            var observed = Array.Empty<string>();
+            try
+            {
+                steps.RunChunk(suite, chunk);
+                if (state.SuiteResults.Count != before + 1)
+                    throw new NightlyRefusal("repository-invariant-missing-result:" + id.Suite + "/" + id.Chunk);
+                var result = state.SuiteResults[before];
+                if (PsValue.Str(PsValue.Prop(result, "id")) == id.Suite && PsValue.Str(PsValue.Prop(result, "chunk")) == id.Chunk)
+                    observed = InvariantUids(result, "observedInvariantUids");
+                var planned = InvariantUids(chunk, "plannedInvariantUids");
+                if (PsValue.Str(PsValue.Prop(result, "result")) != "pass" || !PsValue.IsTrue(PsValue.Prop(result, "coverageComplete"))
+                    || planned.Length == 0 || !planned.SequenceEqual(observed, StringComparer.Ordinal))
+                    throw new NightlyRefusal("repository-invariant-failed:" + id.Suite + "/" + id.Chunk);
+                finished.Add(id);
+            }
+            catch (Exception ex)
+            {
+                RecordIncompletePrefix(state, id, ex.Message, finished, selectedSuites, observed);
+                throw;
+            }
+        }
+
+        private static void RecordIncompletePrefix(NightlyRunState state, (string Suite, string Chunk) id, string detail,
+            HashSet<(string Suite, string Chunk)> finished, object[] selectedSuites, string[] observed = null)
+        {
+            state.TestsPassed = false;
+            state.CoverageComplete = false;
+            state.OverallFailed = true;
+            state.Reasons.Add("repository-invariant-prefix-incomplete:" + id.Suite + "/" + id.Chunk);
+            if (state.DispatchSchedule == null) return;
+            var prepared = Each(PsValue.Prop(state.DispatchSchedule, "PreparedSuites"))
+                .Select(s => PsValue.Str(PsValue.Prop(s, "id"))).ToHashSet(StringComparer.Ordinal);
+            var outstanding = Each(PsValue.Prop(state.DispatchSchedule, "entries"))
+                .Select(entry => (Key: (Suite: PsValue.Str(PsValue.Prop(entry, "suite")), Chunk: PsValue.Str(PsValue.Prop(entry, "chunk"))),
+                    Chunk: PsValue.Prop(entry, "ChunkRef")))
+                .Where(entry => !finished.Contains(entry.Key))
+                .Select(entry =>
+                {
+                    var row = PsValue.Record(("suite", entry.Key.Suite), ("chunk", entry.Key.Chunk));
+                    if (NightlyTestsPlan.IsInvariantChunk(entry.Chunk))
+                    {
+                        var project = PsValue.Str(PsValue.Prop(entry.Chunk, "invariantProject"));
+                        var alreadyObserved = entry.Key == id ? observed ?? Array.Empty<string>() : Array.Empty<string>();
+                        var missing = InvariantUids(entry.Chunk, "plannedInvariantUids")
+                            .Except(alreadyObserved, StringComparer.Ordinal).Select(uid => project + "/" + uid).ToArray();
+                        PsValue.AddMemberForce(row, "missingUids", missing);
+                    }
+                    return row;
+                })
+                .Concat(selectedSuites.Select(PsValue.Str).Where(s => !prepared.Contains(s))
+                    .Select(s => PsValue.Record(("suite", s), ("chunk", "discovery-pending")))).ToArray();
+            PsValue.AddMemberForce(state.DispatchSchedule, "invariantPrefix",
+                PsValue.Record(("complete", false), ("suite", id.Suite), ("chunk", id.Chunk), ("detail", detail), ("outstanding", outstanding)));
+            WriteBestEffort(state, state.DispatchSchedule);
+        }
+
+        private static string[] InvariantUids(object record, string field) =>
+            Each(PsValue.Prop(record, field)).Select(PsValue.Str).Order(StringComparer.Ordinal).ToArray();
 
         // ---- helpers ---------------------------------------------------------------------------------------------
 
@@ -245,7 +432,7 @@ namespace Antiphon.Nightly
 
         // Write-NightlyAtomicJson: the directory, then UTF-8 without a byte-order mark to a temporary file beside the
         // target, which replaces it (its .bak removed) or moves into place. The temporary file never stays behind.
-        private static void WriteAtomic(string path, string text)
+        private static void WriteAtomic(string path, string text, bool requireDurableWrite)
         {
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory) && !File.Exists(directory)) Directory.CreateDirectory(directory);
@@ -253,7 +440,14 @@ namespace Antiphon.Nightly
             var backup = path + ".bak";
             try
             {
-                File.WriteAllText(temporary, text, new UTF8Encoding(false));
+                if (requireDurableWrite)
+                {
+                    var bytes = Encoding.UTF8.GetBytes(text);
+                    using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(flushToDisk: true);
+                }
+                else File.WriteAllText(temporary, text, new UTF8Encoding(false));
                 if (File.Exists(path) || Directory.Exists(path))
                 {
                     File.Replace(temporary, path, backup);

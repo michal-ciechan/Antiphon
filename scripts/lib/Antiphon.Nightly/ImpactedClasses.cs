@@ -25,6 +25,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace Antiphon.Nightly
 {
@@ -33,10 +34,10 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "impacted-classes --range <git-range> | --file-list <file> | --path <path,path> | --merge-subset [--range <git-range> | --file-list <file> | --path <path,path>]"
-            + " [--json] [--audit] [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
+            + " | --repository-invariants [--json] [--audit] [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
 
         private static readonly string[] Valued = { "--range", "--file-list", "--path", "--repo", "--table", "--baseline-sha", "--candidate-sha", "--target-platform" };
-        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--release-evidence" };
+        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--repository-invariants", "--release-evidence" };
 
         /// <summary>A git range whose changed paths are selected (and whose added lines the literal rows read); null when not given.</summary>
         public string Range { get; init; }
@@ -61,6 +62,7 @@ namespace Antiphon.Nightly
 
         /// <summary>The Merge batch's subset: the fixed classes and every row the paths select.</summary>
         public bool MergeSubset { get; init; }
+        public bool RepositoryInvariants { get; init; }
 
         /// <summary>The release-evidence envelope (CARD-1820 S1R1) instead of a selection.</summary>
         public bool ReleaseEvidence { get; init; }
@@ -90,7 +92,7 @@ namespace Antiphon.Nightly
                 Range = flags.Value("--range"), FileList = flags.Value("--file-list"), Repo = flags.Value("--repo", ""), Table = flags.Value("--table"),
                 // A comma-separated list; each entry trimmed, a blank one kept (and skipped by the selection).
                 Paths = paths == null ? null : paths.Split(',').Select(path => path.Trim()).ToArray(),
-                Json = flags.Switch("--json"), Audit = flags.Switch("--audit"), MergeSubset = flags.Switch("--merge-subset"),
+                Json = flags.Switch("--json"), Audit = flags.Switch("--audit"), MergeSubset = flags.Switch("--merge-subset"), RepositoryInvariants = flags.Switch("--repository-invariants"),
                 ReleaseEvidence = flags.Switch("--release-evidence"), BaselineSha = flags.Value("--baseline-sha"), CandidateSha = flags.Value("--candidate-sha"),
                 TargetPlatform = flags.Value("--target-platform"), SourceRoot = sourceRoot, CurrentDirectory = currentDirectory,
             };
@@ -300,7 +302,7 @@ namespace Antiphon.Nightly
                 derive.Add(new Regex(string.Join("|", parsed.DerivePatterns.Select(pattern => "(?:" + pattern + ")")), RegexOptions.CultureInvariant | RegexOptions.Compiled));
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
-            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive);
+            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive, _options.MergeSubset || _options.RepositoryInvariants);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -314,6 +316,13 @@ namespace Antiphon.Nightly
                 var named = kind.Classes.Concat(kind.Methods.Where(m => m.IndexOf('/') > 0).Select(m => m.Substring(0, m.IndexOf('/'))));
                 foreach (var className in named)
                     if (!_censusNames.Contains(className)) throw RefuseTable(kind.Id, "class '" + className + "' was not found");
+            }
+
+            if (_options.RepositoryInvariants)
+            {
+                if (_options.MergeSubset || _options.Audit || rangeSet || pathSet || listSet)
+                    throw new NightlyRefusal("repository-invariants-does-not-accept-impact-options");
+                return Merge(new List<ImpactedKind>(), new List<string>(), new HashSet<string>(), MethodMap());
             }
 
             if (_options.Audit) return Audit(parsed);
@@ -437,7 +446,7 @@ namespace Antiphon.Nightly
             foreach (var (given, flag) in new[]
                      {
                          (_options.Range != null, "--range"), (_options.Paths != null, "--path"), (_options.FileList != null, "--file-list"),
-                         (_options.MergeSubset, "--merge-subset"), (_options.Audit, "--audit"), (_options.Table != null, "--table"),
+                         (_options.MergeSubset, "--merge-subset"), (_options.RepositoryInvariants, "--repository-invariants"), (_options.Audit, "--audit"), (_options.Table != null, "--table"),
                      })
                 if (given) RefuseRelease("--release-evidence cannot be combined with " + flag);
             if (!_json) RefuseRelease("--release-evidence requires --json");
@@ -532,9 +541,74 @@ namespace Antiphon.Nightly
 
         // ---- the merge subset ------------------------------------------------------------------------------------------
 
+        private (List<ImpactedRow> Portable, List<ImpactedRow> Windows, HashSet<(string Project, string Class)> Covered) RepositoryInvariantRows()
+        {
+            var portable = new List<ImpactedRow>();
+            var windows = new List<ImpactedRow>();
+            var covered = new HashSet<(string Project, string Class)>();
+            var declarations = _census.InvariantDeclarations;
+            if (declarations.Count == 0) return (portable, windows, covered);
+            var policy = NightlyPolicy.Read(_repo, null).Object;
+            var owners = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var suite in policy.Suites.Values.Where(s => !string.IsNullOrWhiteSpace(s.Project)).OrderBy(s => s.Project, StringComparer.Ordinal))
+            {
+                var project = suite.Project.Replace('\\', '/');
+                var projectDirectory = Path.GetDirectoryName(project).Replace('\\', '/');
+                var projectPath = Path.Combine(_repo, project);
+                var includes = XDocument.Load(projectPath).Descendants().Where(x => x.Name.LocalName == "Compile")
+                    .Select(x => (string)x.Attribute("Include")).Where(path => !string.IsNullOrEmpty(path))
+                    .Select(path => path.Replace('\\', '/')).Where(path => !path.Contains('*') && !path.Contains('$'))
+                    .Select(path => Path.GetRelativePath(_repo, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(projectPath), path)))
+                        .Replace('\\', '/')).ToHashSet(StringComparer.Ordinal);
+                var declarationsInProject = declarations.Where(d => d.File.StartsWith(projectDirectory + "/", StringComparison.Ordinal)
+                    || includes.Contains(d.File)).ToArray();
+                if (declarationsInProject.Length == 0) continue;
+                if (!NightlyPolicy.ProfileSuiteRunnable(policy, "rc", suite.Id))
+                    throw new NightlyRefusal("repository-invariant-manual-owner:" + project);
+                var linux = NightlyPolicy.ProfileExclusions(policy, "rc", suite.Id, "linux");
+                var win = NightlyPolicy.ProfileExclusions(policy, "rc", suite.Id, "windows");
+                var portableForProject = new List<ImpactedRow>();
+                var categoryAdmitsAll = true;
+                foreach (var type in declarationsInProject)
+                {
+                    owners.Add(type.File);
+                    if (!covered.Add((projectDirectory, type.Class)))
+                        throw new NightlyRefusal("repository-invariant-ambiguous-short-name:" + project + ":" + type.Class);
+                    var id = ImpactedProjects.Slug(projectDirectory) + "-" + type.Class;
+                    foreach (var method in type.Methods)
+                    {
+                        var filter = "/*/" + type.Namespace + "/" + type.Class + "/" + method.Name;
+                        var excludedOnLinux = Excluded(linux, type, method.Name);
+                        var excludedOnWindows = Excluded(win, type, method.Name);
+                        if (method.OptIn && !(excludedOnLinux && excludedOnWindows))
+                            throw new NightlyRefusal("repository-invariant-live-method:" + project + ":" + type.Class + "." + method.Name);
+                        if (!excludedOnLinux) portableForProject.Add(new ImpactedRow("CP-invariants-" + id + "-" + method.Name, projectDirectory, filter));
+                        else
+                        {
+                            categoryAdmitsAll = false;
+                            if (!excludedOnWindows) windows.Add(new ImpactedRow("CP-invariants-windows-" + id + "-" + method.Name, projectDirectory, filter));
+                        }
+                    }
+                }
+                if (categoryAdmitsAll && portableForProject.Count > 0)
+                    portable.Add(new ImpactedRow("CP-invariants-" + ImpactedProjects.Slug(projectDirectory),
+                        projectDirectory, NightlyTestsPlan.RepositoryInvariantFilter));
+                else
+                    portable.AddRange(portableForProject);
+            }
+            var missingOwner = declarations.FirstOrDefault(d => !owners.Contains(d.File));
+            if (missingOwner != null) throw new NightlyRefusal("repository-invariant-project-unresolved:" + missingOwner.File);
+            return (portable, windows, covered);
+
+            static bool Excluded(IEnumerable<ExclusionRow> rows, ImpactedInvariantDeclaration type, string method) =>
+                rows.Any(row => (string.Equals(row.Class, type.Class, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(row.Class, type.Namespace + "." + type.Class, StringComparison.OrdinalIgnoreCase))
+                    && (row.Methods.Length == 0 || row.Methods.Contains(method, StringComparer.OrdinalIgnoreCase)));
+        }
+
         private int Merge(List<ImpactedKind> matched, List<string> kinds, HashSet<string> windowsWhole, Dictionary<string, List<string>> windowsMethods)
         {
-            var fixedClassNames = ImpactedClasses.FixedClasses.Concat(ImpactedClasses.FixedMethods.Select(m => m.Substring(0, m.IndexOf('/'))));
+            var fixedClassNames = _options.RepositoryInvariants ? Enumerable.Empty<string>() : ImpactedClasses.FixedClasses.Concat(ImpactedClasses.FixedMethods.Select(m => m.Substring(0, m.IndexOf('/'))));
             foreach (var fixedName in fixedClassNames)
             {
                 if (_censusNames.Contains(fixedName)) continue;
@@ -553,8 +627,16 @@ namespace Antiphon.Nightly
                 if (kind.Windows == "only") continue;
                 AddKindSelection(kind, wholeSubset, subsetMethods, null);
             }
-            var subsetRows = FilterRows(wholeSubset, subsetMethods, "CP-merge-subset-", ImpactedClasses.FixedClasses);
-            var windowsRows = FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses);
+            var (portable, windows, covered) = RepositoryInvariantRows();
+            var subsetRows = portable;
+            var windowsRows = windows;
+            if (!_options.RepositoryInvariants)
+            {
+                subsetRows.AddRange(FilterRows(wholeSubset, subsetMethods, "CP-merge-subset-", ImpactedClasses.FixedClasses,
+                    (project, testClass) => !covered.Contains((project, testClass))));
+                // A portable run cannot discharge a diff-driven native Windows obligation.
+                windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses));
+            }
             var top = TopFilter(subsetRows);
             var fixedOut = Sorted(ImpactedClasses.FixedClasses);
             var fixedMethodOut = Sorted(ImpactedClasses.FixedMethods);
@@ -668,7 +750,8 @@ namespace Antiphon.Nightly
         // classes go four at a time, in ordinal order, to <id>-land-<n> rows, the fixed ones (firstLand) first so a batch
         // class never shifts a fixed row; the others stay in the project row, which is left out when none remain. Without
         // it (the Code or Review output) each project keeps its whole selection in one row (CARD-1801 R2-D-1).
-        private List<ImpactedRow> FilterRows(HashSet<string> whole, Dictionary<string, List<string>> methodsByClass, string idPrefix, IReadOnlyList<string> firstLand)
+        private List<ImpactedRow> FilterRows(HashSet<string> whole, Dictionary<string, List<string>> methodsByClass, string idPrefix, IReadOnlyList<string> firstLand,
+            Func<string, string, bool> included = null)
         {
             var rows = new List<ImpactedRow>();
             var byProject = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -676,6 +759,7 @@ namespace Antiphon.Nightly
             {
                 foreach (var project in ClassProjects(className))
                 {
+                    if (included != null && !included(project, className)) continue;
                     if (!byProject.TryGetValue(project, out var names)) byProject[project] = names = new List<string>();
                     names.Add(className);
                 }
@@ -716,6 +800,7 @@ namespace Antiphon.Nightly
                 var methodProjects = ClassProjects(className);
                 foreach (var project in methodProjects)
                 {
+                    if (included != null && !included(project, className)) continue;
                     var methodId = idPrefix + className;
                     if (methodProjects.Count > 1) methodId += "-" + ImpactedProjects.Slug(project);
                     methodRows.Add(new ImpactedRow(methodId, project, MethodFilter(className, methodsByClass[className])));

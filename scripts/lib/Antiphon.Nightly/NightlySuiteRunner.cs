@@ -69,6 +69,9 @@ namespace Antiphon.Nightly
         public double? BuildSeconds { get; set; }
 
         public bool ProfileAware { get; set; }
+        internal int ChunkReceiptVersion { get; set; }
+
+        internal bool RequiresInvariantPrefix => Profile == "rc" && Platform == "windows";
 
         /// <summary>$requiredSuites: the profile's required suite ids (a manual suite in it still runs).</summary>
         public object[] RequiredSuites { get; set; } = new object[0];
@@ -331,7 +334,8 @@ namespace Antiphon.Nightly
                     if (!PsValue.IsTrue(PsValue.Prop(census, "Ok"))) throw new NightlyRefusal("profile-discovery-census-incomplete");
                     // Compiled (NightlyTestsPlan.SuiteChunks); the cost table read for it is kept for the phase manifest.
                     var costs = new NightlyClassCosts(s.ClassCostPath ?? "", s.ClassCostTable);
-                    chunks = NightlyTestsPlan.SuiteChunks(discoveryNodes, chunks, profileExclusions, s.ProfileAware, isNative, suiteId, policy, costs);
+                    chunks = NightlyTestsPlan.SuiteChunks(discoveryNodes, chunks, profileExclusions, s.ProfileAware, isNative, suiteId, policy, costs,
+                        requiresInvariantPrefix: s.RequiresInvariantPrefix);
                     if (costs.Loaded) s.ClassCostTable = costs.Table;
                     // S6b shadow: one discovery per suite. Carry cannot skip it. Recording grants no gate credit.
                     s.RcEvidence?.DiscoveryOnce(s.RcEvidenceRoot, s.LogRoot, suiteId, profileDiscoveryPath);
@@ -492,6 +496,7 @@ namespace Antiphon.Nightly
                 StartedAt = s.StartedAt,
                 BuildSeconds = s.BuildSeconds,
                 ProfileAware = s.ProfileAware,
+                ChunkReceiptVersion = s.ChunkReceiptVersion,
                 ExpectedSkipRoster = s.ExpectedSkipRoster,
                 RcSkipRoster = s.RcSkipRoster,
                 ExplicitPhaseRoot = s.ExplicitPhaseRoot ?? Environment.GetEnvironmentVariable("ANTIPHON_TEST_PHASE_ROOT") ?? "",
