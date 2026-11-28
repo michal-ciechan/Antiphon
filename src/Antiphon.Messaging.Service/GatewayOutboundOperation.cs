@@ -18,6 +18,7 @@ public sealed class GatewayOutboundOperation
     public string AnsweredMessageIdsJson { get; set; } = "[]";
     public DateTimeOffset StartedAt { get; set; }
     public OutboundOperationState State { get; set; }
+    public long AttemptGeneration { get; set; }
     public string? ReplyJson { get; set; }
     public DateTimeOffset? UncertainAt { get; set; }
     public DateTimeOffset? UncertaintyPublishedAt { get; set; }

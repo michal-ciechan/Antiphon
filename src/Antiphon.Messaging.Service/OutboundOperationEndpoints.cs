@@ -23,9 +23,9 @@ internal static class OutboundOperationEndpoints
         {
             var page = await db.GatewayOutboundOperations.AsNoTracking()
                 .Where(o => o.State != OutboundOperationState.Confirmed && (after == null || string.Compare(o.Id, after) > 0))
-                .OrderBy(o => o.Id).Take(100).Select(o => new { o.Id, o.Channel, o.ConversationId, o.StartedAt, o.State,
+                .OrderBy(o => o.Id).Take(100).Select(o => new { o.Id, o.Channel, o.ConversationId, o.StartedAt, o.State, o.AttemptGeneration,
                     o.UncertainAt, o.RetryRequestedAt, HasPayload = o.ReplyJson != null, o.AnsweredMessageIdsJson }).ToListAsync(ct);
-            return Results.Ok(page.Select(o => new { o.Id, o.Channel, o.ConversationId, o.StartedAt, o.State,
+            return Results.Ok(page.Select(o => new { o.Id, o.Channel, o.ConversationId, o.StartedAt, o.State, o.AttemptGeneration,
                 o.UncertainAt, o.RetryRequestedAt,
                 canRetry = o.HasPayload && o.State is (OutboundOperationState.Rejected or OutboundOperationState.Uncertain),
                 answeredMessageIds = JsonSerializer.Deserialize<string[]>(o.AnsweredMessageIdsJson) }));
@@ -44,7 +44,7 @@ internal static class OutboundOperationEndpoints
         operations.MapPost("/retry-verified-no-send", async (RetryOperation request, HttpContext http,
             MessagingDbContext db, EfInboxReceiptStore store, CancellationToken ct) =>
         {
-            if (!ValidReason(request.Reason)) return Results.BadRequest();
+            if (!ValidReason(request.Reason) || request.AttemptGeneration is null or < 0) return Results.BadRequest();
             if (!await MatchesRouteAsync(db, request.OperationId, request.Channel, request.ConversationId, ct))
                 return Results.NotFound();
             return await store.RetryVerifiedNoSendAsync(request, Actor(http), ct)
@@ -83,4 +83,5 @@ internal static class OutboundOperationEndpoints
 
 internal sealed record ConfirmOperation(string OperationId, string Channel, string? ConversationId,
     string ProviderMessageId, string? Reason);
-internal sealed record RetryOperation(string OperationId, string Channel, string? ConversationId, string? Reason);
+internal sealed record RetryOperation(string OperationId, string Channel, string? ConversationId, string? Reason,
+    long? AttemptGeneration);

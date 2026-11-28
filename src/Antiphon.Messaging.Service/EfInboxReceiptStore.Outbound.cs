@@ -49,7 +49,8 @@ public sealed partial class EfInboxReceiptStore
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
         if (await db.GatewayOutboundOperations
             .Where(o => o.Id == operationId && o.State == OutboundOperationState.Admitted && o.ReplyJson != null)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.State, OutboundOperationState.Sending), ct) == 0)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.State, OutboundOperationState.Sending)
+                .SetProperty(o => o.AttemptGeneration, o => o.AttemptGeneration + 1), ct) == 0)
             return null;
         var payload = await db.GatewayOutboundOperations.Where(o => o.Id == operationId)
             .Select(o => o.ReplyJson).SingleAsync(ct);
@@ -115,7 +116,7 @@ public sealed partial class EfInboxReceiptStore
             await RecordAnswerIdsAsync(db, op.Channel, op.ConversationId, ids, accepted.ChannelMessageId, now, ct);
             if (actor != null)
                 await RecordOperatorDecisionAsync(db, operationId, "Confirm", actor, reason!, now,
-                    accepted.ChannelMessageId, ct);
+                    accepted.ChannelMessageId, attemptGeneration: null, ct);
         }
         await tx.CommitAsync(ct);
         return true;
@@ -123,13 +124,20 @@ public sealed partial class EfInboxReceiptStore
 
     internal async Task<bool> RetryVerifiedNoSendAsync(RetryOperation request, string actor, CancellationToken ct)
     {
+        if (request.AttemptGeneration is not long generation || generation < 0) return false;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!await TryLockOperatorDecisionAsync(db, request.OperationId, ct)) return false;
+        var locked = await TryLockOperatorDecisionAsync(db, request.OperationId, ct);
+        var reason = request.Reason!.Trim();
+        var recorded = await db.Set<GatewayOutboundOperatorDecision>().AsNoTracking()
+            .SingleOrDefaultAsync(d => d.OperationId == request.OperationId
+                && d.Decision == "RetryVerifiedNoSend" && d.AttemptGeneration == generation, ct);
+        if (recorded is not null) return recorded.Actor == actor && recorded.Reason == reason;
+        if (!locked) return false;
         var now = DateTimeOffset.UtcNow;
         var changed = await db.GatewayOutboundOperations.Where(o => o.Id == request.OperationId
-            && o.ReplyJson != null
+            && o.AttemptGeneration == generation && o.ReplyJson != null
             && (o.State == OutboundOperationState.Rejected || o.State == OutboundOperationState.Uncertain))
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.State, OutboundOperationState.Admitted)
                 .SetProperty(o => o.RetryRequestedAt, now)
@@ -137,16 +145,17 @@ public sealed partial class EfInboxReceiptStore
                 .SetProperty(o => o.UncertaintyPublishedAt, (DateTimeOffset?)null), ct);
         if (changed == 0) return false;
         await RecordOperatorDecisionAsync(db, request.OperationId, "RetryVerifiedNoSend", actor,
-            request.Reason!.Trim(), now, providerMessageId: null, ct);
+            reason, now, providerMessageId: null, generation, ct);
         await tx.CommitAsync(ct);
         return true;
     }
 
     private static Task<int> RecordOperatorDecisionAsync(MessagingDbContext db, string operationId,
-        string decision, string actor, string reason, DateTimeOffset now, string? providerMessageId, CancellationToken ct) =>
+        string decision, string actor, string reason, DateTimeOffset now, string? providerMessageId,
+        long? attemptGeneration, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "GatewayOutboundOperatorDecisions"
-                ("Id", "OperationId", "Decision", "Actor", "Reason", "RecordedAt", "ProviderMessageId")
-            VALUES ({Guid.NewGuid()}, {operationId}, {decision}, {actor}, {reason}, {now}, {providerMessageId})
+                ("Id", "OperationId", "Decision", "Actor", "Reason", "RecordedAt", "ProviderMessageId", "AttemptGeneration")
+            VALUES ({Guid.NewGuid()}, {operationId}, {decision}, {actor}, {reason}, {now}, {providerMessageId}, {attemptGeneration})
             """, ct);
 }

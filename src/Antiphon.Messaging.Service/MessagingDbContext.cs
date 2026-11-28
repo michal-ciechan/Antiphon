@@ -12,10 +12,13 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var operations = modelBuilder.Entity<GatewayOutboundOperation>();
+        operations.Property(o => o.AttemptGeneration).HasDefaultValue(0L);
         operations.HasIndex(o => o.State).HasFilter("\"State\" IN (1, 2)");
         operations.HasIndex(o => o.UncertainAt).HasFilter("\"State\" = 0 AND \"UncertaintyPublishedAt\" IS NULL");
         var decision = modelBuilder.Entity<GatewayOutboundOperatorDecision>();
         decision.ToTable("GatewayOutboundOperatorDecisions");
+        decision.HasIndex(o => new { o.OperationId, o.AttemptGeneration }).IsUnique()
+            .HasFilter("\"Decision\" = 'RetryVerifiedNoSend' AND \"AttemptGeneration\" IS NOT NULL");
         decision.HasOne<GatewayOutboundOperation>().WithMany().HasForeignKey(o => o.OperationId)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_GatewayOutboundOperatorDecisions_Operation");
         modelBuilder.Entity<InboxAnswerReceipt>().HasKey(a => new { a.Channel, a.ConversationId, a.ChannelMessageId });

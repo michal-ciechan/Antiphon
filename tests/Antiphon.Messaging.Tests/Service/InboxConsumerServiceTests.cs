@@ -365,7 +365,8 @@ public sealed class InboxConsumerServiceTests
         rejected.State.ShouldBe(OutboundOperationState.Rejected);
         rejected.ReplyJson.ShouldNotBeNull();
         adapter.Calls.ShouldBe(1);
-        (await store.Store.RetryVerifiedNoSendAsync(new(rejected.Id, "telegram", "11", "Provider explicitly rejected"),
+        (await store.Store.RetryVerifiedNoSendAsync(new(rejected.Id, "telegram", "11", "Provider explicitly rejected",
+            rejected.AttemptGeneration),
             "fixture-operator", ct)).ShouldBeTrue();
 
         using (var restarted = NewGateway())
@@ -468,6 +469,13 @@ public sealed class InboxConsumerServiceTests
             await WaitForStateAsync(OutboundOperationState.Uncertain);
             var unconfirmed = await http.GetFromJsonAsync<JsonElement[]>(root + "/unconfirmed", ct);
             unconfirmed!.ShouldHaveSingleItem().GetProperty("attemptGeneration").GetInt64().ShouldBe(2L);
+            using var stale = await http.PostAsJsonAsync(root + "/retry-verified-no-send",
+                new { proof.operationId, proof.channel, proof.conversationId, proof.attemptGeneration, reason = "Different proof" }, ct);
+            stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            using var missing = await http.PostAsJsonAsync(root + "/retry-verified-no-send",
+                new { proof.operationId, proof.channel, proof.conversationId, proof.reason }, ct);
+            missing.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await db.Set<GatewayOutboundOperatorDecision>().CountAsync(d => d.OperationId == operationId, ct)).ShouldBe(1);
         }
         finally { File.Delete(tokenPath); }
     }
