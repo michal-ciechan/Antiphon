@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
@@ -26,7 +27,11 @@ public sealed class MigrationWindowGuardTests
     public void Per_migration_tests_target_only_recent_migrations()
     {
         using var db = MigrationDatabase.Open("Host=localhost;Database=metadata_only");
-        var recent = RecentIds(db.Database.GetMigrations());
+        var ids = db.Database.GetMigrations().ToArray();
+        var baseline = ids[0];
+        baseline.ShouldEndWith("_Baseline");
+        ids.Intersect(LegacyMigrationChain.LegacyIds, StringComparer.Ordinal).ShouldBeEmpty();
+        var recent = RecentIds(ids);
 
         var failures = new List<string>();
         foreach (var type in MigrationTestClasses)
@@ -40,6 +45,8 @@ public sealed class MigrationWindowGuardTests
             var targets = type.GetCustomAttributes<MigrationTargetAttribute>().ToArray();
             if (targets.Length == 0)
                 failures.Add($"{type.FullName} must declare a migration target.");
+            if (targets.Any(target => target.Id == baseline && target.NeedsPredecessor))
+                failures.Add($"{type.FullName} cannot clone a predecessor for the baseline.");
 
             foreach (var target in targets.Where(target => !recent.Contains(target.Id)))
                 foreach (var test in type.GetMethods().Where(method => method.IsDefined(typeof(TestAttribute))))
@@ -47,6 +54,15 @@ public sealed class MigrationWindowGuardTests
         }
 
         failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
+    }
+
+    [Test]
+    public async Task Baseline_has_no_predecessor_template(CancellationToken ct)
+    {
+        using var db = MigrationDatabase.Open("Host=127.0.0.1;Port=1;Database=metadata_only");
+        var baseline = db.Database.GetMigrations().First();
+        var error = await Should.ThrowAsync<ArgumentException>(() => MigrationDatabase.ClonePredecessorAsync(baseline, ct));
+        error.Message.ShouldContain(baseline);
     }
 
     [Test]

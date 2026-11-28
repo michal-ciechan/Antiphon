@@ -23,7 +23,7 @@ public sealed class TaskPlatformPersistenceInvariantTests
     [Test]
     public void Task_platform_migration_has_a_predecessor()
     {
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var platform = Array.FindIndex(migrations, name => name.EndsWith("_AddTaskPlatformPlacement", StringComparison.Ordinal));
         platform.ShouldBeGreaterThan(0);
     }

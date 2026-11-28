@@ -1,7 +1,7 @@
 {
   "format": "antiphon-nightly-class-costs-v1",
   "platform": "windows",
-  "source": "rows with basis measured: single-class launch groups of the rc/2026-10-20 Windows qualification at 66e9cfa9f (docs/investigations/2026-10-21-rc-2026-10-20-windows-qualification-reds.md groups 19, 25, 26, 27); basis pace: the 9.2 s/node serial pace of the watchdog-killed Windows group 9 (CARD-1410), until a TRX row replaces it; CARD-1404 group 10: diagnostic runs R=d2777e21ef4c4a3e9b1fb315ff8f5602 at 0714a9a89e4bff65aae7e0b4b94098694aeb931c and P=2026-10-22-0157-27a1b370 at ceb6e3d6b784; CheckpointMatrix and PersistenceFailure are complete class totals in both runs, using the slower total rounded up to the next minute; Publication is partial (R 47/63, P 2/63), basis pace is the largest completed node 47.2861088 s x 1.25 rounded up to the next ten seconds = 60 s/node, not a complete-class measurement; docs/superpowers/plans/2026-10-22-card-1404-group-10-measured-budget-plan.md; run 8f055f87 group 28/65 journals at rc-2026-10-25-105792f7d22f (investigation 3d4bd26f60b2c9ad41ba610caaabd2ef8ee1d0ea): measured serial test-seconds for classes whose completed total exceeded the model price. Not a p95. The 3600 s antiphon watchdog is unchanged. Merged 702 measured rows from task 44a6e14e commit 658b8049233b1d9b75ef2b2fdeda70fd183e8426 (run 79b742de preferred, else 8f055f87). Seven 9a16e2cb rows take the slower 79b742de totals. A source containing may-understate counted failed tests in that run, so the class can end early. Not a p95.",
+  "source": "Release migration lane with exact legacy-ledger cutover",
   "refresh": "scripts/antiphon refresh-nightly-class-costs --trx-path <a.trx,b.trx> --host-id <host> --os <windows|linux> --measured-run-id <run>",
   "classes": {
     "Antiphon.E2E.AgentE2ETests": {
@@ -202,13 +202,45 @@
       "basis": "conservative-bound",
       "source": "CARD-1584: unmeasured native retirement/delivery class; explicit provisional 500 s per expanded case, at most three rows per method (1500 s). Requires fresh release-owned Windows measurements; not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task."
     },
-    "Antiphon.TestSupport.TestClassificationGuardTests": {
+    "Antiphon.Migrations.Tests.BaselineEquivalenceTests": {
+      "nodes": 6,
+      "seconds": 51.4,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.LegacyMigrationChainTests": {
+      "nodes": 10,
+      "seconds": 95.5,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.MigrationWindowGuardTests": {
+      "nodes": 3,
+      "seconds": 6.2,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.WholeMigrationHistoryTests": {
+      "nodes": 3,
+      "seconds": 18,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.TestSupport.Invariants.TestClassificationGuardTests": {
       "nodes": 1,
       "seconds": 10,
       "basis": "conservative-bound",
       "source": "CARD-1584: unmeasured local metadata/guard/protocol-record class without app or browser startup; explicit provisional 10 s per expanded case. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task."
     },
-    "Antiphon.TestSupport.Invariants.TestClassificationGuardTests": {
+    "Antiphon.TestSupport.TestClassificationGuardTests": {
       "nodes": 1,
       "seconds": 10,
       "basis": "conservative-bound",
@@ -219,12 +251,6 @@
       "seconds": 137,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-5; 22 nodes; 137 serial test-seconds; completed 22 of 22 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-80116-78ef73a57bac4408881114625b595cb3.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.AgentTui.AgentTuiModelArgumentMigrationTests": {
-      "nodes": 1,
-      "seconds": 7,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-5; 1 nodes; 7 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-80116-78ef73a57bac4408881114625b595cb3.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.AgentTuiPersistenceTests": {
       "nodes": 12,
@@ -612,12 +638,6 @@
       "seconds": 11,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-51; 4 nodes; 11 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-79052-268a29e12bfc4fa4a68aafa3cfef7b60.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Application.AgentTaskInternalDecisionMigrationTests": {
-      "nodes": 2,
-      "seconds": 53,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-55; 2 nodes; 53 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-441804-4804f82cfdad4e129503ed2b7f03183b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests": {
       "nodes": 16,
@@ -1030,12 +1050,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-30; 23 nodes; 138 serial test-seconds; completed 23 of 23 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-163860-67d56aacf14f4f7aad68d7b9471c5772.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Application.AgentTaskWorktreeBaseMigrationTests": {
-      "nodes": 1,
-      "seconds": 23,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-53; 1 nodes; 23 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-110588-0f81af2f1b554656865ff0aa28d5957b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests": {
       "nodes": 67,
       "seconds": 290,
@@ -1210,12 +1224,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 20 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Application.CardCleanupSchedulingSchemaTests": {
-      "nodes": 1,
-      "seconds": 19,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 19 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Application.CardClosedAttentionTests": {
       "nodes": 4,
       "seconds": 23,
@@ -1281,12 +1289,6 @@
       "seconds": 8,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-54; 3 nodes; 8 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-261284-68778091bf26486584afee2fe9d26d24.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Application.CardFilePrivacyMigrationTests": {
-      "nodes": 1,
-      "seconds": 13,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 1 nodes; 13 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.CardFilePrivacyOwnershipAcceptanceTests": {
       "nodes": 16,
@@ -1497,12 +1499,6 @@
       "seconds": 7,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-48; 6 nodes; 7 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-84908-b56ad982e1e4477daf472b3440c4cb84.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Application.ChannelOutboundMigrationTests": {
-      "nodes": 1,
-      "seconds": 7,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-58; 1 nodes; 7 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-330220-a6e7501109d446ecb783a02d523d64ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.ChannelOutboundRecoveryTests": {
       "nodes": 18,
@@ -2451,12 +2447,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 2 nodes; 2 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Application.OutputDistillationMigrationTests": {
-      "nodes": 1,
-      "seconds": 12,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-58; 1 nodes; 12 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-330220-a6e7501109d446ecb783a02d523d64ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Application.PermissionWaitTests": {
       "nodes": 12,
       "seconds": 173,
@@ -2636,12 +2626,6 @@
       "seconds": 6,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-45; 8 nodes; 6 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-129508-b349bbc3c74949fe8d104594c4958994.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Application.PoolClaudeEffortMigrationTests": {
-      "nodes": 1,
-      "seconds": 5,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-58; 1 nodes; 5 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-330220-a6e7501109d446ecb783a02d523d64ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.PoolClaudeEffortTests": {
       "nodes": 27,
@@ -3525,12 +3509,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 15 nodes; 16 serial test-seconds; completed 15 of 15 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Application.TranscriptHotPathMigrationTests": {
-      "nodes": 11,
-      "seconds": 164,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-33; 11 nodes; 164 serial test-seconds; completed 11 of 11 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-114056-25cf76158acf4d27ac66bb998519e77d.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Application.TranscriptHotPathQueryTests": {
       "nodes": 4,
       "seconds": 141,
@@ -3578,12 +3556,6 @@
       "seconds": 17,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-43; 10 nodes; 17 serial test-seconds; completed 10 of 10 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-257336-a40d0a50d52c4b39a01d7cf745bd0b1f.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Application.WorkerWorkspaceDefaultMigrationTests": {
-      "nodes": 2,
-      "seconds": 50,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-57; 2 nodes; 50 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-400580-5c239e27621a4dc69f5bd0b3e9ea6590.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.WorkflowEngineTests": {
       "nodes": 15,
@@ -3909,12 +3881,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Invariants.AppDbContextModelTests": {
-      "nodes": 3,
-      "seconds": 16,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Infrastructure.CodexRootExecContractTests": {
       "nodes": 4,
       "seconds": 20,
@@ -3940,12 +3906,6 @@
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 2 nodes; 7 serial test-seconds; completed 2 of 2 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Infrastructure.EvidencePolicyWorkflowTests": {
-      "nodes": 4,
-      "seconds": 7,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 4 nodes; 7 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Invariants.EvidencePolicyWorkflowTests": {
       "nodes": 4,
       "seconds": 7,
       "basis": "measured",
@@ -4053,12 +4013,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 1 nodes; 6 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Invariants.OrchestratorInstructionsMigrationShapeTests": {
-      "nodes": 1,
-      "seconds": 6,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 1 nodes; 6 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests": {
       "nodes": 15,
       "seconds": 116,
@@ -4131,6 +4085,36 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 9 nodes; 74 serial test-seconds; completed 9 of 9 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 1 failed tests in this run can end early."
     },
+    "Antiphon.Tests.Invariants.AppDbContextModelTests": {
+      "nodes": 3,
+      "seconds": 16,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests": {
+      "nodes": 4,
+      "seconds": 33,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 4 nodes; 33 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
+      "nodes": 7,
+      "seconds": 8,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 7 nodes; 8 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.EvidencePolicyWorkflowTests": {
+      "nodes": 4,
+      "seconds": 7,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 4 nodes; 7 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.OrchestratorInstructionsMigrationShapeTests": {
+      "nodes": 1,
+      "seconds": 6,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 1 nodes; 6 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
     "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
       "nodes": 2,
       "seconds": 17,
@@ -4142,6 +4126,12 @@
       "seconds": 6,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-77; 3 nodes; 6 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-331368-f65315e35f6948df81e2eeccd9772135.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
+      "nodes": 1,
+      "seconds": 1,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 1 nodes; 1 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests": {
       "nodes": 13,
@@ -4174,12 +4164,6 @@
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 6 nodes; 57 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 3 failed tests in this run can end early."
     },
     "Antiphon.Tests.Scripts.C1514LandingSplitBudgetTests": {
-      "nodes": 4,
-      "seconds": 33,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-76; 4 nodes; 33 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269752-599fe5d8b63c4d4e90e4984d1016150e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests": {
       "nodes": 4,
       "seconds": 33,
       "basis": "measured",
@@ -4604,12 +4588,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 7 nodes; 8 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Invariants.DelegationHarnessCensusTests": {
-      "nodes": 7,
-      "seconds": 8,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 7 nodes; 8 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests": {
       "nodes": 2,
       "seconds": 20,
@@ -4659,12 +4637,6 @@
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 16 nodes; 17 serial test-seconds; completed 16 of 16 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.TestHelpers.TestLaneCategoryGuardTests": {
-      "nodes": 1,
-      "seconds": 1,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 1 nodes; 1 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Invariants.TestLaneCategoryGuardTests": {
       "nodes": 1,
       "seconds": 1,
       "basis": "measured",

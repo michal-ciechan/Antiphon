@@ -127,12 +127,10 @@ internal static class MigrationDatabase
             await admin.OpenAsync();
             foreach (var (id, index) in ids.Select((id, index) => (id, index)))
             {
-                if (!targets.Contains(id))
+                if (index == 0 || !targets.Contains(id))
                     continue;
 
-                var predecessor = index == 0 ? "0" : ids[index - 1];
-                if (index > 0)
-                    await db.Database.MigrateAsync(predecessor);
+                await db.Database.MigrateAsync(ids[index - 1]);
 
                 var template = $"test_{Guid.NewGuid():N}";
                 await CopyAsync(admin, template, TestDbFixture.SharedDatabaseName);

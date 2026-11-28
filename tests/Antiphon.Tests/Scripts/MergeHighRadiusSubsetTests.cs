@@ -418,7 +418,7 @@ public sealed class MergeHighRadiusSubsetTests
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
         Ids(root, "filters").Count.ShouldBe(8);
-         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());
         foreach (var row in root.GetProperty("windowsFilters").EnumerateArray())

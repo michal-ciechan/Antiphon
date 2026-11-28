@@ -27,7 +27,7 @@ public sealed class PostLandMutationAdmissionInvariantTests
     [Test]
     public void Custody_migration_has_a_predecessor()
     {
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var custody = Array.FindIndex(migrations, m => m.EndsWith("_VerificationExecutionCustody", StringComparison.Ordinal));
         custody.ShouldBeGreaterThan(0);
     }

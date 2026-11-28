@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "86f2f1a4d6ebdd301f0a27a10d007ec3ac91680bdb5b784f0a03786ef627ed15",
+  "policyHash": "381d66a9e5602e3f113c4b7537ea1d62672a00ac1eef1ec88c7513335ec15106",
   "defaultSuites": [
     "antiphon",
     "session-runner",

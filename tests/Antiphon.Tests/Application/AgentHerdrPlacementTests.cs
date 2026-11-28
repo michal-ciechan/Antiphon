@@ -5,7 +5,6 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Server.Migrations;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -136,30 +135,6 @@ public class HerdrPlacementSettingsTests
             service.CreateAsync(
                 new CreateAgentRequest(Unique("Ctrl"), "D:/src/app", HerdrWorkspaceLabel: "Or\nch"),
                 CancellationToken.None));
-    }
-
-    [Test]
-    public async Task Agent_model_has_two_label_columns_and_no_herdr_id_columns()
-    {
-        await using var db = CreateContext();
-        var entity = db.Model.FindEntityType(typeof(Agent))!;
-        entity.FindProperty(nameof(Agent.HerdrWorkspaceLabel))!.GetMaxLength().ShouldBe(256);
-        entity.FindProperty(nameof(Agent.HerdrTabLabel))!.GetMaxLength().ShouldBe(256);
-        entity.FindProperty(nameof(Agent.HerdrWorkspaceLabel))!.IsNullable.ShouldBeTrue();
-        entity.FindProperty(nameof(Agent.HerdrTabLabel))!.IsNullable.ShouldBeTrue();
-        entity.GetProperties().Select(p => p.Name)
-            .ShouldNotContain(n => n.EndsWith("PaneId") || n.EndsWith("TabId") || n.EndsWith("WorkspaceId"));
-
-        var source = Directory.GetFiles(
-                Path.Combine(FindRepoRoot(), "server", "Migrations"),
-                "*AddAgentHerdrPlacementLabels.cs")
-            .ShouldHaveSingleItem();
-        var text = await File.ReadAllTextAsync(source);
-        text.ShouldContain("AddColumn<string>");
-        text.ShouldContain("HerdrTabLabel");
-        text.ShouldContain("HerdrWorkspaceLabel");
-        System.Text.RegularExpressions.Regex.Matches(text, "AddColumn").Count.ShouldBe(2);
-        _ = typeof(AddAgentHerdrPlacementLabels);
     }
 
     [Test]
@@ -294,11 +269,4 @@ public class HerdrPlacementSettingsTests
         return value.Length <= 40 ? value : value[..40];
     }
 
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("repo root not found");
-    }
 }

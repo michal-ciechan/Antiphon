@@ -381,7 +381,7 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>Write-Server2PostgresDrillPlan: the drill's header lines, then one drill-command line per command.</summary>
-        public static IReadOnlyList<string> DrillPlan(string envPath, string composePath)
+        public static IReadOnlyList<string> DrillPlan(string envPath, string composePath, IReadOnlyList<string> knownMigrations = null)
         {
             var envArg = string.IsNullOrWhiteSpace(envPath) ? "<env-file>" : envPath;
             const string project = DrillProject;
@@ -415,7 +415,8 @@ namespace Antiphon.Nightly
                 "phase3: count, minimum primary key, and maximum primary key; no row body",
             };
             const string migrations = "select \\\"MigrationId\\\" from \\\"__EFMigrationsHistory\\\" order by \\\"MigrationId\\\"";
-            var commands = new[]
+            const string historyCommand = "docker exec " + container + " psql -U antiphon -d antiphon -At -c \"" + migrations + "\"";
+            var commands = new List<string>
             {
                 "pwsh -NoProfile -File scripts/postgres-snapshot.ps1 -Execute -Container antiphon-postgres -RecipientFile \"$AGE_RECIPIENT\"",
                 "SNAPSHOT=$(ls -1t \"$SNAPSHOT_DIR\"/antiphon-*.dump.age | head -n 1)",
@@ -426,14 +427,34 @@ namespace Antiphon.Nightly
                 "umask 077; age -d -i \"$AGE_IDENTITY\" -o " + plain + " " + cipher + "; chmod 0600 " + plain,
                 "docker exec -i " + container + " pg_restore -U antiphon -d antiphon --no-owner --no-acl < " + plain,
                 "docker exec " + container + " psql -U antiphon -d antiphon -At -c \"select relname, n_live_tup from pg_stat_user_tables order by relname\"",
-                "docker exec " + container + " psql -U antiphon -d antiphon -At -c \"" + migrations + "\"",
+                historyCommand,
                 "docker exec " + container + " psql -U antiphon -d antiphon -At -c \"select extname, extversion from pg_extension order by extname\"",
                 "shred -u " + plain,
                 "docker compose --env-file " + envArg + " -f " + composeArg + " -p " + project + " down",
                 "if case " + volume + " in *-drill_pgdata) true ;; *) echo 'SERVER2-POSTGRES fail exit=2 reason=volume-forbidden'; exit 2 ;; esac; then docker volume rm " + volume + "; fi",
             };
+            if (knownMigrations is { Count: > 0 })
+            {
+                if (knownMigrations.Any(id => !Regex.IsMatch(id, @"\A[0-9]{14}_[A-Za-z0-9_]+\z")))
+                    throw new InvalidOperationException("The migration manifest contains an invalid migration ID.");
+                var known = string.Join(",", knownMigrations.Select(id => "'" + id + "'"));
+                var unknown = "select \\\"MigrationId\\\" from \\\"__EFMigrationsHistory\\\" where \\\"MigrationId\\\" not in ("
+                    + known + ") order by \\\"MigrationId\\\"";
+                lines.Add("phase3: database-only migrations (excludes the frozen legacy chain)");
+                commands.Insert(commands.IndexOf(historyCommand) + 1,
+                    "docker exec " + container + " psql -U antiphon -d antiphon -At -c \"" + unknown + "\"");
+            }
             lines.AddRange(commands.Select(command => prefix + command));
             return lines;
+        }
+
+        private static IReadOnlyList<string> KnownMigrations(IFileSystem files, string root)
+        {
+            var directory = files.Path.Combine(root, "server", "Migrations");
+            return files.Directory.Exists(directory)
+                ? DeployLocal.SourceMigrationIds(files, directory).Concat(DeployLocal.LegacyMigrationIds(files, directory))
+                    .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray()
+                : Array.Empty<string>();
         }
 
         /// <summary>Resolve-Server2PostgresLane: none (no daemon name), sibling (another host's daemon), nested (inside a container) or host.</summary>
@@ -565,7 +586,7 @@ namespace Antiphon.Nightly
             {
                 if (drillMode)
                 {
-                    foreach (var line in DrillPlan(envFile, composePath)) host.Out.WriteLine(line);
+                    foreach (var line in DrillPlan(envFile, composePath, KnownMigrations(files, root))) host.Out.WriteLine(line);
                 }
                 else host.Out.WriteLine(HostCommand(envFile, composePath));
                 return Result(host, "plan", 0, "ok");
@@ -580,7 +601,7 @@ namespace Antiphon.Nightly
             {
                 // The scratch restore is the operator rehearsal. This switch prints it. It does not start a second project and it
                 // does not remove a volume.
-                foreach (var line in DrillPlan(envFile, composePath)) host.Out.WriteLine(line);
+                foreach (var line in DrillPlan(envFile, composePath, KnownMigrations(files, root))) host.Out.WriteLine(line);
                 return Result(host, "plan", 0, "ok");
             }
             var up = Up(host, resolve, envFile, composePath);

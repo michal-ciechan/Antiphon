@@ -64,7 +64,7 @@ release notes. A database older than that is upgraded in two steps: run the mini
 then the squashed build. The squashed build never upgrades a partial legacy chain itself.
 
 **Startup rule: all or nothing** (`LegacyMigrationChain`, in `server/Infrastructure/Data`, called
-in `Program.cs` immediately before `Database.Migrate()`). A database either has every legacy
+in `Program.cs` immediately before `Database.Migrate()`). Before a baseline is recorded, a database either has every legacy
 migration, ending with the expected tip, or it has none at all. Anything in between stops startup
 before any change is made.
 

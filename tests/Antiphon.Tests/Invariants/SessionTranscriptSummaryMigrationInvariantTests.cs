@@ -10,7 +10,6 @@ using Npgsql;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Application;
-using static Antiphon.Tests.Application.SessionTranscriptSummaryMigrationTests;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -23,7 +22,8 @@ public sealed class SessionTranscriptSummaryMigrationInvariantTests
     [Test]
     public void Summary_model_is_metadata_only_and_invalid_by_default()
     {
-        using var db = Metadata();
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=model_only").Options);
         var entity = db.Model.FindEntityType("Antiphon.Server.Domain.Entities.SessionTranscriptSummary");
         entity.ShouldNotBeNull("S2 adds durable metadata without transcript payloads");
         entity.GetProperties().Select(p => p.Name).Order().ShouldBe(new[] {
@@ -38,18 +38,17 @@ public sealed class SessionTranscriptSummaryMigrationInvariantTests
     }
 
     [Test]
-    public void Up_is_additive_bounded_and_Down_refuses_data_loss()
+    public void Baseline_preserves_the_transcript_maintenance_SQL_and_refuses_downgrade()
     {
-        using var db = Metadata();
-        var current = Current(db);
-        string.CompareOrdinal(current, "20261110213738_Card1294ShadowCohort").ShouldBeGreaterThan(0);
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=model_only").Options);
         var assembly = db.GetService<IMigrationsAssembly>();
-        var migration = assembly.CreateMigration(assembly.Migrations[current], db.Database.ProviderName!);
-        migration.UpOperations.ShouldAllBe(op => op.GetType() == typeof(CreateTableOperation) || op.GetType() == typeof(CreateIndexOperation) || op.GetType() == typeof(SqlOperation));
-        migration.UpOperations.OfType<CreateTableOperation>().Select(op => op.Name).ShouldBe(["SessionTranscriptSummaries"]);
-        migration.UpOperations.OfType<CreateIndexOperation>().ShouldAllBe(op => op.Table == "SessionTranscriptSummaries");
-        var sql = string.Join("\n", migration.UpOperations.OfType<SqlOperation>().Select(op => op.Sql));
-        sql.ShouldContain("SET LOCAL lock_timeout = '5s'");
+        var baseline = assembly.Migrations.First();
+        baseline.Key.ShouldEndWith("_Baseline");
+        var migration = assembly.CreateMigration(baseline.Value, db.Database.ProviderName!);
+        var sql = migration.UpOperations.OfType<SqlOperation>()
+            .Single(op => op.Sql.Contains("CREATE FUNCTION c1915_insert()", StringComparison.Ordinal)).Sql;
+        sql.ShouldContain("""CREATE TABLE "SessionTranscriptSummaryMaintenance" """.TrimEnd());
         sql.ShouldNotContain("UPDATE \"TranscriptEntries\"");
         sql.ShouldNotContain("DELETE FROM \"TranscriptEntries\"");
         sql.ShouldNotContain("INSERT INTO \"TranscriptEntries\"");

@@ -168,10 +168,12 @@ namespace Antiphon.Nightly
                     Step("verify-dev-stack", steps.VerifyDevStack(DevStackVerifyOptions.Parse(VerifyArguments, root), host));
                 }
 
-                var source = SourceMigrationIds(files, files.Path.Combine(root, "server", "Migrations"));
+                var directory = files.Path.Combine(root, "server", "Migrations");
+                var source = SourceMigrationIds(files, directory);
                 var recorded = RecordedMigrationIds(target.Query(HistorySql));
                 var pending = source.Where(id => !recorded.Contains(id, StringComparer.OrdinalIgnoreCase)).ToList();
-                var unknown = recorded.Where(id => !source.Contains(id, StringComparer.OrdinalIgnoreCase)).ToList();
+                var known = source.Concat(LegacyMigrationIds(files, directory)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var unknown = recorded.Where(id => !known.Contains(id)).ToList();
                 if (pending.Count > 0 || unknown.Count > 0)
                 {
                     var parts = new List<string>();
@@ -180,7 +182,12 @@ namespace Antiphon.Nightly
                     throw new InvalidOperationException(string.Join("; ", parts));
                 }
 
-                host.Out.WriteLine("EF migrations verified: " + source.Count.ToString(CultureInfo.InvariantCulture) + " source and database history entries.");
+                var currentCount = source.Count.ToString(CultureInfo.InvariantCulture);
+                var legacyCount = recorded.Count(id => !source.Contains(id, StringComparer.OrdinalIgnoreCase));
+                host.Out.WriteLine(legacyCount == 0
+                    ? "EF migrations verified: " + currentCount + " source and database history entries."
+                    : "EF migrations verified: " + currentCount + " current entries and "
+                        + legacyCount.ToString(CultureInfo.InvariantCulture) + " known legacy entries.");
             }
             catch (Exception e)
             {
@@ -235,6 +242,14 @@ namespace Antiphon.Nightly
         /// <summary>Get-RecordedMigrationIds: the query's lines, trimmed, without empty ones, in the database's order.</summary>
         public static IReadOnlyList<string> RecordedMigrationIds(string rows) =>
             Regex.Split(rows ?? "", "\r?\n").Select(row => row.Trim()).Where(row => row.Length > 0).ToList();
+
+        internal static IReadOnlyList<string> LegacyMigrationIds(IFileSystem files, string directory)
+        {
+            var manifest = files.Path.Combine(directory, "legacy-chain.txt");
+            return files.File.Exists(manifest)
+                ? RecordedMigrationIds(files.File.ReadAllText(manifest)).Where(id => !id.StartsWith("#", StringComparison.Ordinal)).ToArray()
+                : Array.Empty<string>();
+        }
 
         /// <summary>Format-FailureDetail: the message on one line; "unknown error" when it is blank.</summary>
         public static string Detail(Exception error)

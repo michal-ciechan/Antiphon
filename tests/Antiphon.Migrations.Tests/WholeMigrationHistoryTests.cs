@@ -2,10 +2,12 @@ using System.Data.Common;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Migrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using TUnit.Core;
 
@@ -88,6 +90,29 @@ public sealed class WholeMigrationHistoryTests
         (await LedgerAsync(db, ct)).ShouldBe(history);
         (await CatalogAsync(db, ct)).ShouldBe(catalog);
         (await SeededDataAsync(db, id, ct)).ShouldBe(data);
+    }
+
+    [Test]
+    public async Task Baseline_refuses_downgrade_before_changing_schema_or_history(CancellationToken ct)
+    {
+        var builder = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+        Should.Throw<NotSupportedException>(() => new BaselineDownProbe().BuildDown(builder));
+        builder.Operations.ShouldBeEmpty();
+
+        await using var schema = await MigrationDatabase.CloneTipAsync();
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        var ledger = await LedgerAsync(db, ct);
+        var catalog = await CatalogAsync(db, ct);
+
+        await Should.ThrowAsync<NotSupportedException>(() => db.GetService<IMigrator>().MigrateAsync("0", ct));
+
+        (await LedgerAsync(db, ct)).ShouldBe(ledger);
+        (await CatalogAsync(db, ct)).ShouldBe(catalog);
+    }
+
+    private sealed class BaselineDownProbe : Baseline
+    {
+        public void BuildDown(MigrationBuilder builder) => base.Down(builder);
     }
 
     internal sealed class MigrationCommands : DbCommandInterceptor

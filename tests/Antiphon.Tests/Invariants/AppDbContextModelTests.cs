@@ -76,4 +76,63 @@ public sealed class AppDbContextModelTests
         new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=model_guard;Username=unused;Password=unused")
             .Options);
+
+    [Test]
+    [Arguments(typeof(AgentTask), "CommitUpstreamBaselineJson", "text")]
+    [Arguments(typeof(AgentTask), "CommitBaselineSha", null)]
+    [Arguments(typeof(AgentTask), "CommitOnSettle", null)]
+    [Arguments(typeof(Project), "CommitOnSettle", null)]
+    [Arguments(typeof(AgentTask), "WorkspaceSource", "text")]
+    [Arguments(typeof(Project), "DefaultWorkerWorkspace", "text")]
+    [Arguments(typeof(AgentTask), "RequestedModelAlias", null)]
+    [Arguments(typeof(AgentTaskLanding), "VerificationFailingProjects", null)]
+    [Arguments(typeof(AgentTaskLanding), "VerificationFailureOutput", null)]
+    [Arguments(typeof(AgentTaskLanding), "VerificationFailureStep", null)]
+    [Arguments(typeof(ReviewNodeExecution), "Warnings", "text[]")]
+    public void Legacy_optional_columns_remain_nullable(Type entityType, string name, string? storeType)
+    {
+        using var db = NewContext();
+        var property = db.Model.FindEntityType(entityType)!.FindProperty(name).ShouldNotBeNull();
+        property.IsNullable.ShouldBeTrue();
+        if (storeType is not null)
+            property.GetColumnType().ShouldBe(storeType);
+        if (name is "WorkspaceSource" or "DefaultWorkerWorkspace")
+        {
+            property.GetDefaultValue().ShouldBeNull();
+            property.GetDefaultValueSql().ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public void Agent_model_has_two_label_columns_and_no_herdr_id_columns()
+    {
+        using var db = NewContext();
+        var entity = db.Model.FindEntityType(typeof(Agent))!;
+        entity.FindProperty(nameof(Agent.HerdrWorkspaceLabel))!.GetMaxLength().ShouldBe(256);
+        entity.FindProperty(nameof(Agent.HerdrTabLabel))!.GetMaxLength().ShouldBe(256);
+        entity.FindProperty(nameof(Agent.HerdrWorkspaceLabel))!.IsNullable.ShouldBeTrue();
+        entity.FindProperty(nameof(Agent.HerdrTabLabel))!.IsNullable.ShouldBeTrue();
+        entity.GetProperties().Select(p => p.Name)
+            .ShouldNotContain(n => n.EndsWith("PaneId") || n.EndsWith("TabId") || n.EndsWith("WorkspaceId"));
+    }
+
+    [Test]
+    public void Herdr_model_has_nullable_evidence_and_state_columns()
+    {
+        using var db = NewContext();
+        db.Model.FindEntityType(typeof(AgentSession))!.FindProperty("HerdrSupervisionFailureKind")!.IsNullable.ShouldBeTrue();
+        var state = db.Model.FindEntityType(typeof(AgentSupervisionState))!;
+        state.FindProperty("HerdrConsecutiveFailures")!.GetDefaultValue().ShouldBe(0);
+        foreach (var name in new[] { "HerdrFailureHeldAt", "LastHerdrFailureKind", "LastHerdrObservedSessionId", "LastHerdrObservedStartedAt", "HerdrHealthySince" })
+            state.FindProperty(name)!.IsNullable.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Land_verification_failure_index_targets_only_build_failures()
+    {
+        using var db = NewContext();
+        var index = db.Model.FindEntityType(typeof(AgentTaskLanding))!.GetIndexes()
+            .Single(candidate => candidate.GetDatabaseName() == "IX_AgentTaskLandings_TargetBuildFailure");
+        index.GetFilter().ShouldBe("\"VerificationFailureStep\" = 'build'");
+    }
 }

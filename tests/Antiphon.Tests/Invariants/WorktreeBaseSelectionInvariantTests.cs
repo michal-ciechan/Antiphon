@@ -24,7 +24,7 @@ public sealed class WorktreeBaseSelectionInvariantTests
     [Test]
     public void Base_selection_migration_has_a_predecessor()
     {
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var cut = Array.FindIndex(migrations, m => m.EndsWith("_AddWorktreeBaseSelection", StringComparison.Ordinal));
         cut.ShouldBeGreaterThan(0);
     }

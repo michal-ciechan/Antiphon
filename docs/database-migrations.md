@@ -32,6 +32,27 @@ The server applies pending migrations to its configured PostgreSQL database on s
 - **Desktop.** Start or restart AppHost from the canonical checkout to apply the migrations in the server it builds. Follow the [AppHost runbook](apphost-runbook.md). Use `scripts\antiphon.cmd deploy-local --report` to compare the checkout’s migration IDs with production without restarting. Verify the running SHA and check startup logs and migration history after activation.
 - **Production on server2.** After the CARD-1744 cutover, the production server container applies migrations on startup against server2 PostgreSQL. Use the production deploy or `scripts/antiphon restart-linux-server` procedure. Before cutover the desktop AppHost is the production writer. The desktop rollback path after cutover requires stopping the Linux writer first. Follow the [server2 production and rollback runbook](docker-stack.md#production-server-on-the-server2-host-card-1744).
 
+## Baseline and legacy chain
+
+**Upgrade first.** Before starting a build that contains the baseline, run a build that contains
+the complete legacy chain at least once against each existing database. The minimum version is
+`197eba7d5`, whose final migration is `20261128054109_AddReviewNodeExecutionWarnings`. Apply this
+step to developer and worktree databases and to restored pre-squash backups.
+
+A fresh database starts at the baseline. If an existing database has the full legacy history,
+startup records the baseline in one transaction, retains the old entries for rollback, and logs
+`legacy-chain-cutover: baseline recorded`. A partial legacy history or application tables with no
+history stop startup with `legacy-chain-incomplete:` before migration or seeding. The message names
+the missing IDs and the build to start first.
+
+Once the baseline is recorded, startup trusts it and applies only later pending migrations.
+The legacy entries can then be absent. Keep them during the rollback window so a pre-squash build
+finds its complete history and can start normally. Keep the cutover and frozen files while any
+pre-squash snapshot can still be restored under retention.
+
+The deployment report accepts the frozen IDs as known history and still requires each current
+assembly migration, including the baseline, to be recorded.
+
 ## How the current test database works
 
 1. `TestDbFixture` starts one isolated PostgreSQL container per test process that needs the shared database. Selections that never request the database can run without a container.
@@ -43,7 +64,7 @@ Use `ANTIPHON_TEST_PG_IMAGE=off` to disable image lookup and baking, `ANTIPHON_T
 
 ## Migration testing policy (2026-11-28)
 
-The `migrations` suite in nightly and RC runs `tests/Antiphon.Migrations.Tests` in one process. Its PostgreSQL fixture replays from `template0`, takes a template at each required predecessor, and continues forward to tip. Each test works in a disposable clone. The fixture builds the templates once per process and bypasses the baked tip and schema cache.
+The `migrations` suite in nightly and RC runs `tests/Antiphon.Migrations.Tests` in one process. Its PostgreSQL fixture applies the baseline from `template0`, takes a template before each later migration that declares a required predecessor, and continues forward to tip. Each test works in a disposable clone. The fixture builds the templates once per process and bypasses the baked tip and schema cache.
 
 Keep individual data tests only for recent migrations. `MigrationWindowGuardTests` defines the union of the last `RecentMigrationCount` migrations by ID (five) and all migrations whose ID timestamps are within `RecentMigrationDays` (seven) of the newest migration’s ID timestamp, inclusive. The newest ID anchors the window.
 
@@ -58,11 +79,11 @@ Run the lane with `scripts/antiphon build-slot --label migrations -- dotnet run 
 
 ### Reproduce the frozen legacy chain
 
-Run these commands in PowerShell from the last checkout containing the complete legacy chain.
+Run these commands in PowerShell from the last checkout containing the complete legacy chain, at 197eba7d5.
 The pinned EF CLI generates the non-idempotent replay from migration zero through the assembly
-tip. The manifest comes from its history inserts, and `BaselineEquivalenceTests` checks both files
-against the assembly. Update the minimum commit only if the legacy chain changes before the squash.
-The migration lane reads both fixtures from the checkout.
+tip. The manifest comes from its history inserts. `BaselineEquivalenceTests` checks that the
+manifest, fixture inserts, and replayed ledger agree, then compares the fixture database with one
+migrated by the current assembly. The migration lane reads both fixtures from the checkout.
 Three handwritten SQL operations omit the final semicolon. EF executes those operations as
 separate commands during migration, so the recipe adds the terminators before replaying the script
 with `psql`.
@@ -70,7 +91,7 @@ with `psql`.
 ```powershell
 dotnet tool restore
 if ($LASTEXITCODE) { throw 'EF tool restore failed' }
-./scripts/antiphon build-slot --label legacy-chain -- dotnet build server -c Release '-m:1' '-nodeReuse:false' '-p:UseSharedCompilation=false'
+dotnet build server -c Release '-m:1' '-nodeReuse:false' '-p:UseSharedCompilation=false'
 if ($LASTEXITCODE) { throw 'Server build failed' }
 
 # Use local, unused endpoints if EF resolves the context through the design-time host.
@@ -81,6 +102,7 @@ $env:Delegation__DiagnoseEnabled = 'false'
 $env:Delegation__OutputDistillerEnabled = 'false'
 
 $fixture = 'tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql'
+New-Item -ItemType Directory -Force (Split-Path -Parent $fixture) | Out-Null
 dotnet ef migrations script 0 --project server --configuration Release --no-build --output (Join-Path $PWD $fixture)
 if ($LASTEXITCODE) { throw 'EF migration script failed' }
 $sql = [IO.File]::ReadAllText((Resolve-Path $fixture)).ReplaceLineEndings("`n")

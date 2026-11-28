@@ -466,11 +466,9 @@ Antiphon.Tests.Application.ChannelInputWithheldIncidentTests
 Antiphon.Tests.Application.C0824RefOnlyCleanupTests
 
 # CARD-0824: isolated PostgreSQL Up/Down and recorded-snapshot loss refusal; migrations are the subject.
-Antiphon.Tests.Application.C0824RefOnlySnapshotMigrationTests
 # CARD-2082 checkout assertions split from the registered fixture above.
 Antiphon.Tests.Invariants.C0824RefOnlySnapshotMigrationInvariantTests
 # CARD-1514: isolated historical PostgreSQL baselines, additive host-load Up and exact durable-byte preservation on refused Down.
-Antiphon.Tests.Application.C1514HostLoadMigrationTests
 # CARD-2082 checkout assertions split from the registered fixture above.
 Antiphon.Tests.Invariants.C1514HostLoadMigrationInvariantTests
 # real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.

@@ -587,16 +587,16 @@ public sealed class DerivedImpactIndexTests
             WholeClasses(json.RootElement, "windowsFilters").ShouldNotContain("RepositoryMutationLeaseTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldContain("RepositoryLeaseWindowsBoundaryTests");
             // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
-            OwedCount(json.RootElement, LandingGitPath).ShouldBe(47);
+            OwedCount(json.RootElement, LandingGitPath).ShouldBe(48);
         }
 
         var leaseText = await SelectAsync(root, "--path", LandingGitPath);
         leaseText.Exit.ShouldBe(0, leaseText.Text);
         leaseText.Stdout.Replace("\r\n", "\n").Split('\n').ShouldContain(
-            "owed/capped server/Infrastructure/Git/LandingGit.cs count=47 first=LandNonCodeSkipTests,"
+            "owed/capped server/Infrastructure/Git/LandingGit.cs count=48 first=LandNonCodeSkipTests,"
             + "LibGit2VsGitInspectionTests,RunnerSettlementSyncTests,AgentTaskLandVerifierTests,"
-            + "PhoneHomeTaskDispatchProjectionTests,RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests,"
-            + "RunnerAlarmDeliveryTests");
+            + "InProcessGitRepositoryContractTests,PhoneHomeTaskDispatchProjectionTests,"
+            + "RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests");
 
         var service = await SelectAsync(root, "--path", NotificationServicePath, "--json");
         service.Exit.ShouldBe(0, service.Text);

@@ -49,6 +49,7 @@
       "id": "migrations",
       "globs": [
         "server/Migrations/**",
+        "server/Infrastructure/Data/LegacyMigrationChain.cs",
         "server/Infrastructure/Data/AppDbContext.cs",
         "server/Infrastructure/Data/**/*Model.cs",
         "tests/Antiphon.Migrations.Tests/**",
@@ -82,6 +83,7 @@
         "WorktreeBaseSelectionTests",
         "MigrationWindowGuardTests",
         "BaselineEquivalenceTests",
+        "LegacyMigrationChainTests",
         "WholeMigrationHistoryTests"
       ],
       "derive": {

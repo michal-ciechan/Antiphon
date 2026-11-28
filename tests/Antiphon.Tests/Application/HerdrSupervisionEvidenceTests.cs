@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 
@@ -61,18 +59,4 @@ public class HerdrSupervisionFailureEvidenceTests
     public void HerdrFailureLimit_1_and_10_validate(int limit) =>
         new SupervisionSettingsValidator().Validate(null, new SupervisionSettings { HerdrFailureLimit = limit }).Succeeded.ShouldBeTrue();
 
-    [Test]
-    public void Model_has_the_evidence_and_state_columns_and_the_migration_adds_only_them()
-    {
-        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=unused").Options);
-        db.Model.FindEntityType(typeof(AgentSession))!.FindProperty("HerdrSupervisionFailureKind")!.IsNullable.ShouldBeTrue();
-        var state = db.Model.FindEntityType(typeof(AgentSupervisionState))!;
-        state.FindProperty("HerdrConsecutiveFailures")!.GetDefaultValue().ShouldBe(0);
-        foreach (var name in new[] { "HerdrFailureHeldAt", "LastHerdrFailureKind", "LastHerdrObservedSessionId", "LastHerdrObservedStartedAt", "HerdrHealthySince" })
-            state.FindProperty(name)!.IsNullable.ShouldBeTrue();
-        var operations = new Antiphon.Server.Migrations.AddHerdrSupervisionHold().UpOperations;
-        operations.Count.ShouldBe(7);
-        operations.ShouldAllBe(o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.AddColumnOperation);
-    }
 }

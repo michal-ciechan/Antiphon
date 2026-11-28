@@ -3,44 +3,18 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Server.Migrations;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Migrations;
 
 [Category("Unit")]
-public sealed class CommitOnSettleMigrationTests
+public sealed class CommitOnSettleModelTests
 {
     [Test]
-    public void AddCommitUpstreamBaseline_is_nullable_and_additive()
-    {
-        var operations = new AddCommitUpstreamBaseline().UpOperations;
-        operations.Count.ShouldBe(1);
-        var column = operations.Single().ShouldBeOfType<AddColumnOperation>();
-        column.Table.ShouldBe("AgentTasks");
-        column.Name.ShouldBe("CommitUpstreamBaselineJson");
-        column.IsNullable.ShouldBeTrue();
-        column.ColumnType.ShouldBe("text");
-    }
-
-    [Test]
-    public void AddCommitOnSettlePolicy_is_additive()
-    {
-        var operations = new AddCommitOnSettlePolicy().UpOperations;
-        operations.Count.ShouldBe(3);
-        operations.ShouldAllBe(o => o is AddColumnOperation);
-        var columns = operations.Cast<AddColumnOperation>().ToArray();
-        columns.ShouldContain(c => c.Table == "Projects" && c.Name == "CommitOnSettle" && c.IsNullable);
-        columns.ShouldContain(c => c.Table == "AgentTasks" && c.Name == "CommitOnSettle" && c.IsNullable);
-        columns.ShouldContain(c => c.Table == "AgentTasks" && c.Name == "CommitBaselineSha" && c.IsNullable);
-    }
-
-    [Test]
-    public async Task Existing_rows_resolve_to_inherit()
+    public async Task Unset_task_policy_resolves_to_inherit()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
