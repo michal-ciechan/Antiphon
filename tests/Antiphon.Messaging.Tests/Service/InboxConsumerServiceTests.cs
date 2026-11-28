@@ -1,10 +1,15 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Gateway;
 using Antiphon.Messaging.Service;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -381,6 +386,92 @@ public sealed class InboxConsumerServiceTests
         observer.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(5)).High.Value.ShouldBe(1L);
     }
 
+    [Test]
+    public async Task Replaying_an_operator_retry_cannot_send_again_after_the_next_attempt_loses_its_response()
+    {
+        if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
+        var bootstrap = _broker!.GetBootstrapAddress();
+        var topic = $"outbound-retry-proof-{Guid.NewGuid():N}";
+        using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build())
+            await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
+        var reply = new ChannelReply { Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"] };
+        Task PublishAsync(ChannelReply record) => producer.ProduceAsync(topic, new Message<string, string>
+        {
+            Key = "11", Value = JsonSerializer.Serialize(record, MessagingJson.Options),
+        });
+        var operationId = topic + "/0/0";
+        await PublishAsync(reply);
+        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync();
+        using var scope = store.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        var adapter = new AcceptanceProbe { RejectFirst = true, LoseSecondResponse = true };
+        GatewayOutboundService NewConsumer() => new([adapter], Options.Create(new AntiphonGatewayOptions
+        {
+            BootstrapServers = bootstrap, ConsumerGroup = topic, OutboundTopic = topic,
+        }), Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(70));
+        var ct = deadline.Token;
+        async Task WaitForStateAsync(OutboundOperationState state)
+        {
+            while (!await db.GatewayOutboundOperations.AnyAsync(o => o.Id == operationId && o.State == state, ct))
+                await Task.Delay(50, ct);
+        }
+
+        const string root = "/api/channels/outbound-operations";
+        const string actor = "on-call";
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var tokenPath = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(tokenPath, token, ct);
+            var builder = WebApplication.CreateBuilder();
+            KestrelLoopback.ListenEphemeral(builder.WebHost);
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                { [$"OutboundRecovery:Operators:{actor}:TokenPath"] = tokenPath });
+            var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<MessagingDbContext>>();
+            builder.Services.AddScoped(_ => new MessagingDbContext(options));
+            builder.Services.AddSingleton(store.Store);
+            await using var app = builder.Build();
+            OutboundOperationEndpoints.Map(app);
+            await app.StartAsync(ct);
+            using var http = new HttpClient { BaseAddress = new Uri(KestrelLoopback.BoundUrl(app)) };
+            http.DefaultRequestHeaders.Add("X-Antiphon-Operator", actor);
+            http.DefaultRequestHeaders.Add("X-Antiphon-Operator-Token", token);
+            var proof = new { operationId, channel = "telegram", conversationId = "11", attemptGeneration = 1,
+                reason = "Provider explicitly rejected the first send" };
+
+            using (var first = NewConsumer())
+            {
+                await first.StartAsync(ct);
+                try
+                {
+                    await WaitForStateAsync(OutboundOperationState.Rejected);
+                    using var applied = await http.PostAsJsonAsync(root + "/retry-verified-no-send", proof, ct);
+                    applied.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+                    await WaitForStateAsync(OutboundOperationState.Uncertain);
+                }
+                finally { await first.StopAsync(CancellationToken.None); }
+            }
+            adapter.Calls.ShouldBe(2);
+
+            using var replay = await http.PostAsJsonAsync(root + "/retry-verified-no-send", proof, ct);
+            replay.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            await PublishAsync(reply with { AnsweredMessageIds = ["13"] });
+            using (var restarted = NewConsumer())
+            {
+                await restarted.StartAsync(ct);
+                try { await AwaitGatewayBarrierAsync(restarted, adapter.Barrier.Task); }
+                finally { await restarted.StopAsync(CancellationToken.None); }
+            }
+            adapter.Calls.ShouldBe(2, "a replay of the first decision must not authorize a third provider invocation");
+            await WaitForStateAsync(OutboundOperationState.Uncertain);
+            var unconfirmed = await http.GetFromJsonAsync<JsonElement[]>(root + "/unconfirmed", ct);
+            unconfirmed!.ShouldHaveSingleItem().GetProperty("attemptGeneration").GetInt64().ShouldBe(2L);
+        }
+        finally { File.Delete(tokenPath); }
+    }
+
     private sealed class PauseBeforeOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public TaskCompletionSource BeforeInsert { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -520,6 +611,7 @@ public sealed class InboxConsumerServiceTests
     private sealed class AcceptanceProbe : IChannelAdapter
     {
         public bool RejectFirst { get; init; }
+        public bool LoseSecondResponse { get; init; }
         public int Calls;
         public TaskCompletionSource Accepted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Barrier { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -537,6 +629,8 @@ public sealed class InboxConsumerServiceTests
                 Accepted.TrySetResult();
                 if (RejectFirst && attempt == 1)
                     return Task.FromResult(SendResult.Rejected("synthetic refusal"));
+                if (LoseSecondResponse && attempt == 2)
+                    return Task.FromResult(SendResult.Failed("synthetic lost provider response"));
             }
             return Task.FromResult(SendResult.Sent("14"));
         }
