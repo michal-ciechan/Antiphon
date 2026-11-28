@@ -31,12 +31,7 @@ public abstract class GitRepositoryContractTests
 
         public void Dispose()
         {
-            try
-            {
-                foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
-                    File.SetAttributes(file, FileAttributes.Normal);
-                Directory.Delete(Path, recursive: true);
-            }
+            try { ReadOnlyDirectory.Delete(Path); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
@@ -157,7 +152,7 @@ public abstract class GitRepositoryContractTests
             await RealGitRunner.RunRawAsync(repo.Path, "worktree", "remove", "--force", detached);
             await RealGitRunner.RunRawAsync(repo.Path, "worktree", "remove", "--force", linked);
             foreach (var dir in new[] { linked, detached })
-                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+                if (Directory.Exists(dir)) ReadOnlyDirectory.Delete(dir);
         }
     }
 
