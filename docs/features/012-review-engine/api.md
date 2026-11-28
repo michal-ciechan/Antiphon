@@ -205,8 +205,8 @@ interface WorkflowPolicyDto {
 | GET | `/api/review-workflows/revisions/{id}` | | `WorkflowGraphDto` (the snapshot a run used) |
 | POST | `/api/review-workflows/validate` | Raw `WorkflowGraphDto` | `WorkflowValidationDto` (200 for semantic errors, including unknown textual and numeric node kinds; coded 400 for malformed JSON or validation limits) |
 | GET | `/api/review-runs/{id}/workflow-policy` | `?revisionId=` (optional; defaults to the run's pin or the embedded workflow for a legacy unpinned run) | `WorkflowPolicyDto`; 404 for a missing run or revision |
-| GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists repositories and pass results in the viewer's scope. |
-| POST | `/api/review-polling/poll` | | Returns `ReviewPollingDto` after a pass over configured repositories in the viewer's scope, even when the timer is off. Waits for a pass already running. A pass cut short at 90 s records the repos it reached. A repo's failure appears in `error`. |
+| GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists the viewer's repositories and the latest result for each. The running flag and pass timestamps use only those repositories. |
+| POST | `/api/review-polling/poll` | | Returns `ReviewPollingDto` after checking configured repositories in the viewer's scope, even when the timer is off. Waits only for a check on the same repository. The 90 s budget leaves completed repository results available. Detailed errors require instance-wide access. |
 | GET | `/api/review-me` | | `ReviewViewerDto`. With sign-in on (`Review:Auth:Mode` GitHub), the signed-in GitHub login. With it off, the server resolves the viewer from `Review:DefaultViewerLogin`, overridable by the `X-Review-Viewer` header when `Review:AllowViewerHeader` is true (dev only). Mutations record this viewer as the actor. |
 | GET | `/api/review-auth/status` | | `{ mode: 'None' \| 'GitHub', signedIn, login, displayName }`. Always open. |
 | GET | `/api/review-auth/login?returnUrl=` | | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |
