@@ -109,13 +109,50 @@ am-service deployment. A missing or unsuccessful restore is a stop condition.
 
 The gateway migration `Down` takes an exclusive lock and refuses a populated receipt or outbound
 operation journal, including acceptance recorded before its inbound arrives. Publication stamps
-also prevent downgrade of the receipt publisher. Keep the two verified snapshots available for
-coordinated recovery and reconcile broker offsets and any send evidence recorded after the snapshots
-before restarting consumers.
+also prevent downgrade of the receipt publisher. The server migration refuses downgrade after it
+records provider answers, deadline clocks or operator toast claims. Keep the two verified snapshots
+available for coordinated recovery and reconcile broker offsets and any send evidence recorded
+after the snapshots before restarting consumers.
 
-Current producers carry the outbound operation UUID in a Kafka header. A durable delivery reuses its ID across publication attempts. Older records use their topic, partition and offset. If a headerless record could own an existing native answer receipt, the gateway holds it for reconciliation. The messaging database admits an operation before the provider call. A returned native acceptance and its correlated receipt IDs commit together before the consumer commits the offset. The gateway holds a lost native response for reconciliation, including a timeout inside the Telegram or Slack adapter.
+Current producers carry the outbound operation UUID in a Kafka header. A durable delivery reuses
+its ID across publication attempts. Older records use their topic, partition and offset. If a
+headerless record could own an existing native answer receipt, the gateway holds it for
+reconciliation. The journal keeps the original reply while an operation is unresolved so a proven
+no-send can be retried after Kafka retention expires. Provider acceptance clears that payload and
+commits the native ID and correlated receipt IDs together.
 
-For a missing result, inspect `GET /api/channels/outbound-operations/unconfirmed` on the messaging gateway. Pass the last returned operation ID as `after` for the next page. After independently verifying the native send, post `operationId`, `channel`, `conversationId` and `providerMessageId` to `/api/channels/outbound-operations/confirm`. Repeating that confirmation is safe. A conflicting native ID returns 409. Leave the operation unconfirmed while provider evidence is unavailable.
+The gateway retries `Admitted` operations. It commits `Sending` before invoking the adapter and
+holds a PostgreSQL advisory lock for the operation across the call. An interrupted `Sending`
+operation becomes `Uncertain` when a gateway can acquire that lock. The gateway publishes the
+uncertainty for server Attention. A valid native ID gives `Confirmed`. A definite rejection of
+every part of a reply gives `Rejected`. Lost responses and partial multi-part sends stay uncertain.
+
+Provision a separate owner-readable file containing 32 random bytes encoded as hex for each
+operator. Mount the file read-only and set `OutboundRecovery:Operators:<name>:TokenPath` to its
+absolute path inside am-service. Supply `X-Antiphon-Operator` with that name and
+`X-Antiphon-Operator-Token` with its credential on the recovery endpoints. The audit records
+the configured credential name, time, reason and supplied native ID. Keep message text and
+credentials out of the reason.
+
+Inspect `GET /api/channels/outbound-operations/unconfirmed` on the gateway. Pass the last
+operation ID as `after` for the next page. After independently verifying full native acceptance,
+post `operationId`, `channel`, `conversationId`, `providerMessageId` and `reason` to
+`/api/channels/outbound-operations/confirm`. This requires `Uncertain` state. A repeated
+confirmation or an active provider invocation returns 409. To retry a `Rejected` operation or
+one verified to have sent nothing, post the same addressing fields and a reason to
+`/api/channels/outbound-operations/retry-verified-no-send`. This requires a retained payload.
+Leave an uncertain operation on hold when provider evidence is unavailable.
+
+The Telegram Bot API supplies a native message ID on a successful send. It offers no client
+operation ID or send lookup for the gateway's Bot API calls. Verify an interrupted send in the
+original chat. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
+
+Slack text sends carry the operation UUID in message metadata when the caller leaves metadata
+unset. Operators with conversation or thread history access can use that metadata to find the
+native `ts`. Slack file completion and caller-supplied metadata need separate evidence for full
+acceptance. [Slack history](https://docs.slack.dev/reference/methods/conversations.history/),
+[Slack thread replies](https://docs.slack.dev/reference/methods/conversations.replies/),
+[Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)
 
 The gateway publishes committed inbound answer receipts to the outbound topic with the suffix `.provider-acceptances`. The server records each provider, conversation and native message ID once, including receipts that precede its inbound row. Permit the gateway producer and server consumer to use that topic at activation. A broker-published reply still awaits provider acceptance. The group deadline uses elapsed time on the running bridge. After a restart it recovers prior inbound age from persisted UTC at startup.
 
