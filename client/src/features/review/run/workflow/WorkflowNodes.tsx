@@ -53,14 +53,10 @@ function StepHandles({ dir }: { dir: Dir }) {
   )
 }
 
-type GraphExecution = Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & {
-  preview: string
-}
-
 export type StepData = {
   def: WorkflowNodeDto
   status: NodeStatus
-  execs: GraphExecution[]
+  execs: Array<Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & { preview: string }>
   /** a fan-out child's executions grouped by `itemKey` (e.g. reviewer groups); empty otherwise */
   items: { itemKey: string | null; model: string | null; status: NodeStatus }[]
   /** how many iterations ran this node */
