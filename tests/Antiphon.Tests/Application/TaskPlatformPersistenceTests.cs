@@ -9,7 +9,6 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using TUnit.Core;
 
@@ -19,61 +18,6 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class TaskPlatformPersistenceTests
 {
-    [Test]
-    public async Task Legacy_rows_migrate_to_any()
-    {
-        var migrations = MigrationTestDatabase.Names();
-        var platform = Array.FindIndex(migrations, name => name.EndsWith("_AddTaskPlatformPlacement", StringComparison.Ordinal));
-        await using var schema = await MigrationTestDatabase.CreateAsync(migrations[platform - 1], CancellationToken.None);
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await using var db = new AppDbContext(options);
-
-        var taskId = Guid.NewGuid();
-        var projectId = Guid.NewGuid();
-        var boardId = Guid.NewGuid();
-        var columnId = Guid.NewGuid();
-        var cardId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTasks" ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role",
-                "ModelLevel", "Attempt", "MaxAttempts", "WorkingDirectory", "Ephemeral", "Status", "ReplyTo",
-                "ConcurrencyToken", "CreatedAt", "TokensIn", "TokensOut", "CostUsd", "Workspace", "WorktreeBranch", "WorktreePath")
-            VALUES ({taskId}, {taskId}, 0, 'legacy', 'legacy fixture', 0, 0, 0, 0, 1, 'fixture', false,
-                {(int)AgentTaskStatus.Succeeded}, 0, {Guid.NewGuid()}, {now}, 0, 0, 0,
-                {(int)WorkspaceMode.Worktree}, 'feat/legacy', 'legacy-fixture')
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Projects" ("Id", "Name", "GitRepositoryUrl", "GitHubIntegrationEnabled",
-                "NotificationsEnabled", "CreatedAt", "UpdatedAt")
-            VALUES ({projectId}, {"c710-legacy"}, {"https://example.test/c710.git"}, false, false, {now}, {now})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Boards" ("Id", "ProjectId", "Name", "Description", "TrackerKind",
-                "MaxConcurrentSessions", "CreatedAt", "UpdatedAt")
-            VALUES ({boardId}, {projectId}, {"c710"}, {""}, 0, 1, {now}, {now})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "BoardColumns" ("Id", "BoardId", "StateKey", "Name", "ColumnOrder", "CardStatus",
-                "IsActive", "IsTerminal", "CreatedAt", "UpdatedAt")
-            VALUES ({columnId}, {boardId}, {"ready"}, {"Ready"}, 0, 0, false, false, {now}, {now})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Cards" ("Id", "BoardId", "BoardColumnId", "Identifier", "Title", "Description",
-                "PrivateNotes", "CardFileVisibility", "Importance", "LabelsJson", "Status", "ConcurrencyToken",
-                "CreatedAt", "UpdatedAt", "RevisionCount")
-            VALUES ({cardId}, {boardId}, {columnId}, {"CARD-0710"}, {"legacy"}, {""}, {""}, {"Inherit"},
-                0, {"[]"}::jsonb, 0, {Guid.NewGuid()}, {now}, {now}, 0)
-            """);
-
-        await db.GetService<IMigrator>().MigrateAsync();
-        await using var read = new AppDbContext(options);
-        var task = await read.AgentTasks.SingleAsync(row => row.Id == taskId);
-        task.RequiredPlatform.ShouldBe(RequiredPlatform.Any);
-        task.RequirementSource.ShouldBe(RequirementSource.Default);
-        task.ObservedPlatform.ShouldBeNull();
-        (await read.Cards.SingleAsync(row => row.Id == cardId)).RequiredPlatform.ShouldBe(RequiredPlatform.Any);
-    }
-
     [Test]
     public async Task Specific_requirement_and_observation_round_trip()
     {

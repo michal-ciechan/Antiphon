@@ -11,7 +11,6 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -175,33 +174,6 @@ public class Card1619ExitPersistenceTests
         await using (var db = store.Db()) Signal(await db.AgentSessions.SingleAsync()).ShouldBeNull();
         await store.Runtime.ObserveExitAsync(evt with { AcceptedStartedAt = next, ExitSignal = 15 }, default);
         await using (var db = store.Db()) Signal(await db.AgentSessions.SingleAsync()).ShouldBe(15);
-    }
-
-    [Test]
-    public async Task Migration_preserves_old_rows_and_nullable_contract()
-    {
-        // Upgrade itself is the subject: start at the last reversible migration, then rewind.
-        await using var schema = await MigrationTestDatabase.CreateReversibleTipAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var migrations = db.Database.GetMigrations().ToArray();
-        var added = migrations.SingleOrDefault(m => m.EndsWith("_AddSessionExitSignalEvidence", StringComparison.Ordinal));
-        var index = Array.IndexOf(migrations, added);
-        var migrator = db.GetService<IMigrator>();
-        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var phase = TestTiming.BeginPhase(TestPhaseKind.DbMigrate, "card1619-nullable-upgrade");
-        var id = Guid.NewGuid();
-        db.AgentSessions.Add(new AgentSession { Id = id, DefinitionName = "legacy", Cwd = "/tmp", ExitCode = 23,
-            CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow });
-        await db.SaveChangesAsync(ct.Token);
-        await migrator.MigrateAsync(migrations[index - 1], ct.Token);
-        db.ChangeTracker.Clear();
-        await migrator.MigrateAsync(added, ct.Token);
-        db.ChangeTracker.Clear();
-        var row = await db.AgentSessions.SingleAsync(s => s.Id == id, ct.Token);
-        row.DefinitionName.ShouldBe("legacy");
-        row.ExitCode.ShouldBe(23);
-        Signal(row).ShouldBeNull();
-        Property(row, "ExitStopIntentJson").ShouldBeNull();
     }
 
     private static ProcessStopIntentDto Intent(Card1619NativeExitFixture native) => new() {

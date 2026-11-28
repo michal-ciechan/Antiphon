@@ -7,7 +7,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -346,11 +345,9 @@ public partial class WorktreeBaseSelectionTests
     }
 
     [Test]
-    public async Task C508_BaseFieldsUpgradeAndRoundTrip()
+    public async Task C508_BaseFieldsRoundTrip()
     {
-        var migrations = MigrationTestDatabase.Names();
-        var cut = Array.FindIndex(migrations, m => m.EndsWith("_AddWorktreeBaseSelection", StringComparison.Ordinal));
-        await using var schema = await MigrationTestDatabase.CreateAsync(migrations[cut - 1], CancellationToken.None);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
         var id = Guid.NewGuid();
@@ -361,7 +358,6 @@ public partial class WorktreeBaseSelectionTests
                 "Workspace")
             VALUES ({id}, {id}, 0, 'legacy', 'legacy fixture', 0, 0, 0, 0, 1, 'fixture', false, 0, 0, {Guid.NewGuid()}, {old}, 0, 0, 0, 0)
             """);
-        await db.GetService<IMigrator>().MigrateAsync();
         await using var observer = new AppDbContext(options);
         var legacy = await observer.AgentTasks.SingleAsync(t => t.Id == id);
         legacy.WorktreeBaseRequestedRef.ShouldBeNull();

@@ -53,11 +53,9 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
             Log, states: _provider.GetRequiredService<SessionStateStore>());
     }
 
-    public static async Task<TranscriptHotPathFixture> CreateAsync(bool large = false, bool reversibleTip = false)
+    public static async Task<TranscriptHotPathFixture> CreateAsync(bool large = false)
     {
-        var schema = reversibleTip
-            ? await MigrationTestDatabase.CreateReversibleTipAsync()
-            : await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var f = new TranscriptHotPathFixture(schema);
         try
         {

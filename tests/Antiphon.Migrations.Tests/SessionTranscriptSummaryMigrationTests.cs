@@ -10,11 +10,12 @@ using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Application;
+namespace Antiphon.Migrations.Tests;
 
 [Category("Integration")]
 [Category("Slow")]
 [NotInParallel]
+[MigrationTarget("20261114063858_AddSessionTranscriptSummaries", needsPredecessor: true)]
 public sealed class SessionTranscriptSummaryMigrationTests
 {
 
@@ -26,8 +27,8 @@ public sealed class SessionTranscriptSummaryMigrationTests
         var names = metadata.Database.GetMigrations().ToArray();
         var predecessor = names[Array.IndexOf(names, current) - 1];
         // A fresh predecessor is the subject: never rewind a durable tip clone.
-        await using var schema = await MigrationTestDatabase.CreateAsync(predecessor, default);
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(current, default);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
         await using (var blocker = new NpgsqlConnection(schema.ConnectionString))
         {
             await blocker.OpenAsync();

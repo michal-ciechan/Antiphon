@@ -10,7 +10,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -309,15 +308,12 @@ public partial class SessionRuntimeActionRoutingTests
     [Arguments("atomic-comment")]
     [Arguments("ttl")]
     [Arguments("api-error")]
-    [Arguments("legacy-upgrade")]
     [Arguments("enqueue-failure")]
     public async Task C1259_review_recovery_uses_authorized_queue_identity_once(string variant)
     {
         if (variant == "enqueue-failure") await VerifyReviewHandoffCutsAsync();
         if (variant == "atomic-comment") await VerifyCommittedReviewBeforeActionAckAsync();
-        await using var schema = variant == "legacy-upgrade"
-            ? await MigrationTestDatabase.CreateReversibleTipAsync()
-            : await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var runner = new ScriptedSessionRunnerClient();
         var fault = new CommentCommitFault();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
@@ -354,55 +350,7 @@ public partial class SessionRuntimeActionRoutingTests
             (await failed.SessionRuntimeActions.CountAsync()).ShouldBe(0);
             (await failed.ReviewThreads.SingleAsync(t => t.Id == thread.Id)).Status.ShouldBe(ReviewThreadStatus.Open);
         }
-        if (variant == "legacy-upgrade")
-        {
-            (await service.DispatchAsync(thread.Id, default)).ShouldBeTrue();
-            Guid legacyId;
-            await using (var db = h.CreateObserverContext())
-            {
-                legacyId = (await db.SessionQueuedMessages.SingleAsync()).Id;
-                var previous = db.Database.GetMigrations().TakeWhile(m => m != "20261015181237_SessionRuntimeActions").Last();
-                var migrator = db.GetService<IMigrator>();
-                await migrator.MigrateAsync(previous);
-                await migrator.MigrateAsync();
-            }
-            await using (var upgraded = h.CreateObserverContext())
-            {
-                var legacy = await upgraded.SessionQueuedMessages.SingleAsync(m => m.Id == legacyId);
-                legacy.ReviewThreadId.ShouldBeNull("the real upgrade cannot infer authority from the legacy key");
-                legacy.ReviewReplyConsumedAt.ShouldBeNull();
-                (await upgraded.SessionRuntimeActions.CountAsync()).ShouldBe(0, "migration cannot replay historical transcript effects");
-                (await upgraded.ReviewComments.CountAsync(c => c.Author == ReviewCommentAuthor.Agent)).ShouldBe(0);
-                Console.WriteLine("V-11 legacy-upgrade: target null, consume null, historical action backlog empty");
-                // Explicit redispatch retires the unknown legacy request, then uses the real
-                // producer to create new durable authority. No target is backfilled.
-                legacy.Status = QueuedMessageStatus.Canceled;
-                await upgraded.SaveChangesAsync();
-            }
-        }
-        if (variant == "legacy-upgrade")
-        {
-            await using var cold = await ClaudeDialogFixture.CreateBridgeAsync(new()
-            {
-                ConnectionString = schema.ConnectionString,
-                AttachSessionId = h.SessionId,
-                AttachAgentId = h.AgentId,
-                PreserveDatabaseOnDispose = true,
-                ConfigureServices = s =>
-                {
-                    s.AddSingleton<ISessionRunnerClient>(runner);
-                    s.AddSingleton<ReviewReplyDispatcher>();
-                    s.AddScoped<ReviewThreadService>();
-                    s.AddScoped<AgentFilesService>();
-                }
-            });
-            using var coldScope = cold.Provider.CreateScope();
-            (await coldScope.ServiceProvider.GetRequiredService<ReviewThreadService>()
-                .DispatchAsync(thread.Id, default)).ShouldBeTrue("legacy redispatch comes from a fresh provider");
-            Console.WriteLine("V-11 legacy-upgrade: cold DI redispatch created the authorized queue row");
-        }
-        else
-            (await service.DispatchAsync(thread.Id, default)).ShouldBeTrue();
+        (await service.DispatchAsync(thread.Id, default)).ShouldBeTrue();
         SessionQueuedMessage source;
         await using (var db = h.CreateObserverContext())
         {

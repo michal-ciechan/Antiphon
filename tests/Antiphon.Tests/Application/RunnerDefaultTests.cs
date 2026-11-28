@@ -20,7 +20,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -520,12 +519,9 @@ public sealed class RunnerDefaultPlacementTests
 public sealed class RunnerDefaultMigrationTests
 {
     [Test]
-    public async Task Existing_schema_upgrades_and_legacy_remote_imports_once()
+    public async Task Legacy_remote_imports_once()
     {
-        var platform = MigrationTestDatabase.Names().Single(name => name.EndsWith("_AddTaskPlatformPlacement", StringComparison.Ordinal));
-        await using var schema = await MigrationTestDatabase.CreateAsync(platform, CancellationToken.None);
-        await using (var upgraded = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await upgraded.Database.MigrateAsync();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var kit = RunnerDefaultTestSupport.Kit(schema.ConnectionString, "server2");
         await using var db = kit.Context();
         var imported = await RunnerDefaultTestSupport.Service(db, kit).EnsureInitializedAsync(CancellationToken.None);

@@ -6,10 +6,11 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Application;
+namespace Antiphon.Migrations.Tests;
 
 /// <summary>CARD-1995: recorded land verification failures are additive and cannot be dropped by a downgrade.</summary>
 [Category("Unit")]
+[MigrationTarget("20261119045705_AddLandVerificationFailure")]
 public sealed class LandVerificationFailureMigrationTests
 {
     [Test]

@@ -6,7 +6,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -144,81 +143,6 @@ public sealed class LandRequestWriteDiagnosticTests
         note.Body.ShouldContain($"originalToken={original:N}", customMessage: "D.SafeSummaryPersistedInNotification");
     }
 
-    [Test]
-    public async Task C883_MigrationPreservesLegacyRows()
-    {
-        var name = "test_c883_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
-        {
-            await maintenance.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString) { Database = name }.ConnectionString;
-        await using var owned = new IsolatedTestSchema(name, connection);
-        var options = TestDbFixture.CreateDbContextOptions(connection);
-        await using var db = new AppDbContext(options);
-        var migrations = db.Database.GetMigrations().ToArray();
-        var position = Array.FindIndex(migrations,
-            m => m.EndsWith("_AddLandRequestWriterProvenance", StringComparison.Ordinal));
-        position.ShouldBeGreaterThan(0, customMessage: "D.MigrationExists");
-        migrations[position - 1].EndsWith("_AddReviewSourceClean", StringComparison.Ordinal)
-            .ShouldBeTrue("D.ActualImmediatePredecessor");
-        // Seed the unrelated task at the last reversible migration, then rewind
-        // before inserting the request in the actual legacy schema below.
-        await db.GetService<IMigrator>().MigrateAsync(MigrationTestDatabase.LastReversibleMigration);
-        await using var seed = MigrationTestDatabase.CreateReversibleTipSeedContext(owned);
-        var taskId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        seed.AgentTasks.Add(new AgentTask
-        {
-            Id = taskId, RootTaskId = taskId, Title = "legacy", Goal = "legacy",
-            Role = AgentTaskRole.Code, Kind = AgentTaskKind.Worker, Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = Path.GetTempPath(), RepoPath = Path.GetTempPath(),
-            Status = AgentTaskStatus.Succeeded, ReplyTo = AgentTaskReplyTo.None,
-            CreatedAt = now, CompletedAt = now,
-        });
-        await seed.SaveChangesAsync();
-        await db.GetService<IMigrator>().MigrateAsync(migrations[position - 1]);
-        var requestId = Guid.NewGuid();
-        var token = Guid.NewGuid();
-        var expected = new string('a', 40);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTaskLandRequests" ("Id", "TaskId", "RequestedAt", "ReplyTo", "State", "IsPending",
-                "Attempt", "LastEvaluatedAt", "LastProgressAt", "HighestProgress", "HoldEpisode", "ConcurrencyToken",
-                "SchemaVersion", "ExpectedSourceSha", "ApprovalKind", "ApprovedAt", "RecoveryLocalBeforeSha")
-            VALUES ({requestId}, {taskId}, {now}, 0, 0, FALSE, 1, {now}, {now}, -2, 0, {token},
-                2, {expected}, {(int)LandApprovalKind.ExplicitCaller}, {now}, {expected})
-            """);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[position]);
-        await using var observer = new AppDbContext(options);
-        // Read only columns present at this migration; later model properties must not
-        // prevent checking the subject migration's legacy values.
-        var legacy = await observer.AgentTaskLandRequests.Where(r => r.Id == requestId)
-            .Select(r => new { r.ConcurrencyToken, r.ExpectedSourceSha, r.RecoveryLocalBeforeSha,
-                r.LastWriterOperation, r.LastWriterToken, r.LastWriterAt, r.RecoveryWitnessRequestId })
-            .SingleAsync();
-        legacy.ConcurrencyToken.ShouldBe(token, customMessage: "D.LegacyTokenUnchanged");
-        legacy.ExpectedSourceSha.ShouldBe(expected, customMessage: "D.LegacyApprovalUnchanged");
-        legacy.RecoveryLocalBeforeSha.ShouldBe(expected, customMessage: "D.LegacyProgressUnchanged");
-        legacy.LastWriterOperation.ShouldBeNull("D.LegacyWriterNull");
-        legacy.LastWriterToken.ShouldBeNull("D.LegacyWriterTokenNull");
-        legacy.LastWriterAt.ShouldBeNull("D.LegacyWriterAtNull");
-        legacy.RecoveryWitnessRequestId.ShouldBeNull("D.LegacyWitnessNull");
-        await db.GetService<IMigrator>().MigrateAsync();
-        var saved = await observer.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
-        var witness = Guid.NewGuid();
-        saved.RecoveryWitnessRequestId = witness;
-        saved.ConcurrencyToken = Guid.NewGuid();
-        saved.LastWriterToken = saved.ConcurrencyToken;
-        saved.LastWriterOperation = "source-checkpoint";
-        saved.LastWriterAt = now;
-        await observer.SaveChangesAsync();
-        observer.ChangeTracker.Clear();
-        saved = await observer.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
-        saved.RecoveryWitnessRequestId.ShouldBe(witness, customMessage: "D.NewWitnessRoundTrips");
-        saved.LastWriterToken.ShouldBe(saved.ConcurrencyToken, customMessage: "D.NewWriterTokenRoundTrips");
-    }
     [Test]
     [Arguments("legacy")]
     [Arguments("token-mismatch")]

@@ -21,9 +21,6 @@ Antiphon.Tests.Application.AgentTaskLandNotificationRescanTests
 # CARD-1773: real-schema park clock, external confirm, canceled receipt, per-session pull, and missing queue row.
 Antiphon.Tests.Application.AgentTaskLandNotificationParkFollowUpTests
 
-# CARD-1773: interrupted concurrent prompt-stamp index retry against an owned PostgreSQL database.
-Antiphon.Tests.Application.Card1773TranscriptPromptStampMigrationTests
-
 # CARD-1734: real executor/observer processes, joined stop barrier and one existing one-minute row deadline; fresh startup/teardown is the subject.
 Antiphon.Tests.Checkpoints.CheckpointTerminalReceiptTests
 
@@ -267,8 +264,6 @@ Antiphon.Tests.Application.PendingSettlementDeliveryTests
 Antiphon.Tests.Application.TranscriptHotPathQueryTests
 # CARD-0698: persisted-row oracle and actual concurrent migration/rollback in owned databases.
 Antiphon.Tests.Application.TranscriptWorkingStateQueryTests
-# CARD-0698: concurrent index creation, populated upgrade and rollback in isolated PostgreSQL.
-Antiphon.Tests.Application.TranscriptHotPathMigrationTests
 # CARD-0696: real HTTP/phone-home outage matrices and delivery confirmation across both backends (3 measured rows >=5s).
 Antiphon.Tests.Application.PhoneHomeImmediateSendTests
 
@@ -311,8 +306,6 @@ Antiphon.Tests.Application.AgentTaskWorktreeBaseSyncDebtTests
 Antiphon.Tests.Application.AgentTaskWorktreeContinuityTests
 # CARD-0442: real create admission and source-boundary fixtures.
 Antiphon.Tests.Application.AgentTaskWorktreeBaseCreateTests
-# CARD-0442: downgrade/upgrade of isolated PostgreSQL task rows.
-Antiphon.Tests.Application.AgentTaskWorktreeBaseMigrationTests
 # CARD-0442: real delegate command POST and service-backed worktree preview.
 Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests
 # CARD-0807: real Git, isolated database and reply settlement matrix.

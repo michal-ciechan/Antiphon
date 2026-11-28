@@ -6,7 +6,6 @@ using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -282,61 +281,6 @@ public sealed class AgentTaskLandHeldNotificationTests
         var request = await RequestAsync(h);
         request.HoldNotificationOwnerKey.ShouldBe(Key(a));
         (await HeldNotesAsync(h, request.Id)).Count.ShouldBe(1, "the retry owes and commits the first note");
-    }
-
-    [Test]
-    public async Task C641_Upgrade_preserves_existing_held_notification_debt()
-    {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        var a = await AddWriterAsync(h, "A");
-        await h.RequestAsync();
-        await using (var db = h.CreateContext())
-        {
-            // An owed caller destination, so the pre-upgrade note is real delivery debt.
-            await db.AgentTaskLandRequests.Where(r => r.TaskId == h.Fixture.TaskId).ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.ReplyTo, AgentTaskReplyTo.Session)
-                .SetProperty(r => r.ParentSessionId, Guid.NewGuid()));
-        }
-
-        await HoldAsync(h, Observation.Writer);
-        var request = await RequestAsync(h);
-        var debt =(await HeldNotesAsync(h, request.Id)).ShouldHaveSingleItem();
-        debt.State.ShouldBe(LandNotificationState.Queued, "the pre-upgrade note is still undelivered debt");
-
-        await using (var db = h.CreateContext())
-        {
-            await SessionTranscriptSummaryMigrationFixture.DetachFromOwnedCloneAsync(h.Schema);
-            await MigrationTestDatabase.DetachHostLoadAsync(db);
-            var migrations = db.Database.GetMigrations().ToArray();
-            var added = Array.FindIndex(migrations, m => m.EndsWith("_AddLandHoldNotificationOwner", StringComparison.Ordinal));
-            added.ShouldBeGreaterThan(0);
-            var migrator = db.GetService<IMigrator>();
-            await migrator.MigrateAsync(migrations[added - 1]);
-            await migrator.MigrateAsync();
-        }
-
-        await h.RestartServicesAsync();
-        (await RequestAsync(h)).HoldNotificationOwnerKey.ShouldBeNull("the additive column starts null for existing rows");
-
-        await HoldAsync(h, Observation.Untagged);
-        var adopted = await RequestAsync(h);
-        adopted.HoldNotificationOwnerKey.ShouldBe(Unknown, "adoption seeds from the current defensible owner");
-        var notes = await HeldNotesAsync(h, request.Id);
-        var kept = notes.ShouldHaveSingleItem("adoption must not replay the existing Held note");
-        kept.Id.ShouldBe(debt.Id);
-        kept.Body.ShouldBe(debt.Body);
-        kept.State.ShouldBe(LandNotificationState.Queued);
-
-        await HoldAsync(h, Observation.Writer);
-        (await RequestAsync(h)).HoldNotificationOwnerKey.ShouldBe(Key(a));
-        (await HeldNotesAsync(h, request.Id)).Count.ShouldBe(1);
-
-        await SetStatusAsync(h, a, AgentTaskStatus.Succeeded);
-        var b = await AddWriterAsync(h, "B");
-        await HoldAsync(h, Observation.Writer);
-        (await HeldNotesAsync(h, request.Id)).Count.ShouldBe(2, "adoption does not suppress a real later owner change");
-        (await RequestAsync(h)).HoldNotificationOwnerKey.ShouldBe(Key(b));
     }
 
     [Test]

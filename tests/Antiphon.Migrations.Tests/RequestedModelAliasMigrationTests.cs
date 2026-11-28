@@ -8,10 +8,11 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Application;
+namespace Antiphon.Migrations.Tests;
 
 /// <summary>An explicit requested model alias is an additive nullable column. A downgrade cannot drop it.</summary>
 [Category("Unit")]
+[MigrationTarget("20261120091515_AddRequestedModelAlias")]
 public sealed class RequestedModelAliasMigrationTests
 {
     [Test]
@@ -43,6 +44,7 @@ public sealed class RequestedModelAliasMigrationTests
 }
 
 [Category("Integration")]
+[MigrationTarget("20261120091515_AddRequestedModelAlias", needsPredecessor: true)]
 public sealed class RequestedModelAliasDatabaseMigrationTests
 {
     private const string Predecessor = "20261119045705_AddLandVerificationFailure";
@@ -50,7 +52,7 @@ public sealed class RequestedModelAliasDatabaseMigrationTests
     [Test]
     public async Task Migrate_up_adds_the_nullable_alias_and_refused_down_preserves_it(CancellationToken ct)
     {
-        await using var database = await MigrationTestDatabase.CreateAsync(Predecessor, ct);
+        await using var database = await MigrationDatabase.ClonePredecessorAsync("20261120091515_AddRequestedModelAlias", ct);
         // Use the unmodified migration SQL and schema. The historical fixture interceptor can
         // create the column itself and would mask a missing or broken Up.
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options;

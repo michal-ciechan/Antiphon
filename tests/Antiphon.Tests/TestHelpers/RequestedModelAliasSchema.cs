@@ -5,16 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Tests.TestHelpers;
 
-/// <summary>
-/// Historical baselines stop at <see cref="MigrationTestDatabase.LastReversibleMigration"/>, which
-/// is before <c>20261120091515_AddRequestedModelAlias</c>. The current <c>AgentTask</c> shape still
-/// writes <c>RequestedModelAlias</c>, so a seed insert hits 42703 unless the nullable column is
-/// present. This interceptor adds that empty column on the test connection and rewrites the later
-/// Up to <c>IF NOT EXISTS</c>. It does not insert a history row and it does not change the shipped
-/// migration. <see cref="MigrationTestDatabase"/> drops the empty column again before a tip rewind.
-/// A later command that already sees the column does not ALTER again: <c>ADD COLUMN IF NOT EXISTS</c>
-/// still takes <c>ACCESS EXCLUSIVE</c> until the surrounding transaction commits.
-/// </summary>
+/// <summary>Supplies the requested-model alias column for test contexts on a historical schema.</summary>
 internal static class RequestedModelAliasSchema
 {
     public const string Column = "RequestedModelAlias";

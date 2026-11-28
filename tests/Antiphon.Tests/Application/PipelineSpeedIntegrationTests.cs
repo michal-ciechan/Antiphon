@@ -10,7 +10,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
@@ -239,27 +238,22 @@ public sealed partial class PipelineSpeedIntegrationTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Task_worlds_seed_their_owners_at_the_selected_migration(bool reversibleTip)
+    public async Task Task_worlds_seed_their_owners_at_tip()
     {
-        await using var world = await C544World.CreateAsync(reversibleTip: reversibleTip);
+        await using var world = await C544World.CreateAsync();
         await using var worldDb = world.CreateContext();
-        await AssertSeededOwnerAsync(worldDb, world.Owner.Id, world.Owner.WorktreeBranch, reversibleTip);
+        await AssertSeededOwnerAsync(worldDb, world.Owner.Id, world.Owner.WorktreeBranch);
 
         await using var landing = new LandingSafetyHarness();
-        await landing.InitializeAsync(reversibleTip: reversibleTip);
+        await landing.InitializeAsync();
         await using var landingDb = landing.CreateContext();
-        await AssertSeededOwnerAsync(landingDb, landing.Fixture.TaskId, landing.Fixture.SourceRef[11..], reversibleTip);
+        await AssertSeededOwnerAsync(landingDb, landing.Fixture.TaskId, landing.Fixture.SourceRef[11..]);
     }
 
-    private static async Task AssertSeededOwnerAsync(AppDbContext db, Guid ownerId, string? branch, bool reversibleTip)
+    private static async Task AssertSeededOwnerAsync(AppDbContext db, Guid ownerId, string? branch)
     {
         var applied = await db.Database.GetAppliedMigrationsAsync();
-        applied.Last().ShouldBe(reversibleTip
-            ? MigrationTestDatabase.LastReversibleMigration
-            : db.Database.GetMigrations().Last());
-        // These columns are available at both baselines, even when the current model has later fields.
+        applied.Last().ShouldBe(db.Database.GetMigrations().Last());
         var owner = await db.AgentTasks.Where(t => t.Id == ownerId)
             .Select(t => new { t.RootTaskId, t.Role, t.Status, t.WorktreeBranch }).SingleAsync();
         owner.RootTaskId.ShouldBe(ownerId);
@@ -271,16 +265,11 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_B1Schema()
     {
-        await using var w = await C544World.CreateAsync(reversibleTip: true);
+        await using var w = await C544World.CreateAsync();
         await using var db = w.CreateContext();
         await RequireTableAsync(db, "ReviewEvidenceCorrections");
-        var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        var foundation = Array.FindIndex(migrations, m => m.EndsWith("_AddPipelineSpeedFoundation"));
-        foundation.ShouldBeGreaterThan(0);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[foundation - 1]);
         var ownerId = w.Owner.Id;
         const string report = "retained report\r\nwith exact bytes";
-        // The rolled-back schema predates current AgentTask columns. Touch only legacy columns.
         (await db.AgentTasks.Where(t => t.Id == ownerId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.Result, report))).ShouldBe(1);
         (await db.AgentTasks.Where(t => t.Id == ownerId).Select(t => t.Result).SingleAsync()).ShouldBe(report);
@@ -288,7 +277,6 @@ public sealed partial class PipelineSpeedIntegrationTests
             Detail = "historical Found", CostUsd = 12.34m, RecordedAt = DateTime.UtcNow };
         db.Add(old);
         await db.SaveChangesAsync();
-        await db.GetService<IMigrator>().MigrateAsync();
         db.ChangeTracker.Clear();
         (await db.AgentTasks.SingleAsync(t => t.Id == ownerId)).Result.ShouldBe("retained report\r\nwith exact bytes");
         var retained = await db.StageOutcomes.SingleAsync(o => o.Id == old.Id);

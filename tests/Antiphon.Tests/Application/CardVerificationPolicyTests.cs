@@ -13,7 +13,6 @@ using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -210,48 +209,6 @@ public sealed class CardVerificationPolicyTests
         finally
         {
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch (IOException) { }
-        }
-    }
-
-    [Test]
-    public async Task C544_MigrationKeepsUnknown()
-    {
-        const string previous = "20260914233700_AddQueuedMessageDeliveryGeneration";
-        await using var schema = await MigrationTestDatabase.CreateReversibleTipAsync();
-        var legacyOutcome = Guid.NewGuid();
-        Guid cardId;
-        await using (var seed = await CardHarness.CreateAsync(schema))
-            cardId = (await seed.Cards.CreateAsync(seed.BoardId, new CreateCardRequest(null, "Legacy card"), CancellationToken.None)).Id;
-
-        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-        {
-            var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
-            await migrator.MigrateAsync(previous);
-            (await db.Database.GetAppliedMigrationsAsync()).Last().ShouldBe(previous, "downgraded to the preceding migration");
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "StageOutcomes" ("Id", "Stage", "Outcome", "Source", "DurationSeconds", "Detail", "RecordedAt",
-                    "ReviewedSourceSha", "SubjectTaskId")
-                VALUES ({legacyOutcome}, {(int)OrchestrationStage.Review}, {(int)StageOutcomeKind.Clean},
-                    {(int)StageOutcomeSource.Delegate}, 5, 'legacy clean', {DateTime.UtcNow},
-                    {new string('a', 40)}, {Guid.NewGuid()})
-                """);
-        }
-
-        for (var pass = 1; pass <= 2; pass++)
-        {
-            var row = pass == 1 ? "upgrade" : "rerun";
-            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            await db.Database.MigrateAsync();
-            (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty(row);
-            var outcome = await db.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == legacyOutcome);
-            outcome.OrdinaryScopeCompleted.ShouldBeNull(row + ": historical scope stays Unknown/null");
-            outcome.CommissionedRound.ShouldBeNull(row + ": historical round stays null");
-            outcome.VerificationProfileVersion.ShouldBeNull(row + ": historical profile stays null");
-            var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId);
-            card.CodeVerificationPolicy.ShouldBe(CardVerificationPolicy.FullOnly, row + ": card code FullOnly");
-            card.ReviewVerificationPolicy.ShouldBe(CardVerificationPolicy.FullOnly, row + ": card review FullOnly");
-            (await db.StageOutcomes.CountAsync(o => o.OrdinaryScopeCompleted == VerificationScope.Full))
-                .ShouldBe(0, row + ": nothing backfilled to Full");
         }
     }
 

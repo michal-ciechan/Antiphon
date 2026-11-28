@@ -1,3 +1,4 @@
+using System.Reflection;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -10,8 +11,7 @@ namespace Antiphon.Migrations.Tests;
 internal static class MigrationDatabase
 {
     private static readonly TestDbFixtureLifecycle Lifecycle = new(new EmptyDatabaseOperations());
-    private static readonly SemaphoreSlim TemplateLock = new(1);
-    private static readonly SortedDictionary<string, IsolatedTestSchema> Templates = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> Templates = new(StringComparer.Ordinal);
 
     internal static Task<IsolatedTestSchema> CloneTipAsync() => Lifecycle.CreateIsolatedSchemaAsync();
 
@@ -24,78 +24,30 @@ internal static class MigrationDatabase
 
     internal static async Task<IsolatedTestSchema> ClonePredecessorAsync(string target, CancellationToken ct)
     {
-        using var metadata = Open("Host=localhost;Database=metadata_only");
-        var ids = metadata.Database.GetMigrations().ToArray();
-        var index = Array.IndexOf(ids, target);
-        if (index < 0)
-            throw new ArgumentException($"Unknown migration {target}.", nameof(target));
-        var predecessor = index == 0 ? "0" : ids[index - 1];
-
         var ready = await Lifecycle.EnsureReadyAsync();
-        await TemplateLock.WaitAsync(ct);
-        try
-        {
-            if (!Templates.TryGetValue(predecessor, out var template))
-            {
-                var source = Templates.LastOrDefault(pair =>
-                    string.CompareOrdinal(pair.Key, predecessor) < 0).Value;
-                template = await CopyAsync(ready, source, ct);
-                try
-                {
-                    using var phase = TestTiming.BeginPhase(TestPhaseKind.DbMigrate, predecessor);
-                    await using var db = Open(template.ConnectionString);
-                    await db.Database.MigrateAsync(predecessor, ct);
-                    Templates.Add(predecessor, template);
-                }
-                catch
-                {
-                    await template.DisposeAsync();
-                    throw;
-                }
-            }
-            return await CopyAsync(ready, template, ct);
-        }
-        finally
-        {
-            TemplateLock.Release();
-        }
-    }
+        if (!Templates.TryGetValue(target, out var template))
+            throw new ArgumentException($"Declare {target} with MigrationTarget(needsPredecessor: true).", nameof(target));
 
-    private static async Task<IsolatedTestSchema> CopyAsync(
-        TestDbReadyState ready, IsolatedTestSchema? source, CancellationToken ct)
-    {
-        var name = $"test_{Guid.NewGuid():N}";
-        var template = source is null ? "template0" : new NpgsqlConnectionStringBuilder(source.ConnectionString).Database!;
-        TestDbFixtureLifecycle.ValidateDatabaseName(name);
-        var connection = new NpgsqlConnectionStringBuilder(ready.SharedConnectionString)
-        {
-            Database = name,
-            Pooling = false,
-        };
+        var clone = $"test_{Guid.NewGuid():N}";
         using var phase = TestTiming.BeginPhase(TestPhaseKind.DbCreate, "migration predecessor clone");
         await using var maintenance = new NpgsqlConnection(ready.MaintenanceConnectionString);
         await maintenance.OpenAsync(ct);
-        await using var create = new NpgsqlCommand(
-            $"CREATE DATABASE {name} TEMPLATE {template} STRATEGY FILE_COPY", maintenance);
-        // Once PostgreSQL starts the copy, obtain a definitive result before transferring ownership.
         ct.ThrowIfCancellationRequested();
-        await create.ExecuteNonQueryAsync();
-        return new IsolatedTestSchema(name, connection.ConnectionString, Lifecycle);
+        await CopyAsync(maintenance, clone, template);
+        var connection = new NpgsqlConnectionStringBuilder(ready.SharedConnectionString) { Database = clone };
+        return new IsolatedTestSchema(clone, connection.ConnectionString, Lifecycle);
     }
 
-    [After(Assembly)]
-    public static async Task DisposeAsync()
+    private static Task CopyAsync(NpgsqlConnection maintenance, string name, string source)
     {
-        try
-        {
-            foreach (var template in Templates.Values)
-                await template.DisposeAsync();
-        }
-        finally
-        {
-            await Lifecycle.DisposeAsync();
-        }
+        TestDbFixtureLifecycle.ValidateDatabaseName(name);
+        return TestDbFixtureLifecycle.ExecuteNonQueryAsync(maintenance,
+            $"CREATE DATABASE {name} TEMPLATE {source} STRATEGY FILE_COPY");
     }
+
+    // The dedicated container owns all predecessor templates and is disposed after the clones.
+    [After(HookType.Assembly)]
+    public static Task DisposeAsync() => Lifecycle.DisposeAsync();
 
     private sealed class EmptyDatabaseOperations : TestDbOperations
     {
@@ -113,7 +65,32 @@ internal static class MigrationDatabase
                     $"CREATE DATABASE {TestDbFixture.SharedDatabaseName} TEMPLATE template0");
             }
             using var phase = TestTiming.BeginFixturePhase("db-assembly", TestPhaseKind.DbMigrate, "empty to tip");
-            await using var db = Open(connectionString);
+            // Advance one pristine database. Snapshot the requested starting points before
+            // advancing again, so even the common prefix of migration history runs only once.
+            var unpooled = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+            await using var db = Open(unpooled.ConnectionString);
+            var ids = db.Database.GetMigrations().ToArray();
+            var targets = MigrationWindowGuardTests.MigrationTestClasses
+                .SelectMany(type => type.GetCustomAttributes<MigrationTargetAttribute>())
+                .Where(target => target.NeedsPredecessor)
+                .Select(target => target.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            await using var admin = new NpgsqlConnection(TestDbFixtureLifecycle.DeriveMaintenance(connectionString));
+            await admin.OpenAsync();
+            foreach (var (id, index) in ids.Select((id, index) => (id, index)))
+            {
+                if (!targets.Contains(id))
+                    continue;
+
+                var predecessor = index == 0 ? "0" : ids[index - 1];
+                if (index > 0)
+                    await db.Database.MigrateAsync(predecessor);
+
+                var template = $"test_{Guid.NewGuid():N}";
+                await CopyAsync(admin, template, TestDbFixture.SharedDatabaseName);
+                Templates.Add(id, template);
+            }
+
             await db.Database.MigrateAsync();
         }
     }

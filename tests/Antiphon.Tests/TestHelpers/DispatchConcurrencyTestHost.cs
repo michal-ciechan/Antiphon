@@ -134,12 +134,9 @@ public sealed class DispatchConcurrencyShop : IAsyncDisposable
         }
     }
 
-    public static async Task<DispatchConcurrencyShop> Open(DelegationSettings? settings = null, TimeProvider? clock = null,
-        bool reversibleTip = false)
+    public static async Task<DispatchConcurrencyShop> Open(DelegationSettings? settings = null, TimeProvider? clock = null)
     {
-        var schema = reversibleTip
-            ? await MigrationTestDatabase.CreateReversibleTipAsync()
-            : await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var shop = new DispatchConcurrencyShop(
             schema, settings ?? DispatchConcurrencyTestHost.BoundSettings(),
             clock ?? new FakeTimeProvider(DispatchConcurrencyTestHost.SeedInstant), new MockEventBus());

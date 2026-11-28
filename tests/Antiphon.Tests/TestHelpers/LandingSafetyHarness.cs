@@ -45,15 +45,13 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
     public GitSettings LandGitSettings { get; set; } = new();
     public Microsoft.Extensions.Logging.ILogger<AgentTaskLandService> Logger { get; set; } = NullLogger<AgentTaskLandService>.Instance;
 
-    public async Task InitializeAsync(bool reversibleTip = false)
+    public async Task InitializeAsync()
     {
         using var span = TestTrace.ChunkSpan("LandingSafetyHarness initialize");
         await Fixture.InitializeAsync();
-        Schema = reversibleTip
-            ? await MigrationTestDatabase.CreateReversibleTipAsync()
-            : await TestDbFixture.CreateIsolatedSchemaAsync();
+        Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         BuildServices();
-        await SeedAsync(reversibleTip);
+        await SeedAsync();
     }
 
     /// <summary>
@@ -121,12 +119,10 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         await SeedAsync();
     }
 
-    private async Task SeedAsync(bool reversibleTip = false)
+    private async Task SeedAsync()
     {
         var options = CreateContextOptions();
-        await using var db = reversibleTip
-            ? MigrationTestDatabase.CreateReversibleTipSeedContext(options)
-            : new AppDbContext(options);
+        await using var db = new AppDbContext(options);
         db.AgentTasks.Add(new AgentTask
         {
             Id = Fixture.TaskId, RootTaskId = Fixture.TaskId, Title = "C448 fixture", Goal = "fixture",

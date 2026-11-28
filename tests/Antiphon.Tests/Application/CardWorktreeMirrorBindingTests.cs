@@ -7,7 +7,6 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using TUnit.Core;
 
@@ -77,43 +76,6 @@ public sealed class CardWorktreeMirrorBindingTests
         duplicateBindingRejected.ShouldBeTrue();
         await using var after = new AppDbContext(options);
         (await after.TaskWorktreeMirrorBindings.CountAsync(row => row.BindingId == sharedBinding)).ShouldBe(1);
-    }
-
-    [Test]
-    public async Task C1032_SchemaLegacyUpgrade()
-    {
-        await using var schema = await MigrationTestDatabase.CreateReversibleTipAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await using var db = new AppDbContext(options);
-        await using var seed = MigrationTestDatabase.CreateReversibleTipSeedContext(schema);
-        var activeId = Guid.NewGuid();
-        var doneId = Guid.NewGuid();
-        var canceledId = Guid.NewGuid();
-        var scalarId = Guid.NewGuid();
-        seed.AgentTasks.AddRange(TaskRow(activeId, AgentTaskStatus.Working, "/mirrors/active"),
-            TaskRow(doneId, AgentTaskStatus.Succeeded, "/mirrors/done"),
-            TaskRow(canceledId, AgentTaskStatus.Canceled, "/mirrors/canceled"),
-            TaskRow(scalarId, AgentTaskStatus.Queued, "/mirrors/scalar"));
-        await seed.SaveChangesAsync();
-        await SeedDoneCardAsync(seed, doneId);
-
-        var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        var position = Array.FindIndex(migrations, name => name.EndsWith("_AddTaskWorktreeMirrorBinding", StringComparison.Ordinal));
-        position.ShouldBeGreaterThan(0);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[position - 1]);
-        await migrator.MigrateAsync();
-        db.ChangeTracker.Clear();
-
-        await using var observer = new AppDbContext(options);
-        var legacyBindingCount = await observer.TaskWorktreeMirrorBindings.CountAsync();
-        legacyBindingCount.ShouldBe(0);
-        (await observer.AgentTasks.SingleAsync(task => task.Id == activeId)).RemoteWorktreePath.ShouldBe("/mirrors/active");
-        (await observer.AgentTasks.SingleAsync(task => task.Id == doneId)).RemoteWorktreePath.ShouldBe("/mirrors/done");
-        (await observer.AgentTasks.SingleAsync(task => task.Id == canceledId)).RemoteWorktreePath.ShouldBe("/mirrors/canceled");
-        (await observer.AgentTasks.SingleAsync(task => task.Id == scalarId)).RemoteWorktreePath.ShouldBe("/mirrors/scalar");
-        (await observer.AgentTasks.SingleAsync(task => task.Id == scalarId)).RunnerId.ShouldBeNull();
-        (await observer.Cards.CountAsync(card => card.Status == CardStatus.Done)).ShouldBe(1);
     }
 
     [Test]

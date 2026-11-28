@@ -8,13 +8,14 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Review;
+namespace Antiphon.Migrations.Tests;
 
 /// <summary>
 /// AddReviewEngine only creates the review engine tables. Its Down refuses, and the tip-rewind detach
-/// (<see cref="MigrationTestDatabase.DetachReviewEngineAsync"/>) names exactly those tables in a safe drop order.
+/// (<see cref="ReviewEngineDetach.DetachReviewEngineAsync"/>) names exactly those tables in a safe drop order.
 /// </summary>
 [Category("Unit")]
+[MigrationTarget("20261122173647_AddReviewEngine")]
 public sealed class ReviewEngineMigrationTests
 {
     [Test]
@@ -26,12 +27,12 @@ public sealed class ReviewEngineMigrationTests
         db.Database.HasPendingModelChanges().ShouldBeFalse();
         var names = db.Database.GetMigrations().ToArray();
         var previous = names.Single(n => n.EndsWith("_AddRequestedModelAlias", StringComparison.Ordinal));
-        Array.IndexOf(names, MigrationTestDatabase.ReviewEngineMigration).ShouldBe(Array.IndexOf(names, previous) + 1);
+        Array.IndexOf(names, ReviewEngineDetach.ReviewEngineMigration).ShouldBe(Array.IndexOf(names, previous) + 1);
 
         var assembly = db.GetService<IMigrationsAssembly>();
         var migration = assembly.CreateMigration(
-            assembly.Migrations[MigrationTestDatabase.ReviewEngineMigration], db.Database.ProviderName!);
-        var tables = MigrationTestDatabase.ReviewEngineTables;
+            assembly.Migrations[ReviewEngineDetach.ReviewEngineMigration], db.Database.ProviderName!);
+        var tables = ReviewEngineDetach.ReviewEngineTables;
         migration.UpOperations.ShouldAllBe(op => op is CreateTableOperation || op is CreateIndexOperation);
         var created = migration.UpOperations.OfType<CreateTableOperation>().ToArray();
         created.Select(t => t.Name).Order(StringComparer.Ordinal).ShouldBe(tables.Order(StringComparer.Ordinal));
@@ -47,7 +48,7 @@ public sealed class ReviewEngineMigrationTests
             }
 
         var error = Should.Throw<NotSupportedException>(() => _ = migration.DownOperations);
-        error.Message.ShouldBe(MigrationTestDatabase.ReviewEngineDowngradeRefusal);
+        error.Message.ShouldBe(ReviewEngineDetach.ReviewEngineDowngradeRefusal);
     }
 }
 
@@ -56,6 +57,7 @@ public sealed class ReviewEngineMigrationTests
 /// the downgrade and the tip-rewind detach; an empty copy detaches cleanly and its Up can run again.
 /// </summary>
 [Category("Integration")]
+[MigrationTarget("20261122173647_AddReviewEngine", needsPredecessor: true)]
 public sealed class ReviewEngineDatabaseMigrationTests
 {
     private const string Predecessor = "20261120091515_AddRequestedModelAlias";
@@ -97,7 +99,7 @@ public sealed class ReviewEngineDatabaseMigrationTests
     [Test]
     public async Task A_stored_review_row_refuses_the_downgrade_and_the_detach(CancellationToken ct)
     {
-        await using var database = await MigrationTestDatabase.CreateAsync(Predecessor, ct);
+        await using var database = await MigrationDatabase.ClonePredecessorAsync("20261122173647_AddReviewEngine", ct);
         // The unmodified migration SQL and schema: the historical fixture interceptor is not on these options.
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options;
         await using var db = new AppDbContext(options);
@@ -106,11 +108,11 @@ public sealed class ReviewEngineDatabaseMigrationTests
         (await ReviewEngineTablesAsync(db, ct)).ShouldBeEmpty();
 
         using (TestTiming.BeginPhase(TestPhaseKind.DbMigrate, "migrate"))
-            await db.Database.MigrateAsync(MigrationTestDatabase.ReviewEngineMigration, ct);
+            await db.Database.MigrateAsync(ReviewEngineDetach.ReviewEngineMigration, ct);
 
-        var expected = MigrationTestDatabase.ReviewEngineTables.Order(StringComparer.Ordinal).ToArray();
+        var expected = ReviewEngineDetach.ReviewEngineTables.Order(StringComparer.Ordinal).ToArray();
         (await ReviewEngineTablesAsync(db, ct)).ShouldBe(expected);
-        var after = before.Append(MigrationTestDatabase.ReviewEngineMigration).ToArray();
+        var after = before.Append(ReviewEngineDetach.ReviewEngineMigration).ToArray();
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(after);
 
         var id = Guid.NewGuid();
@@ -120,9 +122,9 @@ public sealed class ReviewEngineDatabaseMigrationTests
             """, ct);
 
         var downgrade = await Should.ThrowAsync<NotSupportedException>(() => db.Database.MigrateAsync(Predecessor, ct));
-        downgrade.Message.ShouldBe(MigrationTestDatabase.ReviewEngineDowngradeRefusal);
-        var detach = await Should.ThrowAsync<NotSupportedException>(() => MigrationTestDatabase.DetachHostLoadAsync(db, ct));
-        detach.Message.ShouldBe(MigrationTestDatabase.ReviewEngineDowngradeRefusal);
+        downgrade.Message.ShouldBe(ReviewEngineDetach.ReviewEngineDowngradeRefusal);
+        var detach = await Should.ThrowAsync<NotSupportedException>(() => ReviewEngineDetach.DetachReviewEngineAsync(db, ct));
+        detach.Message.ShouldBe(ReviewEngineDetach.ReviewEngineDowngradeRefusal);
 
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(after);
         (await ReviewEngineTablesAsync(db, ct)).ShouldBe(expected);
@@ -132,17 +134,17 @@ public sealed class ReviewEngineDatabaseMigrationTests
         // With the row gone the copy is empty: the detach drops every review engine table and the history row,
         // and the migration's Up can run again on what remains.
         await db.Database.ExecuteSqlRawAsync("""DELETE FROM "ReviewWorkflowRevisions";""", ct);
-        await MigrationTestDatabase.DetachReviewEngineAsync(db, ct);
+        await ReviewEngineDetach.DetachReviewEngineAsync(db, ct);
         (await ReviewEngineTablesAsync(db, ct)).ShouldBeEmpty();
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before);
 
-        await db.Database.MigrateAsync(MigrationTestDatabase.ReviewEngineMigration, ct);
+        await db.Database.MigrateAsync(ReviewEngineDetach.ReviewEngineMigration, ct);
         (await ReviewEngineTablesAsync(db, ct)).ShouldBe(expected);
     }
 
     private static async Task<string[]> ReviewEngineTablesAsync(AppDbContext db, CancellationToken ct)
     {
-        var names = MigrationTestDatabase.ReviewEngineTables;
+        var names = ReviewEngineDetach.ReviewEngineTables;
         var present = await db.Database.SqlQuery<string>($"""
             SELECT table_name::text AS "Value" FROM information_schema.tables
             WHERE table_schema = current_schema() AND table_name::text = ANY({names})
