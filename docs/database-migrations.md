@@ -96,7 +96,7 @@ $ids = [string[]][regex]::Matches($sql, $pattern).ForEach({ $_.Groups[1].Value }
 if ($ids.Length -eq 0) { throw 'The script contains no migration history inserts' }
 [Array]::Sort($ids, [StringComparer]::Ordinal)
 [IO.File]::WriteAllText((Resolve-Path $fixture), $sql)
-Set-Content server/Migrations/legacy-chain.txt (@("# Minimum version: 492ad3d6d; tip: $($ids[-1])") + $ids)
+Set-Content server/Migrations/legacy-chain.txt (@("# Minimum version: 197eba7d5; tip: $($ids[-1])") + $ids)
 ```
 
 ## Write a test for a new migration

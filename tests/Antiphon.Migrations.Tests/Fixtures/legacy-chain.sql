@@ -6388,4 +6388,11 @@ WHERE "ParentSessionId" IS NOT NULL AND "CompletedAt" IS NOT NULL
 INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
 VALUES ('20261125151517_AddCallerReportSettlementReceipt', '9.0.21');
 
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE "ReviewNodeExecutions" ADD "Warnings" text[];
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261128054109_AddReviewNodeExecutionWarnings', '9.0.21');
+
 COMMIT;

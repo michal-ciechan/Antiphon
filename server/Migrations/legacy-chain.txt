@@ -1,4 +1,4 @@
-# Minimum version: 492ad3d6d; tip: 20261125151517_AddCallerReportSettlementReceipt
+# Minimum version: 197eba7d5; tip: 20261128054109_AddReviewNodeExecutionWarnings
 20260316224333_InitialCreate
 20260316231704_AddWorkflowTemplates
 20260316232235_AddLlmProviderAndModelRouting
@@ -241,3 +241,4 @@
 20261120091515_AddRequestedModelAlias
 20261122173647_AddReviewEngine
 20261125151517_AddCallerReportSettlementReceipt
+20261128054109_AddReviewNodeExecutionWarnings

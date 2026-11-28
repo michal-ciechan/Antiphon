@@ -58,6 +58,7 @@ public sealed class ReviewEngineMigrationTests
 /// </summary>
 [Category("Integration")]
 [MigrationTarget("20261122173647_AddReviewEngine", needsPredecessor: true)]
+[MigrationTarget("20261128054109_AddReviewNodeExecutionWarnings", needsPredecessor: true)]
 public sealed class ReviewEngineDatabaseMigrationTests
 {
     private const string Predecessor = "20261120091515_AddRequestedModelAlias";
@@ -65,8 +66,8 @@ public sealed class ReviewEngineDatabaseMigrationTests
     [Test]
     public async Task Legacy_execution_keeps_its_summary_after_the_warnings_migration(CancellationToken ct)
     {
-        await using var database = await MigrationTestDatabase.CreateAsync(MigrationTestDatabase.CallerReportReceiptMigration, ct);
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(database.ConnectionString));
+        await using var database = await MigrationDatabase.ClonePredecessorAsync("20261128054109_AddReviewNodeExecutionWarnings", ct);
+        await using var db = MigrationDatabase.Open(database.ConnectionString);
         var subjectId = Guid.NewGuid();
         var runId = Guid.NewGuid();
         var executionId = Guid.NewGuid();
@@ -88,7 +89,7 @@ public sealed class ReviewEngineDatabaseMigrationTests
             VALUES ({executionId}, {runId}, 'delta', 1, 1, 'Code', 'Succeeded', 0, 0, 0, {summary});
             """, ct);
 
-        await db.Database.MigrateAsync(MigrationTestDatabase.ReviewNodeExecutionWarningsMigration, ct);
+        await db.Database.MigrateAsync("20261128054109_AddReviewNodeExecutionWarnings", ct);
 
         var execution = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(n => n.Id == executionId, ct);
         var output = ReviewService.ToDto(execution);

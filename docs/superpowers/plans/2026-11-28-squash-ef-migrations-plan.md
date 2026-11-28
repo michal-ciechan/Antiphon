@@ -42,7 +42,7 @@ the 43 files and guessing.
 ## Existing databases
 
 EF applies every assembly migration whose ID is missing from `__EFMigrationsHistory`. An existing
-database has the 242 legacy IDs and not the baseline ID, so without a cutover the server would run
+database has the 243 legacy IDs and not the baseline ID, so without a cutover the server would run
 the baseline's `CREATE TABLE` statements against a full schema and fail at startup. Databases that
 exist:
 
@@ -56,8 +56,8 @@ exist:
 **Upgrade first (owner, 2026-11-28).** Before any database runs the squashed build, it must have
 been started at least once by a build that contains the whole legacy chain, so that every legacy
 migration is applied. The minimum version is the last pre-squash commit that changed
-`server/Migrations`; today that is `492ad3d6d` (master, 2026-11-25, tip migration
-`20261125151517_AddCallerReportSettlementReceipt`). If another migration lands before the squash,
+`server/Migrations`; today that is `197eba7d5` (master, 2026-11-28, tip migration
+`20261128054109_AddReviewNodeExecutionWarnings`). If another migration lands before the squash,
 the minimum moves to that commit. The squash records the final value in the header of
 `legacy-chain.txt`, in the refusal message below, in `docs/database-migrations.md` and in the
 release notes. A database older than that is upgraded in two steps: run the minimum version once,
@@ -73,7 +73,7 @@ before any change is made.
 | absent or empty, and no tables in the application schema | fresh database: `Migrate` applies the baseline |
 | absent or empty, but application tables exist | refuse startup: the schema is not a database this build can identify |
 | contains the baseline ID, with any or none of the legacy IDs | already cut over or created after the squash: nothing. Recording the baseline means the legacy chain was accepted once; from then on only the baseline and what follows it count, and the legacy rows are never read again |
-| contains exactly the 242 legacy IDs, ending with the expected tip, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
+| contains exactly the 243 legacy IDs, ending with the expected tip, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
 | contains some legacy IDs but not all (including every ID except the tip) | refuse startup: name the missing IDs and say "start `<minimum version>` once to finish the legacy migrations, then start this build" |
 | contains IDs that are neither legacy, baseline nor in the assembly | unchanged EF behaviour (a newer build has run) |
 
@@ -81,7 +81,7 @@ The refusal is an exception with a fixed `legacy-chain-incomplete:` prefix, rais
 `Migrate()` and before seeding, so the history and schema are untouched.
 
 The legacy rows stay in the history table. A rollback to a pre-squash build then finds all of its
-migrations applied and starts normally; EF ignores the extra baseline row. The 242 IDs are
+migrations applied and starts normally; EF ignores the extra baseline row. The 243 IDs are
 committed as `server/Migrations/legacy-chain.txt` (one per line, sorted), the list the rule and the
 tools read.
 
@@ -115,9 +115,9 @@ breaks every existing database on startup.
   harness before it judges the baseline.
 
 ### S2: the baseline
-- Delete the 242 migrations and their designers. Keep `AppDbContextModelSnapshot.cs`.
+- Delete the 243 migrations and their designers. Keep `AppDbContextModelSnapshot.cs`.
 - `dotnet ef migrations add Baseline --project server` with an ID later than
-  `20261125151517_AddCallerReportSettlementReceipt` and earlier than any migration still in
+  `20261128054109_AddReviewNodeExecutionWarnings` and earlier than any migration still in
   flight (use the landing timestamp).
 - Add the durable objects from the old chain to the baseline's `Up` as `migrationBuilder.Sql`,
   one block per source migration, each with a comment naming that migration. Iterate until
@@ -166,8 +166,8 @@ breaks every existing database on startup.
 - Land S2-S4 together. Deploy per the AppHost runbook or the server2 runbook, whichever is the
   writer.
 - Check the startup log for `legacy-chain-cutover: baseline recorded`, then
-  `deploy-local --report`, and that the history has 243 rows.
-- Rollback: deploy the previous build. It finds its 242 migrations applied and starts. Its
+  `deploy-local --report`, and that the history has 244 rows.
+- Rollback: deploy the previous build. It finds its 243 migrations applied and starts. Its
   `deploy-local --report` names the baseline as database-only, which is expected.
 
 ### S6: later

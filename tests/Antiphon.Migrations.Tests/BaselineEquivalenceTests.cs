@@ -28,7 +28,7 @@ public sealed class BaselineEquivalenceTests
     {
         var manifest = await File.ReadAllLinesAsync(LegacyIds, ct);
         var ids = manifest.Skip(1).ToArray();
-        manifest[0].ShouldBe($"# Minimum version: 492ad3d6d; tip: {ids[^1]}");
+        manifest[0].ShouldBe($"# Minimum version: 197eba7d5; tip: {ids[^1]}");
 
         await using var db = MigrationDatabase.Open("Host=127.0.0.1;Port=1;Database=unused");
         ids.ShouldBe(db.Database.GetMigrations().Order(StringComparer.Ordinal).ToArray());
