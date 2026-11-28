@@ -200,12 +200,12 @@ public sealed partial class ChannelBridgeService
                       THEN r."ReplyClockTimestamp" <= {cutoffStamp} ELSE r."AcceptedAt" <= {cutoff} END
                   AND (r."InputWithheldIncidentAt" IS NULL OR (source."Status" = {(int)QueuedMessageStatus.Sent}
                       AND source."DeliveryVerdict" IN ({(int)DeliveryVerdict.Delivered},{(int)DeliveryVerdict.LateConfirmed})))
+                  AND NOT EXISTS (SELECT 1 FROM "AgentIncidents" AS a WHERE a."Id" = identity."Id")
                 ORDER BY r."AcceptanceSequence" LIMIT 1
             ) AS head ON true
             JOIN "ChannelInbounds" AS i ON i."Id" = head."Id"
             LEFT JOIN "SessionQueuedMessages" AS q ON q."Id" = i."QueueMessageId"
             WHERE c."Enabled" AND c."Provider" = 'telegram' AND c."Kind" = {(int)ChatChannelKind.Group}
-              AND NOT EXISTS (SELECT 1 FROM "AgentIncidents" AS a WHERE a."Id" = head."IncidentId")
             ORDER BY i."AcceptanceSequence" LIMIT {WithheldIncidentPageSize}
             FOR UPDATE OF i SKIP LOCKED
             """).ToListAsync(ct);

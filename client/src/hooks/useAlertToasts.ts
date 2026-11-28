@@ -93,7 +93,7 @@ export function useAlertToasts(connectionRef: RefObject<HubConnection | null>) {
 
     const onFocus = () => { void replay() }
     const unsubscribe = useConnectionStore.subscribe((state, previous) => {
-      if (state.status === 'reconnecting' && previous.status !== 'reconnecting') void replay()
+      if (state.status === 'connected' && previous.status !== 'connected') void replay()
     })
     connection.on('AlertRaised', handler)
     connection.on('AgentChanged', onAgentChanged)
