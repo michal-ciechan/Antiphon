@@ -63,9 +63,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 84,
+      "classes": 85,
       "reason": "cap",
-      "owed": 59,
+      "owed": 60,
       "first": [
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
@@ -1005,15 +1005,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/DelegationWorktreeService.cs",
-      "classes": 26,
-      "reason": "cap",
-      "owed": 1,
-      "first": [
-        "ServerGitProcessTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/GitWorkspaceService.cs",
       "classes": 37,
       "reason": "cap",
@@ -1740,18 +1731,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "RunnerSettlementSyncTests",
         "AgentTaskLandVerifierTests",
+        "InProcessGitRepositoryContractTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "RepairSourceDispatchTests",
-        "RepositoryMutationLeaseDescribeTests",
-        "RunnerAlarmDeliveryTests"
+        "RepositoryMutationLeaseDescribeTests"
       ]
     },
     {
@@ -2389,9 +2380,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 142,
+      "classes": 144,
       "reason": "cap",
-      "owed": 117,
+      "owed": 119,
       "first": [
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
@@ -9527,10 +9518,10 @@
         "DelegationWorktreeTests",
         "ImpactedClassesSelectorTests",
         "LandMergeBranchWitnessTests",
-        "LibGit2VsGitInspectionTests",
         "PostLandMutationCustodyTests",
         "PostLandMutationWorktreeTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ServerGitProcessTests",
         "VerificationRoundSettlementTests",
         "WorktreeBaseSelectionTests"
       ]
@@ -9877,12 +9868,6 @@
         "AgentTaskReplyIntegrationTests",
         "GatedCommitServiceTests",
         "RepositoryMutationLeaseOwnerTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/GitCommandRepository.cs",
-      "classes": [
-        "LibGit2VsGitInspectionTests"
       ]
     },
     {
@@ -16615,12 +16600,6 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Git/GitRepository.cs",
-      "classes": [
-        "LibGit2VsGitInspectionTests"
-      ]
-    },
-    {
       "path": "server/Infrastructure/Git/GitService.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
@@ -18028,6 +18007,26 @@
       "classes": [
         "CheckpointToolCommandTests",
         "CheckpointToolProjectContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/Git/GitCommandRepository.cs",
+      "classes": [
+        "LibGit2VsGitInspectionTests",
+        "RealGitRepositoryContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/Git/GitRepository.cs",
+      "classes": [
+        "InProcessGitRepositoryContractTests",
+        "LibGit2VsGitInspectionTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/Git/IGitRepository.cs",
+      "classes": [
+        "GitRepositoryContractTests"
       ]
     },
     {
