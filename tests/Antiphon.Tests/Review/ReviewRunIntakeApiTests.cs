@@ -324,7 +324,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         const int number = 209684;
         using var client = OpenPullRequest(number);
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(legacy, Repo, ct);
+        await MarkLegacyAsync(legacy, Repo, 1234, ct);
 
         var existing = await IntakeAsync(client, TransferredRepo, number, HttpStatusCode.OK, ct);
 
@@ -342,7 +342,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         using var client = OpenPullRequest(number);
         factory.Host.Pr(number).RepositoryId = number;
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(legacy, Repo, ct);
+        await MarkLegacyAsync(legacy, Repo, number, ct);
         factory.Host.RepositoryIdForTarget = _ => number;
         try
         {
@@ -359,12 +359,12 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
     }
 
     [Test]
-    public async Task Historical_slug_resolving_to_a_different_repository_does_not_block_intake(CancellationToken ct)
+    public async Task Proven_historical_identity_for_a_different_repository_does_not_block_intake(CancellationToken ct)
     {
         const int number = 209685;
         using var client = OpenPullRequest(number);
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(legacy, Repo, ct);
+        await MarkLegacyAsync(legacy, Repo, 1234, ct);
         factory.Host.RepositoryIdForTarget = target => target.Repo == Repo ? 1234 : 24685;
         try
         {
@@ -375,6 +375,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var previous = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == legacy, ct);
+            previous.GitHubRepo.ShouldBe(Repo);
             previous.Subject.Repo.ShouldBe(Repo);
             previous.Status.ShouldBe(ReviewRunStatus.Queued);
         }
@@ -394,7 +395,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         using var client = OpenPullRequest(number);
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
         var recordedId = hasRecordedId ? originalRepositoryId : (long?)null;
-        await MarkLegacyAsync(legacy, Repo, ct, recordedId);
+        await MarkLegacyAsync(legacy, Repo, recordedId, ct);
         var before = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{legacy:D}", ct);
 
         var lookups = new List<string>();
@@ -433,7 +434,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         const long repositoryId = 1234;
         using var client = OpenPullRequest(number);
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(legacy, Repo, ct, repositoryId);
+        await MarkLegacyAsync(legacy, Repo, repositoryId, ct);
 
         var lookups = new List<string>();
         factory.Host.RepositoryLookup = (target, _) =>
@@ -620,7 +621,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         using var client = OpenPullRequest(number);
         factory.Host.Pr(number).RepositoryId = number;
         var legacy = Id(await IntakeAsync(client, Repo, number, HttpStatusCode.Created, ct));
-        await MarkLegacyAsync(legacy, Repo, ct);
+        await MarkLegacyAsync(legacy, Repo, number, ct);
         factory.Host.Comment(number, number.ToString(), "maintainer", "OWNER", $"/antiphon {verb}");
         factory.Host.RepositoryIdForTarget = _ => number;
         try
@@ -665,7 +666,9 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         (await db.ReviewRuns.CountAsync(r => r.GitHubPrNumber == number && r.Status != ReviewRunStatus.Closed, ct)).ShouldBe(2);
     }
 
-    private async Task MarkLegacyAsync(Guid id, string repo, CancellationToken ct, long? recordedId = null)
+    private Task MarkLegacyAsync(Guid id, string repo, CancellationToken ct) => MarkLegacyAsync(id, repo, null, ct);
+
+    private async Task MarkLegacyAsync(Guid id, string repo, long? recordedId, CancellationToken ct)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

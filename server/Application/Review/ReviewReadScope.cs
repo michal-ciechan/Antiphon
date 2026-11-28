@@ -26,7 +26,7 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
         var repos = grants.Select(repo => repo.ToLowerInvariant()).ToArray();
         // A grant on a mutable slug cannot establish the owner of unresolved history.
         return runs.Where(run => run.Subject.Host == ReviewHost.GitHub
-            && (run.IsDemo || run.GitHubRepositoryId != null)
+            && (run.IsDemo || (run.GitHubRepositoryId != null && run.GitHubRepo == null))
             && repos.Contains(EF.Functions.Collate(run.Subject.Repo, "C").ToLower()));
     }
 

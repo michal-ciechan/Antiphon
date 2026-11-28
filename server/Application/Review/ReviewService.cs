@@ -241,16 +241,18 @@ public sealed class ReviewService(
 
     private Task<Guid?> FindOpenRunAsync(string authority, long repositoryId, int number, CancellationToken ct) =>
         db.ReviewRuns.Where(r => !r.IsDemo && r.GitHubAuthority == authority && r.GitHubRepositoryId == repositoryId
-                && r.GitHubPrNumber == number && r.Status != ReviewRunStatus.Closed)
+                && r.GitHubRepo == null && r.GitHubPrNumber == number && r.Status != ReviewRunStatus.Closed)
             .Select(r => (Guid?)r.Id).SingleOrDefaultAsync(ct);
 
     internal static IQueryable<ReviewRun> UnresolvedGitHubRuns(AppDbContext db) =>
-        db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo && r.Subject.Host == ReviewHost.GitHub && r.GitHubRepositoryId == null);
+        db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo && r.Subject.Host == ReviewHost.GitHub
+            && (r.GitHubRepositoryId == null || r.GitHubRepo != null));
 
     private async Task ResolveLegacyIntakeAsync(CodeHostBinding binding, CodeHostPullRequest pr, string trigger, CancellationToken ct)
     {
         var repo = binding.Target.Repo;
-        var currentRepo = pr.RepositoryName?.ToLowerInvariant() ?? repo;
+        var canonicalRepo = pr.RepositoryName?.ToLowerInvariant();
+        var currentRepo = canonicalRepo ?? repo;
         var automatic = trigger == AutomaticIntakeTrigger;
         var candidates = await UnresolvedGitHubRuns(db)
             .Where(r => r.GitHubAuthority == binding.Target.GitHubAuthority && r.GitHubPrNumber == pr.Number
@@ -264,20 +266,22 @@ public sealed class ReviewService(
         foreach (var candidate in candidates)
         {
             var matchesSlug = candidate.GitHubRepo == repo || candidate.GitHubRepo == currentRepo;
-            long? historicalId = null;
-            // An unchanged slug can be a reused name. Its current occupant alone cannot
-            // establish a historical identity; keep the existing hold in that case.
-            if (candidate.Status != ReviewRunStatus.Closed && candidate.GitHubRepo is { } slug
-                && slug != currentRepo)
+            long? observedId = null;
+            if (candidate.Status != ReviewRunStatus.Closed && candidate.GitHubRepo is { } slug)
             {
-                if (!resolved.TryGetValue(slug, out historicalId))
+                if (slug == canonicalRepo)
                 {
-                    historicalId = await TryGetHistoricalRepositoryIdAsync(binding, slug, lookupBudget.Token, ct);
-                    resolved.Add(slug, historicalId);
+                    observedId = pr.RepositoryId;
+                }
+                else if (!resolved.TryGetValue(slug, out observedId))
+                {
+                    observedId = await TryGetHistoricalRepositoryIdAsync(binding, slug, lookupBudget.Token, ct);
+                    resolved.Add(slug, observedId);
                 }
             }
 
-            var mapped = await BackfillLegacyRunAsync(candidate.Id, historicalId, pr, currentRepo, automatic && matchesSlug, ct);
+            var mapped = await ResolveLegacyRunAsync(
+                candidate.Id, candidate.GitHubRepo, observedId, pr, currentRepo, automatic && matchesSlug, ct);
             if (mapped && trigger.StartsWith("comment:", StringComparison.Ordinal))
                 throw await LegacyHoldAsync(candidate.Id, closed: false, ct);
             // The operator can close a mapped run before intake rechecks for an open run.
@@ -305,51 +309,38 @@ public sealed class ReviewService(
         }
     }
 
-    private async Task<bool> BackfillLegacyRunAsync(
-        Guid id, long? historicalId, CodeHostPullRequest pr, string currentRepo, bool holdIfClosed, CancellationToken ct)
+    private async Task<bool> ResolveLegacyRunAsync(
+        Guid id, string? legacySlug, long? observedId, CodeHostPullRequest pr, string currentRepo, bool holdIfClosed, CancellationToken ct)
     {
-        try
+        // Use the same row lock as close and take it only after the network read.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ReviewRunWrites.LockAsync(db, id, ct);
+        var row = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id)
+            .Select(r => new { r.Status, r.GitHubRepo, r.GitHubRepositoryId, r.SubjectId }).SingleOrDefaultAsync(ct);
+        if (row is null)
+            return false;
+        if (row.Status == ReviewRunStatus.Closed)
         {
-            // Use the same row lock as close and take it only after the network read.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await ReviewRunWrites.LockAsync(db, id, ct);
-            var row = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id)
-                .Select(r => new { r.Status, r.GitHubRepositoryId, r.SubjectId }).SingleOrDefaultAsync(ct);
-            if (row is null)
-                return false;
-            if (row.Status == ReviewRunStatus.Closed)
-            {
-                if (holdIfClosed && row.GitHubRepositoryId is null)
-                    throw await LegacyHoldAsync(id, closed: true, ct);
-                return false;
-            }
-            if (row.GitHubRepositoryId is { } mapped)
-                return mapped == pr.RepositoryId;
-            if (historicalId is null)
-                throw await LegacyHoldAsync(id, closed: false, ct);
+            if (holdIfClosed && (row.GitHubRepo != null || row.GitHubRepositoryId is null))
+                throw await LegacyHoldAsync(id, closed: true, ct);
+            return false;
+        }
+        if (row.GitHubRepo is null && row.GitHubRepositoryId is { } mapped)
+            return mapped == pr.RepositoryId;
 
-            var sameRepository = historicalId == pr.RepositoryId;
-            var runs = db.ReviewRuns.Where(r => r.Id == id);
-            if (sameRepository)
-            {
-                await runs.ExecuteUpdateAsync(update => update
-                    .SetProperty(r => r.GitHubRepositoryId, historicalId).SetProperty(r => r.GitHubRepo, (string?)null), ct);
-                await db.ReviewSubjects.Where(s => s.Id == row.SubjectId)
-                    .ExecuteUpdateAsync(update => update.SetProperty(s => s.Repo, currentRepo).SetProperty(s => s.Url, pr.Url), ct);
-            }
-            else
-            {
-                await runs.ExecuteUpdateAsync(update => update.SetProperty(r => r.GitHubRepositoryId, historicalId), ct);
-            }
-            await transaction.CommitAsync(ct);
-            return sameRepository;
-        }
-        catch (PostgresException ex) when (IsOpenRunConflict(ex))
-        {
-            // Two historical rows can resolve to the same immutable key. Leave the second
-            // row parked for an operator when the verified unique index refuses the update.
+        // The old slug may have been reclaimed. Only a previously recorded ID can
+        // establish that the observed repository is the one the run belongs to.
+        if (row.GitHubRepo != legacySlug || observedId is null || row.GitHubRepositoryId != observedId)
             throw await LegacyHoldAsync(id, closed: false, ct);
-        }
+        if (observedId != pr.RepositoryId)
+            return false;
+
+        await db.ReviewRuns.Where(r => r.Id == id)
+            .ExecuteUpdateAsync(update => update.SetProperty(r => r.GitHubRepo, (string?)null), ct);
+        await db.ReviewSubjects.Where(s => s.Id == row.SubjectId)
+            .ExecuteUpdateAsync(update => update.SetProperty(s => s.Repo, currentRepo).SetProperty(s => s.Url, pr.Url), ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     private async Task<ConflictException> LegacyHoldAsync(Guid id, bool closed, CancellationToken ct)
@@ -397,7 +388,8 @@ public sealed class ReviewService(
     {
         var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
             ?? throw new NotFoundException("Review run", id);
-        if (!reads.HasInstanceScope(viewer) && !run.IsDemo && run.Subject.Host == ReviewHost.GitHub && run.GitHubRepositoryId is null)
+        if (!reads.HasInstanceScope(viewer) && !run.IsDemo && run.Subject.Host == ReviewHost.GitHub
+            && (run.GitHubRepositoryId is null || run.GitHubRepo != null))
             throw reads.RunNotFound(id);
         if (!viewer.MayDecideOn(run.GitHubRepo ?? run.Subject.Repo))
             throw new ForbiddenException($"You need write access to {run.Subject.Repo} to close its review runs.", "review_run_close_forbidden");
@@ -682,7 +674,7 @@ public sealed class ReviewService(
             .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == runId, ct)
             ?? throw new NotFoundException("Review run", runId);
         var who = string.IsNullOrWhiteSpace(actor) ? viewer.Login : actor.Trim();
-        if (!run.IsDemo && run.Subject.Host == ReviewHost.GitHub && run.GitHubRepositoryId is null)
+        if (!run.IsDemo && run.Subject.Host == ReviewHost.GitHub && (run.GitHubRepositoryId is null || run.GitHubRepo != null))
             throw new ConflictException("This historical review run needs a verified GitHub repository identity.", "review_legacy_identity_unresolved");
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more rounds.", "review_run_finished");

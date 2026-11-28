@@ -380,7 +380,7 @@ public sealed class ReviewPoller(
         var lower = target.Repo.ToLowerInvariant();
         var query = db.ReviewRuns.AsNoTracking().Where(r => !r.IsDemo);
         return target.Kind == ReviewHost.GitHub
-            ? query.Where(r => r.GitHubAuthority == target.GitHubAuthority && r.GitHubRepositoryId != null
+            ? query.Where(r => r.GitHubAuthority == target.GitHubAuthority && r.GitHubRepositoryId != null && r.GitHubRepo == null
                 && r.GitHubRepositoryId == target.GitHubRepositoryId && r.GitHubPrNumber != null)
             : query.Where(r => r.Subject.Host == target.Kind && r.Subject.Repo.ToLower() == lower && r.Subject.PrNumber != null);
     }
