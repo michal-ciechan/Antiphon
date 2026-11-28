@@ -89,9 +89,29 @@ A delivered queue row and its matching complete UserPrompt close a withheld inci
 
 A channel answer carries the native IDs it answers in `answeredMessageIds`, scoped to its channel and conversation. The gateway records provider acceptance before it marks those inbox receipts Answered. Early acceptance is retained until the inbound receipt arrives. The existing gateway `POST /api/channels/messages/{id}/ack` records manual handling of a legacy receipt after the operator verifies provider delivery.
 
-Before activating `20261127101000_AddInboxAnswerReceipts`, take and verify a backup of the messaging database. The upgrade adds the receipt journal with a composite primary key. A downgrade takes an exclusive lock on the journal and refuses while any receipt exists, including an acceptance whose inbound has yet to arrive.
+## Coordinated Family receipt activation
 
-The same messaging backup must precede `20261127132852_JournalGatewayOutboundOperations` and `20261127133533_PublishProviderAnswerReceipts`. Verify a backup of the server database before applying `20261127134154_TrackChannelProviderAnswersAndOperatorNotifications`. Drain the old outbound gateway consumer before starting the journal-aware consumer so every active sender records its operation before calling the provider.
+Require a fresh snapshot and a successful scratch restore for each database. The messaging
+gateway and Antiphon server use separate databases and separate EF migration histories.
+Record both snapshot IDs and both scratch-restore receipts before the server restart and the
+am-service deployment. A missing or unsuccessful restore is a stop condition.
+
+1. Apply the migrations to both databases in their own EF order.
+   - Gateway database, `MessagingDbContext`. Apply `20261127101000_AddInboxAnswerReceipts`,
+     `20261127132852_JournalGatewayOutboundOperations`, `20261127133533_PublishProviderAnswerReceipts`,
+     and `20261128115900_TrackGatewayOutboundSendState`.
+   - Server database, `AppDbContext`. Apply `20261127134154_TrackChannelProviderAnswersAndOperatorNotifications`
+     before GH-56's `20261127142459_EnforceOneOpenReviewRunPerPullRequest`, then GH-61's
+     `20261128054109_AddReviewNodeExecutionWarnings`.
+2. Restart the server with the provider receipt consumer enabled and access to the receipt topic.
+3. Deploy am-service after draining the old outbound consumer. Every active sender must journal the
+   operation before calling the provider.
+
+The gateway migration `Down` takes an exclusive lock and refuses a populated receipt or outbound
+operation journal, including acceptance recorded before its inbound arrives. Publication stamps
+also prevent downgrade of the receipt publisher. Keep the two verified snapshots available for
+coordinated recovery and reconcile broker offsets and any send evidence recorded after the snapshots
+before restarting consumers.
 
 Current producers carry the outbound operation UUID in a Kafka header. A durable delivery reuses its ID across publication attempts. Older records use their topic, partition and offset. If a headerless record could own an existing native answer receipt, the gateway holds it for reconciliation. The messaging database admits an operation before the provider call. A returned native acceptance and its correlated receipt IDs commit together before the consumer commits the offset. The gateway holds a lost native response for reconciliation, including a timeout inside the Telegram or Slack adapter.
 
