@@ -63,17 +63,16 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
   )
 }
 
-function SummaryOutput({ body }: { body: string }) {
+function SummaryOutput({ preview, length, readPage }: { preview: string; length: number; readPage: (page: number) => string }) {
   const [page, setPage] = useState<number | null>(null)
-  const preview = summaryPreview(body)
-  const pages = Math.ceil(body.length / OUTPUT_PAGE_SIZE)
+  const pages = Math.ceil(length / OUTPUT_PAGE_SIZE)
   const shownPage = Math.min(page ?? 0, pages - 1)
   return (
     <>
       <Text component="pre" m={0} size="xs" ff="monospace" style={WRAP_OUTPUT}>
-        {page === null ? preview : outputPage(body, shownPage)}
+        {page === null ? preview : readPage(shownPage)}
       </Text>
-      {preview.length < body.length && (
+      {preview.length < length && (
         <Stack gap={4} mt={4} align="start">
           <Button variant="subtle" size="compact-xs" onClick={() => setPage(page === null ? 0 : null)}>
             {page === null ? 'Show full output' : 'Show preview'}
@@ -108,7 +107,7 @@ function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; 
       <Text size="xs" fw={600} c={current ? undefined : 'dimmed'} mb={4}>
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
-      {hasBody && <SummaryOutput body={body} />}
+      {hasBody && <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />}
       {warnings.length > 0 && (
         <Box mt={hasBody ? 'xs' : 0} className={classes.warnings}>
           <Group gap={4} mb={2}>

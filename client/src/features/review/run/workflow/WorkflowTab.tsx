@@ -13,6 +13,7 @@ import { NODE_STATUS_META } from '../../reviewMeta'
 import { shaRange, triggerLabel } from '../../reviewFormat'
 import { useReviewWorkflow, useValidateWorkflow } from '../../useReview'
 import { useReviewUiStore } from '../../useReviewUiStore'
+import { graphExecution } from './executionOutput'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
@@ -181,8 +182,9 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
         data: {
           def: n.def,
           status: rollupStatus(mine),
-          execs: mine,
-          items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null),
+          execs: mine.map(graphExecution),
+          items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null)
+            .map(({ itemKey, execs, status }) => ({ itemKey, model: execs[0].model, status })),
           iterationsRun: new Set(run.nodes.filter((x) => x.nodeId === n.stepId && (!n.item || x.itemKey === n.item)).map((x) => x.iteration)).size,
           dir: n.dir,
           selected: false,

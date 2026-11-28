@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { NodeExecutionDto, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { graphExecution } from './executionOutput'
 import { NodeSidePanel } from './NodeSidePanel'
 import { StepNodeView } from './WorkflowNodes'
 import deltaOutput from './delta-output.fixture.json'
@@ -57,7 +58,7 @@ function renderCard(e: NodeExecutionDto) {
       id={def.id}
       type="step"
       data={{
-        def, status: e.status, execs: [e], items: [], iterationsRun: 1, dir: 'ltr', selected: false,
+        def, status: e.status, execs: [graphExecution(e)], items: [], iterationsRun: 1, dir: 'ltr', selected: false,
         item: null, expandable: false, expanded: false, agentCount: 0,
       }}
       positionAbsoluteX={0}
@@ -154,7 +155,7 @@ describe('Workflow execution output', () => {
     const pre = () => container.querySelector('pre')
 
     expect(pre()?.textContent?.startsWith(prefix)).toBe(true)
-    expect(pre()?.textContent?.length).toBeLessThanOrEqual(4096)
+    expect(pre()?.textContent?.length).toBeLessThanOrEqual(1024)
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Show full output' }))
     expect(pre()?.textContent?.length).toBeLessThanOrEqual(4096)

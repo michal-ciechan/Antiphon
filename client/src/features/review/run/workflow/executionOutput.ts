@@ -44,3 +44,11 @@ export function graphSummaryPreview(summary: string | null): string {
   const first = summary?.slice(0, GRAPH_PREVIEW_SIZE + 1).trimStart().split(/\r?\n/, 1)[0].trimEnd() ?? ''
   return first.length > GRAPH_PREVIEW_SIZE ? first.slice(0, textBoundary(first, GRAPH_PREVIEW_SIZE - 1)) + '…' : first
 }
+
+export type GraphExecution = Pick<NodeExecutionDto, 'status' | 'outcome' | 'model' | 'inputTokens'> & {
+  preview: string
+}
+
+export function graphExecution({ status, outcome, model, inputTokens, summary }: NodeExecutionDto): GraphExecution {
+  return { status, outcome, model, inputTokens, preview: status === 'Succeeded' ? graphSummaryPreview(summary) : '' }
+}

@@ -13,10 +13,10 @@ import {
   TbRobot,
   TbUserCheck,
 } from 'react-icons/tb'
-import type { NodeExecutionDto, NodeKind, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import type { NodeKind, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { NODE_KIND_META, NODE_STATUS_META, modelColor, modelShort } from '../../reviewMeta'
 import { fmtTokens } from '../../reviewFormat'
-import { graphSummaryPreview } from './executionOutput'
+import type { GraphExecution } from './executionOutput'
 import { NODE_H, NODE_W, type Dir } from './workflowLayout'
 
 const KIND_ICON: Record<NodeKind, ReactNode> = {
@@ -57,9 +57,9 @@ function StepHandles({ dir }: { dir: Dir }) {
 export type StepData = {
   def: WorkflowNodeDto
   status: NodeStatus
-  execs: NodeExecutionDto[]
+  execs: GraphExecution[]
   /** a fan-out child's executions grouped by `itemKey` (e.g. reviewer groups); empty otherwise */
-  items: { itemKey: string | null; execs: NodeExecutionDto[]; status: NodeStatus }[]
+  items: { itemKey: string | null; model: string | null; status: NodeStatus }[]
   /** how many iterations ran this node */
   iterationsRun: number
   dir: Dir
@@ -116,7 +116,7 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
   const outcome = routes.length > 0
     ? routes.join(', ')
     : status === 'Succeeded' && execs.length === 1
-      ? graphSummaryPreview(execs[0].summary)
+      ? execs[0].preview
       : ''
   return (
     <Box
@@ -176,7 +176,7 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
       ) : items.length > 0 ? (
         <Group gap={3} wrap="nowrap" mt={3} mb={1} style={{ overflow: 'hidden' }}>
           {items.map((it) => (
-            <Tooltip key={it.itemKey ?? '-'} label={`${it.itemKey} · ${NODE_STATUS_META[it.status].label}${it.execs[0]?.model ? ` · ${modelShort(it.execs[0].model)}` : ''}`} openDelay={100}>
+            <Tooltip key={it.itemKey ?? '-'} label={`${it.itemKey} · ${NODE_STATUS_META[it.status].label}${it.model ? ` · ${modelShort(it.model)}` : ''}`} openDelay={100}>
               <Box
                 h={9}
                 style={{
