@@ -501,7 +501,13 @@ public sealed class ChannelOutboundService
             // abandon only the wait while the transport continues (Kafka ProduceAsync). It
             // cannot authorize releasing this claim and starting a second publication.
             // The producer's delivery deadline is unchanged; no detached timeout or expiring claim.
-            if (!suppress) await _producer.SendAsync(reply, CancellationToken.None);
+            if (!suppress)
+            {
+                // The durable source window is the claim identity even when a failed broker
+                // acknowledgement releases the markers and the dispatcher reclaims it.
+                var operationId = new Guid(Convert.FromHexString(SourceKey(source, reply).AsSpan(0, 32)), bigEndian: true);
+                await _producer.SendAsync(reply with { OutboundOperationId = operationId }, CancellationToken.None);
+            }
             accepted = true;
             if (memberIds.Length > 0)
                 await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
@@ -515,8 +521,8 @@ public sealed class ChannelOutboundService
         {
             // The send has ended. Release only this invocation's marker, never a durable owner
             // or a newer marker. Caller cancellation must not prevent the failed claim cleanup.
-            // A failed acknowledgement after acceptance is uncertain. Retain its claim;
-            // only a completed producer failure permits retry of this exact text range.
+            // A producer error can follow broker acceptance. A retry of this exact range
+            // carries the same operation ID. Retain the claim once the producer has returned success.
             if (!accepted && memberIds.Length > 0 && source.DirectTail)
                 await _db.SessionQueuedMessages.Where(m => memberIds.Contains(m.Id)
                     && m.DirectReplyPendingThroughSequence == source.LastTextSequence
