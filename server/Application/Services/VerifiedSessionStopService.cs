@@ -36,26 +36,47 @@ public sealed class VerifiedSessionStopService(
             IsProtected(session, owners, task), runner?.Status);
     }
 
-    public sealed record Authority(string Actor, Guid? ProjectId, Guid? BoardId, string Root);
+    internal sealed record Authority(Guid SessionId, DateTime Generation, Guid AgentId, string TokenHash,
+        Guid? ProjectId, Guid? BoardId, string Root)
+    {
+        internal string Actor => $"session:{SessionId:D}";
+    }
 
-    public async Task<Authority> ResolveAuthorityAsync(string? token, CancellationToken ct)
+    internal async Task<Authority> ResolveAuthorityAsync(string? token, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(token)) throw PrincipalDenied();
-        var hash = AgentTaskService.HashToken(token);
-        var source = await (from session in db.AgentSessions.AsNoTracking()
+        return await ReadAuthorityAsync(AgentTaskService.HashToken(token), null, ct);
+    }
+
+    private async Task<Authority> ReadAuthorityAsync(string hash, Guid? sessionId, CancellationToken ct)
+    {
+        var sessions = db.AgentSessions.AsNoTracking().Where(s => s.DelegationTokenHash == hash);
+        if (sessionId is Guid id) sessions = sessions.Where(s => s.Id == id);
+        var source = await (from session in sessions
             join agent in KeepSixService.StandingOrchestrators(db) on session.StandingAgentId equals (Guid?)agent.Id
-            where session.DelegationTokenHash == hash && session.Status == SessionStatus.Running
+            where session.Status == SessionStatus.Running
                 && session.CardId == null && session.WorktreeId == null && session.EndedAt == null
                 && agent.Status == AgentStatus.Running
                 && agent.PersistentSessionId != null && agent.PersistentSessionId.ToLower() == session.Id.ToString()
-            select new { session.Id, session.Cwd, agent.BoardId, ProjectId = (Guid?)agent.Board!.ProjectId })
+            select new { session.Id, session.StartedAt, AgentId = agent.Id, session.Cwd,
+                agent.BoardId, ProjectId = (Guid?)agent.Board!.ProjectId })
             .SingleOrDefaultAsync(ct) ?? throw PrincipalDenied();
         var root = OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(source.Cwd);
         if (!Path.IsPathFullyQualified(root) && !WorkingDirectoryIdentity.IsWindowsPath(root)) throw ScopeDenied();
-        return new Authority($"session:{source.Id:D}", source.ProjectId, source.BoardId, root);
+        return new Authority(source.Id, source.StartedAt, source.AgentId, hash, source.ProjectId, source.BoardId, root);
     }
 
-    public async Task<VerifiedSessionStopReceipt> StopAsync(
+    private async Task RequireCurrentAuthorityAsync(Authority authority, CancellationToken ct)
+    {
+        var current = await ReadAuthorityAsync(authority.TokenHash, authority.SessionId, ct);
+        if (current.AgentId != authority.AgentId || !SessionGeneration.Equal(current.Generation, authority.Generation))
+            throw PrincipalDenied();
+        if (current.ProjectId != authority.ProjectId || current.BoardId != authority.BoardId
+            || !WorkingDirectoryIdentity.Same(current.Root, authority.Root))
+            throw ScopeDenied();
+    }
+
+    internal async Task<VerifiedSessionStopReceipt> StopAsync(
         Guid id, VerifiedSessionStopRequest expected, Authority authority, string reason, CancellationToken ct)
     {
         var target = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, ct)
@@ -134,6 +155,7 @@ public sealed class VerifiedSessionStopService(
                 {
                     // Task and transcript changes since preparation can still veto the command.
                     await VerifyAsync(current, expected, authority, checkRunner: retry, ct);
+                    await RequireCurrentAuthorityAsync(authority, ct);
                 }
                 catch (Exception ex) when (ex is ConflictException or ForbiddenException)
                 {
@@ -151,6 +173,24 @@ public sealed class VerifiedSessionStopService(
         }
 
         // A retry can observe the original command's outcome. It never issues a second command.
+        if (sendCommand)
+        {
+            try { await RequireCurrentAuthorityAsync(authority, ct); }
+            catch (ForbiddenException)
+            {
+                // This request still owns the only send. Its refusal proves nothing was sent.
+                await using var release = await db.Database.BeginTransactionAsync(ct);
+                var current = await LockSessionAsync(id, expected, ct);
+                await db.Entry(audit).ReloadAsync(ct);
+                if (await SessionStopAudit.Pending(db, id, current.StartedAt).AnyAsync(a => a.Id == audit.Id, ct))
+                {
+                    SessionStopAudit.SetOutcome(audit, "Caller binding changed before command");
+                    await db.SaveChangesAsync(ct);
+                }
+                await release.CommitAsync(ct);
+                throw;
+            }
+        }
         SessionRunnerSessionDto? exited = null;
         try
         {

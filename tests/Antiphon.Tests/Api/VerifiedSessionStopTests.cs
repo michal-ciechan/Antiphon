@@ -436,8 +436,9 @@ public sealed class VerifiedSessionStopTests
                             await EndCallerAsync(writer, callerId, generation, bound.Token);
                             break;
                         case "caller-wait-rotated":
+                            var rotatedHash = AgentTaskService.HashToken(Guid.NewGuid().ToString("N"));
                             await caller.ExecuteUpdateAsync(s => s.SetProperty(x => x.DelegationTokenHash,
-                                AgentTaskService.HashToken(Guid.NewGuid().ToString("N"))), bound.Token);
+                                rotatedHash), bound.Token);
                             break;
                         case "caller-wait-replaced":
                             await caller.ExecuteUpdateAsync(s => s.SetProperty(x => x.StartedAt,
