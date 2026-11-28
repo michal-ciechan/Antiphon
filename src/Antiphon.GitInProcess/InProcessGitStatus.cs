@@ -232,6 +232,9 @@ internal static class InProcessGitStatus
                 IncludeUnaltered = false,
             };
             var entries = new SortedDictionary<string, FileStatus>(StringComparer.Ordinal);
+            // Directories that hold a tracked path: git never collapses one of them into a "dir/" row (it recurses
+            // into a directory the index knows), so an ignored path below an ignored tracked directory is git's.
+            HashSet<string>? trackedDirectories = null;
             foreach (var entry in repo.RetrieveStatus(options))
             {
                 if (entry.State == FileStatus.Unaltered) continue;
@@ -243,12 +246,32 @@ internal static class InProcessGitStatus
                     // contents are not listed); a file under a directory that does not match is its own row. The
                     // shallowest ignored ancestor is the one a pattern matched (any deeper one is ignored through it).
                     for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
-                        if (repo.Ignore.IsPathIgnored(path[..(slash + 1)])) { path = path[..(slash + 1)]; break; }
+                    {
+                        var directory = path[..(slash + 1)];
+                        if (!repo.Ignore.IsPathIgnored(directory)) continue;
+                        trackedDirectories ??= TrackedDirectories(repo);
+                        if (trackedDirectories.Contains(directory)) return null;
+                        path = directory;
+                        break;
+                    }
                 }
                 entries[path] = entries.TryGetValue(path, out var seen) ? seen | entry.State : entry.State;
             }
             return entries.Select(e => (e.Key, e.Value)).ToList();
         });
+
+    /// <summary>Every directory ("a/", "a/b/") that holds a path in the index.</summary>
+    private static HashSet<string> TrackedDirectories(Repository repo)
+    {
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in repo.Index)
+        {
+            var path = Slashes(entry.Path);
+            for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
+                directories.Add(path[..(slash + 1)]);
+        }
+        return directories;
+    }
 
     /// <summary>The porcelain v1 XY code of a libgit2 state; null for a state with no change git would show.</summary>
     private static string? Code(FileStatus state)

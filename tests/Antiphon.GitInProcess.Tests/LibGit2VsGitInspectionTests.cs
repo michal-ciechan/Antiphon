@@ -319,6 +319,21 @@ public sealed class LibGit2VsGitInspectionTests
             answer.ShouldNotBeNull(string.Join(' ', args));
             answer.Value.Output.Replace('\0', '|').ShouldBe((await GitAsync(repo.Path, args)).Replace('\0', '|'), string.Join(' ', args));
         }
+
+        // An ignored directory with a tracked file in it (git recurses into it and lists the ignored rows below):
+        // never collapsed into one "dir/" row; here libgit2 hands the listing to git.
+        await File.AppendAllTextAsync(Path.Combine(repo.Path, ".gitignore"), ".antiphon/\n");
+        Directory.CreateDirectory(Path.Combine(repo.Path, ".antiphon", "tool", "obj"));
+        await File.WriteAllTextAsync(Path.Combine(repo.Path, ".antiphon", "kept.md"), "k\n");
+        await File.WriteAllTextAsync(Path.Combine(repo.Path, ".antiphon", "tool", "obj", "a.json"), "{}");
+        await GitAsync(repo.Path, "add", "-f", ".antiphon/kept.md", ".gitignore");
+        await GitAsync(repo.Path, "commit", "-q", "-m", "tracked under an ignored directory");
+        string[] matching = ["-c", "core.longpaths=true", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"];
+        var tracked = InProcessGitReads.TryAnswerSilently(repo.Path, matching, child);
+        if (tracked is { } listed)
+            listed.Output.Replace('\0', '|').ShouldBe((await GitAsync(repo.Path, matching)).Replace('\0', '|'), "tracked under an ignored directory");
+        else
+            (await GitAsync(repo.Path, matching)).ShouldNotContain("!! .antiphon/\0", Case.Sensitive, "git does not collapse a tracked directory");
     }
 
     /// <summary>The slot pool's custody and unpushed reads: reflog ids, an origin head containing HEAD, unpublished commits.</summary>
