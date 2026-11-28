@@ -14,6 +14,28 @@ public partial class TrackGatewayOutboundSendState : Migration
         migrationBuilder.AddColumn<DateTimeOffset>("UncertainAt", "GatewayOutboundOperations", "timestamp with time zone", nullable: true);
         migrationBuilder.AddColumn<DateTimeOffset>("UncertaintyPublishedAt", "GatewayOutboundOperations", "timestamp with time zone", nullable: true);
         migrationBuilder.AddColumn<DateTimeOffset>("RetryRequestedAt", "GatewayOutboundOperations", "timestamp with time zone", nullable: true);
+        migrationBuilder.CreateIndex("IX_GatewayOutboundOperations_State", "GatewayOutboundOperations", "State",
+            filter: "\"State\" IN (1, 2)");
+        migrationBuilder.CreateTable(
+            name: "GatewayOutboundOperatorDecisions",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                OperationId = table.Column<string>(type: "text", nullable: false),
+                Decision = table.Column<string>(type: "text", nullable: false),
+                Actor = table.Column<string>(type: "text", nullable: false),
+                Reason = table.Column<string>(type: "text", nullable: false),
+                RecordedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                ProviderMessageId = table.Column<string>(type: "text", nullable: true),
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_GatewayOutboundOperatorDecisions", o => o.Id);
+                table.ForeignKey("FK_GatewayOutboundOperatorDecisions_Operation", o => o.OperationId,
+                    "GatewayOutboundOperations", "Id", onDelete: ReferentialAction.Restrict);
+            });
+        migrationBuilder.CreateIndex("IX_GatewayOutboundOperatorDecisions_OperationId",
+            "GatewayOutboundOperatorDecisions", "OperationId");
         migrationBuilder.Sql("""
             UPDATE "GatewayOutboundOperations"
                 SET "State" = 3 WHERE "AcceptedAt" IS NOT NULL;
@@ -36,6 +58,8 @@ public partial class TrackGatewayOutboundSendState : Migration
         migrationBuilder.DropColumn("UncertaintyPublishedAt", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("UncertainAt", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("ReplyJson", "GatewayOutboundOperations");
+        migrationBuilder.DropTable("GatewayOutboundOperatorDecisions");
+        migrationBuilder.DropIndex("IX_GatewayOutboundOperations_State", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("State", "GatewayOutboundOperations");
     }
 }

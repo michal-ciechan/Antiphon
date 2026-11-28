@@ -167,7 +167,9 @@ Antiphon.Messaging.Gateway.GatewayOutboundService.GatewayOutboundService(System.
 Antiphon.Messaging.Gateway.IOutboundAnswerReceiptSink
 Antiphon.Messaging.Gateway.IOutboundOperationJournal
 Antiphon.Messaging.Gateway.IOutboundOperationJournal.AdmitSendAsync(string! operationId, Antiphon.Messaging.ChannelReply! reply, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
-Antiphon.Messaging.Gateway.IOutboundOperationJournal.TryStartSendAsync(string! operationId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+Antiphon.Messaging.Gateway.IOutboundOperationJournal.TryLockSendAsync(string! operationId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.IAsyncDisposable?>!
+Antiphon.Messaging.Gateway.IOutboundOperationJournal.TryStartSendAsync(string! operationId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Antiphon.Messaging.ChannelReply?>!
+Antiphon.Messaging.Gateway.IOutboundOperationJournal.FindRecoverableSendsAsync(string! topic, string![]! channels, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 Antiphon.Messaging.Gateway.IOutboundOperationJournal.MarkUncertainAsync(string! operationId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Antiphon.Messaging.Gateway.IOutboundOperationJournal.RejectSendAsync(string! operationId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Antiphon.Messaging.Gateway.IOutboundOperationJournal.ConfirmSendAsync(string! operationId, Antiphon.Messaging.SendResult! accepted, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!

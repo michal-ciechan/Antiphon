@@ -48,10 +48,19 @@ public sealed class GatewayOutboundService(
         consumer.Subscribe(_options.ResolveOutboundTopic());
         logger.LogInformation("[outbound] consuming {Topic}", _options.ResolveOutboundTopic());
 
+        var journal = receipts as IOutboundOperationJournal;
+        var channels = _byChannel.Keys.ToArray();
+        var nextRecovery = DateTimeOffset.UtcNow;
         try
         {
             while (!ct.IsCancellationRequested)
             {
+                if (journal != null && channels.Length != 0 && DateTimeOffset.UtcNow >= nextRecovery)
+                {
+                    foreach (var operation in await journal.FindRecoverableSendsAsync(_options.ResolveOutboundTopic(), channels, ct))
+                        await DispatchJournaledAsync(journal, operation, reply: null, ct);
+                    nextRecovery = DateTimeOffset.UtcNow.AddSeconds(2);
+                }
                 ConsumeResult<string, string>? result;
                 try
                 {
@@ -80,14 +89,17 @@ public sealed class GatewayOutboundService(
                 if (reply is not null)
                 {
                     var operationId = $"{result.Topic}/{result.Partition.Value}/{result.Offset.Value}";
-                    if (result.Message.Headers is { } headers && headers.TryGetLastBytes(ChannelReply.OperationIdHeader, out var bytes)
+                    if (result.Message?.Headers is { } headers && headers.TryGetLastBytes(ChannelReply.OperationIdHeader, out var bytes)
                         && bytes is { Length: 16 })
                     {
                         var id = new Guid(bytes, bigEndian: true);
                         reply = reply with { OutboundOperationId = id };
                         operationId = $"{result.Topic}/id/{id:N}";
                     }
-                    await DispatchAsync(reply, operationId, ct);
+                    if (journal != null)
+                        await DispatchJournaledAsync(journal, operationId, reply, ct);
+                    else
+                        await DispatchAsync(reply, operationId, journal: null, ct);
                 }
                 // Includes explicitly discarded tombstones and malformed records. A journal
                 // or commit failure exits this loop so a later record cannot skip this offset.
@@ -100,21 +112,26 @@ public sealed class GatewayOutboundService(
         }
     }
 
-    internal Task DispatchAsync(ChannelReply reply, CancellationToken ct) => DispatchAsync(reply, null, ct);
+    internal Task DispatchAsync(ChannelReply reply, CancellationToken ct) => DispatchAsync(reply, null, null, ct);
 
-    private async Task DispatchAsync(ChannelReply reply, string? operationId, CancellationToken ct)
+    private async Task DispatchJournaledAsync(IOutboundOperationJournal journal, string operationId,
+        ChannelReply? reply, CancellationToken ct)
     {
-        var journal = receipts as IOutboundOperationJournal;
-        if (operationId != null && journal != null)
+        await using var lease = await journal.TryLockSendAsync(operationId, ct);
+        if (lease == null) return;
+        if (reply != null) await journal.AdmitSendAsync(operationId, reply, ct);
+        var admitted = await journal.TryStartSendAsync(operationId, ct);
+        if (admitted is null)
         {
-            await journal.AdmitSendAsync(operationId, reply, ct);
-            if (!await journal.TryStartSendAsync(operationId, ct))
-            {
-                await journal.MarkUncertainAsync(operationId, ct);
-                return;
-            }
+            await journal.MarkUncertainAsync(operationId, ct);
+            return;
         }
+        await DispatchAsync(admitted, operationId, journal, ct);
+    }
 
+    private async Task DispatchAsync(ChannelReply reply, string? operationId,
+        IOutboundOperationJournal? journal, CancellationToken ct)
+    {
         if (!_byChannel.TryGetValue(reply.Channel, out var adapter))
         {
             logger.LogWarning("[outbound] no adapter registered for channel {Channel}, operation {OperationId}", reply.Channel, operationId);

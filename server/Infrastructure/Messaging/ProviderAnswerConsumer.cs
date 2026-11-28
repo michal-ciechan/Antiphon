@@ -1,6 +1,13 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Confluent.Kafka;
 using Microsoft.EntityFrameworkCore;
@@ -43,7 +50,16 @@ internal sealed class ProviderAnswerConsumer(IServiceScopeFactory scopes, IOptio
                                 receipt = JsonSerializer.Deserialize<ProviderAnswerReceipt>(json, Antiphon.Messaging.MessagingJson.Options);
                         }
                         catch (JsonException) { logger.LogWarning("Malformed provider receipt at {Position}", record.TopicPartitionOffset); }
-                        if (receipt is { Channel.Length: > 0, ConversationId.Length: > 0, ChannelMessageId.Length: > 0 })
+                        if (receipt is { Channel.Length: > 0, ChannelMessageId: "", UncertainOperationId.Length: > 0 })
+                        {
+                            using var scope = scopes.CreateScope();
+                            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                            await RecordUncertaintyAsync(db, receipt, ct);
+                            if (scope.ServiceProvider.GetService<IEventBus>() is { } events)
+                                await events.PublishToAllAsync("AgentChanged", new { }, ct);
+                        }
+                        else if (receipt is { Channel.Length: > 0, ConversationId.Length: > 0,
+                            ChannelMessageId.Length: > 0, UncertainOperationId: null })
                         {
                             using var scope = scopes.CreateScope();
                             await RecordAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), receipt, ct);
@@ -68,4 +84,23 @@ internal sealed class ProviderAnswerConsumer(IServiceScopeFactory scopes, IOptio
             VALUES ({receipt.Channel}, {receipt.ConversationId}, {receipt.ChannelMessageId}, {receipt.AnsweredAt.UtcDateTime})
             ON CONFLICT ("Provider", "ConversationId", "NativeMessageId") DO NOTHING
             """, ct);
+
+    private static Task RecordUncertaintyAsync(AppDbContext db, ProviderAnswerReceipt notice, CancellationToken ct)
+    {
+        const string reason = "ChannelProviderSendUncertain";
+        var at = notice.AnsweredAt.UtcDateTime;
+        var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(
+            reason + "/" + notice.UncertainOperationId + "/" + at.ToString("O", CultureInfo.InvariantCulture))).AsSpan(0, 16));
+        var message = ColumnText.Clip(
+            $"Provider acceptance is uncertain for outbound operation {notice.UncertainOperationId}. "
+            + "Inspect the gateway outbound operation journal before retrying.", AgentIncident.MessageMaxLength);
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "AgentIncidents" ("Id", "AgentId", "Kind", "Severity", "CreatedAt", "FailureReason", "Message")
+            SELECT {id}, c."AgentId", {(int)AgentIncidentKind.ChannelReplyLost}, {(int)AlertSeverity.Critical}, {at},
+                   {reason}, {message}
+            FROM (SELECT 1) AS notice
+            LEFT JOIN "ChatChannels" c ON c."Provider" = {notice.Channel} AND c."ExternalId" = {notice.ConversationId}
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct);
+    }
 }

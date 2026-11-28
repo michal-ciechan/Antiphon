@@ -57,6 +57,24 @@ public sealed class InboxConversationMigrationTests
         (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(receiptMigration);
         await migrator.MigrateAsync(receiptMigration);
         (await db.InboxAnswerReceipts.CountAsync()).ShouldBe(0);
+
+        const string publicationMigration = "20261127133533_PublishProviderAnswerReceipts";
+        const string dispatchMigration = "20261128115900_TrackGatewayOutboundSendState";
+        await migrator.MigrateAsync(publicationMigration);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "GatewayOutboundOperations" ("Id", "Channel", "AnsweredMessageIdsJson", "StartedAt")
+            VALUES ('fixture/0/0', 'telegram', '[]', NOW())
+            """);
+        await migrator.MigrateAsync(dispatchMigration);
+        var old = await db.GatewayOutboundOperations.AsNoTracking().SingleAsync();
+        old.State.ShouldBe(OutboundOperationState.Uncertain);
+        old.UncertainAt.ShouldBe(old.StartedAt);
+        var refusedDispatch = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(publicationMigration));
+        refusedDispatch.MessageText.ShouldContain("GatewayOutboundOperations");
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(dispatchMigration);
+        await db.GatewayOutboundOperations.ExecuteDeleteAsync();
+        await migrator.MigrateAsync(publicationMigration);
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldNotContain(dispatchMigration);
     }
 
     [Test]

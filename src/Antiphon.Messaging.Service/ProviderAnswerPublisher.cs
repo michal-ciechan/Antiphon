@@ -15,7 +15,7 @@ internal sealed class ProviderAnswerPublisher(IServiceScopeFactory scopes, IProd
         {
             try
             {
-                if (await PublishPageAsync(stoppingToken) == 128) continue;
+                if (await PublishPageAsync(stoppingToken) >= 128) continue;
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
@@ -45,6 +45,24 @@ internal sealed class ProviderAnswerPublisher(IServiceScopeFactory scopes, IProd
                 && a.ChannelMessageId == receipt.ChannelMessageId && a.PublishedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.PublishedAt, publishedAt), ct);
         }
-        return pending.Count;
+        var topicPrefix = options.Value.ResolveOutboundTopic() + "/";
+        var uncertain = await db.GatewayOutboundOperations.AsNoTracking()
+            .Where(o => o.State == OutboundOperationState.Uncertain && o.UncertainAt != null
+                && o.UncertaintyPublishedAt == null && o.Id.StartsWith(topicPrefix))
+            .OrderBy(o => o.Id).Take(128).Select(o => new ProviderAnswerReceipt
+            {
+                Channel = o.Channel, ConversationId = o.ConversationId ?? "", ChannelMessageId = "",
+                AnsweredAt = o.UncertainAt!.Value, UncertainOperationId = o.Id,
+            }).ToListAsync(ct);
+        foreach (var notice in uncertain)
+        {
+            await producer.ProduceAsync(ProviderAnswerReceipt.Topic(options.Value.ResolveOutboundTopic()),
+                new Message<string, string> { Key = notice.ConversationId, Value = JsonSerializer.Serialize(notice, MessagingJson.Options) }, ct);
+            var publishedAt = DateTimeOffset.UtcNow;
+            await db.GatewayOutboundOperations.Where(o => o.Id == notice.UncertainOperationId
+                && o.UncertainAt == notice.AnsweredAt && o.State == OutboundOperationState.Uncertain)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.UncertaintyPublishedAt, publishedAt), ct);
+        }
+        return pending.Count + uncertain.Count;
     }
 }

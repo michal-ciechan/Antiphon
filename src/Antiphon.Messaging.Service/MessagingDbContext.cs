@@ -11,6 +11,12 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<GatewayOutboundOperation>().HasIndex(o => o.State)
+            .HasFilter("\"State\" IN (1, 2)");
+        var decision = modelBuilder.Entity<GatewayOutboundOperatorDecision>();
+        decision.ToTable("GatewayOutboundOperatorDecisions");
+        decision.HasOne<GatewayOutboundOperation>().WithMany().HasForeignKey(o => o.OperationId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_GatewayOutboundOperatorDecisions_Operation");
         modelBuilder.Entity<InboxAnswerReceipt>().HasKey(a => new { a.Channel, a.ConversationId, a.ChannelMessageId });
         modelBuilder.Entity<InboxAnswerReceipt>().HasIndex(a => a.PublishedAt).HasFilter("\"PublishedAt\" IS NULL");
         var inbox = modelBuilder.Entity<InboxMessage>();

@@ -53,7 +53,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
         await using var h = await OpenAsync(schema.ConnectionString, clock);
         var accepted = await SeedUnansweredGroupAsync(h, ct);
         var rejected = await SeedUnansweredGroupAsync(h, ct);
-        using var http = new HttpClient(new TelegramSendBoundary(rejected.ConversationId));
+        var uncertain = await SeedUnansweredGroupAsync(h, ct);
+        using var http = new HttpClient(new TelegramSendBoundary(rejected.ConversationId, uncertain.ConversationId));
         var adapter = new TelegramChannelAdapter(http,
             new TelegramSettings { BotToken = "fixture", RetryUnconfirmedSends = false },
             NullLogger<TelegramChannelAdapter>.Instance);
@@ -66,18 +67,21 @@ public sealed partial class ChannelInputWithheldIncidentTests
         };
         await producer.SendAsync(ReplyFor(accepted), ct);
         await producer.SendAsync(ReplyFor(rejected), ct);
+        await producer.SendAsync(ReplyFor(uncertain), ct);
         await gateway.StartAsync(ct);
         try
         {
             using var scope = services.CreateScope();
             var gatewayDb = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
             await WaitForAsync(async () => await gatewayDb.GatewayOutboundOperations
-                .CountAsync(o => o.State == OutboundOperationState.Confirmed || o.State == OutboundOperationState.Rejected, ct) == 2);
+                .CountAsync(o => o.State == OutboundOperationState.Confirmed || o.State == OutboundOperationState.Rejected
+                    || o.State == OutboundOperationState.Uncertain, ct) == 3);
             (await gatewayDb.GatewayOutboundOperations.SingleAsync(o => o.ConversationId == rejected.ConversationId, ct))
                 .State.ShouldBe(OutboundOperationState.Rejected);
             var publisher = new ProviderAnswerPublisher(services.GetRequiredService<IServiceScopeFactory>(),
                 receiptProducer, gatewayOptions, NullLogger<ProviderAnswerPublisher>.Instance);
-            (await publisher.PublishPageAsync(ct)).ShouldBe(1);
+            (await publisher.PublishPageAsync(ct)).ShouldBe(2);
+            (await publisher.PublishPageAsync(ct)).ShouldBe(0);
         }
         finally { await gateway.StopAsync(CancellationToken.None); }
 
@@ -88,14 +92,14 @@ public sealed partial class ChannelInputWithheldIncidentTests
             BootstrapServers = bootstrap, GroupId = topic + "-provider-acceptances", EnableAutoCommit = false,
         }).Build();
         var partition = new TopicPartition(feed, 0);
-        var attempts = 0;
+        var offsets = new List<long>();
         using var consumer = new ProviderAnswerConsumer(h.Provider.GetRequiredService<IServiceScopeFactory>(),
             clientOptions, NullLogger<ProviderAnswerConsumer>.Instance)
         {
             BeforeCommitAsync = (record, _) =>
             {
-                record.Offset.Value.ShouldBe(0);
-                if (Interlocked.Increment(ref attempts) == 1)
+                offsets.Add(record.Offset.Value);
+                if (offsets.Count == 1)
                     throw new KafkaException(new Error(ErrorCode.Local_Fail, "Synthetic consumer commit failure"));
                 return Task.CompletedTask;
             },
@@ -104,11 +108,12 @@ public sealed partial class ChannelInputWithheldIncidentTests
         try
         {
             await WaitForAsync(() => Task.FromResult(
-                observer.Committed([partition], TimeSpan.FromSeconds(5)).Single().Offset.Value == 1));
+                observer.Committed([partition], TimeSpan.FromSeconds(5)).Single().Offset.Value == 2));
         }
         finally { await consumer.StopAsync(CancellationToken.None); }
-        attempts.ShouldBe(2);
+        offsets.ShouldBe([0L, 0L, 1L]);
         (await db.ChannelProviderAnswers.Select(a => a.NativeMessageId).SingleAsync(ct)).ShouldBe(accepted.NativeMessageId);
+        (await db.AgentIncidents.CountAsync(i => i.FailureReason == "ChannelProviderSendUncertain", ct)).ShouldBe(1);
         clock.Advance(TimeSpan.FromMinutes(10));
         await bridge.ScanChannelReplyAlertsAsync(ct);
         (await db.AgentIncidents.AnyAsync(i => i.Id == accepted.InboundId, ct)).ShouldBeFalse();
@@ -116,17 +121,21 @@ public sealed partial class ChannelInputWithheldIncidentTests
         h.Messaging.SentReplies.ShouldBeEmpty();
     }
 
-    private sealed class TelegramSendBoundary(string rejectedConversation) : HttpMessageHandler
+    private sealed class TelegramSendBoundary(string rejectedConversation, string uncertainConversation) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             using var content = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             var target = content.RootElement.GetProperty("chat_id").GetString();
-            return target == rejectedConversation
-                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
-                    { Content = new StringContent("""{"ok":false,"error_code":403,"description":"Forbidden"}""") }
-                : new HttpResponseMessage(HttpStatusCode.OK)
-                    { Content = new StringContent("""{"ok":true,"result":{"message_id":21}}""") };
+            return target switch
+            {
+                var value when value == rejectedConversation => new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    { Content = new StringContent("""{"ok":false,"error_code":403,"description":"Forbidden"}""") },
+                var value when value == uncertainConversation => new HttpResponseMessage(HttpStatusCode.BadGateway)
+                    { Content = new StringContent("") },
+                _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("""{"ok":true,"result":{"message_id":21}}""") },
+            };
         }
     }
 

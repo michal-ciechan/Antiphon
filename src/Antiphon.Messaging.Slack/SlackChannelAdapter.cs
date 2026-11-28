@@ -734,6 +734,13 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
             foreach (var prop in overrides.EnumerateObject())
                 payload[prop.Name] = prop.Value;
 
+        if (reply.OutboundOperationId is Guid operationId)
+            payload.TryAdd("metadata", new
+            {
+                event_type = "antiphon_outbound",
+                event_payload = new { operation_id = operationId.ToString("N") },
+            });
+
         return JsonSerializer.Serialize(payload);
     }
 

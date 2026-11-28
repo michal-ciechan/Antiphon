@@ -64,7 +64,45 @@ namespace Antiphon.Messaging.Service.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("State")
+                        .HasFilter("\"State\" IN (1, 2)");
+
                     b.ToTable("GatewayOutboundOperations");
+                });
+
+            modelBuilder.Entity("Antiphon.Messaging.Service.GatewayOutboundOperatorDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("OperationId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationId");
+
+                    b.ToTable("GatewayOutboundOperatorDecisions", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Messaging.Service.InboxAnswerReceipt", b =>
@@ -181,6 +219,16 @@ namespace Antiphon.Messaging.Service.Migrations
                     b.HasIndex("Topic", "Partition", "Offset");
 
                     b.ToTable("Inbox", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Messaging.Service.GatewayOutboundOperatorDecision", b =>
+                {
+                    b.HasOne("Antiphon.Messaging.Service.GatewayOutboundOperation", null)
+                        .WithMany()
+                        .HasForeignKey("OperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_GatewayOutboundOperatorDecisions_Operation");
                 });
 #pragma warning restore 612, 618
         }

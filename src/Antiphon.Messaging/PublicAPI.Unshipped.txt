@@ -11,6 +11,8 @@ Antiphon.Messaging.ProviderAnswerReceipt.ChannelMessageId.get -> string!
 Antiphon.Messaging.ProviderAnswerReceipt.ChannelMessageId.init -> void
 Antiphon.Messaging.ProviderAnswerReceipt.AnsweredAt.get -> System.DateTimeOffset
 Antiphon.Messaging.ProviderAnswerReceipt.AnsweredAt.init -> void
+Antiphon.Messaging.ProviderAnswerReceipt.UncertainOperationId.get -> string?
+Antiphon.Messaging.ProviderAnswerReceipt.UncertainOperationId.init -> void
 static Antiphon.Messaging.ProviderAnswerReceipt.Topic(string! outboundTopic) -> string!
 Antiphon.Messaging.InboundUnconsumedEvent
 Antiphon.Messaging.InboundUnconsumedEvent.Acknowledged.get -> bool

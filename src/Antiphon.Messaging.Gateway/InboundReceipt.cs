@@ -49,7 +49,9 @@ public interface IOutboundAnswerReceiptSink
 public interface IOutboundOperationJournal : IOutboundAnswerReceiptSink
 {
     Task AdmitSendAsync(string operationId, ChannelReply reply, CancellationToken ct);
-    Task<bool> TryStartSendAsync(string operationId, CancellationToken ct);
+    Task<IAsyncDisposable?> TryLockSendAsync(string operationId, CancellationToken ct);
+    Task<ChannelReply?> TryStartSendAsync(string operationId, CancellationToken ct);
+    Task<IReadOnlyList<string>> FindRecoverableSendsAsync(string topic, string[] channels, CancellationToken ct);
     Task MarkUncertainAsync(string operationId, CancellationToken ct);
     Task RejectSendAsync(string operationId, CancellationToken ct);
     Task<bool> ConfirmSendAsync(string operationId, SendResult accepted, CancellationToken ct);
