@@ -53,16 +53,33 @@ exist:
 - test databases: always created fresh. The baked image key and the schema cache key include the
   migration IDs, so both invalidate by themselves.
 
-**Cutover rule** (`LegacyMigrationChain`, in `server/Infrastructure/Data`, called in `Program.cs`
-immediately before `Database.Migrate()`):
+**Upgrade first (owner, 2026-11-28).** Before any database runs the squashed build, it must have
+been started at least once by a build that contains the whole legacy chain, so that every legacy
+migration is applied. The minimum version is the last pre-squash commit that changed
+`server/Migrations`; today that is `492ad3d6d` (master, 2026-11-25, tip migration
+`20261125151517_AddCallerReportSettlementReceipt`). If another migration lands before the squash,
+the minimum moves to that commit. The squash records the final value in the header of
+`legacy-chain.txt`, in the refusal message below, in `docs/database-migrations.md` and in the
+release notes. A database older than that is upgraded in two steps: run the minimum version once,
+then the squashed build. The squashed build never upgrades a partial legacy chain itself.
+
+**Startup rule: all or nothing** (`LegacyMigrationChain`, in `server/Infrastructure/Data`, called
+in `Program.cs` immediately before `Database.Migrate()`). A database either has every legacy
+migration, ending with the expected tip, or it has none at all. Anything in between stops startup
+before any change is made.
 
 | History table | Action |
 |---|---|
-| absent or empty | nothing; `Migrate` applies the baseline |
-| contains the baseline ID | nothing |
-| contains exactly the 242 legacy IDs, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
-| contains some legacy IDs but not all | refuse startup: name the missing IDs and the last pre-squash commit to upgrade with first |
-| contains IDs that are neither legacy, baseline nor in the assembly | unchanged EF behaviour |
+| absent or empty, and no tables in the application schema | fresh database: `Migrate` applies the baseline |
+| absent or empty, but application tables exist | refuse startup: the schema is not a database this build can identify |
+| contains the baseline ID and every legacy ID, or the baseline ID and no legacy IDs | already cut over or created after the squash: nothing |
+| contains exactly the 242 legacy IDs, ending with the expected tip, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
+| contains some legacy IDs but not all (including every ID except the tip) | refuse startup: name the missing IDs and say "start `<minimum version>` once to finish the legacy migrations, then start this build" |
+| contains the baseline ID and some but not all legacy IDs | refuse startup: the history was edited |
+| contains IDs that are neither legacy, baseline nor in the assembly | unchanged EF behaviour (a newer build has run) |
+
+The refusal is an exception with a fixed `legacy-chain-incomplete:` prefix, raised before
+`Migrate()` and before seeding, so the history and schema are untouched.
 
 The legacy rows stay in the history table. A rollback to a pre-squash build then finds all of its
 migrations applied and starts normally; EF ignores the extra baseline row. The 242 IDs are
@@ -78,6 +95,8 @@ breaks every existing database on startup.
 - No open branch or task has changes under `server/Migrations/**`, `AppDbContext.cs` or mapped
   `*Model.cs`. Hold new migration work from the start of S2 until it lands.
 - Production history equals the source chain: `scripts\antiphon.cmd deploy-local --report` passes.
+  That is, production has run the minimum version. Do the same for every developer database that
+  should survive: start the minimum version once against it.
 - A fresh production snapshot exists (`postgres-snapshot.ps1`), and the CARD-1744 state (which
   host is the writer) is written down in the task.
 
@@ -113,7 +132,12 @@ breaks every existing database on startup.
     `MigrationCommands` interceptor from `WholeMigrationHistoryTests`), the legacy rows are
     unchanged, and the catalog equals a fresh baseline database's;
   - running it again is a no-op;
-  - with the tip row deleted: startup refuses, names the missing ID, and nothing changes;
+  - with the tip row deleted (the tip migration's schema also undone, from a fixture cut at the
+    previous migration): startup refuses with `legacy-chain-incomplete:`, names the missing ID and
+    the minimum version, and the history, schema and data are unchanged;
+  - with a row from the middle deleted: the same refusal;
+  - with the baseline row present but legacy rows missing: refuses as edited history;
+  - application tables but an empty history: refuses;
   - fresh database: only the baseline is applied;
   - with legacy rows and the baseline present, every legacy ID is still recorded, so a
     pre-squash build has nothing pending (rollback).
@@ -132,8 +156,9 @@ breaks every existing database on startup.
 - `MigrationWindowGuardTests` and `MigrationDatabase`: the window starts at the baseline, and the
   baseline has no predecessor template. The whole-history checks stay: empty to tip is now
   empty to baseline plus what follows.
-- `docs/database-migrations.md`: a "Baseline and legacy chain" section with the cutover rule, the
-  rollback behaviour and when the legacy pieces can go (S6).
+- `docs/database-migrations.md`: a "Baseline and legacy chain" section with the minimum version
+  to run first, the all-or-nothing startup rule, the rollback behaviour and when the legacy pieces
+  can go (S6).
 - Re-record the land graph, regenerate `tests/derived-impact-index.json` and the impacted-classes
   rows, and refresh the class costs of retired tests.
 
@@ -163,7 +188,8 @@ breaks every existing database on startup.
   all have to pass. Grants, comments and ownership are covered only by the dump.
 - **In-flight migrations.** A branch scaffolded on the old chain conflicts in the snapshot and
   sorts before the baseline. The existing rule applies: re-scaffold on the updated base.
-- **Restored old snapshots.** The cutover covers them for as long as it exists. S6 must not remove
-  it while one could be restored.
+- **Restored old snapshots.** A snapshot with the whole legacy chain is cut over at startup. An
+  older one is refused and must first run the minimum version once. S6 must not remove the
+  cutover while such a snapshot could be restored.
 - **Mixed versions.** Old and new builds can run against the same database in either order,
   because the legacy rows stay.
