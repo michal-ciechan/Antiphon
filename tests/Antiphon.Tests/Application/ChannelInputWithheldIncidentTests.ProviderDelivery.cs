@@ -51,8 +51,20 @@ public sealed partial class ChannelInputWithheldIncidentTests
         await using var services = await OpenGatewayStoreAsync(gatewaySchema.ConnectionString, ct);
         var clock = Clock();
         await using var h = await OpenAsync(schema.ConnectionString, clock);
+        var legacy = await SeedUnansweredGroupAsync(h, ct);
+        await using var db = Db(schema.ConnectionString);
+        var chatId = (await db.ChannelInbounds.AsNoTracking().SingleAsync(i => i.Id == legacy.InboundId, ct)).ChatChannelId;
+        await db.ChannelInbounds.Where(i => i.Id == legacy.InboundId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, h.Now.AddHours(-1)), ct);
+        await db.SessionQueuedMessages.Where(q => q.Id == legacy.QueueId)
+            .ExecuteUpdateAsync(s => s.SetProperty(q => q.ChannelReplySettledAt, h.Now.AddMinutes(-30))
+                .SetProperty(q => q.DirectReplyThroughSequence, 20L), ct);
+        h.Provider.GetRequiredService<IOptions<ChannelBridgeSettings>>().Value.ProviderReceiptActivationAtUtc = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(1));
         var accepted = await SeedUnansweredGroupAsync(h, ct);
-        var rejected = await SeedUnansweredGroupAsync(h, ct);
+        var rejected = await SeedAsync(h, h.Now, null, 0, legacy.ConversationId);
+        await db.ChannelInbounds.Where(i => i.Id == rejected.InboundId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.ChatChannelId, chatId), ct);
         var uncertain = await SeedUnansweredGroupAsync(h, ct);
         var providerBoundary = new TelegramSendBoundary(rejected.ConversationId, uncertain.ConversationId);
         using var http = new HttpClient(providerBoundary);
@@ -88,7 +100,6 @@ public sealed partial class ChannelInputWithheldIncidentTests
         providerBoundary.UncertainCalls.ShouldBe(1, "a provider-side 5xx leaves the first invocation uncertain");
 
         using var bridge = Bridge(h);
-        await using var db = Db(schema.ConnectionString);
         using var observer = new ConsumerBuilder<string, string>(new ConsumerConfig
         {
             BootstrapServers = bootstrap, GroupId = topic + "-provider-acceptances", EnableAutoCommit = false,
@@ -118,6 +129,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         (await db.AgentIncidents.CountAsync(i => i.FailureReason == "ChannelProviderSendUncertain", ct)).ShouldBe(1);
         clock.Advance(TimeSpan.FromMinutes(10));
         await bridge.ScanChannelReplyAlertsAsync(ct);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == legacy.InboundId, ct)).ShouldBeFalse();
         (await db.AgentIncidents.AnyAsync(i => i.Id == accepted.InboundId, ct)).ShouldBeFalse();
         (await db.AgentIncidents.AnyAsync(i => i.Id == rejected.InboundId && i.HumanNotifiedAt != null, ct)).ShouldBeTrue();
         h.Messaging.SentReplies.ShouldBeEmpty();
