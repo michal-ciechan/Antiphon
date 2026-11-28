@@ -1934,11 +1934,13 @@ revision, runner epoch and claimed generation, and the final runner write fence.
 A temporary channel hold requires both its retry deadline and guard clearance.
 The queue preserves order within a conversation and skips exhausted rows during
 automatic admission. The terminal composer guard still covers the whole recipient
-session. The queue persists its UTC retry deadline and measures elapsed time on a
-monotonic clock during a server lifetime. After restart it uses the persisted
-deadline and caps a future deadline at 120 seconds from the first admission
-check. A wall-clock correction during downtime can change when the persisted
-deadline becomes eligible, so input still depends on the live guard. An ambiguous
+session. Discovery and admission use the same retry deadline and elapsed clock. After
+restart the wake worker discovers persistently distant deadlines so the locked
+queue can cap them at 120 seconds from the first check. The withheld incident
+scan measures age on the same elapsed clock. After a full monitoring interval
+it also considers holds dated in the future by a restart-time clock correction.
+A clock correction during downtime can change when the persisted deadline
+becomes eligible, so input still depends on the live guard. An ambiguous
 submission requires an owning receipt or explicit recovery. While parking is
 disabled, a session keeps its seat for either wait.
 

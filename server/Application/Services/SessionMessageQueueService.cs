@@ -2162,7 +2162,11 @@ public sealed partial class SessionMessageQueueService
     /// (CARD-1150 F10/F11, <see cref="CompletedInput"/>). After a completed delivery the recipient
     /// may be Working, so the resumed launch treats its later bookkeeping as best-effort.
     /// </summary>
-    internal async Task<bool> FlushSessionReportingDeliveryAsync(Guid sessionId, CancellationToken ct, TimeSpan? lockWait = null)
+    internal Task FlushOwnedChannelRetryAsync(Guid sessionId, TimeSpan lockWait, CancellationToken ct) =>
+        FlushSessionReportingDeliveryAsync(sessionId, ct, lockWait, prepareChannelRetry: true);
+
+    internal async Task<bool> FlushSessionReportingDeliveryAsync(Guid sessionId, CancellationToken ct,
+        TimeSpan? lockWait = null, bool prepareChannelRetry = false)
     {
         var sem = GetLock(sessionId);
         if (lockWait is { } bound)
@@ -2175,6 +2179,8 @@ public sealed partial class SessionMessageQueueService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (prepareChannelRetry)
+                await ClampChannelRetryDeadlinesAsync(db, sessionId, ChannelRetryNow().AddSeconds(ChannelMaxRetrySeconds), ct);
             // Boot is not the moment to compact — cancel-not-strand, a later sweep re-derives.
             var receipts = await ReconcileDeliveredSpillsLockedAsync(db, sessionId, ct);
             await CancelPendingSupervisionLockedAsync(db, sessionId, "boot-flush", ct);

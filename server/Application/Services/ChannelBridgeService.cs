@@ -338,28 +338,12 @@ public sealed partial class ChannelBridgeService : BackgroundService
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var firstRetry = now.AddSeconds(-SessionMessageQueueService.ChannelInitialRetrySeconds);
-            var ownedSessions = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(q => q.Status == QueuedMessageStatus.Pending && q.Origin == QueuedMessageOrigin.Channel
-                    && q.AgentSession.Status == SessionStatus.Running
-                    && (q.SourceChannelInboundId != null || (q.WithholdCount > 0
-                        && db.ChannelInbounds.Any(i => i.QueueMessageId == q.Id)))
-                    && (q.HoldUntil <= now || (q.HoldUntil == null
-                        && (q.FirstWithheldAt == null || q.FirstWithheldAt <= firstRetry)))
-                    && !db.SessionQueuedMessages.Any(head => head.AgentSessionId == q.AgentSessionId
-                        && head.Status == QueuedMessageStatus.Pending && head.Origin == QueuedMessageOrigin.Channel
-                        && head.Sequence < q.Sequence && head.FirstWithheldAt != null
-                        && (head.HoldUntil > now || (head.HoldUntil == null && head.FirstWithheldAt > firstRetry))))
-                .GroupBy(q => q.AgentSessionId)
-                .Select(g => new { SessionId = g.Key, Oldest = g.Min(q => q.CreatedAt) })
-                .OrderBy(s => s.Oldest).ThenBy(s => s.SessionId).Take(64).ToListAsync(ct);
-            foreach (var owned in ownedSessions)
+            var ownedSessions = await _queue.FindOwnedChannelRetrySessionsAsync(db, ct);
+            foreach (var sessionId in ownedSessions)
             {
-                var sessionId = owned.SessionId;
                 // CARD-1716: one held queue lock must not stall this pass for every other agent.
                 if (pass.IsBusy(sessionId)) continue;
-                try { await _queue.FlushSessionAsync(sessionId, ct, ScanQueueLockWait); }
+                try { await _queue.FlushOwnedChannelRetryAsync(sessionId, ScanQueueLockWait, ct); }
                 catch (SessionQueueBusyException busy)
                 {
                     // Nothing was done under the lock. Not a failure: the next pass flushes it.

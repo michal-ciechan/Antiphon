@@ -1075,6 +1075,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
                     + ChannelBridgeService.WithheldIncidentQueuePageSql + "\n"
                     + ChannelBridgeService.WithheldIncidentQueuePageEndSql, connection);
                 explain.Parameters.AddWithValue("agedAt", now.AddMinutes(-10));
+                explain.Parameters.AddWithValue("includeFuture", false);
+                explain.Parameters.AddWithValue("retryNow", now);
                 explain.Parameters.AddWithValue("pageSize", 64);
                 explain.CommandTimeout = 5;
                 var plan = (string)(await explain.ExecuteScalarAsync(ct))!;

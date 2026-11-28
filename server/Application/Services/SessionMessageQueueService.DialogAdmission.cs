@@ -14,12 +14,49 @@ public sealed partial class SessionMessageQueueService
     public const int PendingNotePageMax = 100;
     public const int PendingNotePageMaxBytes = 256 * 1024;
     public const int WithholdReasonMaxLength = 200;
-    internal const int ChannelInitialRetrySeconds = 10;
+    private const int ChannelInitialRetrySeconds = 10;
     private const int ChannelMaxRetrySeconds = 120;
     private readonly long _channelRetryEpoch;
     private readonly DateTime _channelRetryEpochUtc;
 
-    private DateTime ChannelRetryNow() => _channelRetryEpochUtc + _timeProvider.GetElapsedTime(_channelRetryEpoch);
+    internal DateTime ChannelRetryNow() => _channelRetryEpochUtc + _timeProvider.GetElapsedTime(_channelRetryEpoch);
+
+    internal bool ChannelRetryEpochHasAged(TimeSpan age) => _timeProvider.GetElapsedTime(_channelRetryEpoch) >= age;
+
+    private static IQueryable<SessionQueuedMessage> PendingChannelRows(AppDbContext db) =>
+        db.SessionQueuedMessages.Where(row => row.Origin == QueuedMessageOrigin.Channel
+            && row.Status == QueuedMessageStatus.Pending);
+
+    private static IQueryable<SessionQueuedMessage> WaitingAt(IQueryable<SessionQueuedMessage> rows, DateTime now)
+    {
+        var initialCutoff = now.AddSeconds(-ChannelInitialRetrySeconds);
+        return rows.Where(row => row.HoldUntil > now
+            || (row.HoldUntil == null && row.FirstWithheldAt > initialCutoff));
+    }
+
+    internal async Task<List<Guid>> FindOwnedChannelRetrySessionsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = ChannelRetryNow();
+        var pending = PendingChannelRows(db).Where(row => row.DeliveryAttempts < MaxAttempts);
+        var waiting = WaitingAt(pending, now);
+        var needsClamp = WaitingAt(pending, now.AddSeconds(ChannelMaxRetrySeconds));
+        return await pending.AsNoTracking()
+            .Where(row => row.AgentSession.Status == SessionStatus.Running
+                && (row.SourceChannelInboundId != null || (row.WithholdCount > 0
+                    && db.ChannelInbounds.Any(i => i.QueueMessageId == row.Id)))
+                && (!waiting.Any(head => head.AgentSessionId == row.AgentSessionId
+                        && head.ConversationKey == row.ConversationKey && head.Sequence <= row.Sequence)
+                    || needsClamp.Any(head => head.AgentSessionId == row.AgentSessionId
+                        && head.ConversationKey == row.ConversationKey && head.Sequence <= row.Sequence)))
+            .GroupBy(row => row.AgentSessionId)
+            .Select(group => new { SessionId = group.Key, Oldest = group.Min(row => row.CreatedAt) })
+            .OrderBy(group => group.Oldest).ThenBy(group => group.SessionId).Take(64)
+            .Select(group => group.SessionId).ToListAsync(ct);
+    }
+
+    private Task ClampChannelRetryDeadlinesAsync(AppDbContext db, Guid sessionId, DateTime latest, CancellationToken ct) =>
+        WaitingAt(PendingChannelRows(db).Where(row => row.AgentSessionId == sessionId), latest)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HoldUntil, latest), ct);
 
     private async Task<DialogWithhold?> ReadDialogWithholdAsync(
         AppDbContext db, Guid sessionId, CancellationToken ct)
@@ -52,6 +89,7 @@ public sealed partial class SessionMessageQueueService
         AppDbContext db, Guid sessionId, string reason, CancellationToken ct, bool channelOnly = false)
     {
         var now = UtcNow();
+        var channelNow = ChannelRetryNow();
         var recorded = reason.Length <= WithholdReasonMaxLength
             ? reason
             : reason[..WithholdReasonMaxLength];
@@ -66,8 +104,9 @@ public sealed partial class SessionMessageQueueService
                 && (m.WithholdCount == 0 || m.LastWithholdReason != recorded))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(m => m.WithholdCount, m => m.WithholdCount + 1)
-                .SetProperty(m => m.FirstWithheldAt, m => m.FirstWithheldAt == null ? now : m.FirstWithheldAt)
-                .SetProperty(m => m.LastWithheldAt, now)
+                .SetProperty(m => m.FirstWithheldAt, m => m.FirstWithheldAt
+                    ?? (m.Origin == QueuedMessageOrigin.Channel ? channelNow : now))
+                .SetProperty(m => m.LastWithheldAt, m => m.Origin == QueuedMessageOrigin.Channel ? channelNow : now)
                 .SetProperty(m => m.LastWithholdReason, recorded), ct);
     }
 
@@ -84,8 +123,7 @@ public sealed partial class SessionMessageQueueService
         var now = ChannelRetryNow();
         var minuteAgo = now.AddMinutes(-1);
         var fiveMinutesAgo = now.AddMinutes(-5);
-        return db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending && m.Origin == QueuedMessageOrigin.Channel
+        return PendingChannelRows(db).Where(m => m.AgentSessionId == sessionId
                 && m.FirstWithheldAt != null && (m.HoldUntil == null || m.HoldUntil <= now))
             .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.HoldUntil,
                 m => m.FirstWithheldAt <= fiveMinutesAgo ? now.AddSeconds(ChannelMaxRetrySeconds)
@@ -104,26 +142,22 @@ public sealed partial class SessionMessageQueueService
 
         var now = ChannelRetryNow();
         var latest = now.AddSeconds(ChannelMaxRetrySeconds);
-        var pending = db.SessionQueuedMessages
-            .Where(row => row.AgentSessionId == sessionId && row.Origin == QueuedMessageOrigin.Channel
-                && row.Status == QueuedMessageStatus.Pending);
+        var pending = PendingChannelRows(db).Where(row => row.AgentSessionId == sessionId);
+        var waiting = WaitingAt(pending, now);
+        var needsClamp = WaitingAt(pending, latest);
         var ordered = await pending.AsNoTracking()
             .OrderBy(row => row.Sequence)
             .Select(row => new
             {
                 row.Id, row.ConversationKey, row.DeliveryAttempts,
-                Due = row.HoldUntil ?? (DateTime?)row.FirstWithheldAt!.Value.AddSeconds(ChannelInitialRetrySeconds)
+                Waiting = waiting.Any(held => held.Id == row.Id),
+                NeedsClamp = needsClamp.Any(held => held.Id == row.Id),
             })
             .ToListAsync(ct);
         // A persisted deadline loaded after a backward clock change can exceed the maximum
         // whole delay. Clamp it durably once so subsequent scans cannot move the cap forward.
-        if (ordered.Any(row => row.Due > latest))
-        {
-            var latestFirstHold = latest.AddSeconds(-ChannelInitialRetrySeconds);
-            await pending.Where(row => row.HoldUntil > latest
-                    || (row.HoldUntil == null && row.FirstWithheldAt > latestFirstHold))
-                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.HoldUntil, latest), ct);
-        }
+        if (ordered.Any(row => row.NeedsClamp))
+            await ClampChannelRetryDeadlinesAsync(db, sessionId, latest, ct);
 
         var admitted = new HashSet<Guid>();
         var blocked = new HashSet<string?>(StringComparer.Ordinal);
@@ -131,7 +165,7 @@ public sealed partial class SessionMessageQueueService
         {
             var selected = channelCandidates.Contains(row.Id);
             if (!selected && row.DeliveryAttempts >= MaxAttempts) continue;
-            if (!selected || row.Due > now)
+            if (!selected || row.Waiting)
                 blocked.Add(row.ConversationKey);
             else if (!blocked.Contains(row.ConversationKey))
                 admitted.Add(row.Id);

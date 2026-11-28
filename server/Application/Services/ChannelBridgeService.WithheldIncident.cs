@@ -27,7 +27,7 @@ public sealed partial class ChannelBridgeService
           AND q."DeliveryAttempts" = 0 AND q."LastDeliveryStartedAt" IS NULL
           AND q."LastDeliveryBaselineSequence" IS NULL AND q."DeliveryVerdict" IS NULL
           AND q."WithholdCount" > 0 AND q."FirstWithheldAt" IS NOT NULL
-          AND q."FirstWithheldAt" <= @agedAt
+          AND (q."FirstWithheldAt" <= @agedAt OR (@includeFuture AND q."FirstWithheldAt" > @retryNow))
           AND EXISTS (
               SELECT 1 FROM "ChannelInbounds" AS i
               WHERE i."QueueMessageId" = q."Id" AND i."AgentId" IS NOT NULL
@@ -68,7 +68,7 @@ public sealed partial class ChannelBridgeService
           AND q."DeliveryAttempts" = 0 AND q."LastDeliveryStartedAt" IS NULL
           AND q."LastDeliveryBaselineSequence" IS NULL AND q."DeliveryVerdict" IS NULL
           AND q."WithholdCount" > 0 AND q."FirstWithheldAt" IS NOT NULL
-          AND q."FirstWithheldAt" <= @agedAt
+          AND (q."FirstWithheldAt" <= @agedAt OR (@includeFuture AND q."FirstWithheldAt" > @retryNow))
           AND i."AgentId" IS NOT NULL AND i."InputWithheldIncidentAt" IS NULL
           AND i."ContinuityHoldIncidentAt" IS NULL AND i."SuspensionHoldIncidentAt" IS NULL
           AND i."LivenessHoldIncidentAt" IS NULL AND s."Status" = 2
@@ -180,7 +180,12 @@ public sealed partial class ChannelBridgeService
         bound.CancelAfter(TimeSpan.FromSeconds(5));
         var token = bound.Token;
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var agedAt = now - TimeSpan.FromMinutes(Math.Max(0, _settings.AgedHoldIncidentMinutes));
+        var holdAge = TimeSpan.FromMinutes(Math.Max(0, _settings.AgedHoldIncidentMinutes));
+        var retryNow = _queue.ChannelRetryNow();
+        var agedAt = retryNow - holdAge;
+        // A prior process may have recorded a hold in our future after a wall-clock rewind.
+        // A full monitoring interval in this process bounds the wait for those durable holds.
+        var includeFuture = _queue.ChannelRetryEpochHasAged(holdAge);
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using var tx = await db.Database.BeginTransactionAsync(token);
@@ -191,6 +196,8 @@ public sealed partial class ChannelBridgeService
         var pageParameters = new List<object>
         {
             new NpgsqlParameter("agedAt", agedAt),
+            new NpgsqlParameter("includeFuture", includeFuture),
+            new NpgsqlParameter("retryNow", retryNow),
             new NpgsqlParameter("pageSize", WithheldIncidentPageSize),
         };
         if (_withheldCursorAt is DateTime after)
@@ -210,6 +217,7 @@ public sealed partial class ChannelBridgeService
         _withheldCursorId = page[^1].Id;
         var candidates = await db.Database.SqlQueryRaw<WithheldIncidentCandidate>(
             WithheldIncidentCandidateSql, new NpgsqlParameter("agedAt", agedAt),
+            new NpgsqlParameter("includeFuture", includeFuture), new NpgsqlParameter("retryNow", retryNow),
             new NpgsqlParameter("pageSize", WithheldIncidentPageSize),
             new NpgsqlParameter("queueIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
             { Value = page.Select(q => q.Id).ToArray() }).ToListAsync(token);
