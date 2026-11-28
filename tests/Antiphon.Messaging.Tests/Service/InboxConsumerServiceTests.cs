@@ -89,7 +89,7 @@ public sealed class InboxConsumerServiceTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task Outbound_replay_after_provider_acceptance_never_calls_the_provider_twice(bool lostResponse)
+    public async Task Outbound_replay_after_provider_acceptance_never_calls_the_provider_twice(bool cutBeforeConfirmation)
     {
         if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
         var bootstrap = _broker!.GetBootstrapAddress();
@@ -102,11 +102,13 @@ public sealed class InboxConsumerServiceTests
         {
             Key = "11", Value = JsonSerializer.Serialize(reply, MessagingJson.Options),
         });
+        var beforeConfirmation = new PauseBeforeAcceptanceWrite();
         var afterJournal = new PauseAfterAcceptanceCommit();
-        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(interceptor: afterJournal);
+        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(
+            interceptor: cutBeforeConfirmation ? beforeConfirmation : afterJournal);
         await store.Store.RecordAsync(EfInboxReceiptStoreTests.Sample("12", "11"), "{}", "in", 0, 0, CancellationToken.None);
-        afterJournal.Armed = !lostResponse;
-        var adapter = new AcceptanceProbe(lostResponse);
+        afterJournal.Armed = !cutBeforeConfirmation;
+        var adapter = new AcceptanceProbe();
         GatewayOutboundService NewConsumer(string group) => new([adapter], Options.Create(new AntiphonGatewayOptions
         {
             BootstrapServers = bootstrap, ConsumerGroup = group, OutboundTopic = topic,
@@ -120,8 +122,8 @@ public sealed class InboxConsumerServiceTests
             try
             {
                 await adapter.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(45));
-                if (!lostResponse)
-                    await afterJournal.Committed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                var boundary = cutBeforeConfirmation ? beforeConfirmation.Writing.Task : afterJournal.Committed.Task;
+                await boundary.WaitAsync(TimeSpan.FromSeconds(15));
                 using var observer = new ConsumerBuilder<string, string>(new ConsumerConfig
                 {
                     BootstrapServers = bootstrap, GroupId = group + "-outbound", EnableAutoCommit = false,
@@ -142,13 +144,13 @@ public sealed class InboxConsumerServiceTests
             finally { await replay.StopAsync(CancellationToken.None); }
         }
         adapter.Calls.ShouldBe(1, "one broker operation can enter the provider only once");
-        (await store.LoadAsync()).Single().Status.ShouldBe(lostResponse ? InboxStatus.Pending : InboxStatus.Answered);
+        (await store.LoadAsync()).Single().Status.ShouldBe(cutBeforeConfirmation ? InboxStatus.Pending : InboxStatus.Answered);
         using (var scope = store.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
             var journal = db.GatewayOutboundOperations.Single(o => o.Id == topic + "/0/0");
-            journal.State.ShouldBe(lostResponse ? OutboundOperationState.Uncertain : OutboundOperationState.Confirmed);
-            if (lostResponse)
+            journal.State.ShouldBe(cutBeforeConfirmation ? OutboundOperationState.Uncertain : OutboundOperationState.Confirmed);
+            if (cutBeforeConfirmation)
             {
                 journal.UncertainAt.ShouldNotBeNull();
                 journal.ReplyJson.ShouldNotBeNull();
@@ -179,7 +181,7 @@ public sealed class InboxConsumerServiceTests
 
         var interrupt = new PauseAfterOutboundAdmission();
         await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync(interceptor: interrupt);
-        var adapter = new AcceptanceProbe(false);
+        var adapter = new AcceptanceProbe();
         var options = Options.Create(new AntiphonGatewayOptions
         {
             BootstrapServers = bootstrap, ConsumerGroup = Guid.NewGuid().ToString("N"), OutboundTopic = topic,
@@ -215,6 +217,74 @@ public sealed class InboxConsumerServiceTests
         completed.ShouldBeSameAs(barrier);
     }
 
+    [Test]
+    public async Task Verified_no_send_retries_from_the_saved_reply_after_the_broker_offset_commits()
+    {
+        if (_broker is null) Skip.Test("set ANTIPHON_BROKER_TESTS=1 with Docker running");
+        var bootstrap = _broker!.GetBootstrapAddress();
+        var topic = "verified-no-send-" + Guid.NewGuid().ToString("N");
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = bootstrap }).Build();
+        await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
+        var reply = new ChannelReply
+        {
+            Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"], Text = "Synthetic answer",
+        };
+        await producer.ProduceAsync(topic,
+            new Message<string, string> { Key = "11", Value = JsonSerializer.Serialize(reply, MessagingJson.Options) });
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = deadline.Token;
+        await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync();
+        var adapter = new AcceptanceProbe { RejectFirst = true };
+        var options = Options.Create(new AntiphonGatewayOptions { BootstrapServers = bootstrap, OutboundTopic = topic, ConsumerGroup = topic });
+        using var observer = new ConsumerBuilder<string, string>(new ConsumerConfig
+        {
+            BootstrapServers = bootstrap, GroupId = topic + "-outbound", EnableAutoCommit = false,
+        }).Build();
+        var partition = new TopicPartition(topic, 0);
+        GatewayOutboundService NewGateway() => new([adapter], options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
+
+        using (var first = NewGateway())
+        {
+            await first.StartAsync(ct);
+            try
+            {
+                while (observer.Committed([partition], TimeSpan.FromSeconds(5)).Single().Offset.Value != 1)
+                    await Task.Delay(50, ct);
+            }
+            finally { await first.StopAsync(CancellationToken.None); }
+        }
+
+        using var scope = store.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        Task<GatewayOutboundOperation> LoadAsync() => db.GatewayOutboundOperations.AsNoTracking().SingleAsync(ct);
+        var rejected = await LoadAsync();
+        rejected.State.ShouldBe(OutboundOperationState.Rejected);
+        rejected.ReplyJson.ShouldNotBeNull();
+        adapter.Calls.ShouldBe(1);
+        (await store.Store.RetryVerifiedNoSendAsync(new(rejected.Id, "telegram", "11", "Provider explicitly rejected"),
+            "fixture-operator", ct)).ShouldBeTrue();
+
+        using (var restarted = NewGateway())
+        {
+            await restarted.StartAsync(ct);
+            try
+            {
+                while ((await LoadAsync()).State != OutboundOperationState.Confirmed)
+                    await Task.Delay(50, ct);
+            }
+            finally { await restarted.StopAsync(CancellationToken.None); }
+        }
+        adapter.Calls.ShouldBe(2);
+        var confirmed = await LoadAsync();
+        confirmed.Id.ShouldBe(rejected.Id);
+        confirmed.ReplyJson.ShouldBeNull();
+        confirmed.ProviderMessageId.ShouldBe("14");
+        observer.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(5)).High.Value.ShouldBe(1L);
+    }
+
     private sealed class PauseAfterOutboundAdmission : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public TaskCompletionSource Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -225,6 +295,21 @@ public sealed class InboxConsumerServiceTests
         {
             if (result == 1 && command.CommandText.StartsWith("INSERT INTO \"GatewayOutboundOperations\"", StringComparison.Ordinal)
                 && Admitted.TrySetResult())
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class PauseBeforeAcceptanceWrite : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("UPDATE \"GatewayOutboundOperations\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"AcceptedAt\" =", StringComparison.Ordinal) && Writing.TrySetResult())
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             return result;
         }
@@ -253,7 +338,7 @@ public sealed class InboxConsumerServiceTests
         await admin.CreateTopicsAsync([new TopicSpecification { Name = feed, NumPartitions = 1, ReplicationFactor = 1 }]);
         using var producer = new ProducerBuilder<string, string>(new ProducerConfig { BootstrapServers = bootstrap }).Build();
         await using var store = await EfInboxReceiptStoreTests.StoreHarness.CreateAsync();
-        var adapter = new AcceptanceProbe(false);
+        var adapter = new AcceptanceProbe();
         using var gateway = new GatewayOutboundService([adapter], options,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<GatewayOutboundService>.Instance, store.Store);
         var reply = new ChannelReply { Channel = "telegram", ConversationId = "11", AnsweredMessageIds = ["12"] };
@@ -295,7 +380,7 @@ public sealed class InboxConsumerServiceTests
         await producer.SendAsync(next, ct);
         await producer.SendAsync(reply with { OutboundOperationId = Guid.NewGuid() }, ct);
         await producer.SendAsync(reply with { AnsweredMessageIds = ["13"] }, ct);
-        var adapter = new AcceptanceProbe(false);
+        var adapter = new AcceptanceProbe();
         using var gateway = new GatewayOutboundService([adapter], Options.Create(new AntiphonGatewayOptions
         {
             BootstrapServers = bootstrap, ConsumerGroup = Guid.NewGuid().ToString("N"), OutboundTopic = topic,
@@ -311,26 +396,28 @@ public sealed class InboxConsumerServiceTests
             .ProviderMessageId.ShouldBe("14");
     }
 
-    private sealed class AcceptanceProbe(bool loseFirstResponse) : IChannelAdapter
+    private sealed class AcceptanceProbe : IChannelAdapter
     {
+        public bool RejectFirst { get; init; }
         public int Calls;
         public TaskCompletionSource Accepted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Barrier { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Channel => "telegram";
         public ChannelCapabilities Capabilities => new() { Channel = Channel };
         public IAsyncEnumerable<ChannelMessage> ReceiveAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        public async Task<SendResult> SendAsync(ChannelReply reply, CancellationToken cancellationToken)
+        public Task<SendResult> SendAsync(ChannelReply reply, CancellationToken cancellationToken)
         {
-            if (reply.AnsweredMessageIds.Single() == "refused") return SendResult.Failed("synthetic refusal");
+            if (reply.AnsweredMessageIds.Single() == "refused")
+                return Task.FromResult(SendResult.Rejected("synthetic refusal"));
             if (reply.AnsweredMessageIds.Single() == "13") Barrier.TrySetResult();
             else
             {
                 var attempt = Interlocked.Increment(ref Calls);
                 Accepted.TrySetResult();
-                if (loseFirstResponse && attempt == 1)
-                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                if (RejectFirst && attempt == 1)
+                    return Task.FromResult(SendResult.Rejected("synthetic refusal"));
             }
-            return SendResult.Sent("14");
+            return Task.FromResult(SendResult.Sent("14"));
         }
     }
 
