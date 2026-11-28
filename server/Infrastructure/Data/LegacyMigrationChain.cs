@@ -1,0 +1,95 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+namespace Antiphon.Server.Infrastructure.Data;
+
+internal static class LegacyMigrationChain
+{
+    internal const string MinimumVersion = "197eba7d5";
+    internal const string LegacyTip = "20261128054109_AddReviewNodeExecutionWarnings";
+    private const string Resource = "Antiphon.Server.LegacyMigrationChain.txt";
+    private static readonly Lazy<IReadOnlyList<string>> Manifest = new(ReadManifest);
+
+    internal static IReadOnlyList<string> LegacyIds => Manifest.Value;
+
+    internal static void EnsureBaselineRecorded(AppDbContext db, ILogger logger)
+    {
+        var baseline = db.Database.GetMigrations().First();
+        if (!baseline.EndsWith("_Baseline", StringComparison.Ordinal))
+            throw new InvalidOperationException("The first assembly migration must be the baseline.");
+
+        var history = db.GetService<IHistoryRepository>();
+        using var transaction = db.Database.BeginTransaction();
+        // Serialize competing startup checks without creating anything in an unrecognized database.
+        db.Database.ExecuteSqlRaw("SELECT pg_advisory_xact_lock(4720543371226013991)");
+        var hasHistory = db.Database.SqlQueryRaw<bool>("""
+            SELECT to_regclass('"__EFMigrationsHistory"') IS NOT NULL AS "Value"
+            """).Single();
+        if (hasHistory)
+        {
+            db.Database.ExecuteSqlRaw("""LOCK TABLE "__EFMigrationsHistory" IN SHARE ROW EXCLUSIVE MODE""");
+            if (db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = {baseline}) AS "Value"
+                """).Single())
+                return;
+        }
+
+        var applied = hasHistory
+            ? history.GetAppliedMigrations().Select(row => row.MigrationId).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+        if (applied.Count == 0)
+        {
+            if (db.Database.SqlQueryRaw<bool>("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'f')
+                        AND c.relname <> '__EFMigrationsHistory'
+                ) AS "Value"
+                """).Single())
+                throw Incomplete("application tables exist without migration history", LegacyIds);
+            return;
+        }
+
+        var missing = LegacyIds.Where(id => !applied.Contains(id)).ToArray();
+        if (missing.Length == LegacyIds.Count)
+            return; // EF retains its existing behavior for histories from an unknown build.
+        if (missing.Length != 0)
+            throw Incomplete("the legacy history is partial", missing);
+        if (applied.Count != LegacyIds.Count)
+            return; // A complete legacy ledger with additional IDs is not the frozen chain.
+
+        var productVersion = ProductInfo.GetVersion();
+        db.Database.ExecuteSqlInterpolated($"""
+            INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+            VALUES ({baseline}, {productVersion})
+            """);
+        transaction.Commit();
+        logger.LogInformation("legacy-chain-cutover: baseline recorded {MigrationId}", baseline);
+    }
+
+    private static InvalidOperationException Incomplete(string reason, IReadOnlyList<string> missing) =>
+        new($"legacy-chain-incomplete: {reason}. Missing IDs: {string.Join(", ", missing)}. "
+            + $"Start {MinimumVersion} once to finish the legacy migrations, then start this build.");
+
+    private static IReadOnlyList<string> ReadManifest()
+    {
+        using var stream = typeof(LegacyMigrationChain).Assembly.GetManifestResourceStream(Resource)
+            ?? throw new InvalidOperationException($"Missing migration manifest resource {Resource}.");
+        using var reader = new StreamReader(stream);
+        var expectedHeader = $"# Minimum version: {MinimumVersion}; tip: {LegacyTip}";
+        if (reader.ReadLine() != expectedHeader)
+            throw new InvalidOperationException("The embedded legacy migration manifest has an unexpected header.");
+
+        var ids = new List<string>();
+        while (reader.ReadLine() is { } id)
+        {
+            if (id.Length == 0 || (ids.Count != 0 && string.CompareOrdinal(ids[^1], id) >= 0))
+                throw new InvalidOperationException("The embedded legacy migration IDs must be nonempty and strictly ordered.");
+            ids.Add(id);
+        }
+        if (ids.Count == 0 || ids[^1] != LegacyTip)
+            throw new InvalidOperationException("The embedded legacy migration manifest has an unexpected tip.");
+        return ids.AsReadOnly();
+    }
+}

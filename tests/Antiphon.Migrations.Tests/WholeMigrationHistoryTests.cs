@@ -84,25 +84,30 @@ public sealed class WholeMigrationHistoryTests
         var commands = new MigrationCommands();
         await using (var migrator = MigrationDatabase.Open(schema.ConnectionString, commands))
             await migrator.Database.MigrateAsync(ct);
-        // The provider ensures and locks the existing ledger even when there are no pending migrations.
-        const string ensureLedger = """
-            CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
-                "MigrationId" character varying(150) NOT NULL,
-                "ProductVersion" character varying(32) NOT NULL,
-                CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
-            );
-            """;
-        const string lockLedger = "LOCK TABLE \"__EFMigrationsHistory\" IN ACCESS EXCLUSIVE MODE";
-        commands.NonQueries.Select(sql => sql.Trim().ReplaceLineEndings("\n"))
-            .Where(sql => sql != ensureLedger.ReplaceLineEndings("\n") && sql != lockLedger).ShouldBeEmpty();
+        commands.AssertLedgerOnly();
         (await LedgerAsync(db, ct)).ShouldBe(history);
         (await CatalogAsync(db, ct)).ShouldBe(catalog);
         (await SeededDataAsync(db, id, ct)).ShouldBe(data);
     }
 
-    private sealed class MigrationCommands : DbCommandInterceptor
+    internal sealed class MigrationCommands : DbCommandInterceptor
     {
-        internal List<string> NonQueries { get; } = [];
+        private List<string> NonQueries { get; } = [];
+
+        internal void AssertLedgerOnly()
+        {
+            // The provider ensures and locks the existing ledger even when there are no pending migrations.
+            const string ensureLedger = """
+                CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+                    "MigrationId" character varying(150) NOT NULL,
+                    "ProductVersion" character varying(32) NOT NULL,
+                    CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
+                );
+                """;
+            const string lockLedger = "LOCK TABLE \"__EFMigrationsHistory\" IN ACCESS EXCLUSIVE MODE";
+            NonQueries.Select(sql => sql.Trim().ReplaceLineEndings("\n"))
+                .Where(sql => sql != ensureLedger.ReplaceLineEndings("\n") && sql != lockLedger).ShouldBeEmpty();
+        }
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
@@ -113,7 +118,7 @@ public sealed class WholeMigrationHistoryTests
         }
     }
 
-    private static Task<List<string>> LedgerAsync(AppDbContext db, CancellationToken ct) =>
+    internal static Task<List<string>> LedgerAsync(AppDbContext db, CancellationToken ct) =>
         db.Database.SqlQueryRaw<string>("""
             SELECT to_jsonb(h)::text AS "Value" FROM "__EFMigrationsHistory" h ORDER BY "MigrationId"
             """).ToListAsync(ct);

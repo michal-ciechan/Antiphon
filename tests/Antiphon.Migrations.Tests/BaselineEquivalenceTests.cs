@@ -11,7 +11,7 @@ namespace Antiphon.Migrations.Tests;
 public sealed class BaselineEquivalenceTests
 {
     private static readonly string RepoRoot = FindRepoRoot();
-    private static readonly string FixtureSql =
+    internal static readonly string FixtureSql =
         Path.Combine(RepoRoot, "tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql");
     private static readonly string LegacyIds = Path.Combine(RepoRoot, "server/Migrations/legacy-chain.txt");
 
@@ -31,6 +31,7 @@ public sealed class BaselineEquivalenceTests
         manifest[0].ShouldBe($"# Minimum version: 197eba7d5; tip: {ids[^1]}");
 
         ids.ShouldBe(ids.Order(StringComparer.Ordinal).Distinct().ToArray());
+        ids.ShouldBe(LegacyMigrationChain.LegacyIds);
 
         var fixture = await File.ReadAllTextAsync(FixtureSql, ct);
         var inserts = Regex.Matches(fixture,
@@ -119,9 +120,9 @@ public sealed class BaselineEquivalenceTests
                     StringComparison.Ordinal));
     }
 
-    private sealed record Snapshot(List<string> Catalog, string[] Dump, List<string> Rows);
+    internal sealed record Snapshot(List<string> Catalog, string[] Dump, List<string> Rows);
 
-    private static async Task<Snapshot> CaptureAsync(IsolatedTestSchema database, CancellationToken ct)
+    internal static async Task<Snapshot> CaptureAsync(IsolatedTestSchema database, CancellationToken ct)
     {
         await using var db = MigrationDatabase.Open(database.ConnectionString);
         var catalog = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
@@ -163,7 +164,7 @@ public sealed class BaselineEquivalenceTests
         return rows;
     }
 
-    private static IEnumerable<string> Differences(Snapshot expected, Snapshot actual) =>
+    internal static IEnumerable<string> Differences(Snapshot expected, Snapshot actual) =>
         Compare("catalog", expected.Catalog, actual.Catalog)
             .Concat(Compare("dump", expected.Dump, actual.Dump))
             .Concat(Compare("rows", expected.Rows, actual.Rows));

@@ -50,13 +50,16 @@ internal static class MigrationDatabase
         return new IsolatedTestSchema(name, connection.ConnectionString, Lifecycle);
     }
 
-    internal static async Task ApplySqlFixtureAsync(IsolatedTestSchema database, string fixture, CancellationToken ct)
+    internal static async Task ApplySqlFixtureAsync(IsolatedTestSchema database, string fixture, CancellationToken ct) =>
+        await ApplySqlFixtureAsync(database, await File.ReadAllBytesAsync(fixture, ct), ct);
+
+    internal static async Task ApplySqlFixtureAsync(IsolatedTestSchema database, byte[] sql, CancellationToken ct)
     {
         var container = (await Lifecycle.EnsureReadyAsync()).Container.Real!;
         var path = $"/tmp/legacy-chain-{Guid.NewGuid():N}.sql";
         try
         {
-            await container.CopyAsync(await File.ReadAllBytesAsync(fixture, ct), path, ct: ct);
+            await container.CopyAsync(sql, path, ct: ct);
             await RunInContainerAsync(database,
                 ["psql", "-X", "--quiet", "--set=ON_ERROR_STOP=1", "--file", path], ct);
         }
