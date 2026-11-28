@@ -45,6 +45,10 @@ internal static partial class InProcessGitReads
         // --no-optional-locks stops git refreshing (writing) the index during a read. Nothing answered
         // here writes anything, so the read is the same with or without it.
         if (arguments.Count > 0 && arguments[0] == "--no-optional-locks") arguments = arguments.Skip(1).ToArray();
+        // --no-replace-objects: libgit2 never applies replace refs, and Unusual() leaves any repository that has them
+        // (or grafts) to git, so every answer here is already the no-replace one.
+        if (arguments.Count > 0 && arguments[0] == "--no-replace-objects") arguments = arguments.Skip(1).ToArray();
+        arguments = QuietVerifyFirst(arguments);
         // --literal-pathspecs before ls-tree: the one path form answered (LsTreePath) takes only names without
         // pathspec magic or glob characters, which match the same path literally or not.
         if (arguments is ["--literal-pathspecs", "ls-tree", ..]) arguments = arguments.Skip(1).ToArray();
@@ -73,9 +77,14 @@ internal static partial class InProcessGitReads
         }
     }
 
+    /// <summary><c>rev-parse -q --verify &lt;rev&gt;</c> is the same read as <c>rev-parse --verify --quiet &lt;rev&gt;</c>.</summary>
+    private static IReadOnlyList<string> QuietVerifyFirst(IReadOnlyList<string> a) =>
+        a is ["rev-parse", "-q" or "--quiet", "--verify", var rev] ? ["rev-parse", "--verify", "--quiet", rev] : a;
+
     private static bool Handled(IReadOnlyList<string> a) => a[0] is "rev-parse" or "show-ref" or "symbolic-ref" or "merge-base"
             or "for-each-ref" or "diff-tree" or "ls-tree"
         || a is ["cat-file", "-e", _] or ["cat-file", "-s", _] or ["show", _] or ["rev-list", "--count", _]
+            or ["rev-list", "--max-count=1", ..] or ["reflog", "show", "--format=%H", _]
         || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"];
 
     /// <summary>
@@ -140,6 +149,7 @@ internal static partial class InProcessGitReads
     {
         if (arguments.Count > 0 && arguments[0] == "--no-optional-locks") arguments = arguments.Skip(1).ToArray();
         if (arguments.Count == 0) return null;
+        arguments = QuietVerifyFirst(arguments);
         if (IsRemoteGetUrl(arguments))
             return childEnvironment is not null && TryAnswerRemoteUrl(repository, arguments, childEnvironment) is { } url
                 ? (url.ExitCode, url.Output) : null;
@@ -150,12 +160,17 @@ internal static partial class InProcessGitReads
         // The runners' children inherit this process's environment (plus gc/maintenance keys no status reads), so
         // without childEnvironment the status config is checked against this process's own; with it (a test starter
         // that isolates its children's config), against that child's. Answers are all exit 0.
-        if (arguments[0] is "status" or "ls-files")
+        // Leading -c key=value pairs are command-level config, which the status reader parses and judges itself.
+        var verb = 0;
+        while (verb + 1 < arguments.Count && arguments[verb] == "-c") verb += 2;
+        if (verb < arguments.Count && arguments[verb] is "status" or "ls-files")
             return InProcessGitStatus.TryAnswer(repository, arguments, childEnvironment) is { } clean ? (clean.ExitCode, clean.Output) : null;
+        if (verb > 0) return null;
         var answer = TryAnswer(repository, arguments);
         if (answer is null) return null;
         var silent = answer.ExitCode == 0
             || answer.ExitCode == 1 && arguments is ["merge-base", "--is-ancestor", _, _] or ["symbolic-ref", "-q" or "--quiet", _]
+                or ["symbolic-ref", "-q" or "--quiet", "--short", _]
                 or ["show-ref", "--verify", "--quiet", _] or ["rev-parse", "--verify", "--quiet", _]
             // An absent object (exit 1, or 128 with the peel): every caller reads only the exit code, never git's
             // "Not a valid object name" line.
@@ -347,6 +362,24 @@ internal static partial class InProcessGitReads
                 return repo.Refs[symbolic.TargetIdentifier] is SymbolicReference || RefFileIsLink(repo, symbolic.TargetIdentifier)
                     ? null : Ok(symbolic.TargetIdentifier + "\n");
             }
+            // symbolic-ref -q --short HEAD: the branch's short name, only for a refs/heads/ target whose short name no
+            // other ref git's rev-parse rules would read could shadow (refs/<x>, refs/tags/<x>, refs/remotes/<x>[/HEAD]);
+            // git would print a longer unambiguous name there. A detached HEAD is the silent 1.
+            case "symbolic-ref" when a is [_, "-q" or "--quiet", "--short", "HEAD"]:
+            {
+                if (RefFileIsLink(repo, "HEAD")) return null;
+                var found = repo.Refs["HEAD"];
+                if (found is DirectReference) return Exit(1);
+                if (found is not SymbolicReference { TargetIdentifier: var target } || !IsPlainRef(target)
+                    || !target.StartsWith("refs/heads/", StringComparison.Ordinal)) return null;
+                if (repo.Refs[target] is SymbolicReference || RefFileIsLink(repo, target)) return null;
+                var shortName = target["refs/heads/".Length..];
+                if (shortName is "HEAD" or "FETCH_HEAD" or "ORIG_HEAD" or "MERGE_HEAD" || shortName.Length == 0) return null;
+                foreach (var shadow in new[] { "refs/" + shortName, "refs/tags/" + shortName, "refs/remotes/" + shortName,
+                             "refs/remotes/" + shortName + "/HEAD" })
+                    if (repo.Refs[shadow] is not null || HasLooseRef(repo, shadow)) return null;
+                return Ok(shortName + "\n");
+            }
 
             // worktree list --porcelain [-z]: git's registration listing, from the files git reads.
             case "worktree" when a is ["worktree", "list", "--porcelain", "-z"]:
@@ -366,7 +399,9 @@ internal static partial class InProcessGitReads
             }
 
             case "rev-list":
-                return RevListCount(repo, repository, a);
+                return RevListCount(repo, repository, a) ?? RevListNotRemotes(repo, a);
+            case "reflog":
+                return ReflogIds(repo, a);
             case "for-each-ref" or "diff-tree" or "ls-tree" or "cat-file" or "show":
                 // Path reads (ls-tree -- <path>, <rev>:./<path>) name paths relative to the working directory: only at
                 // a checkout root, where that is the repository root.

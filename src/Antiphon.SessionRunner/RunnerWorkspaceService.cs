@@ -1048,6 +1048,10 @@ public sealed partial class RunnerWorkspaceService
     private static (int ExitCode, string Stdout, string Stderr)? InProcessRead(string workingDirectory,
         ProcessStartInfo psi, string[] args, bool childEnvironment)
     {
+        // The slot pool prefixes every command with -c core.longpaths=true. That key only lets git open long work-tree
+        // paths: no ref, object or config read depends on it, and libgit2 declines a path it cannot open (git answers).
+        // Status and ls-files parse their own -c pairs (and do not judge core.longpaths).
+        if (args is ["-c", "core.longpaths=true", var verb, ..] && verb is not ("status" or "ls-files")) args = args[2..];
         // remote get-url <name> reads config: judged against this child's own environment (only the auto-maintenance
         // keys are appended after this point, and they decide no URL).
         var child = childEnvironment || Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args)
@@ -1064,9 +1068,14 @@ public sealed partial class RunnerWorkspaceService
         IReadOnlyDictionary<string, string>? extraEnvironment = null)
     {
         // Same shape as the server's ServerGitProcess spans, so traces attribute runner-side git too.
+        // Named by the subcommand, after any leading -c key=value pairs (the slot pool's core.longpaths prefix).
+        var verb = 0;
+        while (verb + 1 < args.Length && args[verb] == "-c") verb += 2;
         using var span = Antiphon.Observability.AntiphonTrace.Span(
-            "git " + (args.Length > 0 ? args[0] : ""), "git.runner", inspection ? "session-runner-inspection" : "session-runner");
+            "git " + (verb < args.Length ? args[verb] : ""), "git.runner", inspection ? "session-runner-inspection" : "session-runner");
         span?.SetTag("git.spawned", true);
+        // The command's options only (code-supplied flags, never a path, ref or id), so a trace tells read shapes apart.
+        span?.SetTag("git.flags", string.Join(' ', args.Skip(verb + 1).Where(arg => arg.StartsWith('-') && !arg.Contains('/') && !arg.Contains('\\'))));
         var psi = new ProcessStartInfo
         {
             FileName = "git",

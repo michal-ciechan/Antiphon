@@ -160,8 +160,10 @@ public static partial class TestTrace
             var sink = _sink;
             var listener = new ActivityListener
             {
+                // "Antiphon.Server" is AntiphonTrace: the code under test's own spans (server and runner git,
+                // dispatcher work), so a trace shows what a test body spends its time on.
                 ShouldListenTo = source => string.IsNullOrWhiteSpace(directory)
-                    || source.Name is SourceName or "TUnit" or "TUnit.Lifecycle",
+                    || source.Name is SourceName or "TUnit" or "TUnit.Lifecycle" or "Antiphon.Server",
                 Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
                 SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
                 ActivityStopped = sink.Write,

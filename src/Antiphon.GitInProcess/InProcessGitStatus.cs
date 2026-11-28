@@ -88,7 +88,7 @@ internal static class InProcessGitStatus
         {
             Func<Configuration, bool> listable = config => agrees(config) && !CopyDetection(config, childEnvironment, overrides)
                 && GitStatusConfigAgreement.ChildValue(config, childEnvironment, overrides, "attr.tree") is (true, null);
-            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment) is not { } entries) return null;
+            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment, form.Matching) is not { } entries) return null;
             if (entries.Count == 0) return Ok("");
             // A tree with changes is libgit2's listing in git's porcelain v1 layout (operator, 2026-11-25): the
             // same path set git lists (pinned by LibGit2VsGitWorkingTreeVerdictTests), each row's code from
@@ -164,7 +164,7 @@ internal static class InProcessGitStatus
     /// <c>status --porcelain[=v1] [-z] --untracked-files=(all|no) [--ignore-submodules=none] [--ignored]</c>.
     /// Without --ignore-submodules=none git applies submodule ignore config, but any gitlink falls back.
     /// </summary>
-    private static (bool Untracked, bool Ignored, bool Nul)? StatusForm(string[] a)
+    private static (bool Untracked, bool Ignored, bool Nul, bool Matching)? StatusForm(string[] a)
     {
         if (a.Length < 3 || a[0] != "status" || a[1] is not ("--porcelain" or "--porcelain=v1")) return null;
         var nul = a[2] == "-z";
@@ -175,11 +175,16 @@ internal static class InProcessGitStatus
         else if (a[at] == "--untracked-files=no") untracked = false;
         else return null;
         var ignored = false;
+        var matching = false;
         foreach (var extra in a.Skip(at + 1))
             if (extra == "--ignore-submodules=none") continue;
-            else if (extra == "--ignored" && untracked && !ignored) ignored = true;
+            else if (extra is "--ignored" or "--ignored=matching" && untracked && !ignored)
+            {
+                ignored = true;
+                matching = extra == "--ignored=matching";
+            }
             else return null;
-        return (untracked, ignored, nul);
+        return (untracked, ignored, nul, matching);
     }
 
     private static LandingGitResult Ok(string output) => new(0, output, "");
@@ -211,7 +216,7 @@ internal static class InProcessGitStatus
     /// null: this processs).
     /// </summary>
     private static List<(string Path, FileStatus State)>? StatusEntries(string checkout, bool untracked, bool ignored,
-        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null)
+        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null, bool matching = false)
         => Read(checkout, agrees, workTreeContent: true, childEnvironment: childEnvironment, answer: repo =>
         {
             var options = new StatusOptions
@@ -232,6 +237,14 @@ internal static class InProcessGitStatus
                 if (entry.State == FileStatus.Unaltered) continue;
                 if (entry.State == FileStatus.Ignored && !ignored) continue;
                 var path = Slashes(entry.FilePath);
+                if (matching && entry.State == FileStatus.Ignored)
+                {
+                    // --ignored=matching: a directory that itself matches an ignore pattern is one "dir/" row (its
+                    // contents are not listed); a file under a directory that does not match is its own row. The
+                    // shallowest ignored ancestor is the one a pattern matched (any deeper one is ignored through it).
+                    for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
+                        if (repo.Ignore.IsPathIgnored(path[..(slash + 1)])) { path = path[..(slash + 1)]; break; }
+                }
                 entries[path] = entries.TryGetValue(path, out var seen) ? seen | entry.State : entry.State;
             }
             return entries.Select(e => (e.Key, e.Value)).ToList();

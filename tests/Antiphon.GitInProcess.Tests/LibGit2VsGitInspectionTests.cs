@@ -290,4 +290,135 @@ public sealed class LibGit2VsGitInspectionTests
         InProcessGitReads.TryAnswer(repo.Path, ["for-each-ref", "--format=%(objectname) %(refname)", "--merged=" + new string('b', 40)])
             .ShouldBeNull();
     }
+
+    /// <summary>
+    /// The slot pool's status reads, with its -c core.longpaths=true prefix: the plain listing and
+    /// <c>--ignored=matching</c>, whose rule is that a directory matching a pattern is one row and other ignored files
+    /// are listed one by one.
+    /// </summary>
+    [Test]
+    public async Task Slot_pool_status_matches_git_including_ignored_matching()
+    {
+        using var repo = await Repo.CreateAsync();
+        await repo.CommitAsync(".gitignore", "bin/\nobj/\n*.log\ncache/*.tmp\n", "ignore");
+        foreach (var (file, text) in new[] { ("bin/Debug/a.dll", "a"), ("bin/b.dll", "b"), ("obj/sub/x.json", "x"),
+                     ("logs/a.log", "l"), ("logs/b.log", "l"), ("root.log", "r"), ("cache/one.tmp", "t"), ("src/new.cs", "n") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo.Path, file))!);
+            await File.WriteAllTextAsync(Path.Combine(repo.Path, file), text);
+        }
+        await File.WriteAllTextAsync(Path.Combine(repo.Path, "base.txt"), "changed\n");
+        // The child's environment, as the slot pool's test starter passes it: no system config, like GitAsync's children.
+        var child = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(e => (string)e.Key, e => (string?)e.Value, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        child["GIT_CONFIG_NOSYSTEM"] = "1";
+        foreach (var form in new[] { new[] { "--untracked-files=all" }, ["--untracked-files=all", "--ignored=matching"], ["--untracked-files=all", "--ignored"] })
+        {
+            string[] args = ["-c", "core.longpaths=true", "status", "--porcelain=v1", "-z", .. form];
+            var answer = InProcessGitReads.TryAnswerSilently(repo.Path, args, child);
+            answer.ShouldNotBeNull(string.Join(' ', args));
+            answer.Value.Output.Replace('\0', '|').ShouldBe((await GitAsync(repo.Path, args)).Replace('\0', '|'), string.Join(' ', args));
+        }
+    }
+
+    /// <summary>The slot pool's custody and unpushed reads: reflog ids, an origin head containing HEAD, unpublished commits.</summary>
+    [Test]
+    public async Task Slot_pool_reads_match_git_in_a_checkout_and_a_linked_worktree()
+    {
+        using var repo = await Repo.CreateAsync();
+        var master = await repo.Sha("master");
+        var ahead = await repo.CommitAsync("a.txt", "a\n", "a");
+        await GitAsync(repo.Path, "update-ref", "refs/remotes/origin/master", master);
+        await GitAsync(repo.Path, "update-ref", "refs/remotes/origin/feat/nested", master);
+        var linked = repo.Path + "-slot";
+        try
+        {
+            await GitAsync(repo.Path, "worktree", "add", "-q", "--detach", linked, master);
+            await File.WriteAllTextAsync(Path.Combine(linked, "s.txt"), "s\n");
+            await GitAsync(linked, "add", "s.txt");
+            await GitAsync(linked, "commit", "-q", "-m", "slot");
+            await GitAsync(linked, "checkout", "-q", "--detach", master);
+            foreach (var path in new[] { repo.Path, linked })
+            {
+                string[] reflog = ["reflog", "show", "--format=%H", "HEAD"];
+                var answer = InProcessGitReads.TryAnswer(path, reflog);
+                answer.ShouldNotBeNull("reflog answered in process at " + path);
+                answer.Output.ShouldBe(await GitAsync(path, reflog), "reflog at " + path);
+            }
+            var branchLog = InProcessGitReads.TryAnswer(repo.Path, ["reflog", "show", "--format=%H", "refs/heads/master"]);
+            branchLog.ShouldNotBeNull();
+            branchLog.Output.ShouldBe(await GitAsync(repo.Path, "reflog", "show", "--format=%H", "refs/heads/master"));
+
+            // HEAD at master is contained in an origin head (both name it; byte order picks feat/nested); at ahead, none is.
+            foreach (var (path, label) in new[] { (linked, "contained"), (repo.Path, "not contained") })
+            {
+                string[] contains = ["for-each-ref", "--count=1", "--contains", "HEAD", "--format=%(refname)", "refs/remotes/origin/"];
+                var answer = InProcessGitReads.TryAnswer(path, contains);
+                answer.ShouldNotBeNull(label);
+                answer.Output.ShouldBe(await GitAsync(path, contains), label);
+            }
+
+            // Unpublished: ahead is not on origin; master is. Both argument forms the slot pool sends.
+            var slotCommit = (await GitAsync(linked, "rev-parse", "HEAD@{1}")).Trim();
+            foreach (var (ids, expectSome) in new[] { (new[] { master }, false), (new[] { master, ahead }, true), (new[] { slotCommit }, true) })
+            {
+                string[] plain = ["rev-list", "--max-count=1", .. ids, "--not", "--remotes=origin"];
+                string[] peeled = ["--no-replace-objects", "rev-list", "--max-count=1", .. ids.Select(id => id + "^{commit}"), "--not", "--remotes=origin"];
+                foreach (var args in new[] { plain, peeled })
+                {
+                    var answer = InProcessGitReads.TryAnswer(repo.Path, args);
+                    answer.ShouldNotBeNull(string.Join(' ', args));
+                    var git = (await GitAsync(repo.Path, args)).Trim();
+                    (answer.Output.Trim().Length > 0).ShouldBe(git.Length > 0, string.Join(' ', args));
+                    (answer.Output.Trim().Length > 0).ShouldBe(expectSome, string.Join(' ', args));
+                    if (expectSome)
+                        (await GitAsync(repo.Path, ["rev-list", .. ids, "--not", "--remotes=origin"]))
+                            .ShouldContain(answer.Output.Trim(), Case.Sensitive, "the answer is one of git's unpublished commits");
+                }
+            }
+            // A short id is git's.
+            InProcessGitReads.TryAnswer(repo.Path, ["rev-list", "--max-count=1", ahead[..8], "--not", "--remotes=origin"]).ShouldBeNull();
+
+            // rev-parse -q --verify (the slot pool's order), present and absent.
+            foreach (var name in new[] { "refs/heads/master", "refs/heads/missing" })
+            {
+                string[] args = ["rev-parse", "-q", "--verify", name];
+                var answer = InProcessGitReads.TryAnswerSilently(repo.Path, args);
+                answer.ShouldNotBeNull(name);
+                var git = await GitRunAsync(repo.Path, args);
+                answer.Value.ExitCode.ShouldBe(git.Exit, name);
+                answer.Value.Output.ShouldBe(git.Output, name);
+            }
+
+            // symbolic-ref -q --short HEAD: attached, detached (silent 1), and shadowed by a tag of the same name (git's).
+            foreach (var path in new[] { repo.Path, linked })
+            {
+                string[] args = ["symbolic-ref", "-q", "--short", "HEAD"];
+                var answer = InProcessGitReads.TryAnswerSilently(path, args);
+                answer.ShouldNotBeNull(path);
+                var git = await GitRunAsync(path, args);
+                answer.Value.ExitCode.ShouldBe(git.Exit, path);
+                answer.Value.Output.ShouldBe(git.Output, path);
+            }
+            await GitAsync(repo.Path, "tag", "master");
+            InProcessGitReads.TryAnswerSilently(repo.Path, ["symbolic-ref", "-q", "--short", "HEAD"]).ShouldBeNull("a tag shadows the short name");
+
+            // A missing reflog: git prints the ref's own commit.
+            File.Delete(Path.Combine(repo.Path, ".git", "logs", "HEAD"));
+            var noLog = InProcessGitReads.TryAnswer(repo.Path, ["reflog", "show", "--format=%H", "HEAD"]);
+            noLog.ShouldNotBeNull("a missing log is answered (the branch's log)");
+            noLog.Output.ShouldBe(await GitAsync(repo.Path, "reflog", "show", "--format=%H", "HEAD"));
+            // A detached HEAD with no log: git prints nothing.
+            var linkedAdmin = (await GitAsync(linked, "rev-parse", "--absolute-git-dir")).Trim();
+            File.Delete(Path.Combine(linkedAdmin, "logs", "HEAD"));
+            var detachedNoLog = InProcessGitReads.TryAnswer(linked, ["reflog", "show", "--format=%H", "HEAD"]);
+            detachedNoLog.ShouldNotBeNull("a detached HEAD with no log is answered");
+            detachedNoLog.Output.ShouldBe(await GitAsync(linked, "reflog", "show", "--format=%H", "HEAD"));
+        }
+        finally
+        {
+            await GitRunAsync(repo.Path, "worktree", "remove", "--force", linked);
+            if (Directory.Exists(linked)) Directory.Delete(linked, recursive: true);
+        }
+    }
 }
