@@ -581,7 +581,7 @@ public sealed class ReviewService(
             throw new ValidationException("responses", "A submitted review needs at least one response.");
 
         var ids = request.Responses.Select(r => r.FindingId).Distinct().ToList();
-        var runIds = scopedRuns.Select(r => r.Id);
+        var runIds = reads.RunIds(viewer);
         var findings = await db.ReviewFindings.Where(f => ids.Contains(f.Id) && runIds.Contains(f.RunId))
             .Include(f => f.Events).ToDictionaryAsync(f => f.Id, ct);
         foreach (var response in request.Responses)

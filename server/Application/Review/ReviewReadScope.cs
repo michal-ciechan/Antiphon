@@ -20,7 +20,16 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
 
     public IQueryable<ReviewRun> Runs(ReviewViewer viewer, bool tracked = false)
     {
-        var runs = tracked ? db.ReviewRuns.AsTracking() : db.ReviewRuns.AsNoTracking();
+        var runs = ScopedRuns(viewer);
+        return tracked ? runs.AsTracking() : runs.AsNoTracking();
+    }
+
+    // A tracking annotation in a subquery can change tracking for the outer EF query.
+    public IQueryable<Guid> RunIds(ReviewViewer viewer) => ScopedRuns(viewer).Select(run => run.Id);
+
+    private IQueryable<ReviewRun> ScopedRuns(ReviewViewer viewer)
+    {
+        var runs = db.ReviewRuns.AsQueryable();
         if (!settings.Value.Auth.IsGitHub || viewer.Repos is not { } grants)
             return runs;
 
@@ -28,8 +37,6 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
         var repos = grants.Select(repo => repo.ToLowerInvariant()).ToArray();
         return runs.Where(run => run.Subject.Host == ReviewHost.GitHub && repos.Contains(EF.Functions.Collate(run.Subject.Repo, "C").ToLower()));
     }
-
-    public IQueryable<Guid> RunIds(ReviewViewer viewer) => Runs(viewer).Select(run => run.Id);
 
     public async Task RequireRunAsync(Guid id, ReviewViewer viewer, CancellationToken ct)
     {

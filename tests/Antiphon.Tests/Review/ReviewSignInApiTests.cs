@@ -335,11 +335,19 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         row.DeliveryAttempts.ShouldBe(1);
         var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
         PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text!).ShouldBeTrue();
-        var brief = row.RemoteSpillBody ?? (DispatchBriefEvidence.AbsoluteSpillPath(row.Body) is { } path
-            ? await File.ReadAllTextAsync(path) : prompt.Text!);
+        var brief = prompt.Text!;
+        if (DispatchBriefEvidence.TryReadPointerLocation(brief, TypedBodySpill.TryReadOpeningTaskMarker(brief), out var path))
+        {
+            var cwd = await db.AgentSessions.Where(session => session.Id == sessionId).Select(session => session.Cwd).SingleAsync();
+            brief = await File.ReadAllTextAsync(Path.Combine(cwd, path));
+        }
         var packRoute = $"/api/review-runs/{runId:D}/packs/1/{group}";
         brief.ShouldContain(packRoute);
         brief.ShouldContain("ANTIPHON_TASK_TOKEN");
+
+        using var unsigned = NewClient();
+        using var needsCredential = await unsigned.GetAsync(packRoute);
+        needsCredential.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         using var reviewer = NewClient();
         reviewer.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
