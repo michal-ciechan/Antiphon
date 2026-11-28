@@ -40,9 +40,13 @@ public sealed class BlockedTaskParkDeliveryTests
     {
         const string answer = "Use the second option.\nKeep the complete released-seat answer.";
         await using var f = await RunnerSeatReleaseFixture.CreateAsync(AgentTaskStatus.Blocked, parking: true);
+        // Keep this witness's continuation inline so its transcript includes the answer itself.
+        var delivery = f.Harness.Provider.GetRequiredService<IOptions<DelegationSettings>>().Value;
+        delivery.BriefInlineMaxBytes = delivery.PtySingleChunkBytes = 8_000;
         await PublishAsync(f);
         await StampAsync(f);
-        (await f.ParkAsync()).State.ShouldBe(AgentTaskParkState.Parked);
+        var park = await f.ParkAsync();
+        park.State.ShouldBe(AgentTaskParkState.Parked);
 
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = budget.Token;
@@ -70,7 +74,7 @@ public sealed class BlockedTaskParkDeliveryTests
             accepted.Status.ShouldBe(AgentTaskStatus.Blocked);
             accepted.ReleasedSeatAnswer.ShouldBe(answer);
             answerId = accepted.ReleasedSeatAnswerId.ShouldNotBeNull();
-            accepted.ReleasedSeatAnswerRoundId.ShouldBe((await f.ParkAsync()).BlockEventId);
+            accepted.ReleasedSeatAnswerRoundId.ShouldBe(park.BlockEventId);
             (await f.ParkAsync()).ResumeInputEventId.ShouldBe(answerId);
 
             await Task.WhenAny(reply, Task.Delay(
@@ -86,7 +90,8 @@ public sealed class BlockedTaskParkDeliveryTests
         await f.DispatchAsync();
         var queued = (await f.AnswerQueueAsync()).ShouldNotBeNull();
         queued.AgentSessionId.ShouldNotBe(f.SessionId);
-        (queued.RemoteSpillBody ?? queued.Body).ShouldContain(answer);
+        queued.Body.ShouldContain(answer);
+        queued.Body.ShouldContain($"question: {park.BlockEventId:D}");
         await f.FlushAsync(queued.AgentSessionId);
         await f.DispatchAsync();
         (await f.TaskAsync()).ReleasedSeatAnswerId.ShouldBeNull("the transcript consumed the accepted answer");
@@ -116,11 +121,13 @@ public sealed class BlockedTaskParkDeliveryTests
             await SubmitReplyAsync(retry);
         }
 
-        response.Response.StatusCode.ShouldBe(StatusCodes.Status200OK, Encoding.UTF8.GetString(responseBody.ToArray()));
+        var replyEvents = await db.AgentTaskEvents.Where(e => e.AgentTaskId == f.TaskId
+            && e.Type == AgentTaskEventType.Replied).ToListAsync();
+        response.Response.StatusCode.ShouldBe(StatusCodes.Status200OK,
+            $"{Encoding.UTF8.GetString(responseBody.ToArray())}\nReplied events after client retry handling: {replyEvents.Count}");
         response.Response.Headers.RetryAfter.Count.ShouldBe(0);
         (await f.TaskAsync()).Status.ShouldBe(AgentTaskStatus.Blocked);
-        var replied = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == f.TaskId
-            && e.Type == AgentTaskEventType.Replied);
+        var replied = replyEvents.ShouldHaveSingleItem();
         replied.Id.ShouldBe(answerId);
         replied.Detail.ShouldContain("(round 1)");
         var prompt = await db.TranscriptEntries.SingleAsync(t =>
