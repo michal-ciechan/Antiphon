@@ -162,7 +162,7 @@ interface ReviewPollingPassDto {
            error: string | null /* the last error the pass hit for this repo: rate limit, 403, network */ }[]
 }
 
-interface WorkflowValidationDto { valid: boolean; diagnostics: { severity: 'Error' | 'Warning'; code: string; message: string; nodeIds: string[]; edge: { from: string; to: string } | null }[] }
+interface WorkflowValidationDto { valid: boolean; diagnostics: { severity: 'Error' | 'Warning'; code: string; message: string; nodeIds: string[]; edge: { from: string; to: string } | null; field?: string }[] }
 ```
 
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
@@ -170,6 +170,23 @@ before the warnings migration keep their literal summaries. New executions with 
 commit status also include its warning lines in `summary` for already-open clients.
 Updated clients render the structured list and remove its matching legacy block from the
 displayed summary.
+
+`20261128054109_AddReviewNodeExecutionWarnings` adds a nullable PostgreSQL `text[]`
+column with a five-second lock acquisition timeout. Before activating the migration,
+take a fresh PostgreSQL snapshot and confirm that it restores successfully in a scratch
+database. GH-56's `20261127142459_EnforceOneOpenReviewRunPerPullRequest` and Family B's
+`20261127134154_TrackChannelProviderAnswersAndOperatorNotifications` sort before this
+migration. If either lands afterward, regenerate its EF designer and the model snapshot
+against the integrated model before landing.
+
+The `Publish` node accepts `params.inputs` as an array of case-sensitive producer node IDs. An
+explicit list requires one `CollateFindings` and one `VerifyFindings` producer and accepts one
+`Categorise` and one `SelectChecks` producer each. `params.summaryTemplate` is an optional string
+with bounded, named slots. Validation uses `invalid-input`, `unavailable-input`, or
+`invalid-summary-template` with the affected Publish node and its `field`. Publish
+requires a `Code` node. Other kinds using `run: Publish` receive `invalid-publish-kind`
+on the `kind` field. See the
+[worked Publish example](getting-started.md#configuring-the-pr-review-summary).
 
 ## Routes
 
