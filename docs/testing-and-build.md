@@ -1571,6 +1571,48 @@ precede closing the window and reacquiring a genuine repository lease.
 Interrupted Prepared operations verify again. A completed artifact generation
 is never a publication receipt.
 
+#### Checkpoint build observation (CARD-2103 S0)
+
+Build observation defaults off. Add `--observe-builds` to a normal
+`scripts/antiphon checkpoints run --plan <plan.md>` or
+`scripts/antiphon checkpoints row ...` invocation. Each finalized journal is under
+the checkpoint run's results directory at
+`build-observation/runs/<UTC-date>/<run-id>/<attempt>/events.jsonl`. A grouped
+producer's lease covers the build. A standalone composite lease covers build
+and test, and a standalone replay uses an existing output. Producer-only hold
+measurements exclude both standalone invocations.
+
+For local replay in PowerShell 7.6 or later, run the following from the checkout
+that supplied the checkpoint tool. Set `$runDirectory` to the absolute results
+directory for one checkpoint run, the parent of `build-observation`.
+
+```powershell
+$runDirectory = [IO.Path]::GetFullPath('<run-results-directory>')
+scripts/antiphon checkpoints --version
+$cache = Join-Path $PWD 'bin-launcher/antiphon-checkpoints'
+$identity = (Get-Content -Raw (Join-Path $cache 'current')).Trim()
+$tool = [Reflection.Assembly]::LoadFrom((Join-Path $cache "$identity/Antiphon.Checkpoints.dll"))
+$replay = $tool.GetType('Antiphon.Checkpoints.BuildObservationReplay', $true)
+$read = $replay.GetMethod('ReadAsync', [Reflection.BindingFlags]'Static,NonPublic')
+$result = $read.Invoke($null, @($runDirectory, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+$result | ConvertTo-Json -Depth 10
+```
+
+Replay can import finalized stages into the journal, so use a task-owned run
+directory. A populated `CoverageReason` means coverage is incomplete. For
+example, a batch may have stopped before publication finished, a staged entry
+may have been refused, or replay may have reached a quota or deadline. Retained
+events can still describe observed attempts. Leave the measurement unknown
+where coverage is incomplete.
+
+The standalone project digest is unsalted SHA-256 of the caller's
+slash-normalized spelling. Obvious paths remain guessable, so treat the digest
+as advisory data and keep secrets out of project arguments. Task-owned journals
+and client-supplied broker labels provide correlation only. Qualified
+opportunity rates require independently authenticated broker lease history and
+as-of output custody evidence. Broker history and metrics returned HTTP 405 in
+the S0 readback. Live qualification is pending activation.
+
 ## Host-independent cache disk readings (CARD-0997)
 
 `RemoteScriptContractTests` reaches `c849_budget_gate` with fake free-space readings, and `C849SavedDonorImportTests` reaches the `c849-import-saved-donor` command (`C849SavedDonorImport`, `scripts/c849-import-saved-donor.ps1` until unit 68) the same way. The shell gate's `df` is a fixture-local function that accepts only `df -Pk <DockerRootDir>` and never calls the host `df`. The command's `AvailableFreeBytes` seam defaults to `DriveInfo.AvailableFreeSpace` for the stage path it is given; its space gate still compares that reading with 20 GiB plus the validated package and npm byte totals. `c849_saved_copy` passes no reading, so it keeps the real disk admission. These Unit tests do not lower either threshold and do not skip when the host disk is low.
