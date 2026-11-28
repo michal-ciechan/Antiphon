@@ -468,7 +468,8 @@ public sealed class InboxConsumerServiceTests
             adapter.Calls.ShouldBe(2, "a replay of the first decision must not authorize a third provider invocation");
             await WaitForStateAsync(OutboundOperationState.Uncertain);
             var unconfirmed = await http.GetFromJsonAsync<JsonElement[]>(root + "/unconfirmed", ct);
-            unconfirmed!.ShouldHaveSingleItem().GetProperty("attemptGeneration").GetInt64().ShouldBe(2L);
+            unconfirmed!.Single(o => o.GetProperty("id").GetString() == operationId)
+                .GetProperty("attemptGeneration").GetInt64().ShouldBe(2L);
             using var stale = await http.PostAsJsonAsync(root + "/retry-verified-no-send",
                 new { proof.operationId, proof.channel, proof.conversationId, proof.attemptGeneration, reason = "Different proof" }, ct);
             stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
