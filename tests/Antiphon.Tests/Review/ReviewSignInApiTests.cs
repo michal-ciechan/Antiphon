@@ -1,12 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -206,6 +212,136 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         Headers(denied).ShouldBe(Headers(missing), route);
         (await denied.Content.ReadAsByteArrayAsync()).ShouldBe(await missing.Content.ReadAsByteArrayAsync(), route);
         (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("not_found", route);
+    }
+
+    [Test]
+    [Arguments("eligible")]
+    [Arguments("busy")]
+    [Arguments("enqueue-failure")]
+    [Arguments("restart")]
+    public async Task Reviewer_pack_fetch_uses_the_recipient_task_grant_after_confirmed_queue_delivery(string scenario)
+    {
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        seeded.EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var runId = await db.ReviewRuns.Where(r => r.Subject.Repo == WritableRepo && r.Status == ReviewRunStatus.AtGate)
+            .Select(r => r.Id).FirstAsync();
+        var group = "queue-pack-" + Guid.NewGuid().ToString("N");
+        var content = "# Reviewer context\n\n" + new string('x', 20_000);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        db.ReviewContextPacks.AddRange(
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group, Content = content, Hash = hash },
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group + "-other", Content = "other pack" });
+        await db.SaveChangesAsync();
+
+        var request = new ReviewAgentRequest(runId, 1, 1, group, content, hash, ["SEED-0001"], WritableRepo, 441, new string('a', 40), 1);
+        var create = DelegationReviewAgentRunner.BuildCreateRequest(request, new ReviewAgentSettings());
+        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group, 1);
+        var (token, tokenHash) = AgentTaskService.NewToken();
+        var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<SessionQueuedMessage>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == taskId));
+        var restart = scenario == "restart";
+        var options = new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = false,
+            ConnectionString = db.Database.GetConnectionString(),
+            ClaudeDialogObservation = true,
+            Delegation = new DelegationSettings { BriefInlineMaxBytes = 12_000 },
+            ConfigureDbContext = scenario == "enqueue-failure" ? builder => builder.AddInterceptors(fault) : null,
+            PreserveDatabaseOnDispose = restart,
+        };
+        Guid sessionId;
+        Guid agentId;
+        string tempRoot;
+        DispatchBriefEnsureRequest ensure;
+        Guid messageId;
+        await using (var harness = await BridgeQueueHarness.CreateAsync(options))
+        {
+            sessionId = harness.SessionId;
+            agentId = harness.AgentId;
+            tempRoot = harness.TempRoot;
+            var started = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync();
+            var task = new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentId = agentId, AgentSessionId = sessionId, Goal = create.Goal,
+                Title = create.Title!, AgentKind = AgentKind.ClaudeCode, Role = create.Role, Workspace = WorkspaceMode.Worktree,
+                Status = AgentTaskStatus.Dispatched, CreatedAt = started, DispatchedAt = started, TokenHash = tokenHash,
+            };
+            db.AgentTasks.Add(task);
+            await db.SaveChangesAsync();
+            ensure = new DispatchBriefEnsureRequest(taskId, task.Attempt, sessionId, started, started);
+
+            if (scenario is "busy" or "restart")
+                await harness.MarkWorkingAsync();
+            if (scenario == "enqueue-failure")
+            {
+                var failure = await Should.ThrowAsync<InvalidOperationException>(() => harness.Queue.EnsureDispatchBriefAsync(ensure, default));
+                failure.Message.ShouldBe("ThrowOnceSaveInterceptor: SavingChangesAsync");
+                (await db.SessionQueuedMessages.AnyAsync(m => m.ExecutionTaskId == taskId)).ShouldBeFalse();
+                harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+            }
+
+            var created = await harness.Queue.EnsureDispatchBriefAsync(ensure, default);
+            created.Inserted.ShouldBeTrue();
+            messageId = created.MessageId.ShouldNotBeNull();
+            if (scenario is "busy" or "restart")
+            {
+                harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+                (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == messageId)).Status.ShouldBe(QueuedMessageStatus.Pending);
+            }
+            if (scenario == "busy")
+            {
+                await harness.MarkIdleAsync();
+                await harness.Queue.OnTurnEndAsync(sessionId, default);
+            }
+            if (!restart)
+            {
+                await AssertPackReceivedAsync(db, taskId, sessionId, runId, group, token, content);
+                return;
+            }
+        }
+
+        await BridgeQueueHarness.TempRootCleanup.FinishAsync(tempRoot, preserveDatabase: false, async () =>
+        {
+            await using var recovered = await BridgeQueueHarness.CreateAsync(options with
+            {
+                AttachSessionId = sessionId, AttachAgentId = agentId, PreserveDatabaseOnDispose = false,
+            });
+            var existing = await recovered.Queue.EnsureDispatchBriefAsync(ensure, default);
+            existing.Inserted.ShouldBeFalse();
+            existing.MessageId.ShouldBe(messageId);
+            await recovered.MarkIdleAsync();
+            await recovered.Queue.FlushIfIdleAsync(sessionId, default);
+            await AssertPackReceivedAsync(db, taskId, sessionId, runId, group, token, content);
+        });
+    }
+
+    private async Task AssertPackReceivedAsync(AppDbContext db, Guid taskId, Guid sessionId, Guid runId, string group,
+        string token, string content)
+    {
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == taskId);
+        row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        row.DeliveryAttempts.ShouldBe(1);
+        var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
+        PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text!).ShouldBeTrue();
+        var packRoute = Regex.Match(prompt.Text!, @"/api/review-runs/[0-9a-f-]+/packs/\d+/[A-Za-z0-9-]+").Value;
+        packRoute.ShouldBe($"/api/review-runs/{runId:D}/packs/1/{group}");
+
+        using var reviewer = NewClient();
+        reviewer.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
+        reviewer.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        using var fetched = await reviewer.GetAsync(packRoute);
+        fetched.StatusCode.ShouldBe(HttpStatusCode.OK);
+        fetched.Content.Headers.ContentType!.MediaType.ShouldBe("text/markdown");
+        (await fetched.Content.ReadAsStringAsync()).ShouldBe(content);
+        using var unrelated = await reviewer.GetAsync(packRoute + "-other");
+        using var missing = await reviewer.GetAsync(packRoute + "-missing");
+        await AssertMaskedAsync(unrelated, missing, packRoute);
+        using var detail = await reviewer.GetAsync($"/api/review-runs/{runId:D}");
+        detail.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     private async Task<(Guid AllowedRun, Guid OtherRun, Guid SharedRevision, Guid OtherRevision)> PinOtherRevisionAsync()
