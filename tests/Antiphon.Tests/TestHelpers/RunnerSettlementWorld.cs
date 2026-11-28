@@ -32,7 +32,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
     public IsolatedTestSchema Schema { get; private set; } = null!;
     public ServiceProvider Services { get; private set; } = null!;
     public Guid SessionId { get; private init; } = Guid.NewGuid();
-    public Guid CallerSessionId { get; } = Guid.NewGuid();
+    public Guid CallerSessionId { get; private init; } = Guid.NewGuid();
     public AgentTask Task { get; private set; } = null!;
     private Guid? _attachedTaskId;
     private bool _borrowed;
@@ -156,6 +156,20 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         return world;
     }
 
+    internal RunnerSettlementWorld AttachPreparedCopy(SyncWorld git, IsolatedTestSchema schema)
+    {
+        var copy = new RunnerSettlementWorld(git, _fenced, SyncClock is not null, _mirrorPublish, _syncDebt)
+        {
+            Schema = schema,
+            SessionId = SessionId,
+            CallerSessionId = CallerSessionId,
+        };
+        if (SyncClock is { } clock)
+            copy.SyncClock!.SetUtcNow(clock.GetUtcNow());
+        copy.BuildServices();
+        return copy;
+    }
+
     private void BuildServices()
     {
         var services = new ServiceCollection();
@@ -265,6 +279,11 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         link.StartsWith("gitdir: ", StringComparison.Ordinal).ShouldBeTrue("linked worktree .git file: " + link);
         var admin = Path.GetFullPath(link["gitdir: ".Length..], worktree);
         File.Exists(Path.Combine(admin, "gitdir")).ShouldBeTrue("worktree admin directory: " + admin);
+        // git worktree remove refuses a locked or dirty worktree; so does this.
+        File.Exists(Path.Combine(admin, "locked")).ShouldBeFalse("worktree is locked: " + worktree);
+        using (var repo = new LibGit2Sharp.Repository(worktree))
+            repo.RetrieveStatus(new LibGit2Sharp.StatusOptions { IncludeUntracked = true, RecurseUntrackedDirs = true })
+                .IsDirty.ShouldBeFalse("worktree has changes: " + worktree);
         SyncWorld.DeleteTree(worktree);
         SyncWorld.DeleteTree(admin);
     }

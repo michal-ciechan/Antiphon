@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using Antiphon.SessionRunner.Contracts;
 using System.Diagnostics;
@@ -111,7 +112,8 @@ public sealed class WorktreeManager : IWorktreeManager
             throw new ConflictException($"Worktree branch already exists: {branch}");
 
         await EnsureRefExistsAsync(repoFullPath, baseRef, ct);
-        var initialSha = (await RunGitAsync(repoFullPath, ["rev-parse", "--verify", baseRef + "^{commit}"], ct)).Stdout.Trim();
+        var initialSha = await Open(repoFullPath, throwOnError: true).ResolveCommitAsync(baseRef, ct)
+            ?? throw new InvalidOperationException($"Base ref '{baseRef}' resolves to no commit in {repoFullPath}.");
         var created = _timeProvider.GetUtcNow();
         var intent = new WorktreeMetadata(2, validatedCardId, repoFullPath, worktreePath, branch,
             baseRef, created, created, CreationId: Guid.NewGuid(), InitialSha: initialSha);
@@ -190,8 +192,7 @@ public sealed class WorktreeManager : IWorktreeManager
 
         var worktreeRoot = ResolveWorktreeRoot(create: true);
         var metadataByPath = await LoadMetadataByPathAsync(worktreeRoot, ct);
-        var result = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct);
-        var entries = ParseWorktreeList(result.Stdout);
+        var entries = await Open(repoFullPath, throwOnError: true).WorktreesAsync(ct);
         var worktrees = new List<WorktreeInfo>();
 
         foreach (var entry in entries)
@@ -200,7 +201,7 @@ public sealed class WorktreeManager : IWorktreeManager
             if (!IsPathUnderRoot(path, worktreeRoot))
                 continue;
 
-            var branch = NormalizeBranchName(entry.Branch);
+            var branch = NormalizeBranchName(entry.Branch ?? string.Empty);
             if (!IsAntiphonBranch(branch))
                 continue;
 
@@ -460,12 +461,8 @@ public sealed class WorktreeManager : IWorktreeManager
             branchExists = await BranchExistsAsync(repo, normalizedBranch, ct);
             if (branchExists && !string.IsNullOrWhiteSpace(targetRef))
             {
-                var ancestor = await RunGitAsync(
-                    repo,
-                    ["merge-base", "--is-ancestor", normalizedBranch, targetRef],
-                    ct,
-                    throwOnError: false);
-                isAncestor = ancestor.ExitCode == 0;
+                try { isAncestor = await Open(repo).IsAncestorAsync(normalizedBranch, targetRef, ct); }
+                catch (GitCommandException) { isAncestor = false; }
                 var count = await RunGitAsync(
                     repo,
                     ["rev-list", "--count", $"{targetRef}..{normalizedBranch}"],
@@ -752,9 +749,14 @@ public sealed class WorktreeManager : IWorktreeManager
 
     private async Task EnsureRefExistsAsync(string repoPath, string baseRef, CancellationToken ct)
     {
-        var result = await RunGitAsync(repoPath, ["rev-parse", "--verify", "--quiet", $"{baseRef}^{{commit}}"], ct, throwOnError: false);
-        if (result.ExitCode == 0)
-            return;
+        try
+        {
+            if (await Open(repoPath).ResolveCommitAsync(baseRef, ct) is not null)
+                return;
+        }
+        catch (GitCommandException)
+        {
+        }
 
         // CARD-0666. Local only: this runs inside the dispatch claim, under the repository lease,
         // so it never fetches. A caller start SHA only origin had was fetched at create
@@ -1080,17 +1082,18 @@ public sealed class WorktreeManager : IWorktreeManager
     private async Task<bool> TryHealStaleRegistrationAsync(
         string repoPath, string worktreePath, CancellationToken ct)
     {
-        var list = await RunGitAsync(repoPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
-        if (list.ExitCode != 0) throw new ConflictException("Worktree registration inspection failed; nothing removed.");
-        var stale = ParseWorktreeList(list.Stdout).FirstOrDefault(entry => PathsEqual(entry.Path, worktreePath));
+        IReadOnlyList<GitWorktree> list;
+        try { list = await Open(repoPath).WorktreesAsync(ct); }
+        catch (GitCommandException) { throw new ConflictException("Worktree registration inspection failed; nothing removed."); }
+        var stale = list.FirstOrDefault(entry => PathsEqual(entry.Path, worktreePath));
         if (stale is not null && !Directory.Exists(worktreePath))
         {
             var metadata = await FindMetadataByPathAsync(ResolveWorktreeRoot(false), worktreePath, ct);
             if (metadata is not { SchemaVersion: 2, CreationComplete: true, CreationId: not null, GitDirectory: not null }
                 || !PathsEqual(metadata.RepoPath, repoPath) || stale.Branch != "refs/heads/" + metadata.Branch
-                || stale.Locked || !Directory.Exists(metadata.GitDirectory))
+                || stale.IsLocked || !Directory.Exists(metadata.GitDirectory))
                 throw new ConflictException("Stale worktree registration requires creation/recovery ownership evidence; nothing removed.");
-            var common = CanonicalGitPath((await RunGitAsync(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ct)).Stdout);
+            var common = CanonicalGitPath(await Open(repoPath, throwOnError: true).CommonDirectoryAsync(ct));
             if (!IsPathUnderRoot(metadata.GitDirectory, Path.Combine(common, "worktrees"))
                 || !PathsEqual((await File.ReadAllTextAsync(Path.Combine(metadata.GitDirectory, "gitdir"), ct)).Trim(), Path.Combine(worktreePath, ".git"))
                 || (await File.ReadAllTextAsync(Path.Combine(metadata.GitDirectory, "HEAD"), ct)).Trim() != "ref: refs/heads/" + metadata.Branch)
@@ -1130,16 +1133,18 @@ public sealed class WorktreeManager : IWorktreeManager
         if (matching.Length == 0)
             return; // The add never registered: the ordinary path/branch checks decide.
         var refName = "refs/heads/" + branch;
-        var tip = await RunGitAsync(repoPath, ["rev-parse", "--verify", "--quiet", refName], ct, throwOnError: false);
+        string? tip;
+        try { tip = await Open(repoPath).ResolveCommitAsync(refName, ct); }
+        catch (GitCommandException) { tip = null; }
         if (intent is { SchemaVersion: 2, CreationId: not null, InitialSha: not null }
             && PathsEqual(intent.RepoPath, repoPath) && intent.Branch == branch
-            && matching.Length == 1 && !matching[0].Locked && matching[0].Branch == refName && tip.ExitCode == 0
+            && matching.Length == 1 && !matching[0].Locked && matching[0].Branch == refName && tip is not null
             && await TryHealCompletedCreationAsync(repoPath, worktreePath, intent, ct))
             return;
         if (intent is not { SchemaVersion: 2, CreationId: not null, InitialSha: not null }
             || !PathsEqual(intent.RepoPath, repoPath) || intent.Branch != branch
             || matching.Length != 1 || !matching[0].Locked || matching[0].LockReason != "initializing"
-            || matching[0].Branch != refName || tip.ExitCode != 0 || tip.Stdout.Trim() != intent.InitialSha)
+            || matching[0].Branch != refName || tip is null || tip != intent.InitialSha)
             throw new ConflictException(
                 $"Incomplete worktree creation at {worktreePath} does not match an interrupted add of {branch} at its starting commit; nothing removed.");
         // CARD-1502 (D): the recovery deletes the branch; update-ref does not check other worktrees.
@@ -1158,7 +1163,7 @@ public sealed class WorktreeManager : IWorktreeManager
         {
             // No directory: `worktree remove` cannot validate it and a repository-wide prune would
             // also drop other missing registrations, so delete only this registration's admin dir.
-            var common = CanonicalGitPath((await RunGitAsync(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ct)).Stdout);
+            var common = CanonicalGitPath(await Open(repoPath, throwOnError: true).CommonDirectoryAsync(ct));
             var marker = Path.Combine(worktreePath, ".git");
             var admins = Directory.Exists(Path.Combine(common, "worktrees"))
                 ? Directory.EnumerateDirectories(Path.Combine(common, "worktrees"))
@@ -1171,8 +1176,10 @@ public sealed class WorktreeManager : IWorktreeManager
             Directory.Delete(admins[0], recursive: true);
         }
 
-        var remaining = await RunGitAsync(repoPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
-        if (remaining.ExitCode != 0 || ParseWorktreeList(remaining.Stdout).Any(entry => PathsEqual(entry.Path, worktreePath)))
+        IReadOnlyList<GitWorktree>? remaining;
+        try { remaining = await Open(repoPath).WorktreesAsync(ct); }
+        catch (GitCommandException) { remaining = null; }
+        if (remaining is null || remaining.Any(entry => PathsEqual(entry.Path, worktreePath)))
             throw new ConflictException($"Interrupted worktree creation at {worktreePath} is still registered after removal.");
         var delete = await RunGitAsync(repoPath, ["update-ref", "--no-deref", "-d", refName, intent.InitialSha], ct, throwOnError: false);
         if (delete.ExitCode != 0)
@@ -1194,14 +1201,24 @@ public sealed class WorktreeManager : IWorktreeManager
         if (!File.Exists(Path.Combine(worktreePath, ".git")))
             return false;
         var admin = await RunGitAsync(worktreePath, ["rev-parse", "--absolute-git-dir"], ct, throwOnError: false);
-        var common = await RunGitAsync(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ct, throwOnError: false);
-        var head = await RunGitAsync(worktreePath, ["symbolic-ref", "-q", "HEAD"], ct, throwOnError: false);
-        var resolves = await RunGitAsync(worktreePath, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], ct, throwOnError: false);
-        var ahead = await RunGitAsync(repoPath, ["merge-base", "--is-ancestor", intent.InitialSha!, refName], ct, throwOnError: false);
-        if (admin.ExitCode != 0 || common.ExitCode != 0 || head.ExitCode != 0 || resolves.ExitCode != 0 || ahead.ExitCode != 0)
+        string common;
+        GitCommandResult head;
+        bool resolves, ahead;
+        try
+        {
+            common = await Open(repoPath).CommonDirectoryAsync(ct);
+            head = await RunGitAsync(worktreePath, ["symbolic-ref", "-q", "HEAD"], ct, throwOnError: false);
+            resolves = await Open(worktreePath).ResolveCommitAsync("HEAD", ct) is not null;
+            ahead = await Open(repoPath).IsAncestorAsync(intent.InitialSha!, refName, ct);
+        }
+        catch (GitCommandException)
+        {
+            return false;
+        }
+        if (admin.ExitCode != 0 || head.ExitCode != 0 || !resolves || !ahead)
             return false;
         var adminDir = CanonicalGitPath(admin.Stdout);
-        var commonDir = CanonicalGitPath(common.Stdout);
+        var commonDir = CanonicalGitPath(common);
         var gitdirFile = Path.Combine(adminDir, "gitdir");
         if (!IsPathUnderRoot(adminDir, Path.Combine(commonDir, "worktrees"))
             || !File.Exists(gitdirFile)
@@ -1263,10 +1280,8 @@ public sealed class WorktreeManager : IWorktreeManager
 
     private async Task<bool> IsRegisteredAsync(string repoPath, string worktreePath, CancellationToken ct)
     {
-        var result = await RunGitAsync(repoPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
-        if (result.ExitCode != 0)
-            return false;
-        return ParseWorktreeList(result.Stdout).Any(entry => PathsEqual(entry.Path, worktreePath));
+        try { return (await Open(repoPath).WorktreesAsync(ct)).Any(entry => PathsEqual(entry.Path, worktreePath)); }
+        catch (GitCommandException) { return false; }
     }
 
     private static string DescribeGitStep(string command, GitCommandResult result)
@@ -1275,6 +1290,22 @@ public sealed class WorktreeManager : IWorktreeManager
         return string.IsNullOrEmpty(stderr)
             ? $"{command} (exit {result.ExitCode})"
             : $"{command} (exit {result.ExitCode}): {stderr}";
+    }
+
+    /// <summary>
+    /// <paramref name="path"/> asked by intent through <see cref="RunGitAsync"/>. With <paramref name="throwOnError"/>
+    /// a failed command throws <see cref="RunGitAsync"/>'s own exception before the intent sees it.
+    /// </summary>
+    private IGitRepository Open(string path, bool throwOnError = false) =>
+        new GitCommandRepository(new IntentRunner(this, throwOnError), path);
+
+    private sealed class IntentRunner(WorktreeManager owner, bool throwOnError) : IGitCommandRunner
+    {
+        public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var result = await owner.RunGitAsync(repository, arguments, ct, throwOnError);
+            return new LandingGitResult(result.ExitCode, result.Stdout, result.Stderr);
+        }
     }
 
     private async Task<GitCommandResult> RunGitAsync(

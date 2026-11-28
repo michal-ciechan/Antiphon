@@ -263,9 +263,14 @@ public sealed class AgentReportStore(
             var main = Path.GetFullPath(info.RepoRoot);
             // GetWorkspaceInfo's odd-layout fallback is not evidence of a primary checkout.
             if (!Directory.Exists(Path.Combine(main, ".git"))) continue;
-            var (code, common, _) = await git.RunReadOnlyAsync(main, ct,
-                "rev-parse", "--path-format=absolute", "--git-common-dir");
-            if (code != 0 || !SamePath(common.Trim(), Path.Combine(main, ".git"))) continue;
+            string common;
+            try
+            {
+                common = await new Antiphon.GitApi.GitCommandRepository(new RefOnlyCommittedSource.ReadOnlyRunner(git), main)
+                    .CommonDirectoryAsync(ct);
+            }
+            catch (Antiphon.GitApi.GitCommandException) { continue; }
+            if (!SamePath(common, Path.Combine(main, ".git"))) continue;
             var root = Path.Combine(main, ".antiphon", "reports");
             if (IsPersistent(root, task)) return root;
         }

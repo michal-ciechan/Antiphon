@@ -147,10 +147,11 @@ internal static partial class InProcessGitReads
         if (arguments[0] == "ls-remote")
             return EndpointTakenLiterally(repository, arguments) && LsRemote(arguments) is { ExitCode: 0 or 2 } listed
                 ? (listed.ExitCode, listed.Output) : null;
-        // Both runners' children inherit this process's environment (plus gc/maintenance keys no status
-        // reads), so the status config is checked against this process's own. Answers are all exit 0.
+        // The runners' children inherit this process's environment (plus gc/maintenance keys no status reads), so
+        // without childEnvironment the status config is checked against this process's own; with it (a test starter
+        // that isolates its children's config), against that child's. Answers are all exit 0.
         if (arguments[0] is "status" or "ls-files")
-            return InProcessGitStatus.TryAnswer(repository, arguments, null) is { } clean ? (clean.ExitCode, clean.Output) : null;
+            return InProcessGitStatus.TryAnswer(repository, arguments, childEnvironment) is { } clean ? (clean.ExitCode, clean.Output) : null;
         var answer = TryAnswer(repository, arguments);
         if (answer is null) return null;
         var silent = answer.ExitCode == 0

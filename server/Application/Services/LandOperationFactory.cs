@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain;
@@ -47,19 +48,19 @@ internal static class LandOperationFactory
         if (remote.Reason is not null || remote.Sha is null) return new(null, remote.Reason ?? "remote_unknown");
         if (localTarget != remote.Sha)
         {
-            var ancestry = await git.RunAsync(coordinates.RepositoryPath, ["merge-base", "--is-ancestor", localTarget, remote.Sha], ct);
-            if (ancestry.ExitCode is not (0 or 1)) return new(null, "ancestry_error");
-            if (ancestry.ExitCode == 1)
+            var repository = git.Open(coordinates.RepositoryPath);
+            bool ancestry;
+            try { ancestry = await repository.IsAncestorAsync(localTarget, remote.Sha, ct); }
+            catch (GitCommandException) { return new(null, "ancestry_error"); }
+            if (!ancestry)
             {
                 // The reviewed commit can already be in the canonical checkout while the remote
                 // target still needs publication. This exception never admits a later local tip.
                 var reviewedOnly = false;
                 if (localTarget == expected)
                 {
-                    var remoteToReviewed = await git.RunAsync(coordinates.RepositoryPath,
-                        ["merge-base", "--is-ancestor", remote.Sha, expected], ct);
-                    if (remoteToReviewed.ExitCode is not (0 or 1)) return new(null, "ancestry_error");
-                    reviewedOnly = remoteToReviewed.ExitCode == 0;
+                    try { reviewedOnly = await repository.IsAncestorAsync(remote.Sha, expected, ct); }
+                    catch (GitCommandException) { return new(null, "ancestry_error"); }
                 }
                 if (!reviewedOnly)
                     return new(null, "target_local_ahead", Detail: TargetAheadDetail(

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -208,12 +209,35 @@ public sealed class C0824RunnerBranchRefsTests
         public static Scratch Create()
         {
             var root = Path.Combine(Path.GetTempPath(), "c0824-refs-" + Guid.NewGuid().ToString("N"));
-            var seed = Path.Combine(root, "seed");
             var origin = Path.Combine(root, "origin.git");
             var repo = Path.Combine(root, "repo");
             var work = Path.Combine(root, "work");
-            Directory.CreateDirectory(seed);
             Directory.CreateDirectory(work);
+            // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
+            // builds each one with git again).
+            string sha;
+            if (GitTreeTemplate.Enabled)
+            {
+                var template = GitTreeTemplate.BuildOnceAsync("c0824-branch-refs-scratch", [],
+                    (built, _) => Task.FromResult(new Dictionary<string, string> { ["sha"] = BuildRepositories(built) }))
+                    .GetAwaiter().GetResult();
+                template.CloneTo(root);
+                sha = template.Values["sha"];
+            }
+            else
+            {
+                sha = BuildRepositories(root);
+            }
+
+            return new Scratch { Root = root, Repo = repo, Origin = origin, Work = work.Replace('\\', '/'), Sha = sha };
+        }
+
+        private static string BuildRepositories(string root)
+        {
+            var seed = Path.Combine(root, "seed");
+            var origin = Path.Combine(root, "origin.git");
+            var repo = Path.Combine(root, "repo");
+            Directory.CreateDirectory(seed);
             Git(seed, "init", "--initial-branch=main");
             File.WriteAllText(Path.Combine(seed, "README.md"), "c0824");
             Git(seed, "add", "README.md");
@@ -227,7 +251,7 @@ public sealed class C0824RunnerBranchRefsTests
             Git(root, "clone", "--bare", seed, origin);
             Git(root, "clone", origin, repo);
             Git(repo, "branch", Branch, "origin/" + Branch);
-            return new Scratch { Root = root, Repo = repo, Origin = origin, Work = work.Replace('\\', '/'), Sha = sha };
+            return sha;
         }
 
         public RunnerWorkspaceService Service(string? repository = null) =>
@@ -272,7 +296,9 @@ public sealed class C0824RunnerBranchRefsTests
             var psi = new ProcessStartInfo("git") { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var arg in args) psi.ArgumentList.Add(arg);
             var root = cwd;
-            while (Path.GetFileName(root) is not { } leaf || !leaf.StartsWith("c0824-refs-", StringComparison.Ordinal))
+            // A scratch root, or the git template's build root (GitTreeTemplate.BuildOnceAsync).
+            while (Path.GetFileName(root) is not { } leaf
+                || !(leaf.StartsWith("c0824-refs-", StringComparison.Ordinal) || leaf.StartsWith("antiphon-gittpl-", StringComparison.Ordinal)))
                 root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("scratch root not found");
             Configure(psi, root);
             using var process = Process.Start(psi)!;
