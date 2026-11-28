@@ -1012,13 +1012,45 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     }
 
     [Test, NotInParallel]
-    public async Task C2103_broker_telemetry_gap_is_explicit()
+    [Arguments("matching")]
+    [Arguments("authority")]
+    [Arguments("lease")]
+    [Arguments("task")]
+    [Arguments("attempt")]
+    [Arguments("run")]
+    [Arguments("build")]
+    [Arguments("journal-only")]
+    public async Task C2103_broker_telemetry_gap_is_explicit(string scenario)
     {
         var (observation, binding, history, request, producer, custody) = await ObserveBrokerAndCustodyAsync();
+        var phase = observation.BuildPhase.ShouldNotBeNull();
+        if (scenario == "journal-only")
+        {
+            BuildObservationReplay.MeasureProducerHold(observation, binding, history)
+                .ShouldBe(new BrokerCoverage("unknown", "producer-role-unverified", null), scenario);
+            return;
+        }
+        if (scenario != "matching")
+        {
+            observation.BuildPhase = scenario switch
+            {
+                "authority" => phase with { BrokerAuthority = "http://another-broker.test/build-slots" },
+                "lease" => phase with { LeaseId = Guid.NewGuid().ToString("D") },
+                "task" => phase with { TaskId = Guid.NewGuid().ToString("D") },
+                "attempt" => phase with { AttemptId = Guid.NewGuid().ToString("D") },
+                "build" => phase with { BuildId = "another-build" },
+                _ => phase,
+            };
+            if (scenario == "run")
+                observation.RunId = "another-run";
+            BuildObservationReplay.MeasureProducerHold(observation, binding, history)
+                .ShouldBe(new BrokerCoverage("unknown", "identity-mismatch:" + scenario, null), scenario);
+            return;
+        }
+
         var held = BuildObservationReplay.MeasureProducerHold(observation, binding, history);
         held.ShouldBe(new BrokerCoverage("known", null, 5, binding));
 
-        var phase = observation.BuildPhase.ShouldNotBeNull();
         foreach (var invocation in new[] { "standalone-composite", "standalone-replay" })
         {
             observation.BuildPhase = phase with { Invocation = invocation };
