@@ -58,6 +58,17 @@ public sealed class VerifiedSessionStopTests
     public Task Stop_refuses_credentials_without_a_live_standing_binding(string scenario) => RunStopAsync(scenario);
 
     [Test]
+    [Arguments("ended")]
+    [Arguments("rotated")]
+    [Arguments("replaced")]
+    [Arguments("workspace")]
+    public Task Stop_refuses_a_caller_binding_changed_while_waiting_for_the_session_lock(string change) =>
+        RunStopAsync($"caller-wait-{change}");
+
+    [Test]
+    public Task Stop_refuses_a_caller_ended_after_the_command_marker_commits() => RunStopAsync("caller-after-marker");
+
+    [Test]
     public Task Legacy_kill_records_authenticated_operator_and_outcome() => RunStopAsync("legacy-operator");
 
     [Test]
@@ -140,6 +151,8 @@ public sealed class VerifiedSessionStopTests
         var browserRace = scenario is "input-during-stop" or "open-during-stop" or "reconnect-during-stop";
         var dispatchRace = scenario is "lost-readback-claim" or "confirmed-claim";
         var unsent = scenario is "unsent-expires" or "unsent-retry" or "queued-stop-cancel";
+        var waitingCaller = scenario.StartsWith("caller-wait-", StringComparison.Ordinal);
+        var callerAfterMarker = scenario == "caller-after-marker";
         var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
         await using var db = harness.CreateObserverContext();
         var session = await db.AgentSessions.SingleAsync(s => s.Id == id);
@@ -236,8 +249,14 @@ public sealed class VerifiedSessionStopTests
         builder.Logging.ClearProviders();
         builder.Services.AddScoped(_ => harness.Scope.ServiceProvider.GetRequiredService<AgentSessionService>());
         var cut = new PreparedCommitCut();
-        builder.Services.AddScoped(_ => unsent
-            ? new AppDbContext(TestDbFixture.CreateDbContextOptions(harness.ConnectionString, cut))
+        var markerCommit = new CommandMarkerCommit(async ct =>
+        {
+            await using var writer = harness.CreateObserverContext();
+            await EndCallerAsync(writer, callerId, generation, ct);
+        });
+        builder.Services.AddScoped(_ => unsent || callerAfterMarker
+            ? new AppDbContext(TestDbFixture.CreateDbContextOptions(harness.ConnectionString,
+                callerAfterMarker ? markerCommit : cut))
             : harness.CreateObserverContext());
         var operatorTokenPath = Path.Combine(harness.TempRoot, "test-stop-operator-token");
         builder.Services.Configure<PhoneHomeRunnerSettings>(settings => settings.OperatorTokenPath = operatorTokenPath);
@@ -373,21 +392,24 @@ public sealed class VerifiedSessionStopTests
         }
 
         HttpResponseMessage response;
-        if (scenario == "reassigned")
+        if (scenario == "reassigned" || waitingCaller)
         {
             // The real warm-claim lock order takes session KEY SHARE before binding the new task.
             // Keep that binding uncommitted until the stop is waiting on the same session row.
             await using var claim = await db.Database.BeginTransactionAsync(bound.Token);
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT \"Id\" FROM \"AgentSessions\" WHERE \"Id\" = {id} FOR KEY SHARE", bound.Token);
-            var newTask = new AgentTask
+            if (!waitingCaller)
             {
-                Id = Guid.NewGuid(), AgentId = agent.Id, AgentSessionId = id, Status = AgentTaskStatus.Dispatched,
-                WorkingDirectory = session.Cwd, CreatedAt = generation.AddSeconds(1),
-            };
-            newTask.RootTaskId = newTask.Id;
-            db.AgentTasks.Add(newTask);
-            await db.SaveChangesAsync(bound.Token);
+                var newTask = new AgentTask
+                {
+                    Id = Guid.NewGuid(), AgentId = agent.Id, AgentSessionId = id, Status = AgentTaskStatus.Dispatched,
+                    WorkingDirectory = session.Cwd, CreatedAt = generation.AddSeconds(1),
+                };
+                newTask.RootTaskId = newTask.Id;
+                db.AgentTasks.Add(newTask);
+                await db.SaveChangesAsync(bound.Token);
+            }
             var stop = client.PostAsync(path, null, bound.Token);
             var holder = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
             await using var monitor = new NpgsqlConnection(harness.ConnectionString);
@@ -404,6 +426,29 @@ public sealed class VerifiedSessionStopTests
                     if (!waitedForClaim && !stop.IsCompleted)
                         await Task.Delay(20, bound.Token);
                 } while (!waitedForClaim && !stop.IsCompleted);
+                if (waitingCaller && waitedForClaim)
+                {
+                    await using var writer = harness.CreateObserverContext();
+                    var caller = writer.AgentSessions.Where(s => s.Id == callerId);
+                    switch (scenario)
+                    {
+                        case "caller-wait-ended":
+                            await EndCallerAsync(writer, callerId, generation, bound.Token);
+                            break;
+                        case "caller-wait-rotated":
+                            await caller.ExecuteUpdateAsync(s => s.SetProperty(x => x.DelegationTokenHash,
+                                AgentTaskService.HashToken(Guid.NewGuid().ToString("N"))), bound.Token);
+                            break;
+                        case "caller-wait-replaced":
+                            await caller.ExecuteUpdateAsync(s => s.SetProperty(x => x.StartedAt,
+                                generation.AddSeconds(1)), bound.Token);
+                            break;
+                        case "caller-wait-workspace":
+                            var newRoot = Path.Combine(session.Cwd, "moved");
+                            await caller.ExecuteUpdateAsync(s => s.SetProperty(x => x.Cwd, newRoot), bound.Token);
+                            break;
+                    }
+                }
             }
             finally
             {
@@ -553,7 +598,16 @@ public sealed class VerifiedSessionStopTests
         using (response)
         {
             await db.Entry(session).ReloadAsync();
-            if (scenario is "invalid-token" or "no-token" or "worker-token" or "other-workspace" or "legacy-no-operator"
+            if (waitingCaller || callerAfterMarker)
+            {
+                runner.KillGenerationCalls.ShouldBeEmpty("a stale caller binding must never reach the runner");
+                response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+                (await response.Content.ReadAsStringAsync(bound.Token)).ShouldContain(
+                    scenario == "caller-wait-workspace" ? "session_stop_scope_denied" : "session_stop_principal_denied");
+                (await SessionStopAudit.IsPendingAsync(db, id, bound.Token)).ShouldBeFalse();
+                session.Status.ShouldBe(SessionStatus.Running);
+            }
+            else if (scenario is "invalid-token" or "no-token" or "worker-token" or "other-workspace" or "legacy-no-operator"
                 or "general-capability" or "revoked-capability" or "card-session" or "stale-orchestrator"
                 or "ended-orchestrator" or "orchestrator-task-token")
             {
@@ -637,6 +691,19 @@ public sealed class VerifiedSessionStopTests
             throw new InvalidOperationException("Simulated request loss after PostgreSQL committed the intent");
         }
     }
+
+    private sealed class CommandMarkerCommit(Func<CancellationToken, Task> onCommit) : DbTransactionInterceptor
+    {
+        private int _commits;
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default) =>
+            ++_commits == 2 ? onCommit(cancellationToken) : Task.CompletedTask;
+    }
+
+    private static Task EndCallerAsync(AppDbContext db, Guid callerId, DateTime at, CancellationToken ct) =>
+        db.AgentSessions.Where(s => s.Id == callerId).ExecuteUpdateAsync(setters => setters
+            .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, at), ct);
 
     private static Guid SeedCaller(AppDbContext db, AgentSession target, string token, string scenario)
     {
