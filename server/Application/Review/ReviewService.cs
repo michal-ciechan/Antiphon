@@ -278,12 +278,10 @@ public sealed class ReviewService(
             }
 
             var mapped = await BackfillLegacyRunAsync(candidate.Id, historicalId, pr, currentRepo, automatic && matchesSlug, ct);
-            if (mapped)
-            {
-                if (trigger.StartsWith("comment:", StringComparison.Ordinal))
-                    throw await LegacyHoldAsync(candidate.Id, closed: false, ct);
-                return;
-            }
+            if (mapped && trigger.StartsWith("comment:", StringComparison.Ordinal))
+                throw await LegacyHoldAsync(candidate.Id, closed: false, ct);
+            // The operator can close a mapped run before intake rechecks for an open run.
+            // Resolve every remaining candidate before that recheck can lead to an insert.
         }
     }
 
