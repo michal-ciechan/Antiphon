@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -253,6 +254,77 @@ public sealed class TimingJournalTests : CheckpointTestBase
         }
     }
 
+    [Test, ParallelLimiter<CheckpointToolSpawnLimit>]
+    public async Task C2103_replay_refuses_special_stage_files_within_budget()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var task = TempDir();
+        var root = Directory.CreateDirectory(Path.Combine(task, "run")).FullName;
+        var journal = CheckpointBuildObservation.JournalRoot(root);
+        var spool = Directory.CreateDirectory(Path.Combine(journal, "spool")).FullName;
+        var script = WriteJournalChild(task);
+
+        async Task AssertRefusedAsync(string name)
+        {
+            using var child = StartJournalChild(script, "replay", journal);
+            try
+            {
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                (await child.StandardOutput.ReadLineAsync(startup.Token)).ShouldBe("ready");
+                using var replay = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                try
+                {
+                    await child.WaitForExitAsync(replay.Token);
+                }
+                catch (OperationCanceledException) when (replay.IsCancellationRequested)
+                {
+                    throw new ShouldAssertException($"Replay blocked on {name} past its two-second budget.");
+                }
+                child.ExitCode.ShouldBe(0, await child.StandardError.ReadToEndAsync());
+                (await child.StandardOutput.ReadLineAsync()).ShouldBe("observation-invalid-stage:" + name);
+            }
+            finally
+            {
+                if (!child.HasExited)
+                    child.Kill(entireProcessTree: true);
+                await child.WaitForExitAsync(CancellationToken.None);
+            }
+        }
+
+        var fifo = Path.Combine(spool, "fifo.json");
+        var start = new ProcessStartInfo("mkfifo") { UseShellExecute = false, ArgumentList = { fifo } };
+        using (var child = Process.Start(start)!)
+        {
+            await child.WaitForExitAsync();
+            child.ExitCode.ShouldBe(0);
+        }
+        await AssertRefusedAsync("fifo.json");
+        File.Delete(fifo);
+
+        var target = Path.Combine(task, "outside.json");
+        File.WriteAllText(target, "outside the journal");
+        var link = Path.Combine(spool, "link.json");
+        File.CreateSymbolicLink(link, target);
+        await AssertRefusedAsync("link.json");
+        File.Delete(link);
+        File.ReadAllText(target).ShouldBe("outside the journal");
+
+        var socketPath = Path.Combine(task, "socket");
+        var stagedSocket = Path.Combine(spool, "socket.json");
+        using (var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+        {
+            socket.Bind(new UnixDomainSocketEndPoint(socketPath));
+            File.Move(socketPath, stagedSocket);
+            await AssertRefusedAsync("socket.json");
+        }
+        File.Delete(stagedSocket);
+
+        Directory.CreateDirectory(Path.Combine(spool, "directory.json"));
+        await AssertRefusedAsync("directory.json");
+    }
+
     private static string WriteJournalChild(string root)
     {
         var script = Path.Combine(root, "journal-child.ps1");
@@ -261,6 +333,14 @@ public sealed class TimingJournalTests : CheckpointTestBase
             $ErrorActionPreference = 'Stop'
             [void][Reflection.Assembly]::LoadFrom($assembly)
             $journal = [Antiphon.Checkpoints.TimingJournal]::Open($journalRoot)
+            if ($mode -eq 'replay') {
+                $flags = [Reflection.BindingFlags]'NonPublic,Static'
+                $method = $journal.GetType().Assembly.GetType('Antiphon.Checkpoints.BuildObservationReplay').GetMethod('ReadAsync', $flags)
+                [Console]::WriteLine('ready')
+                $result = $method.Invoke($null, @((Split-Path $journalRoot), [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+                [Console]::WriteLine($result.CoverageReason)
+                exit 0
+            }
             if ($mode -eq 'stage') {
                 $inputPath = [Linq.Expressions.Expression]::Parameter([string], 'path')
                 $blocked = [Linq.Expressions.Expression]::Constant([Threading.Tasks.Task]::Delay(30000), [Threading.Tasks.Task])
@@ -288,6 +368,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
             WorkingDirectory = Path.GetDirectoryName(script)!,
             UseShellExecute = false,
             RedirectStandardError = true,
+            RedirectStandardOutput = mode == "replay",
         };
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-File", script,
                      typeof(TimingJournal).Assembly.Location, mode, journalRoot })
