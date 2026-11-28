@@ -1241,7 +1241,7 @@ POST   /api/review/threads/{threadId}/comments | /dispatch | /resolve
 | POST | `/api/review-runs/{id}/rounds` | Request a further round on the same run. |
 | POST | `/api/review-runs/{id}/close` | Send `{ concurrencyToken, reason }`. Returns 200 with the `Closed` run and closure audit. Retry on a closed run returns its current detail. 409 `review_run_changed` for a stale token on an open run. |
 
-With GitHub sign-in, missing and out-of-scope run and revision IDs return identical 404 bodies. Both polling routes show historical IDs to instance-wide operators. Restricted sessions receive the hold code and generic recovery text. Standalone mode uses instance-wide visibility. See the [review engine API](features/012-review-engine/api.md) for request details, gates and polling.
+With GitHub sign-in, missing, out-of-scope and held IDs return identical 404 problems to restricted callers across ID-addressed review routes. Both polling routes show historical IDs to instance-wide operators. Restricted sessions receive the hold code and generic recovery text. Standalone mode uses instance-wide visibility. See the [review engine API](features/012-review-engine/api.md) for request details, gates and polling.
 
 ### Issue-tracker sync
 

@@ -16,9 +16,18 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
     public bool MayReadRepository(ReviewViewer viewer, ReviewHost host, string repo) =>
         HasInstanceScope(viewer) || (host == ReviewHost.GitHub && viewer.MayDecideOn(repo));
 
-    public IQueryable<ReviewRun> Runs(ReviewViewer viewer)
+    public IQueryable<ReviewRun> Runs(ReviewViewer viewer, bool tracked = false)
     {
-        var runs = db.ReviewRuns.AsNoTracking();
+        var runs = ScopedRuns(viewer);
+        return tracked ? runs.AsTracking() : runs.AsNoTracking();
+    }
+
+    // A tracking annotation on a subquery can change tracking for the outer EF query.
+    public IQueryable<Guid> RunIds(ReviewViewer viewer) => ScopedRuns(viewer).Select(run => run.Id);
+
+    private IQueryable<ReviewRun> ScopedRuns(ReviewViewer viewer)
+    {
+        var runs = db.ReviewRuns.AsQueryable();
         if (!settings.Value.Auth.IsGitHub || viewer.Repos is not { } grants)
             return runs;
 
@@ -54,7 +63,7 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
 
     public NotFoundException RunNotFound(Guid id) => NotFound("Review run", id);
 
-    private NotFoundException NotFound(string entity, Guid id) => settings.Value.Auth.IsGitHub
+    public NotFoundException NotFound(string entity, object id, string? detail = null) => settings.Value.Auth.IsGitHub
         ? new MaskedNotFoundException(entity, id)
-        : new NotFoundException(entity, id);
+        : detail is null ? new NotFoundException(entity, id) : new NotFoundException(entity, id, detail);
 }

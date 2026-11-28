@@ -530,6 +530,8 @@ export function setReviewApiOverride(mode: ReviewApiMode | null): boolean {
 
 // ---------------------------------------------------------------- query keys
 
+const reviewRunDetailsKey = ['reviewRun'] as const
+
 /**
  * Query keys, exactly as the contract's SignalR section names them. `run(id)` prefix-matches
  * `findings(id)`; the list/queue keys are prefixes of their filtered variants.
@@ -537,8 +539,8 @@ export function setReviewApiOverride(mode: ReviewApiMode | null): boolean {
 export const reviewEngineKeys = {
   runs: ['reviewRuns'] as const,
   runList: (filter: ReviewRunFilter) => ['reviewRuns', filter] as const,
-  run: (runId: string) => ['reviewRun', runId] as const,
-  findings: (runId: string) => ['reviewRun', runId, 'findings'] as const,
+  run: (runId: string) => [...reviewRunDetailsKey, runId] as const,
+  findings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings'] as const,
   queue: ['reviewQueue'] as const,
   queueScope: (scope: QueueScope, login: string | undefined) => ['reviewQueue', scope, login ?? null] as const,
   kpis: ['reviewKpis'] as const,
@@ -550,11 +552,11 @@ export const reviewEngineKeys = {
   polling: ['reviewPolling'] as const,
 }
 
-/** `ReviewRunChanged { runId }` → the keys it invalidates (contract, SignalR section). */
+/** A scoped refetch for a known run, or a refetch of all open review data after a content-free event. */
 export function reviewRunChangedKeys(runId: string | undefined): ReadonlyArray<readonly unknown[]> {
   return [
     reviewEngineKeys.runs,
-    ...(runId ? [reviewEngineKeys.run(runId), reviewEngineKeys.findings(runId)] : []),
+    ...(runId ? [reviewEngineKeys.run(runId), reviewEngineKeys.findings(runId)] : [reviewRunDetailsKey]),
     reviewEngineKeys.queue,
     reviewEngineKeys.kpis,
   ]

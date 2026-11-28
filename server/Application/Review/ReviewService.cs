@@ -104,9 +104,6 @@ public sealed class ReviewService(
     public Task<ReviewRunDetailDto> GetRunAsync(Guid id, CancellationToken ct) =>
         GetRunDetailAsync(id, reads.Runs(viewer), existing: null, ct);
 
-    private Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, CancellationToken ct) =>
-        GetRunDetailAsync(id, db.ReviewRuns.AsNoTracking(), existing: null, ct);
-
     private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, IQueryable<ReviewRun> runs, bool? existing, CancellationToken ct)
     {
         var run = await runs
@@ -415,13 +412,10 @@ public sealed class ReviewService(
     /// <summary>Close the run and its outstanding work, with a compare-and-swap on the displayed version.</summary>
     public async Task<ReviewRunDetailDto> CloseAsync(Guid id, CloseReviewRunRequest request, CancellationToken ct)
     {
-        var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw new NotFoundException("Review run", id);
-        if (!reads.HasInstanceScope(viewer) && !run.IsDemo && run.Subject.Host == ReviewHost.GitHub
-            && (run.GitHubRepositoryId is null || run.GitHubRepo != null))
-            throw reads.RunNotFound(id);
+        var run = await reads.Runs(viewer).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw reads.RunNotFound(id);
         if (!viewer.MayDecideOn(run.GitHubRepo ?? run.Subject.Repo))
-            throw new ForbiddenException($"You need write access to {run.Subject.Repo} to close its review runs.", "review_run_close_forbidden");
+            throw new ForbiddenException("You need write access to the repository to close its review runs.", "review_run_close_forbidden");
         if (run.Status == ReviewRunStatus.Closed)
             return await ReconcileClosedRunAsync(id, ct);
 
@@ -492,7 +486,7 @@ public sealed class ReviewService(
     private async Task<ReviewRunDetailDto> ReconcileClosedRunAsync(Guid id, CancellationToken ct)
     {
         await reviewerReconciler.ReconcileAsync(id, ct);
-        return await GetRunDetailAsync(id, ct);
+        return await GetRunAsync(id, ct);
     }
 
     private static ConflictException RunChanged(Guid id) =>
@@ -524,9 +518,9 @@ public sealed class ReviewService(
 
     internal async Task RefreshAsync(Guid id, CodeHostBinding? polledBinding, CancellationToken ct)
     {
-        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
             .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw new NotFoundException("Review run", id);
+            ?? throw reads.RunNotFound(id);
         var current = run.Iterations.MaxBy(i => i.Iteration);
         if (current is null || run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged || run.Iterations.All(i => i.HeadSha is null))
         {
@@ -698,10 +692,10 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker, CancellationToken ct)
     {
-        var steer = Steer(steerPrompt);
-        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
             .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == runId, ct)
-            ?? throw new NotFoundException("Review run", runId);
+            ?? throw reads.RunNotFound(runId);
+        var steer = Steer(steerPrompt);
         var who = string.IsNullOrWhiteSpace(actor) ? viewer.Login : actor.Trim();
         if (!run.IsDemo && run.Subject.Host == ReviewHost.GitHub && (run.GitHubRepositoryId is null || run.GitHubRepo != null))
             throw new ConflictException("This historical review run needs a verified GitHub repository identity.", "review_legacy_identity_unresolved");
@@ -737,7 +731,7 @@ public sealed class ReviewService(
             await SaveRunAsync(run, ct);
             await PublishAsync(run.Id, ct);
             executor.Wake();
-            return await GetRunDetailAsync(run.Id, ct);
+            return await GetRunAsync(run.Id, ct);
         }
 
         if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
@@ -785,7 +779,7 @@ public sealed class ReviewService(
             await WithdrawApprovalAsync(run, who, ct);
         await PublishAsync(run.Id, ct);
         executor.Wake();
-        return await GetRunDetailAsync(run.Id, ct);
+        return await GetRunAsync(run.Id, ct);
     }
 
     /// <summary>
@@ -881,7 +875,9 @@ public sealed class ReviewService(
     public async Task<ReviewListDto<ReviewFindingDto>> ListFindingsAsync(Guid runId, ReviewFindingStatus? status, CancellationToken ct)
     {
         await reads.RequireRunAsync(runId, viewer, ct);
-        var query = db.ReviewFindings.AsNoTracking().Include(f => f.Events).Where(f => f.RunId == runId);
+        var runIds = reads.RunIds(viewer);
+        var query = db.ReviewFindings.AsNoTracking().Include(f => f.Events)
+            .Where(f => f.RunId == runId && runIds.Contains(f.RunId));
         if (status is { } s)
             query = query.Where(f => f.Status == s);
         var findings = await query.ToListAsync(ct);
@@ -891,9 +887,12 @@ public sealed class ReviewService(
 
     public async Task<ReviewFindingDto> RespondAsync(Guid findingId, FindingResponseRequest request, CancellationToken ct)
     {
-        var finding = await db.ReviewFindings.Include(f => f.Events).SingleOrDefaultAsync(f => f.Id == findingId, ct)
-            ?? throw new NotFoundException("Review finding", findingId);
-        var run = await db.ReviewRuns.SingleAsync(r => r.Id == finding.RunId, ct);
+        var runIds = reads.RunIds(viewer);
+        var finding = await db.ReviewFindings.Where(f => runIds.Contains(f.RunId)).Include(f => f.Events)
+            .SingleOrDefaultAsync(f => f.Id == findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var run = await reads.Runs(viewer, tracked: true).SingleOrDefaultAsync(r => r.Id == finding.RunId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
         EnsureRespondable(run);
         Apply(finding, request);
         run.BotOnlyRounds = 0;
@@ -907,18 +906,21 @@ public sealed class ReviewService(
     /// <summary>One submitted review: every response applies, or none does.</summary>
     public async Task<ReviewItemsDto<ReviewFindingDto>> RespondBatchAsync(Guid runId, BatchFindingResponsesRequest request, CancellationToken ct)
     {
-        var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == runId, ct)
-            ?? throw new NotFoundException("Review run", runId);
+        var scopedRuns = reads.Runs(viewer, tracked: true);
+        var run = await scopedRuns.SingleOrDefaultAsync(r => r.Id == runId, ct)
+            ?? throw reads.RunNotFound(runId);
         EnsureRespondable(run);
         if (request.Responses is not { Count: > 0 })
             throw new ValidationException("responses", "A submitted review needs at least one response.");
 
         var ids = request.Responses.Select(r => r.FindingId).Distinct().ToList();
-        var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
+        var runIds = reads.RunIds(viewer);
+        var findings = await db.ReviewFindings.Where(f => ids.Contains(f.Id) && runIds.Contains(f.RunId))
+            .Include(f => f.Events).ToDictionaryAsync(f => f.Id, ct);
         foreach (var response in request.Responses)
         {
             if (!findings.TryGetValue(response.FindingId, out var finding))
-                throw new NotFoundException("Review finding", response.FindingId);
+                throw reads.NotFound("Review finding", response.FindingId);
             if (finding.RunId != runId)
                 throw new ValidationException("responses", $"Finding {response.FindingId} belongs to another run.");
             Apply(finding, response.ToRequest());
@@ -1016,7 +1018,9 @@ public sealed class ReviewService(
         var kind = string.IsNullOrWhiteSpace(scope) ? "All" : scope.Trim();
         var me = (string.IsNullOrWhiteSpace(login) ? viewer.Login : login.Trim()).ToLower();
         var teams = viewer.Teams.ToList();
-        var query = db.ReviewGates.AsNoTracking().Include(g => g.Passes).Where(g => g.Status != ReviewQueueItemStatus.Done);
+        var runIdsInScope = reads.RunIds(viewer);
+        var query = db.ReviewGates.AsNoTracking().Include(g => g.Passes)
+            .Where(g => g.Status != ReviewQueueItemStatus.Done && runIdsInScope.Contains(g.RunId));
         switch (kind.ToLowerInvariant())
         {
             case "mine":
@@ -1038,7 +1042,7 @@ public sealed class ReviewService(
 
         var gates = await query.OrderBy(g => g.OpenedAt).ToListAsync(ct);
         var runIds = gates.Select(g => g.RunId).Distinct().ToList();
-        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Where(r => runIds.Contains(r.Id)).ToListAsync(ct);
+        var runs = await reads.Runs(viewer).Include(r => r.Subject).Where(r => runIds.Contains(r.Id)).ToListAsync(ct);
         var authors = runs.ToDictionary(r => r.Id, r => GateAuthor(r.Subject.Repo, r.Subject.AuthorLogin));
         var summaries = (await SummariesAsync(runs, ct)).ToDictionary(s => s.Id);
         var now = Now();
@@ -1058,7 +1062,8 @@ public sealed class ReviewService(
     public async Task<ReviewGateDto> AssignAsync(Guid gateId, string? login, CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
-        var subject = await db.ReviewRuns.Where(r => r.Id == gate.RunId).Select(r => r.Subject).SingleAsync(ct);
+        var subject = await reads.Runs(viewer).Where(r => r.Id == gate.RunId).Select(r => r.Subject).SingleOrDefaultAsync(ct)
+            ?? throw reads.NotFound("Review gate", gateId);
         string assignee;
         if (!string.IsNullOrWhiteSpace(login))
         {
@@ -1080,17 +1085,19 @@ public sealed class ReviewService(
         gate.AssigneeLogin = assignee;
         gate.AssigneeDisplayName = settings.Value.Viewers.TryGetValue(assignee, out var known) ? known.DisplayName : null;
         gate.Status = ReviewQueueItemStatus.Assigned;
-        await TouchAndSaveAsync(gate.RunId, ct);
+        await TouchAndSaveAsync(gate, ct);
         return ToDto(gate, GateAuthor(subject.Repo, subject.AuthorLogin));
     }
 
     /// <summary>"Not me": the viewer returns the gate to the team queue with a reason and is skipped by the next pick.</summary>
     public async Task<ReviewGateDto> PassAsync(Guid gateId, string? reason, CancellationToken ct)
     {
+        var gate = await OpenGateAsync(gateId, ct);
         if (string.IsNullOrWhiteSpace(reason))
             throw new ValidationException("reason", "Passing a review needs a reason.");
-        var gate = await OpenGateAsync(gateId, ct);
-        var subjectOf = await db.ReviewRuns.Where(r => r.Id == gate.RunId).Select(r => new { r.Subject.Repo, r.Subject.AuthorLogin }).SingleAsync(ct);
+        var subjectOf = await reads.Runs(viewer).Where(r => r.Id == gate.RunId)
+            .Select(r => new { r.Subject.Repo, r.Subject.AuthorLogin }).SingleOrDefaultAsync(ct)
+            ?? throw reads.NotFound("Review gate", gateId);
         var author = GateAuthor(subjectOf.Repo, subjectOf.AuthorLogin);
         var pass = new ReviewGatePass { Id = Guid.NewGuid(), GateId = gate.Id, Login = viewer.Login, Reason = reason.Trim(), At = Now() };
         db.Add(pass); // explicit Added: see Apply() on client-set Guid keys
@@ -1098,7 +1105,7 @@ public sealed class ReviewService(
         gate.AssigneeLogin = null;
         gate.AssigneeDisplayName = null;
         gate.Status = ReviewQueueItemStatus.Unassigned;
-        await TouchAndSaveAsync(gate.RunId, ct);
+        await TouchAndSaveAsync(gate, ct);
         return ToDto(gate, author);
     }
 
@@ -1109,8 +1116,9 @@ public sealed class ReviewService(
     public async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
-        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Nodes).Include(r => r.Iterations)
-            .AsSplitQuery().SingleAsync(r => r.Id == gate.RunId, ct);
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Nodes).Include(r => r.Iterations)
+            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == gate.RunId, ct)
+            ?? throw reads.NotFound("Review gate", gateId);
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             throw new ConflictException($"Review run {run.Id} is {run.Status}.", "review_run_finished");
         if (CannotDecideReason(gate, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin)) is { } reason)
@@ -1185,26 +1193,29 @@ public sealed class ReviewService(
         await PublishAsync(run.Id, ct);
         if (request.Decision == ReviewGateDecision.AnotherRound || (walked && request.Decision == ReviewGateDecision.Approve))
             executor.Wake();
-        return await GetRunDetailAsync(run.Id, ct);
+        return await GetRunAsync(run.Id, ct);
     }
 
     private async Task<ReviewGate> OpenGateAsync(Guid gateId, CancellationToken ct)
     {
-        var gate = await db.ReviewGates.Include(g => g.Passes).SingleOrDefaultAsync(g => g.Id == gateId, ct)
-            ?? throw new NotFoundException("Review gate", gateId);
+        var runIds = reads.RunIds(viewer);
+        var gate = await db.ReviewGates.Where(g => runIds.Contains(g.RunId)).Include(g => g.Passes)
+            .SingleOrDefaultAsync(g => g.Id == gateId, ct)
+            ?? throw reads.NotFound("Review gate", gateId);
         if (gate.Status == ReviewQueueItemStatus.Done)
             throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
         return gate;
     }
 
-    private async Task TouchAndSaveAsync(Guid runId, CancellationToken ct)
+    private async Task TouchAndSaveAsync(ReviewGate gate, CancellationToken ct)
     {
-        var run = await db.ReviewRuns.SingleAsync(r => r.Id == runId, ct);
+        var run = await reads.Runs(viewer, tracked: true).SingleOrDefaultAsync(r => r.Id == gate.RunId, ct)
+            ?? throw reads.NotFound("Review gate", gate.Id);
         if (run.Status == ReviewRunStatus.Closed)
-            throw RunChanged(runId);
+            throw RunChanged(gate.RunId);
         run.UpdatedAt = Now();
         await SaveRunAsync(run, ct);
-        await PublishAsync(runId, ct);
+        await PublishAsync(gate.RunId, ct);
     }
 
     /// <summary>The gate node's decisions in the default workflow; review and approval gates fall back to all three.</summary>
@@ -1241,7 +1252,7 @@ public sealed class ReviewService(
         if (subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase))
             return "You are the author";
         if (!viewer.MayDecideOn(subject.Repo))
-            return $"You need {settings.Value.Auth.RequiredRepoPermission.Trim().ToLowerInvariant()} access to {subject.Repo} on GitHub to decide its gates " +
+            return $"You need {settings.Value.Auth.RequiredRepoPermission.Trim().ToLowerInvariant()} access to the repository on GitHub to decide its gates " +
                 "(checked when you signed in: sign out and in again after your access changes)";
         // TODO(review-engine trust): deciders must also be at or above the gate's trust threshold (design 11.9, 11.10).
         return AllowedDecisions(gate).Count == 0 ? "This gate's decisions are not supported yet" : null;

@@ -55,12 +55,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     [Test]
     public async Task A_signed_in_person_acts_as_their_login_and_decides_only_where_they_can_write()
     {
-        // The demo runs give the reviewed repos open gates; an allowed login seeds them.
-        using (var boss = NewClient())
-        {
-            await SignInAsync(boss, "boss-code", "/reviews");
-            (await boss.PostAsync("/api/review-runs/demo", null)).EnsureSuccessStatusCode();
-        }
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        seeded.EnsureSuccessStatusCode();
 
         using var client = NewClient();
         var landed = await SignInAsync(client, "dev-code", "/reviews/queue?scope=All");
@@ -73,24 +71,19 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         status.GetProperty("signedIn").GetBoolean().ShouldBeTrue();
         status.GetProperty("login").GetString().ShouldBe("dev");
 
-        var open = (await client.GetFromJsonAsync<JsonElement>("/api/review-queue?scope=All")).GetProperty("items").EnumerateArray()
-            .Where(i => i.GetProperty("gate").GetProperty("status").GetString() != "Done")
+        static async Task<(string Repo, JsonElement Gate)[]> QueueAsync(HttpClient caller) =>
+            (await caller.GetFromJsonAsync<JsonElement>("/api/review-queue?scope=All")).GetProperty("items").EnumerateArray()
             .Select(i => (Repo: i.GetProperty("run").GetProperty("subject").GetProperty("repo").GetString()!, Gate: i.GetProperty("gate")))
-            .ToList();
-        var writable = open.Where(i => i.Repo == WritableRepo).ToList();
-        var other = open.Where(i => i.Repo != WritableRepo).ToList();
-        writable.ShouldNotBeEmpty();
-        other.ShouldNotBeEmpty();
-        writable.ShouldAllBe(i => i.Gate.GetProperty("viewerCanDecide").GetBoolean());
-        foreach (var (repo, gate) in other)
-        {
-            gate.GetProperty("viewerCanDecide").GetBoolean().ShouldBeFalse();
-            gate.GetProperty("viewerCannotDecideReason").GetString().ShouldBe(
-                $"You need write access to {repo} on GitHub to decide its gates (checked when you signed in: sign out and in again after your access changes)");
-        }
+            .ToArray();
+        var visible = await QueueAsync(client);
+        visible.ShouldNotBeEmpty();
+        visible.ShouldAllBe(i => i.Repo == WritableRepo && i.Gate.GetProperty("viewerCanDecide").GetBoolean());
+        var outside = (await QueueAsync(boss)).First(i => i.Repo != WritableRepo);
 
-        var refused = await client.PostAsJsonAsync($"/api/review-gates/{other[0].Gate.GetProperty("id").GetString()}/decision", new { decision = "Approve" });
-        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var refused = await client.PostAsJsonAsync($"/api/review-gates/{outside.Gate.GetProperty("id").GetString()}/decision",
+            new { decision = "Approve" });
+        refused.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await refused.Content.ReadAsStringAsync()).ShouldNotContain(outside.Repo);
     }
 
     [Test]

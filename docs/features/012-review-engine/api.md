@@ -198,9 +198,9 @@ interface WorkflowValidationDto { valid: boolean; diagnostics: { severity: 'Erro
 | GET | `/api/review-auth/callback?code=&state=` | | Checks the state, reads the login, and sets the session cookie (302 to `returnUrl`, a path on this site). 400 for an expired or forged state, 403 (an HTML page) when the person may not sign in, 502 when GitHub fails. Always open. |
 | POST | `/api/review-auth/logout` | | Clears the session; answers with a "Signed out" page. |
 
-With sign-in on, every other `/api` route and `/hubs` answers **401** `{ error: 'sign_in_required', signInUrl }` without a session; the client sends the browser to `signInUrl` with `returnUrl` set to the current page. A gate on a repo where the viewer lacks `Review:Auth:RequiredRepoPermission` has `viewerCanDecide: false` and says why, and deciding it is a 403.
+With sign-in on, every other `/api` route and `/hubs` answers **401** `{ error: 'sign_in_required', signInUrl }` without a session. The client sends the browser to `signInUrl` with `returnUrl` set to the current page. Gates the viewer can read still require permission to decide.
 
-GitHub sign-in applies the session's repository grants to the run list, run details, findings, packs and stored workflow revisions. A restricted viewer can read a revision through an accessible run that uses it. A missing ID and an ID outside the viewer's scope return the same 404 body. Instance-wide operators can see unresolved historical GitHub runs. A repository grant on the stored slug alone cannot establish ownership of unresolved history. Standalone mode keeps instance-wide visibility.
+GitHub sign-in applies the session's repository grants to the run list, the review queue and ID-addressed actions on runs, findings, packs, gates and workflow revisions. A restricted viewer can read a revision through an accessible run that uses it. For a restricted viewer, missing, out-of-scope and held historical IDs return the same 404 problem. The correlation header follows ordinary request correlation. Instance-wide operators can see unresolved historical GitHub runs. A repository grant on the stored slug alone cannot establish ownership of unresolved history. Standalone mode keeps instance-wide visibility.
 
 ## GitHub run lifecycle
 
@@ -244,8 +244,7 @@ An open historical hold returns 409 `legacy_review_run_open`. The problem includ
 
 ## SignalR
 
-`ReviewRunChanged { runId }` → invalidates `['reviewRuns']`, `['reviewRun', runId]`,
-`['reviewRun', runId, 'findings']`, `['reviewQueue']`, `['reviewKpis']`.
+`ReviewRunChanged` invalidates the run list, run details and findings, the queue and the KPIs. In GitHub sign-in mode the event payload is `{}`. Clients refetch open details and findings through the scoped API. In standalone mode the payload includes `runId` and clients invalidate only that run's details and findings.
 
 Polling has no SignalR event of its own: each run a pass starts or moves publishes
 `ReviewRunChanged`, and a pass that finds nothing new publishes nothing. The client refetches
