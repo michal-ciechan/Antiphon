@@ -50,7 +50,7 @@ Every original PC-1..PC-6 and its variants remains pending for method-scoped Sou
 
 Unbound candidate: docs/superpowers/mutations/2026-11-05-card-1720-controls.md. Mutation also owns the requested deliberate reapplication of Review's lint comparison flip and pump deadline overshoot.
 
-Unit 62 retired `CheckpointTypeCacheTests` and `EmbeddedCheckpointReaderTests` with the PowerShell reader and its type cache (`4e764eee4b9c4ce6b8f344e3eeafedfbd970089a`). CP-1 omits their 24 retired cases. The expanded selection retains the compiled reader witnesses.
+Unit 62 retired `CheckpointTypeCacheTests` and `EmbeddedCheckpointReaderTests` with the PowerShell reader and its type cache (`4e764eee4b9c4ce6b8f344e3eeafedfbd970089a`). CP-1 omits their 24 retired cases and binds the pool-saturation witness to its single surviving compiled reader case.
 
 ### Checkpoints
 
