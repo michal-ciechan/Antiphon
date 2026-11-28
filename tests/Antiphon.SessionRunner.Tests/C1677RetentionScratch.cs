@@ -57,13 +57,57 @@ internal sealed class C1677RetentionScratch : IDisposable
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Worktrees);
         if (GitTreeTemplate.Enabled)
+        {
             GitTreeTemplate.BuildOnceAsync("c1677-retention-scratch", [], (root, _) =>
             {
                 BuildRepositories(root.Replace('\\', '/'));
                 return Task.FromResult(new Dictionary<string, string>());
             }).GetAwaiter().GetResult().CloneTo(Root);
+            _pristine = Fingerprint(Root);
+        }
         else
             BuildRepositories(Root);
+    }
+
+    // The scratch as cloned (paths, sizes and write times), while nothing has touched it: the first default
+    // Mirror() can then swap in a template that already holds that mirror instead of building it with git.
+    private string? _pristine;
+
+    private const string DefaultMirrorId = "a1677001";
+
+    private static string Fingerprint(string root)
+    {
+        var lines = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+            .Select(entry => (Entry: entry, Info: new FileInfo(entry)))
+            .Select(e => Path.GetRelativePath(root, e.Entry) + "|" + (e.Info.Exists ? e.Info.Length : -1) + "|"
+                + File.GetLastWriteTimeUtc(e.Entry).Ticks)
+            .Order(StringComparer.Ordinal);
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// The default mirror from a template (base scratch plus <c>Mirror()</c>, built once with git), when the scratch
+    /// is still exactly as cloned. Null builds it with git: the template is off or something already changed.
+    /// </summary>
+    private MirrorTree? MirrorFromTemplate()
+    {
+        if (_pristine is null || Fingerprint(Root) != _pristine)
+            return null;
+        _pristine = null;
+        var template = GitTreeTemplate.BuildOnceAsync("c1677-retention-scratch-mirrored", [], (root, _) =>
+        {
+            var built = new C1677RetentionScratch(root);
+            Directory.CreateDirectory(built.Worktrees);
+            BuildRepositories(built.Root);
+            return Task.FromResult(new Dictionary<string, string> { ["head"] = built.Mirror().Head });
+        }).GetAwaiter().GetResult();
+        foreach (var entry in Directory.EnumerateFileSystemEntries(Root))
+            if (Directory.Exists(entry)) ReadOnlyDirectory.Delete(entry);
+            else File.Delete(entry);
+        template.CloneTo(Root);
+        Directory.CreateDirectory(Worktrees);
+        var branch = "feat/card-task-" + DefaultMirrorId;
+        return new MirrorTree(Worktrees + "/task-" + DefaultMirrorId, branch, TaskOf(DefaultMirrorId), template.Values["head"]);
     }
 
     private static void BuildRepositories(string root)
@@ -88,8 +132,10 @@ internal sealed class C1677RetentionScratch : IDisposable
     public static Guid TaskOf(string id8) => Guid.Parse(id8 + "-0000-4000-8000-000000001677");
 
     /// <summary>A clean, pushed mirror on <c>feat/card-task-&lt;id8&gt;</c> (tracking ref fetched) at <paramref name="path"/>.</summary>
-    public MirrorTree Mirror(string id8 = "a1677001", string? path = null, string? branch = null)
+    public MirrorTree Mirror(string id8 = DefaultMirrorId, string? path = null, string? branch = null)
     {
+        if (id8 == DefaultMirrorId && path is null && branch is null && MirrorFromTemplate() is { } cloned)
+            return cloned;
         branch ??= "feat/card-task-" + id8;
         path ??= Worktrees + "/task-" + id8;
         PushBranch(branch, id8);
