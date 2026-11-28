@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Code, Group, Paper, ScrollArea, Stack, Table, Text } from '@mantine/core'
+import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { useState, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
 import type { DiagnosticSeverity, NodeExecutionDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'

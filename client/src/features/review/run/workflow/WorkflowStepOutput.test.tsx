@@ -49,7 +49,9 @@ function renderInTheme(view: ReactNode) {
 }
 
 function renderPanel(e: NodeExecutionDto) {
-  return renderInTheme(<NodeSidePanel def={def} execs={[e]} iteration={1} now={0} />)
+  return renderInTheme(
+    <NodeSidePanel def={def} execs={[e]} iteration={1} now={0} policyPending={false} policyUnavailable={false} />,
+  )
 }
 
 function renderCard(e: NodeExecutionDto) {
@@ -59,7 +61,7 @@ function renderCard(e: NodeExecutionDto) {
       type="step"
       data={{
         def, status: e.status, execs: [graphExecution(e)], items: [], iterationsRun: 1, dir: 'ltr', selected: false,
-        item: null, expandable: false, expanded: false, agentCount: 0,
+        item: null, expandable: false, expanded: false, agentCount: 0, diagnostics: [],
       }}
       positionAbsoluteX={0}
       positionAbsoluteY={0}
