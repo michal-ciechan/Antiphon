@@ -114,7 +114,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         }
         finally { await consumer.StopAsync(CancellationToken.None); }
         offsets.ShouldBe([0L, 0L, 1L]);
-        (await db.ChannelProviderAnswers.Select(a => a.NativeMessageId).SingleAsync(ct)).ShouldBe(accepted.NativeMessageId);
+        (await db.ChannelProviderAnswers.Select(a => a.NativeMessageId).ToListAsync(ct)).ShouldBe([accepted.NativeMessageId]);
         (await db.AgentIncidents.CountAsync(i => i.FailureReason == "ChannelProviderSendUncertain", ct)).ShouldBe(1);
         clock.Advance(TimeSpan.FromMinutes(10));
         await bridge.ScanChannelReplyAlertsAsync(ct);

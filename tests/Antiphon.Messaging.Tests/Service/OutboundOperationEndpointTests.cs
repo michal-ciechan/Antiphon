@@ -11,6 +11,7 @@ using TUnit.Core;
 
 namespace Antiphon.Messaging.Tests.Service;
 
+[Category("Integration")]
 public sealed class OutboundOperationEndpointTests
 {
     [Test]

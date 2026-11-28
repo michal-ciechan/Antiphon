@@ -16,6 +16,8 @@ public partial class TrackGatewayOutboundSendState : Migration
         migrationBuilder.AddColumn<DateTimeOffset>("RetryRequestedAt", "GatewayOutboundOperations", "timestamp with time zone", nullable: true);
         migrationBuilder.CreateIndex("IX_GatewayOutboundOperations_State", "GatewayOutboundOperations", "State",
             filter: "\"State\" IN (1, 2)");
+        migrationBuilder.CreateIndex("IX_GatewayOutboundOperations_UncertainAt", "GatewayOutboundOperations", "UncertainAt",
+            filter: "\"State\" = 0 AND \"UncertaintyPublishedAt\" IS NULL");
         migrationBuilder.CreateTable(
             name: "GatewayOutboundOperatorDecisions",
             columns: table => new
@@ -54,6 +56,7 @@ public partial class TrackGatewayOutboundSendState : Migration
                 END IF;
             END; $guard$;
             """);
+        migrationBuilder.DropIndex("IX_GatewayOutboundOperations_UncertainAt", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("RetryRequestedAt", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("UncertaintyPublishedAt", "GatewayOutboundOperations");
         migrationBuilder.DropColumn("UncertainAt", "GatewayOutboundOperations");

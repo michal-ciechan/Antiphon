@@ -11,8 +11,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<GatewayOutboundOperation>().HasIndex(o => o.State)
-            .HasFilter("\"State\" IN (1, 2)");
+        var operations = modelBuilder.Entity<GatewayOutboundOperation>();
+        operations.HasIndex(o => o.State).HasFilter("\"State\" IN (1, 2)");
+        operations.HasIndex(o => o.UncertainAt).HasFilter("\"State\" = 0 AND \"UncertaintyPublishedAt\" IS NULL");
         var decision = modelBuilder.Entity<GatewayOutboundOperatorDecision>();
         decision.ToTable("GatewayOutboundOperatorDecisions");
         decision.HasOne<GatewayOutboundOperation>().WithMany().HasForeignKey(o => o.OperationId)

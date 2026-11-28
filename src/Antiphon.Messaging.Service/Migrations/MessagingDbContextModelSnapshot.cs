@@ -67,6 +67,9 @@ namespace Antiphon.Messaging.Service.Migrations
                     b.HasIndex("State")
                         .HasFilter("\"State\" IN (1, 2)");
 
+                    b.HasIndex("UncertainAt")
+                        .HasFilter("\"State\" = 0 AND \"UncertaintyPublishedAt\" IS NULL");
+
                     b.ToTable("GatewayOutboundOperations");
                 });
 

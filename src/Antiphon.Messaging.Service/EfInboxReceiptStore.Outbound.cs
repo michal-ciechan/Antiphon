@@ -36,8 +36,9 @@ public sealed partial class EfInboxReceiptStore
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
         var prefix = topic + "/";
+        var supported = channels.Select(channel => channel.ToLowerInvariant()).ToArray();
         return await db.GatewayOutboundOperations.AsNoTracking()
-            .Where(o => o.Id.StartsWith(prefix) && channels.Contains(o.Channel)
+            .Where(o => o.Id.StartsWith(prefix) && supported.Contains(o.Channel.ToLower())
                 && (o.State == OutboundOperationState.Sending || o.State == OutboundOperationState.Admitted))
             .OrderBy(o => o.Id).Select(o => o.Id).Take(16).ToListAsync(ct);
     }
