@@ -23,6 +23,7 @@ public sealed class ZombieAgentReaperTests
     private const string PtyHostPath = @"C:\logs\antiphon\session-runner\pty-hosts\bin\Antiphon.PtyHost.exe";
     private const string ClaudePath = @"C:\Users\lndco\AppData\Local\claude\claude.exe";
     private const string IncidentSession = "71bd54b1-0000-4000-8000-000000000001";
+    private const string IncidentHost = "d96a7c3e-0000-4000-8000-000000000001";
     private const string ClassCSession = "cccccccc-0000-4000-8000-000000000001";
 
     [Test]
@@ -266,6 +267,31 @@ public sealed class ZombieAgentReaperTests
         viaTree.Result.KillCalls.Select(call => call.Method + " " + call.Uri).Last().ShouldBe("TASKKILL pid:10756");
         viaTree.Output.ShouldContain("runner kill failed  " + IncidentSession + "  refused  falling through to taskkill");
         viaTree.Output.ShouldContain("killed       pid 17088  PoolExpired  taskkill  " + IncidentSession);
+    }
+
+    [Test]
+    [Arguments("mismatch")]
+    [Arguments("host-epoch-mismatch")]
+    public void A_stale_pool_reap_uses_the_census_generation_and_host_and_never_falls_through(string why)
+    {
+        using var work = new Work();
+        const string accepted = "2026-08-20T07:45:00.0000000Z";
+        var machine = new Machine
+        {
+            KillAnswer = uri => uri.Contains("/api/", StringComparison.Ordinal)
+                ? new NightlyReportHttpResponse(403, "refused")
+                : new NightlyReportHttpResponse(200, $$"""{"killed":false,"outcome":"{{why}}"}"""),
+        };
+        Incident(machine, 10756, 17088, IncidentSession, accepted);
+        machine.RunnerSessions[0]!["acceptedStartedAt"] = accepted;
+        machine.RunnerSessions[0]!["hostInstanceId"] = IncidentHost;
+
+        var run = Run(work, machine, "2026-08-28T12:00:00Z", "--execute");
+        run.Result.ExitCode.ShouldBe(1, "a generation refusal cannot count as a kill");
+        machine.Posts.ShouldBe([$"http://localhost:17204/sessions/{IncidentSession}/reap-generation"
+            + $"?expectedAcceptedStartedAt={Uri.EscapeDataString(accepted)}&expectedHostInstanceId={IncidentHost}"]);
+        machine.TreeKills.ShouldBeEmpty();
+        run.Output.ShouldContain(why);
     }
 
     [Test]

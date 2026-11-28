@@ -160,6 +160,41 @@ public class SessionGenerationExitTests
         (await verify.AuditRecords.AnyAsync(a => a.EventType == AuditEventType.SessionStop)).ShouldBeFalse();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_requested_flag_or_another_generations_exit_evidence_cannot_create_a_pool_stop(bool staleEvidence)
+    {
+        await using var scenario = await ExitScenario.CreateAsync(failed: false, captureExit: false);
+        await using (var db = scenario.Db())
+        {
+            await db.AgentSessions.Where(s => s.Id == scenario.SessionId).ExecuteUpdateAsync(u =>
+                u.SetProperty(s => s.StandingAgentId, (Guid?)null));
+            await db.Agents.Where(a => a.Id == scenario.AgentId).ExecuteUpdateAsync(u =>
+                u.SetProperty(a => a.IsPoolDelegate, true).SetProperty(a => a.AlwaysOn, false));
+        }
+        var intent = staleEvidence ? new ProcessStopIntentDto
+        {
+            SessionId = scenario.SessionId, AcceptedStartedAt = scenario.GenerationA.AddSeconds(-1),
+            RequestId = Guid.NewGuid(), IssuerBootId = Guid.NewGuid(), HostInstanceId = Guid.NewGuid(),
+            Target = ProcessStopTarget.Child, Outcome = ProcessStopOutcome.Issued, Provenance = ProcessStopProvenance.LiveIssuer,
+            TargetPid = 123, AttemptedSignal = 0, TargetStartedAtUtc = scenario.GenerationA,
+        } : null;
+        var exit = new RunnerSessionExitedEvent(scenario.SessionId, 1, "KilledByRequest", 0,
+            scenario.GenerationA, ExitSignal: 0, ExitStopIntent: intent);
+        await scenario.Handler.WriteSseAsync(SessionRunnerEventNames.SessionExited, JsonSerializer.Serialize(exit, WebJson));
+        await WaitUntilAsync(async () =>
+        {
+            await using var db = scenario.Db();
+            return await db.AgentSessions.AnyAsync(s => s.Id == scenario.SessionId
+                && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed));
+        });
+        await using var verify = scenario.Db();
+        var session = await verify.AgentSessions.SingleAsync(s => s.Id == scenario.SessionId);
+        session.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
+        session.Status.ShouldBe(SessionStatus.Failed);
+    }
+
     private static async Task RefuseHeaderlessReaperRequestAsync(ExitScenario scenario)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Testing" });
