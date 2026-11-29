@@ -777,6 +777,13 @@ cleanup performs repeated custody checks and anchored per-entry deletion.
 Standalone clean-source rows report separate output verification,
 checkout unlink and Git unregister durations on the `CLEAN SOURCE cleanup`
 line.
+On server2, the standalone Resilience SDK row at
+`9693f1bc8a416545f9f4bd6b129c5411637a47fc` verified its output in 5.928s,
+unlinked 13,665 checkout entries (574,549,153 file bytes) in 2.395s and
+removed its Git registration in 0.150s. The earlier 695.459s observation
+was from the scheduled executor's output cleanup. It covered three build
+outputs. Its logs did not time the repeated ledger checks, per-entry Git
+preflight and anchored unlink individually.
 
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
 `.antiphon/checkpoint-obj/obj/` directory, partitioned by source, entry project
