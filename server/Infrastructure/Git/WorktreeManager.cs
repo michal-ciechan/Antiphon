@@ -36,6 +36,7 @@ public sealed class WorktreeManager : IWorktreeManager
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorktreeManager> _logger;
     private readonly CardFileBoardLookup? _cardFiles;
+    private readonly GitRepositoryProbeCache _repositoryProbes;
 
     public WorktreeManager(
         IOptions<GitSettings> settings,
@@ -50,6 +51,7 @@ public sealed class WorktreeManager : IWorktreeManager
         _creationLeases = leases ?? new RepositoryMutationLease(_creationGit);
         _settings = settings.Value;
         _timeProvider = timeProvider;
+        _repositoryProbes = new(timeProvider);
         _logger = logger;
         _cardFiles = cardFiles;
     }
@@ -241,9 +243,19 @@ public sealed class WorktreeManager : IWorktreeManager
             return [];
 
         var repoFullPath = Path.GetFullPath(repoPath);
+        ct.ThrowIfCancellationRequested();
+        var observed = _repositoryProbes.Observe(repoFullPath);
+        if (_repositoryProbes.IsKnownAbsent(repoFullPath, observed))
+            return [];
+
         var list = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
         if (list.ExitCode != 0)
         {
+            if (GitRepositoryProbeCache.IsAbsent(list.ExitCode, list.Stderr))
+            {
+                _repositoryProbes.Record(repoFullPath, observed);
+                return [];
+            }
             _logger.LogWarning(
                 "Worktree health scan skipped {RepoPath}: git worktree list failed ({ExitCode}): {StdErr}",
                 repoFullPath,
@@ -1323,7 +1335,7 @@ public sealed class WorktreeManager : IWorktreeManager
         // every check before a mutation still reads the repository as it is now.
         // A caller that throws on failure gets only successes from here: a non-zero answer runs git, so the throw
         // (and its message, git's stderr) is exactly as before.
-        if (!mutating && InProcessReadsEligible()
+        if (!mutating && InProcessReadsEligible() && GitRepositoryProbeCache.MayOpenDirectly(workingDirectory)
             && InProcessGitReads.TryAnswerSilently(workingDirectory, arguments) is { } answered
             && (!throwOnError || answered.ExitCode == 0))
         {
@@ -1346,6 +1358,8 @@ public sealed class WorktreeManager : IWorktreeManager
         };
 
         ServerGitProcess.DisableAutoMaintenance(psi);
+        if (arguments is ["worktree", "list", "--porcelain"])
+            psi.Environment["LC_ALL"] = "C";
         foreach (var argument in arguments)
             psi.ArgumentList.Add(argument);
 

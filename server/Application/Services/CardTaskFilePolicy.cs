@@ -38,7 +38,7 @@ public sealed partial class CardTaskFileService
                 try
                 {
                     _repository.ValidatePath(path, path);
-                    var root = await _git.GetRepoToplevelAsync(path, ct);
+                    var root = await _git.GetRepoToplevelAsync(path, refresh: path == newPath, ct);
                     if (root is not null) roots.Add(Path.GetFullPath(root));
                 }
                 catch (OperationCanceledException) { throw; }

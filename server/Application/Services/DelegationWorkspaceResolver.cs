@@ -133,6 +133,10 @@ public sealed class DelegationWorkspaceResolver
     /// <summary>The repo toplevel for a directory, or null when it isn't inside a git repo.</summary>
     public async Task<string?> GetRepoToplevelAsync(string directory, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!Directory.Exists(directory))
+            return null;
+
         try
         {
             var psi = new ProcessStartInfo

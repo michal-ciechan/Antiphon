@@ -12,10 +12,8 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Thin async wrapper over the git CLI for an agent's workspace — status, HEAD content, and
-/// unified diffs. Shells out (no LibGit2) so behaviour matches whatever git the machine has;
-/// every call is best-effort: a non-repo workspace or a git failure degrades to "no git info",
-/// never an error surfaced to the files UI.
+/// Workspace Git reads and writes. Eligible reads can be answered in process; Git handles
+/// discovery and any unanswered command. The files UI can degrade to "no git info".
 /// </summary>
 public class GitWorkspaceService
 {
@@ -27,19 +25,22 @@ public class GitWorkspaceService
     private readonly GitSettings _settings;
     private readonly CardFileBoardLookup? _cardFiles;
     private readonly CardFilePreCommitSweep? _preCommit;
+    private readonly GitRepositoryProbeCache _repositoryProbes;
 
     public GitWorkspaceService(
         ILogger<GitWorkspaceService> logger,
         GitProcessGate? gate = null,
         IOptions<GitSettings>? settings = null,
         CardFileBoardLookup? cardFiles = null,
-        CardFilePreCommitSweep? preCommit = null)
+        CardFilePreCommitSweep? preCommit = null,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _gate = gate ?? SharedGate;
         _settings = settings?.Value ?? new GitSettings();
         _cardFiles = cardFiles;
         _preCommit = preCommit;
+        _repositoryProbes = new(timeProvider ?? TimeProvider.System);
     }
 
     public sealed record GitChange(string Path, GitFileStatus Status, string? OldPath);
@@ -100,7 +101,7 @@ public class GitWorkspaceService
 
     public async Task<bool> IsRepositoryAsync(string workingDirectory, CancellationToken ct)
     {
-        var (code, stdout, _) = await RunAsync(workingDirectory, ct, "rev-parse", "--is-inside-work-tree");
+        var (code, stdout, _) = await ProbeRepositoryAsync(workingDirectory, refresh: false, ct, "rev-parse", "--is-inside-work-tree");
         return code == 0 && stdout.Trim() == "true";
     }
 
@@ -109,20 +110,39 @@ public class GitWorkspaceService
     /// <summary>Distinguishes Git's explicit negative from a failed prerequisite inspection.</summary>
     public async Task<RepositoryInspection> InspectRepositoryAsync(string workingDirectory, CancellationToken ct)
     {
-        var (code, stdout, stderr) = await RunAsync(workingDirectory, ct, "rev-parse", "--is-inside-work-tree");
+        var (code, stdout, stderr) = await ProbeRepositoryAsync(workingDirectory, refresh: true, ct, "rev-parse", "--is-inside-work-tree");
         if (code == 0 && stdout.Trim() == "true") return RepositoryInspection.Worktree;
         if (code == 0 && stdout.Trim() == "false") return RepositoryInspection.NotWorktree;
-        if (code == 128 && stderr.Trim() == "fatal: not a git repository (or any of the parent directories): .git")
+        if (GitRepositoryProbeCache.IsAbsent(code, stderr))
             return RepositoryInspection.NotWorktree;
         return RepositoryInspection.Unavailable;
     }
 
     /// <summary>The checkout root for a directory, or null when git cannot resolve one.</summary>
-    public async Task<string?> GetRepoToplevelAsync(string workingDirectory, CancellationToken ct)
+    public Task<string?> GetRepoToplevelAsync(string workingDirectory, CancellationToken ct) =>
+        GetRepoToplevelAsync(workingDirectory, refresh: false, ct);
+
+    internal async Task<string?> GetRepoToplevelAsync(string workingDirectory, bool refresh, CancellationToken ct)
     {
-        var (code, stdout, _) = await RunAsync(workingDirectory, ct, "rev-parse", "--show-toplevel");
+        var (code, stdout, _) = await ProbeRepositoryAsync(workingDirectory, refresh, ct, "rev-parse", "--show-toplevel");
         var toplevel = stdout.Trim();
         return code == 0 && toplevel.Length > 0 ? Path.GetFullPath(toplevel) : null;
+    }
+
+    private async Task<(int Code, string Stdout, string Stderr)> ProbeRepositoryAsync(
+        string directory, bool refresh, CancellationToken ct, params string[] args)
+    {
+        ct.ThrowIfCancellationRequested();
+        var observed = _repositoryProbes.Observe(directory);
+        if (refresh)
+            _repositoryProbes.Forget(directory);
+        else if (_repositoryProbes.IsKnownAbsent(directory, observed))
+            return (128, "", GitRepositoryProbeCache.AbsentMessage);
+
+        var result = await RunAsync(directory, ct, args);
+        if (GitRepositoryProbeCache.IsAbsent(result.Code, result.Stderr))
+            _repositoryProbes.Record(directory, observed);
+        return result;
     }
 
     /// <summary>The origin URL for a checkout, or null when no origin is configured.</summary>
@@ -775,8 +795,8 @@ public class GitWorkspaceService
     /// </summary>
     public async Task<WorkspaceGitInfoDto> GetWorkspaceInfoAsync(string workingDirectory, CancellationToken ct)
     {
-        var (code, stdout, _) = await RunAsync(
-            workingDirectory, ct, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
+        var (code, stdout, _) = await ProbeRepositoryAsync(workingDirectory, refresh: false, ct,
+            "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
         string[] lines = code == 0
             ? stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : [];
@@ -1226,8 +1246,7 @@ public class GitWorkspaceService
             ServerGitProcess.DisableAutoMaintenance(probe);
             eligible = Antiphon.GitInProcess.InProcessGitReads.Enabled
                 && Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(probe);
-            // The children's whole environment (RunCoreAsync adds only LC_ALL for one rev-parse): remote get-url reads
-            // config, so it is judged against what they would read.
+            // Remote get-url reads config, so it is judged against the child's environment.
             _childEnvironment = new Dictionary<string, string?>(probe.Environment,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         }
@@ -1261,10 +1280,14 @@ public class GitWorkspaceService
     private async Task<(int Code, string Stdout, string Stderr)> RunCoreAsync(
         string workingDirectory, string? stdin, CancellationToken ct, params string[] args)
     {
+        ct.ThrowIfCancellationRequested();
+        if (workingDirectory.Length != 0 && !Directory.Exists(workingDirectory))
+            return (-1, "", "Git working directory is unavailable.");
+
         using var span = ServerGitProcess.Span("workspace", args);
         // Reads git answers without a word on stderr are answered in process when libgit2's answer is git's own
         // (InProcessGitReads, same rules as the land's runner; ANTIPHON_GIT_INPROCESS=off turns it off).
-        if (stdin is null && InProcessReadsEligible()
+        if (stdin is null && InProcessReadsEligible() && GitRepositoryProbeCache.MayOpenDirectly(workingDirectory)
             && Antiphon.GitInProcess.InProcessGitReads.TryAnswerSilently(workingDirectory, args, _childEnvironment) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
@@ -1292,8 +1315,9 @@ public class GitWorkspaceService
                 psi.ArgumentList.Add(a);
             psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
             ServerGitProcess.DisableAutoMaintenance(psi);
-            // Only this prerequisite needs a diagnostic for Git's explicit negative result.
-            if (args is ["rev-parse", "--is-inside-work-tree"])
+            // Discovery caches only Git's explicit negative result.
+            if (args is ["rev-parse", "--is-inside-work-tree" or "--show-toplevel"]
+                or ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"])
                 psi.Environment["LC_ALL"] = "C";
 
             using var lease = await _gate.EnterAsync(ct);
