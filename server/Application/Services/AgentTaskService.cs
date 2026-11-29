@@ -239,7 +239,7 @@ public sealed class AgentTaskService
             // A worktree caller's directory IS its worktree — children it spawns without -Dir must
             // land where it actually works, or their edits bypass its branch entirely.
             var taskDir = task.WorktreePath ?? task.WorkingDirectory;
-            return new Caller(task, task.AgentSessionId, OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(taskDir));
+            return new Caller(task, task.AgentSessionId, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(taskDir));
         }
 
         // Session-scoped token: a standing agent session (an always-on orchestrator) delegating on
@@ -250,7 +250,7 @@ public sealed class AgentTaskService
             .FirstOrDefaultAsync(s => s.DelegationTokenHash == hash, ct);
         if (session is not null)
         {
-            return new Caller(null, session.Id, OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(session.Cwd));
+            return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd));
         }
 
         // CARD-0398: a named Delegation Capability principal. Same header, hashed at rest.
@@ -274,7 +274,7 @@ public sealed class AgentTaskService
         return new Caller(
             null,
             null,
-            OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(roots[0]),
+            OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(roots[0]),
             capability.Id,
             capability.Name,
             capability.ProjectId,

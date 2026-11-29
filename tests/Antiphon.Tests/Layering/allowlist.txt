@@ -30,17 +30,6 @@ server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeRunnerDirectory
 server/Application/Services/RunnerSlotReconcileJob.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
 
 # slice P0-C4-residual
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceDirectoryFacts @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceHomeState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/AgentTaskService.cs -> OrchestratorWorkspaceFactGatherer @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceLayout @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceFactGatherer @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceLayout @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
 
 # slice P0-C5
 server/Application/Services/LandingVerifier.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
@@ -66,7 +55,6 @@ server/Application/Services/DelegationWorktreeService.cs -> WorktreeRoots @ serv
 server/Application/Services/ExpectationWatchdogStatusService.cs -> ExpectationObservationAdapter @ server/Infrastructure/Agents/ExpectationObservationAdapter.cs
 server/Application/Services/GitWorkspaceService.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Application/Services/LandRequestSourceIdentity.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
-server/Application/Services/OrchestratorWorkspaceLayout.cs -> DelegationWorkspaceResolver @ server/Application/Services/DelegationWorkspaceResolver.cs
 server/Application/Services/ReviewEvidenceCorrectionService.cs -> CheckpointReceiptValidator @ server/Infrastructure/Verification/CheckpointReceiptValidator.cs
 server/Application/Services/RunnerAlarmCoordinator.cs -> JournalInspection @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
 server/Application/Services/RunnerAlarmCoordinator.cs -> RepositoryChildJournalInspector @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs

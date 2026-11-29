@@ -146,7 +146,8 @@ public class ProjectReadinessCollationTests
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,
-            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
+            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new OrchestratorWorkspaceFactGatherer());
 
     private static AgentService CreateAgentService(AppDbContext db) =>
         new(

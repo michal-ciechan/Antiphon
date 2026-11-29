@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -110,6 +111,7 @@ public class ProjectReadinessBatchTests
         services.AddSingleton<ProjectReadinessCache>();
         services.AddScoped<DelegationWorkspaceResolver>();
         services.AddGitWorkspaceService();
+        services.AddSingleton<IOrchestratorWorkspaceProbe, OrchestratorWorkspaceFactGatherer>();
         services.AddScoped<ProjectSetupService>();
         return services.BuildServiceProvider();
     }

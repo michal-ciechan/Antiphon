@@ -255,7 +255,8 @@ public class ProjectSetupServiceTests
         var before = await lookup.GetAsync(db, default);
         before.Boards.ShouldBeEmpty();
         var files = new CardTaskFileService(db, new CardTaskFileSyncGate(),
-            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), NullLogger<CardTaskFileService>.Instance,
+            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            NullLogger<CardTaskFileService>.Instance,
             new CardFileTestRepository(), boardLookup: lookup);
         var result = await CreateService(db, files).SetupAsync(new ProjectSetupRequest(repo.Path, Name: "C700 setup"), default);
         var after = await lookup.GetAsync(db, default);
@@ -279,6 +280,7 @@ public class ProjectSetupServiceTests
             Options.Create(new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new OrchestratorWorkspaceFactGatherer(),
             new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: cardFiles),
             new BoardService(db, eventBus, TimeProvider.System, cardFiles: cardFiles),
             agentService,

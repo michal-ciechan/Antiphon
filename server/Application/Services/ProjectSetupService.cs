@@ -39,6 +39,7 @@ public sealed class ProjectSetupService
         IOptions<DelegationSettings> delegation,
         ILogger<ProjectSetupService> logger,
         IGitWorkspace git,
+        IOrchestratorWorkspaceProbe workspaceGatherer,
         ProjectService? projectService = null,
         BoardService? boardService = null,
         AgentService? agentService = null,
@@ -46,7 +47,6 @@ public sealed class ProjectSetupService
         IDirectoryWriter? directoryWriter = null,
         ProjectReadinessCache? readinessCache = null,
         IServiceScopeFactory? scopeFactory = null,
-        IOrchestratorWorkspaceProbe? workspaceGatherer = null,
         CardTaskFileService? cardFiles = null)
     {
         _db = db;
@@ -64,7 +64,7 @@ public sealed class ProjectSetupService
         _agentService = agentService;
         _agentControlService = agentControlService;
         _directoryWriter = directoryWriter;
-        _workspaceGatherer = workspaceGatherer ?? new OrchestratorWorkspaceFactGatherer();
+        _workspaceGatherer = workspaceGatherer;
     }
 
     public Task<ProjectReadinessDto> GetReadinessAsync(Guid projectId, CancellationToken ct) =>
