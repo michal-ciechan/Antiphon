@@ -14,6 +14,7 @@ import type {
   ReviewApi,
   ReviewFindingDto,
   ReviewGateDto,
+  ReviewIntakeResolutionDto,
   ReviewKpisDto,
   ReviewPollingDto,
   ReviewRoundRequest,
@@ -30,6 +31,7 @@ import type {
 } from '../../../api/reviewEngine'
 import { prRef } from '../reviewFormat'
 import { RUN_STATUS_META } from '../reviewMeta'
+import { fakeIntakeUsedModel, resolveFakeIntake } from './fakeIntake'
 import {
   BOT_LOGIN,
   FAKE_MODELS,
@@ -56,6 +58,7 @@ import { validateWorkflowGraph } from './validateWorkflow'
  * (`GET /api/review-me`, each gate's `viewerCanDecide` and its reason) are computed against
  * `actor()` on every read, and decisions are refused with the same reason. Errors are `ApiError`s
  * shaped like the server's Problem Details (404 / 409 / 422).
+ * `resolveIntake` reads the "New review" text with the pure resolver in ./fakeIntake.ts.
  *
  * `subscribe` is the fake's stand-in for SignalR `ReviewRunChanged { runId }`: it fires on every
  * change, including the delayed sync flips, so the UI invalidates exactly as it will in HTTP mode.
@@ -65,6 +68,8 @@ export interface FakeReviewApiOptions {
   now?: () => number
   /** Artificial latency per call. 0 resolves on the next microtask. */
   latencyMs?: number
+  /** Latency of a text intake check that used a model. Defaults to six times `latencyMs`. */
+  aiLatencyMs?: number
   /** Delay before a Pending event becomes Synced. */
   syncDelayMs?: number
   /** Delay between steps when a new round runs. */
@@ -121,6 +126,7 @@ const clone = <T>(value: T): T => structuredClone(value)
 export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeReviewApi {
   const now = options.now ?? (() => Date.now())
   const latencyMs = options.latencyMs ?? 250
+  const aiLatencyMs = options.aiLatencyMs ?? latencyMs * 6
   const syncDelayMs = options.syncDelayMs ?? 1500
   const progressStepMs = options.progressStepMs ?? 1500
   const actor = options.actor ?? (() => 'asmith')
@@ -558,6 +564,8 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const n = counter++
         const id = seedGuid(ID_KIND.run, 0x10000 + n)
         const login = actor()
+        // the PR as the code host has it (the title "New review" showed), when the request names one
+        const pr = request.host === 'GitHub' && request.prNumber ? resolveFakeIntake(`${request.repo.trim()}#${request.prNumber}`, [...runs.values()].map(summaryOf)) : null
         const run: ReviewRunDetailDto = {
           id,
           subject: {
@@ -565,14 +573,14 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
             host: request.host,
             repo: request.repo.trim(),
             prNumber: request.prNumber ?? null,
-            title: request.title?.trim() || (request.prNumber ? `${request.repo}#${request.prNumber}` : `${request.repo} (manual)`),
+            title: request.title?.trim() || pr?.title || (request.prNumber ? `${request.repo}#${request.prNumber}` : `${request.repo} (manual)`),
             url: request.host === 'GitHub' && request.prNumber ? `https://github.com/${request.repo}/pull/${request.prNumber}` : null,
             authorLogin: login,
             authorDisplayName: personName(login),
             authorResolvedBy: null,
             openedByLogin: login,
-            baseRef: 'main',
-            headRef: 'manual',
+            baseRef: pr?.baseRef ?? 'main',
+            headRef: pr?.headRef ?? 'manual',
             baseSha: request.baseSha ?? '0000000',
             headSha: request.headSha ?? '0000000',
             owners: [],
@@ -604,6 +612,18 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         emit(id)
         return viewRun(run)
       }),
+
+    resolveIntake: async (text): Promise<ReviewIntakeResolutionDto> => {
+      if (!text?.trim()) {
+        await respond(() => null)
+        throw problem(422, 'Say what you want reviewed.', { text: ['Say what you want reviewed.'] })
+      }
+      // read against the runs as they are now; a model (the text or the title) takes visibly longer
+      const result = resolveFakeIntake(text, [...runs.values()].map(summaryOf))
+      const wait = fakeIntakeUsedModel(result) ? aiLatencyMs : latencyMs
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      return clone(result)
+    },
 
     getRun: (runId) => respond(() => viewRun(requireRun(runId))),
 

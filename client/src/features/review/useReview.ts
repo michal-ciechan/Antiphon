@@ -116,6 +116,14 @@ export function useCreateReviewRun() {
 }
 
 /**
+ * Reads the text typed into "New review" (`POST /api/review-runs/resolve`). No notification on
+ * failure: the modal shows the refusal under the text box.
+ */
+export function useResolveReviewIntake() {
+  return useMutation({ mutationFn: (text: string) => reviewApi().resolveIntake(text) })
+}
+
+/**
  * `POST /api/review-runs/demo`. A 404 means the server has demo seeding off: the button hides for
  * the rest of the session instead of reporting an error.
  */

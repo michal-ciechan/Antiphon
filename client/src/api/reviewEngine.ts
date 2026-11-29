@@ -363,6 +363,87 @@ export interface CreateReviewRunRequest {
   title?: string
 }
 
+// ---------------------------------------------------------------- intake from text
+
+/** What the server made of the text typed into "New review" (`POST /api/review-runs/resolve`). */
+export type ReviewIntakeStatus = 'Resolved' | 'Ambiguous' | 'Unresolved'
+/** How the text was read: a known link, shorthand or folder (`Pattern`), or by a small model (`Ai`). */
+export type ReviewIntakeSource = 'Pattern' | 'Ai'
+export type ReviewIntakeKind = 'GitHubPullRequest' | 'LocalFolder' | 'Unknown'
+/** `PullRequest`: the PR's own title. `Ai`: written by the model from branch names, commit messages and a diff summary. `HeadCommit`: the fallback. */
+export type ReviewIntakeTitleSource = 'PullRequest' | 'Ai' | 'HeadCommit' | 'None'
+export type ReviewIntakeStepOutcome = 'Matched' | 'NoMatch' | 'Failed' | 'Info'
+export type ReviewIntakeConfidence = 'High' | 'Medium' | 'Low'
+export type ReviewIntakePullRequestState = 'Open' | 'Draft' | 'Merged' | 'Closed'
+
+export interface ReviewIntakeStepDto {
+  name: string
+  outcome: ReviewIntakeStepOutcome
+  detail: string
+}
+
+/** A folder on the server's machine: its branch against the branch it is compared with. */
+export interface ReviewIntakeLocalDto {
+  folder: string
+  branch: string
+  compareTo: string
+  ahead: number
+  behind: number
+  uncommittedFiles: number
+}
+
+export interface ReviewIntakeAiDto {
+  model: string
+  reason: string
+  confidence: ReviewIntakeConfidence
+  costUsd: number
+}
+
+export interface ReviewIntakeCandidateDto {
+  /** canonical input (e.g. `lumen/payments-api#612`) that resolves by pattern when checked again */
+  text: string
+  label: string
+  reason: string
+}
+
+export interface ReviewIntakeResolutionDto {
+  status: ReviewIntakeStatus
+  source: ReviewIntakeSource
+  kind: ReviewIntakeKind
+  /** what "Start review" sends; null unless Resolved */
+  request: CreateReviewRunRequest | null
+  /**
+   * The repo, and for a pull request its number, whenever they were parsed or picked. Set on
+   * Unresolved results too (a pull request that parsed but was not found; a folder with nothing to
+   * review, where `repo` is the configured repo name).
+   */
+  repo: string | null
+  prNumber: number | null
+  /** web root, e.g. https://github.com or the Enterprise Server URL */
+  hostUrl: string | null
+  /** the link matched the configured GitHub Enterprise Server URL */
+  enterprise: boolean
+  title: string | null
+  titleSource: ReviewIntakeTitleSource
+  authorLogin: string | null
+  state: ReviewIntakePullRequestState | null
+  baseRef: string | null
+  headRef: string | null
+  local: ReviewIntakeLocalDto | null
+  /** set when a model read the text (`source` = 'Ai') */
+  ai: ReviewIntakeAiDto | null
+  /** set when a model wrote the title (`titleSource` = 'Ai') */
+  titleAi: ReviewIntakeAiDto | null
+  /** a run already exists for this change */
+  existingRunId: string | null
+  /** "how we read it", in order */
+  steps: ReviewIntakeStepDto[]
+  /** a plain sentence when Unresolved, or a warning when Resolved (e.g. the PR is closed) */
+  problem: string | null
+  /** when Ambiguous */
+  candidates: ReviewIntakeCandidateDto[]
+}
+
 /** `POST /api/review-runs/{id}/rounds` (contract v0.5): a manual round, same round, with an optional steer. */
 export interface ReviewRoundRequest {
   steerPrompt?: string
@@ -416,6 +497,12 @@ export interface ReviewApi {
   listRuns(filter?: ReviewRunFilter): Promise<ListResult<ReviewRunSummaryDto>>
   getKpis(): Promise<ReviewKpisDto>
   createRun(request: CreateReviewRunRequest): Promise<ReviewRunDetailDto>
+  /**
+   * `POST /api/review-runs/resolve`: reads free text (a pull request link, `owner/repo#123`, a folder
+   * on the server, or a few words) into what "Start review" would send. 422 (`errors.text`) when the
+   * text is empty. Nothing is created.
+   */
+  resolveIntake(text: string): Promise<ReviewIntakeResolutionDto>
   getRun(runId: string): Promise<ReviewRunDetailDto>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   refreshRun(runId: string): Promise<void>
@@ -464,6 +551,7 @@ export const httpReviewApi: ReviewApi = {
     apiGet(`/review-runs${query({ status: filter.status, repo: filter.repo, stage: filter.stage, q: filter.q })}`),
   getKpis: () => apiGet('/review-runs/kpis'),
   createRun: (request) => apiPost('/review-runs', request),
+  resolveIntake: (text) => apiPost('/review-runs/resolve', { text }),
   getRun: (runId) => apiGet(`/review-runs/${enc(runId)}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
