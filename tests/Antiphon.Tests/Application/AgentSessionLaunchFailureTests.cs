@@ -585,21 +585,24 @@ public class AgentSessionLaunchFailureTests
     public Task DirectResumeRefusesToStartAReplacedGeneration() =>
         ContendedDirectResumeAsync(replaceGeneration: true);
 
-    private static async Task ContendedDirectResumeAsync(bool replaceGeneration)
+    [Test]
+    public Task DirectResumeKeepsItsCardThroughOrchestratorReconciliation() =>
+        ContendedDirectResumeAsync(replaceGeneration: false, reconcileCard: true);
+
+    private static async Task ContendedDirectResumeAsync(bool replaceGeneration, bool reconcileCard = false)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         var waiter = new WorkspaceAdmissionWaitProbe();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var adapter = new FakeAgentProtocolAdapter { ReadyResult = true };
         await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(waiter), services =>
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
+            services.AddSingleton<TimeProvider>(clock);
         }, database.ConnectionString);
-        var cardId = await fixture.CreateCardAsync();
+        var cardId = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
-        await db.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(setters => setters
-            .SetProperty(s => s.CardId, cardId)
-            .SetProperty(s => s.Status, SessionStatus.Stopped));
 
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = guard.Token;
@@ -607,9 +610,7 @@ public class AgentSessionLaunchFailureTests
         await holder.OpenAsync(ct);
         await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
         var ownership = fixture.Services.GetRequiredService<ILaunchOwnership>();
-        var operation = fixture.Services.GetRequiredService<AgentSessionService>().ResumeAsync(fixture.SessionId,
-            new AgentLaunchSpec("fake", AgentKind.ClaudeCode, "fake", [], new Dictionary<string, string>(),
-                fixture.Workspace, 120, 30), AgentSessionResumeMode.New, ct);
+        var operation = fixture.ResumeDirectAsync(ct);
         AgentSession whileHeld;
         DateTime generation;
         try
@@ -623,10 +624,22 @@ public class AgentSessionLaunchFailureTests
                 await db.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(setters => setters
                     .SetProperty(s => s.StartedAt, generation), ct);
             }
+            else if (reconcileCard)
+            {
+                clock.Advance(TimeSpan.FromMinutes(6));
+                await using var scope = fixture.Services.CreateAsyncScope();
+                var orchestrator = scope.ServiceProvider.GetRequiredService<OrchestratorService>();
+                orchestrator.Pause();
+                (await orchestrator.PollTickAsync(ct)).Reconciled.ShouldBe(0,
+                    "the card orchestrator cannot reconcile the registered Starting generation");
+                (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId, ct))
+                    .OwnerSessionId.ShouldBe(fixture.SessionId);
+                (await db.RetrySchedules.AnyAsync(r => r.CardId == cardId, ct)).ShouldBeFalse();
+            }
             else
             {
                 // The runner's refreshed inventory is empty even after the Starting grace expires.
-                var clock = new FakeTimeProvider(new DateTimeOffset(generation.AddMinutes(2)));
+                clock.Advance(TimeSpan.FromMinutes(2));
                 var reconciler = SessionReconciliationServiceTests.BuildService(db,
                     new SessionReconciliationServiceTests.FakeRunnerClient(),
                     fixture.Services.GetRequiredService<MockEventBus>(), time: clock, ownership: ownership);
@@ -659,6 +672,220 @@ public class AgentSessionLaunchFailureTests
         session.FailureReason.ShouldBeNull();
         (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId.ShouldBe(session.Id);
         ownership.Owns(fixture.SessionId).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DirectResumeCancellationClearsOnlyItsOwnClaim(bool replaced)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var waiter = new WorkspaceAdmissionWaitProbe();
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(waiter), services =>
+        {
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+        }, database.ConnectionString);
+        var card = await fixture.PrepareDirectResumeAsync();
+        await using var db = fixture.CreateObserverContext();
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = guard.Token;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await using var holder = new NpgsqlConnection(database.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        var operation = fixture.ResumeDirectAsync(caller.Token);
+        try
+        {
+            await waiter.WaitForPostgresAsync(holder, transaction, ct);
+            var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
+            var claimed = await sessions.AsNoTracking().SingleAsync(ct);
+            claimed.Status.ShouldBe(SessionStatus.Starting);
+            var generation = claimed.StartedAt;
+            var cards = db.Cards.Where(c => c.Id == card);
+            (await cards.AsNoTracking().SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
+            if (replaced)
+            {
+                generation = generation.AddMinutes(1);
+                await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, generation), ct);
+            }
+
+            caller.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(operation.WaitAsync(ct));
+            var observed = await sessions.AsNoTracking().SingleAsync(ct);
+            observed.StartedAt.ShouldBe(generation);
+            observed.Status.ShouldBe(replaced ? SessionStatus.Starting : SessionStatus.Stopped);
+            (await cards.AsNoTracking().SingleAsync(ct)).OwnerSessionId
+                .ShouldBe(replaced ? fixture.SessionId : (Guid?)null);
+            fixture.Services.GetRequiredService<ILaunchOwnership>().Owns(fixture.SessionId).ShouldBeFalse();
+            adapter.Started.ShouldBeFalse();
+            adapter.Lifecycle.ShouldBeEmpty();
+        }
+        finally
+        {
+            caller.Cancel();
+            await transaction.RollbackAsync(CancellationToken.None);
+            await Task.WhenAny(operation);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DirectResumeLosesRunningPublicationAfterAdapterStarts(bool replaced)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var write = new ResumePublicationProbe();
+        var adapter = new FakeAgentProtocolAdapter
+        {
+            StartupOutput = "starting",
+            ReadyHold = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        adapter.OnTextDelta += _ => started.TrySetResult();
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(write), services =>
+        {
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+        }, database.ConnectionString);
+        var cardId = await fixture.PrepareDirectResumeAsync();
+        await using var db = fixture.CreateObserverContext();
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = guard.Token;
+        var operation = fixture.ResumeDirectAsync(ct);
+        try
+        {
+            await started.Task.WaitAsync(ct);
+            var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
+            var before = await sessions.AsNoTracking().SingleAsync(ct);
+            before.Status.ShouldBe(SessionStatus.Starting);
+            adapter.StartedAcceptedGeneration.ShouldBe(before.StartedAt);
+            var reservations = db.WorkspaceUseReservations.AsNoTracking().Where(r => r.SessionId == fixture.SessionId);
+            var original = await reservations.SingleAsync(ct);
+            original.Active.ShouldBeTrue();
+            var winnerGeneration = replaced ? before.StartedAt.AddMinutes(1) : before.StartedAt;
+            var winnerStatus = replaced ? SessionStatus.Starting : SessionStatus.Stopped;
+            await sessions.ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.StartedAt, winnerGeneration)
+                .SetProperty(s => s.Status, winnerStatus), ct);
+            WorkspaceReservationSnapshot? winnerReservation = null;
+            if (replaced)
+            {
+                var admitted = await fixture.Services.GetRequiredService<IWorkspaceReservationJournal>()
+                    .TryAdmitConsumerAsync(new WorkspaceReservationCommand(
+                        WorkspaceReservationKey.For(fixture.Workspace, "", fixture.Workspace),
+                        WorkspaceReservationKind.Launch, null, fixture.SessionId), ct);
+                admitted.Accepted.ShouldBeTrue();
+                winnerReservation = admitted.Snapshot;
+                winnerReservation.ShouldNotBeNull();
+            }
+
+            write.Armed = true;
+            adapter.ReadyHold.SetResult(true);
+            (await Should.ThrowAsync<ConflictException>(operation.WaitAsync(ct))).Code
+                .ShouldBe("session_resume_superseded");
+            var winner = await sessions.AsNoTracking().SingleAsync(ct);
+            winner.StartedAt.ShouldBe(winnerGeneration);
+            winner.Status.ShouldBe(winnerStatus);
+            adapter.KillGenerationCalls.ShouldBe([before.StartedAt]);
+            adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
+            (await reservations.SingleAsync(r => r.Id == original.Id, ct)).Active.ShouldBeFalse();
+            if (winnerReservation is not null)
+                (await reservations.SingleAsync(r => r.Id == winnerReservation.Id, ct)).Active.ShouldBeTrue();
+            (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId
+                .ShouldBe(replaced ? fixture.SessionId : (Guid?)null);
+            write.AffectedRows.ShouldBe([0]);
+        }
+        finally
+        {
+            guard.Cancel();
+            adapter.ReadyHold.TrySetResult(true);
+            await Task.WhenAny(operation);
+        }
+    }
+
+    private sealed class ResumePublicationProbe : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public List<int> AffectedRows { get; } = [];
+
+        public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            int result, CancellationToken ct = default)
+        {
+            if (Armed && command.CommandText.StartsWith("UPDATE \"AgentSessions\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"Status\"", StringComparison.Ordinal))
+                AffectedRows.Add(result);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Test]
+    public async Task CardReconciliationCannotFailAReplacementAtItsMissingRuntimeWrite()
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var race = new CardReconciliationWriteRace();
+        await using var fixture = await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter(),
+            db => db.AddInterceptors(race), _ => { }, database.ConnectionString);
+        var cardId = await fixture.PrepareDirectResumeAsync();
+        await using var db = fixture.CreateObserverContext();
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = guard.Token;
+        var sessions = db.AgentSessions.Where(s => s.Id == fixture.SessionId);
+        var expired = DateTime.UtcNow.AddMinutes(-10);
+        var replacement = SessionGeneration.Next(expired, DateTime.UtcNow);
+        await sessions.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.Status, SessionStatus.Starting)
+            .SetProperty(s => s.StartedAt, expired)
+            .SetProperty(s => s.LastSeenAt, expired), ct);
+        var cards = db.Cards.Where(c => c.Id == cardId);
+        await cards.ExecuteUpdateAsync(u => u.SetProperty(c => c.OwnerSessionId, fixture.SessionId), ct);
+        race.ReplaceAsync = async token =>
+        {
+            (await sessions.ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, SessionStatus.Running)
+                .SetProperty(s => s.StartedAt, replacement)
+                .SetProperty(s => s.LastSeenAt, replacement), token)).ShouldBe(1);
+        };
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var orchestrator = scope.ServiceProvider.GetRequiredService<OrchestratorService>();
+        orchestrator.Pause();
+        (await orchestrator.PollTickAsync(ct)).Reconciled.ShouldBe(0);
+        race.ReplaceAsync.ShouldBeNull("the replacement won after the absence probe, immediately before the write");
+        var winner = await sessions.AsNoTracking().SingleAsync(ct);
+        winner.StartedAt.ShouldBe(replacement);
+        winner.Status.ShouldBe(SessionStatus.Running);
+        (await cards.AsNoTracking().SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
+        (await db.RetrySchedules.AnyAsync(r => r.CardId == cardId, ct)).ShouldBeFalse();
+    }
+
+    private sealed class CardReconciliationWriteRace : DbCommandInterceptor
+    {
+        public Func<CancellationToken, Task>? ReplaceAsync { get; set; }
+
+        private async Task ReplaceBeforeWriteAsync(DbCommand command, CancellationToken ct)
+        {
+            if (ReplaceAsync is not { } replace
+                || !command.CommandText.Contains("UPDATE \"AgentSessions\"", StringComparison.Ordinal))
+                return;
+            ReplaceAsync = null;
+            await replace(ct);
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            await ReplaceBeforeWriteAsync(command, ct);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            await ReplaceBeforeWriteAsync(command, ct);
+            return result;
+        }
     }
 
     [Test]
@@ -3152,6 +3379,20 @@ public class AgentSessionLaunchFailureTests
                 .CreateAsync(board.Id, new CreateCardRequest(null, "Leaky launch", description), CancellationToken.None);
             return card.Id;
         }
+
+        public async Task<Guid> PrepareDirectResumeAsync()
+        {
+            var cardId = await CreateCardAsync();
+            await using var db = CreateObserverContext();
+            await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.CardId, cardId)
+                .SetProperty(s => s.Status, SessionStatus.Stopped));
+            return cardId;
+        }
+
+        public Task<AgentSessionResumeResult> ResumeDirectAsync(CancellationToken ct) =>
+            Services.GetRequiredService<AgentSessionService>().ResumeAsync(SessionId,
+                LaunchSpec(Workspace, AgentKind.ClaudeCode), AgentSessionResumeMode.New, ct);
 
         public async Task AssignAgentAsync(Guid cardId)
         {
