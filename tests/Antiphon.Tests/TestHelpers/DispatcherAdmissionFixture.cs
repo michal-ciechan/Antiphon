@@ -40,12 +40,13 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
     public TaskCompletionSource SweepCanceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource AdmissionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource? HoldAdmission { get; set; }
+    public Exception? AdmissionFault { get; set; }
     public AppDbContext? SweepDb { get; private set; }
     public ConcurrentQueue<AppDbContext> AdmissionDbs { get; } = new();
     public bool Cooperative { get; set; }
     public AppDbContext Read() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
-    public static async Task<DispatcherAdmissionFixture> CreateAsync()
+    public static async Task<DispatcherAdmissionFixture> CreateAsync(DbCommandInterceptor? admissionInterceptor = null)
     {
         var f = new DispatcherAdmissionFixture();
         f.Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -54,8 +55,15 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         f.Host.Directory.MarkRecovered(await f.Host.WaitLiveAsync());
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(f.Schema.ConnectionString)
-            .AddInterceptors(new WatchdogQueryObserver(f)));
+        services.AddDbContext<AppDbContext>(o =>
+        {
+            o.UseNpgsql(f.Schema.ConnectionString, npgsql =>
+            {
+                if (admissionInterceptor is not null) npgsql.CommandTimeout(2);
+            });
+            o.AddInterceptors(new WatchdogQueryObserver(f));
+            if (admissionInterceptor is not null) o.AddInterceptors(admissionInterceptor);
+        });
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton<TimeProvider>(f.Clock);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
@@ -90,6 +98,8 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddSingleton<RepositoryLeaseWaiters>();
         services.AddSingleton<SweepInFlightState>();
         services.AddSingleton<ILogger<AgentTaskDispatcher>>(f.Logger);
+        services.AddScoped<IAlertService, AlertService>();
+        services.AddSingleton<IAlertRouter, NullAlertRouter>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped(sp =>
         {
@@ -116,6 +126,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
             d.AfterQueuedSnapshotAsync = async (db, ct) =>
             {
                 f.AdmissionDbs.Enqueue(db);
+                if (f.AdmissionFault is { } fault) throw fault;
                 if (f.HoldAdmission is { } hold)
                 {
                     f.AdmissionEntered.TrySetResult();
