@@ -32,8 +32,10 @@ public sealed partial class AgentTaskDispatcher
 
     private AdmissionCandidate? _activeAdmissionCandidate;
 
-    private sealed class AdmissionCandidate(AppDbContext db, Guid taskId)
+    private sealed class AdmissionCandidate(AppDbContext db, Guid taskId, CancellationToken shutdownToken)
     {
+        // A rolled-back SaveChanges can already have accepted unrelated edits in EF's tracker.
+        // Keep the pre-candidate pending values so the next task's changes remain its own.
         private readonly Dictionary<object, PendingWrite> _pending = db.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
                 && (e.Entity is not AgentTask task || task.Id != taskId))
@@ -42,6 +44,7 @@ public sealed partial class AgentTaskDispatcher
                 ReferenceEqualityComparer.Instance);
 
         public Guid? ClaimRevision { get; set; }
+        public CancellationToken ShutdownToken { get; } = shutdownToken;
         public CapacityClaimReservation? Reservation { get; set; }
         public bool ClaimCommitted { get; set; }
         public bool LaunchAccepted { get; set; }
@@ -224,7 +227,9 @@ public sealed partial class AgentTaskDispatcher
         {
             var candidates = await _db.AgentTasks.AsNoTracking()
                 .Where(t => old.Contains(t.Id) && t.Status == AgentTaskStatus.Queued
-                    && (t.DispatchNotBeforeAt == null || t.DispatchNotBeforeAt <= now))
+                    && (t.DispatchNotBeforeAt == null || t.DispatchNotBeforeAt <= now)
+                    && !_db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
+                        && (r.TerminalReason != null || r.NextAttemptAt > now)))
                 .ToListAsync(token);
             foreach (var task in candidates)
             {

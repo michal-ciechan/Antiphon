@@ -729,7 +729,7 @@ public sealed partial class AgentTaskDispatcher
                 _db.Attach(task);
 
             pass.Examined++;
-            var candidate = new AdmissionCandidate(_db, task.Id);
+            var candidate = new AdmissionCandidate(_db, task.Id, stoppingToken);
             _activeAdmissionCandidate = candidate;
             var holdCount = heldThisTick.Count;
             var dispatchedBefore = pass.Dispatched;
@@ -1184,10 +1184,7 @@ public sealed partial class AgentTaskDispatcher
                 return;
             }
 
-            // The pass deadline admits new work. Once a claim starts, its launch and brief
-            // handoff belong to the host shutdown token and can finish across that deadline.
-            ct.ThrowIfCancellationRequested();
-            var outcome = await DispatchOneAsync(task, stoppingToken, siblingObservation, siblingIntent, candidate);
+            var outcome = await DispatchOneAsync(task, ct, siblingObservation, siblingIntent, candidate);
             // CARD-1428 D-4: a result is reused only by a task that is still pre-claim. An outcome
             // that left the queue, committed the claim, lost the row or found the observation
             // stale releases it; a lease refusal keeps it for the next attempt.
@@ -5937,6 +5934,10 @@ public sealed partial class AgentTaskDispatcher
 
         // Transactional claim: re-read under the concurrency token so a second tick (or another
         // server instance) racing this one loses cleanly instead of double-launching a delegate.
+        // A pass deadline can stop preflight. Once the claim starts, finish its launch and queue
+        // handoff on the host shutdown token.
+        ct.ThrowIfCancellationRequested();
+        ct = candidate?.ShutdownToken ?? ct;
         using var claimSpan = AntiphonTrace.Span("dispatch.claim");
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         if (task.SpecialistInputPolicyJson is not null && task.AgentId is Guid physicalId)
