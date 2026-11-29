@@ -98,7 +98,11 @@ public sealed class GitInProcessAssemblyTests
         text.ShouldContain("PtyBackendEnvGuard.ClearInheritedPtyBackend");
         text.ShouldContain("CheckpointTempRootSweep");
         text.ShouldContain("LibGit2ConfigIsolation.IsolateLibGit2Config");
-        CountClass(SourceFiles(Path.Combine(root, "tests", "Antiphon.Tests")), "AssemblyHooks").ShouldBe(0);
+        // Antiphon.Tests has its own AssemblyHooks since P0-T3 (local hooks per assembly); the mirror's hook stays its own:
+        // exactly one in the mirror, and the main suite does not compile the mirror's file.
+        CountClass(SourceFiles(Path.Combine(root, "tests", "Antiphon.GitInProcess.Tests")), "AssemblyHooks").ShouldBe(1);
+        File.ReadAllText(Path.Combine(root, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj"))
+            .ShouldNotContain("Antiphon.GitInProcess.Tests\\AssemblyHooks.cs");
 
         // The libgit2 isolation attribute stays in an Antiphon.Tests-only hook file; the shared
         // helper carries none, so the mirror's hook is the only one that fires there.
