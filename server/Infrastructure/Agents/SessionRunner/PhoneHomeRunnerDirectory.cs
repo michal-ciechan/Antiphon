@@ -34,6 +34,8 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
     private bool _stopping;
     private readonly object _desktopGate = new();
     private readonly DesktopCapabilitiesSnapshot _desktopSnapshot = new();
+    private readonly DesktopRunnerHostPollClient? _desktopHostPoll;
+    private readonly RunnerHostPollBackoff _desktopCapabilityBackoff;
     private readonly ILogger _logger;
     private readonly Antiphon.Server.Application.Services.RemoteSpillCourier? _spills;
     private readonly IRunnerEligibilityObserver? _observer;
@@ -47,7 +49,8 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         // CARD-0604 G-21: absent, a remote spill is typed whole rather than written anywhere.
         Antiphon.Server.Application.Services.RemoteSpillCourier? spills = null,
         ILogger<PhoneHomeRunnerDirectory>? inventoryLogger = null,
-        IRunnerEligibilityObserver? observer = null)
+        IRunnerEligibilityObserver? observer = null,
+        DesktopRunnerHostPollClient? desktopHostPoll = null)
     {
         _observer = observer;
         _spills = spills;
@@ -55,6 +58,8 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         _settings = settings.Value;
         _scopes = scopes;
         _clock = clock;
+        _desktopHostPoll = desktopHostPoll;
+        _desktopCapabilityBackoff = new(clock);
         _logger = inventoryLogger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PhoneHomeRunnerDirectory>.Instance;
         _pendingInventory = new PendingRunnerSessionInventory(scopes, clock, _logger);
         if (_settings.Enabled)
@@ -170,20 +175,38 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         return Resolve(runnerId);
     }
 
-    public ISessionRunnerClient Resolve(string? runnerId)
+    public ISessionRunnerClient Resolve(string? runnerId) =>
+        ResolveAvailable(runnerId, out var refusal)
+        ?? throw new ServiceUnavailableException(refusal!, PhoneHomeProblemTypes.Unavailable);
+
+    public IRunnerHostPollClient? TryResolveForPolling(string? runnerId)
     {
+        var runner = ResolveAvailable(runnerId, out _);
+        return ReferenceEquals(runner, _local) && _desktopHostPoll is not null ? _desktopHostPoll : runner;
+    }
+
+    private ISessionRunnerClient? ResolveAvailable(string? runnerId, out string? refusal)
+    {
+        refusal = null;
         if (string.IsNullOrWhiteSpace(runnerId) || runnerId == LocalRunnerId || RunnerRequestIntent.IsDesktopAlias(runnerId))
             return _local;
         var live = SnapshotLive(runnerId);
-        if (live is null)
-            throw new ServiceUnavailableException("Phone-home runner is unavailable.", PhoneHomeProblemTypes.Unavailable);
-        if (!live.DispatchEligible)
-            throw new ServiceUnavailableException("Phone-home runner has not completed recovery.", PhoneHomeProblemTypes.Unavailable);
         // CARD-0679 D-6 (card ask 2): the socket can close before the connect route records the
         // end; a client on it would only fail its first request.
-        if (!live.SocketOpen)
-            throw new ServiceUnavailableException("Phone-home runner connection is closed.", PhoneHomeProblemTypes.Unavailable);
-        return new PhoneHomeRunnerClient(live, _spills, () => IsCurrent(live));
+        switch (live)
+        {
+            case null:
+                refusal = "Phone-home runner is unavailable.";
+                return null;
+            case { DispatchEligible: false }:
+                refusal = "Phone-home runner has not completed recovery.";
+                return null;
+            case { SocketOpen: false }:
+                refusal = "Phone-home runner connection is closed.";
+                return null;
+            default:
+                return new PhoneHomeRunnerClient(live, _spills, () => IsCurrent(live));
+        }
     }
 
     public async Task<RunnerProviderAuthDto?> RequestProviderAuthAsync(
@@ -900,13 +923,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
             }
 
             var (caps, observedAt) = FoldDesktopProbe(probe);
-            var platform = RunnerPlatformWire.Normalize(caps?.Platform);
-            var features = caps?.Features ?? [];
-            return new RunnerDescriptor(
-                RunnerPlatformWire.DesktopId, "Desktop", platform,
-                platform is null ? null : observedAt,
-                caps is not null, caps is not null && features.Contains(RunnerPlatformWire.Feature),
-                platform is null, null, caps);
+            return DesktopDescriptor(caps, observedAt);
         }
 
         if (!_slots.TryGetValue(runnerId, out var slot))
@@ -922,13 +939,57 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
             eligible, eligible, !eligible, eligible ? live?.Capacity : null, LatestCapabilities(slot, live));
     }
 
+    public async Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct)
+    {
+        if (_desktopHostPoll is null || !(string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId)))
+            return await DescribeAsync(runnerId, ct);
+        if (_desktopCapabilityBackoff.IsWaiting)
+        {
+            lock (_desktopGate)
+            {
+                var age = _clock.GetUtcNow() - _desktopSnapshot.ObservedAt;
+                var grace = TimeSpan.FromSeconds(_settings.DesktopCapabilitiesGraceSeconds);
+                return !_desktopSnapshot.Absent && grace > TimeSpan.Zero && age <= grace
+                    ? DesktopDescriptor(_desktopSnapshot.LastGood, _desktopSnapshot.ObservedAt)
+                    : DesktopDescriptor(null, null);
+            }
+        }
+
+        var started = _clock.GetTimestamp();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2), _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        RunnerHostPollResult<RunnerCapabilitiesDto> reply;
+        try { reply = await _desktopHostPoll.ReadCapabilitiesAsync(linked.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            reply = new(RunnerHostPollStatus.TimedOut);
+        }
+        _desktopCapabilityBackoff.Observe(reply.Unavailable || reply.Status == RunnerHostPollStatus.Unsupported, started);
+        var probe = reply.Status == RunnerHostPollStatus.Received
+            ? RunnerCapabilitiesProbe.From(reply.Value)
+            : new RunnerCapabilitiesProbe(null, reply.Status.ToString(), reply.Status != RunnerHostPollStatus.TimedOut);
+        var (caps, at) = FoldDesktopProbe(probe, logProbe: false);
+        return DesktopDescriptor(caps, at);
+    }
+
+    private static RunnerDescriptor DesktopDescriptor(RunnerCapabilitiesDto? caps, DateTimeOffset? observedAt)
+    {
+        var platform = RunnerPlatformWire.Normalize(caps?.Platform);
+        var features = caps?.Features ?? [];
+        return new(RunnerPlatformWire.DesktopId, "Desktop", platform,
+            platform is null ? null : observedAt,
+            caps is not null, caps is not null && features.Contains(RunnerPlatformWire.Feature),
+            platform is null, null, caps);
+    }
+
     /// <summary>
     /// CARD-1424 D-1..D-5: folds one desktop probe into the last-known-good snapshot. A success
     /// replaces it (observed now). An ambiguous failure serves it while it is at most
     /// <c>DesktopCapabilitiesGraceSeconds</c> old; a definite failure marks the runner absent until
     /// the next success. Null capabilities mean the row is stale.
     /// </summary>
-    private (RunnerCapabilitiesDto? Capabilities, DateTimeOffset? ObservedAt) FoldDesktopProbe(RunnerCapabilitiesProbe probe)
+    private (RunnerCapabilitiesDto? Capabilities, DateTimeOffset? ObservedAt) FoldDesktopProbe(
+        RunnerCapabilitiesProbe probe, bool logProbe = true)
     {
         var now = _clock.GetUtcNow();
         Action? log = null;
@@ -939,7 +1000,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
             var snapshot = _desktopSnapshot;
             if (probe.Capabilities is { } fresh)
             {
-                if (snapshot.ConsecutiveFailures > 0)
+                if (logProbe && snapshot.ConsecutiveFailures > 0)
                 {
                     var failures = snapshot.ConsecutiveFailures;
                     var seconds = (long)(now - snapshot.StreakStartedAt).TotalSeconds;
@@ -972,7 +1033,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
                     || (now - snapshot.LastLoggedAt).TotalSeconds >= _settings.DesktopCapabilitiesFailureLogSeconds;
                 snapshot.LastReason = reason;
                 snapshot.LastServing = serving;
-                if (write)
+                if (logProbe && write)
                 {
                     snapshot.LastLoggedAt = now;
                     var failures = snapshot.ConsecutiveFailures;

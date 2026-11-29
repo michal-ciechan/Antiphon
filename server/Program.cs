@@ -455,11 +455,12 @@ try
     builder.Services.AddScoped<RemoteWorkspaceService>();
     // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
     builder.Services.AddScoped<IRemoteSettlementSync>(sp => sp.GetRequiredService<RemoteWorkspaceService>());
-    builder.Services.AddHttpClient<SessionRunnerHttpClient>((sp, client) =>
+    builder.Services.AddHttpClient<SessionRunnerHttpClient>(nameof(SessionRunnerHttpClient), (sp, client) =>
     {
         var runnerSettings = sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value;
         client.Timeout = TimeSpan.FromSeconds(Math.Max(1, runnerSettings.RequestTimeoutSeconds));
     });
+    builder.Services.AddSingleton<DesktopRunnerHostPollClient>();
     builder.Services.AddSingleton<RunnerAlarmState>();
     builder.Services.AddSingleton<AlarmWakeQueue>();
     builder.Services.AddSingleton<OrchestratorInstructionsService>();
@@ -476,7 +477,8 @@ try
         sp.GetRequiredService<TimeProvider>(),
         sp.GetRequiredService<RemoteSpillCourier>(),
         sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
-        sp.GetService<IRunnerEligibilityObserver>()));
+        sp.GetService<IRunnerEligibilityObserver>(),
+        sp.GetRequiredService<DesktopRunnerHostPollClient>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
     builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
     builder.Services.AddSingleton<IRunnerEligibilitySnapshotSource>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());

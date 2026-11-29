@@ -1,7 +1,9 @@
 using System.Threading.Channels;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -16,6 +18,7 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
     private readonly Channel<HostLoadIngestBatch> _queue = Channel.CreateBounded<HostLoadIngestBatch>(256);
     private readonly object _gate = new();
     private readonly Dictionary<string, int> _pending = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RunnerHostPollBackoff> _polls = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _consumer = new(1, 1);
     public long RefusedBatches { get; private set; }
     public long CommittedBatches { get; private set; }
@@ -34,17 +37,44 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
             _pending[runner]--; RefusedBatches++; return false;
         }
     }
-    public async Task<bool> PollOnceAsync(string runnerId, CancellationToken ct)
+    public Task<bool> PollOnceAsync(string runnerId, CancellationToken ct) => ReadHistoryAsync(runnerId, backoff: null, ct);
+
+    private async Task<bool> ReadHistoryAsync(string runnerId, RunnerHostPollBackoff? backoff, CancellationToken ct)
     {
+        var runner = backoff is null ? null : directory.TryResolveForPolling(runnerId);
+        if (backoff is not null && runner is null)
+        {
+            backoff.Reset();
+            LastFailure = "history_read_unavailable";
+            return false;
+        }
+        if (backoff?.IsWaiting == true)
+            return false;
+
+        var started = time.GetTimestamp();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var canonical = _keys.Canonical(runnerId);
         var after = await db.HostLoadIngestCursors.AsNoTracking().Where(c => c.RunnerId == canonical).Select(c => c.Cursor).SingleOrDefaultAsync(linked.Token);
-        var page = await directory.Resolve(runnerId).GetHostLoadHistoryAsync(after, 120, linked.Token);
-        if (page is null) return false;
-        return TryEnqueue(new(canonical, after, page));
+        if (backoff is null)
+            return await directory.Resolve(runnerId).GetHostLoadHistoryAsync(after, 120, linked.Token) is { } page
+                && TryEnqueue(new(canonical, after, page));
+
+        RunnerHostPollResult<HostLoadHistoryPage> result;
+        try
+        {
+            result = await runner!.PollHostHistoryAsync(after, linked.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            result = new(RunnerHostPollStatus.TimedOut);
+        }
+        backoff.Observe(result.Unavailable, started);
+        if (result.Status != RunnerHostPollStatus.Received)
+            LastFailure = "history_read_unavailable";
+        return result.Value is { } batch && TryEnqueue(new(canonical, after, batch));
     }
     public async Task<HostLoadIngestReceipt> ProcessOneAsync(CancellationToken ct)
     {
@@ -71,9 +101,17 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
         do
         {
             foreach (var runner in directory.KnownRunnerIds.Distinct(StringComparer.Ordinal).Take(128))
-                try { await PollOnceAsync(runner, ct); }
+            {
+                if (!_polls.TryGetValue(runner, out var backoff))
+                    _polls.Add(runner, backoff = new RunnerHostPollBackoff(time));
+                try { await ReadHistoryAsync(runner, backoff, ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception) { LastFailure = "history_read_unavailable"; }
+                catch (Exception ex)
+                {
+                    LastFailure = "history_read_unavailable";
+                    logger.LogWarning(ex, "Host load history read fault for {RunnerId}", runner);
+                }
+            }
         } while (await timer.WaitForNextTickAsync(ct));
     }
     private async Task ConsumeAsync(CancellationToken ct)

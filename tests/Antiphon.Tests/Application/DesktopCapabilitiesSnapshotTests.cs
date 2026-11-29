@@ -204,8 +204,49 @@ public sealed class DesktopCapabilitiesSnapshotTests
         descriptor.Capabilities.ShouldBeNull();
     }
 
+    [Test]
+    public async Task Dispatch_probe_bypasses_poll_backoff_and_cannot_use_known_offline_evidence()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, _) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+
+        (await directory.DescribeForPollingAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        factory.Status = HttpStatusCode.ServiceUnavailable;
+        time.Advance(TimeSpan.FromSeconds(5));
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        factory.Count.ShouldBe(2);
+        runner.Fail("deadline", definite: false);
+        AssertStale(await directory.DescribeAsync(null, ct));
+        runner.Answer(Windows);
+        (await directory.DescribeAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        factory.Count.ShouldBe(2, "dispatch used its explicit capabilities probe inside the poll delay");
+    }
+
+    private sealed class PollFactory : IHttpClientFactory
+    {
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public int Count { get; private set; }
+        public HttpClient CreateClient(string name) => new(new Handler(this));
+
+        private sealed class Handler(PollFactory factory) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                factory.Count++;
+                request.RequestUri!.AbsolutePath.ShouldBe("/capabilities");
+                return Task.FromResult(new HttpResponseMessage(factory.Status) { Content = JsonContent.Create(Windows) });
+            }
+        }
+    }
+
     private static (PhoneHomeRunnerDirectory Directory, ScriptedRunner Runner, FakeTimeProvider Time, CapturingLogger Log) Build(
-        int graceSeconds = 180)
+        int graceSeconds = 180, DesktopRunnerHostPollClient? desktopHostPoll = null)
     {
         var time = new FakeTimeProvider(T0);
         var runner = new ScriptedRunner();
@@ -215,7 +256,7 @@ public sealed class DesktopCapabilitiesSnapshotTests
             Options.Create(new PhoneHomeRunnerSettings { Enabled = false, DesktopCapabilitiesGraceSeconds = graceSeconds }),
             new NoScopeFactory(),
             time,
-            inventoryLogger: log);
+            inventoryLogger: log, desktopHostPoll: desktopHostPoll);
         return (directory, runner, time, log);
     }
 
@@ -282,3 +323,5 @@ public sealed class DesktopCapabilitiesSnapshotTests
         public IServiceScope CreateScope() => throw new NotSupportedException("the desktop descriptor takes no scope");
     }
 }
+using System.Net;
+using System.Net.Http.Json;

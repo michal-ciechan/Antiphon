@@ -28,9 +28,15 @@ Admission is a code registry stamped on `HttpRequestMessage.Options`. An unknown
 
 The `host-stats` poll (`GET /host-stats` locally or phone-home operation 29) and
 `host-stats/series` read (operation 30) each make one attempt. `HostStats:RequestTimeoutMs`
-defaults to 3000 ms and `HostStats:SeriesTimeoutMs` to 5000 ms; a missed five-second poll is
-replaced by the next tick, and the Hosts page retains prior samples on a series failure.
-Neither read enters the admitted 120-second retry budget.
+defaults to 3000 ms and `HostStats:SeriesTimeoutMs` to 5000 ms. The Hosts page retains prior
+samples on a series failure. Neither read enters the admitted 120-second retry budget.
+
+Periodic host stats, history and desktop capabilities reads defer the next probe on an
+unavailable result. Delays per runner and read start at 10 seconds, then grow to 20 and
+30 seconds. The next scheduled tick at or after the deadline can try again. A disconnected
+phone-home runner has no socket to probe, and a newly recovered connection can be read
+on the next tick. Dispatch and interactive reads use their existing readiness and timeout
+rules. Interactive desktop capabilities still use the admitted read client.
 
 Runner commands stay on the typed client with no standard handler: start, input, conditional input, kill, kill-generation, stop-compaction, attach, clear, resize, placement check, disposal preview POST, dispose, and verification-custody seal. Disposal still asks the read client whether the runner advertises the capability; an open read circuit is "no evidence" and does not become a command POST.
 
