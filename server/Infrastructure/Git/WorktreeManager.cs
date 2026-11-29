@@ -463,7 +463,7 @@ public sealed class WorktreeManager : IWorktreeManager
 
         if (repo is not null && normalizedBranch is not null)
         {
-            branchExists = await BranchExistsAsync(repo, normalizedBranch, ct);
+            branchExists = await BranchExistsAsync(repo, normalizedBranch, ct, census: true);
             if (branchExists && !string.IsNullOrWhiteSpace(targetRef))
             {
                 try { isAncestor = await Open(repo).IsAncestorAsync(normalizedBranch, targetRef, ct); }
@@ -771,10 +771,12 @@ public sealed class WorktreeManager : IWorktreeManager
         throw new ValidationException(nameof(baseRef), error, "worktree_base_ref_unresolved", error);
     }
 
-    private async Task<bool> BranchExistsAsync(string repoPath, string branch, CancellationToken ct)
+    private async Task<bool> BranchExistsAsync(string repoPath, string branch, CancellationToken ct, bool census = false)
     {
         var result = await RunGitAsync(repoPath, ["show-ref", "--verify", "--quiet", $"refs/heads/{branch}"], ct,
-            throwOnError: false, cacheAbsence: true);
+            throwOnError: false, cacheAbsence: census);
+        if (!census && result.ExitCode is not (0 or 1))
+            throw new ConflictException("Worktree branch inspection failed; nothing changed.");
         return result.ExitCode == 0;
     }
 

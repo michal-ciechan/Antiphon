@@ -5,6 +5,10 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Memoizes Git's explicit absence verdict for read-only discovery.</summary>
 internal sealed class GitRepositoryProbeCache(TimeProvider time)
 {
+    // Workspace and Files views, ignore preview, area lookup, Check and bind evidence, project
+    // and orchestrator readiness, worktree census, and workflow poll readiness use cached discovery.
+    // Report and bundle custody, card-file leases and inspection, ignore edits, worktree creation
+    // and recovery, and guarded removal require fresh Git reads.
     internal const int MaxEntries = 1024;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(5);
     internal const string AbsentMessage = "fatal: not a git repository (or any of the parent directories): .git";
