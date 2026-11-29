@@ -28,6 +28,7 @@ public sealed class WorkspaceSlotRecord
     public int LeaseGeneration { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? PreparationId { get; set; }
+    public int? BoundAttempt { get; set; }
     public string? Branch { get; set; }
     public string? Sha { get; set; }
     public bool Cold { get; set; }

@@ -40,7 +40,7 @@ internal sealed class RunnerWorkspaceSlotExecutor(
                 || !DelegateBranchName.TryParse(request.Branch, out var branch)
                 || branch.Branch != request.Branch || branch.ShortId != binding.TaskId.ToString("N")[..8]))
             throw Refuse("slot_source_mismatch");
-        return UsePoolAsync((_, token) => workspace().MirrorAsync(request, token), ct, TimeSpan.FromSeconds(60));
+        return UsePoolAsync((_, token) => workspace().MirrorAsync(request, token), ct);
     }
 
     internal Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
@@ -93,11 +93,11 @@ internal sealed class RunnerWorkspaceSlotExecutor(
     private RunnerWorkspaceSlotPool Pool() => workspace().SlotPool ?? throw Refuse(WorkspaceSlotCodes.Disabled);
 
     private async Task<T> UsePoolAsync<T>(
-        Func<RunnerWorkspaceSlotPool, CancellationToken, Task<T>> action, CancellationToken ct, TimeSpan? timeout = null)
+        Func<RunnerWorkspaceSlotPool, CancellationToken, Task<T>> action, CancellationToken ct)
     {
         var pool = Pool();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(timeout ?? DirectWorkspaceSlotWire.MutationTimeout);
+        budget.CancelAfter(DirectWorkspaceSlotWire.MutationTimeout);
         var token = budget.Token;
         var now = time.GetUtcNow();
         try

@@ -7,7 +7,7 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>A lease request after the runner's admission (name, sha, branch, repository) passed.</summary>
 public sealed record WorkspaceSlotLeaseRequest(
-    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, bool StoreBoundReplay = false);
+    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, int? BoundAttempt = null);
 
 public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Path);
 
@@ -104,12 +104,13 @@ public sealed class RunnerWorkspaceSlotPool
             && slot.TaskId == request.TaskId && slot.PreparationId == request.PreparationId);
         if (replay is not null && Directory.Exists(replay.Path))
         {
-            if (request.StoreBoundReplay && (replay.Branch != request.Branch || replay.Sha != request.Sha
+            if (request.BoundAttempt is not null && (replay.BoundAttempt != request.BoundAttempt
+                || replay.Branch != request.Branch || replay.Sha != request.Sha
                 || replay.Cold != request.Cold || replay.ReleaseRequested || ProveOwnership(replay, requireLease: true).Owned is null))
                 throw Refuse("slot_preparation_mismatch");
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
         }
-        if (request.StoreBoundReplay && (current.IssuedPreparations.Contains(request.PreparationId)
+        if (request.BoundAttempt is not null && (current.IssuedPreparations.Contains(request.PreparationId)
             || current.Slots.Any(slot => slot.TaskId == request.TaskId
                 && slot.State is WorkspaceSlotStates.Leased or WorkspaceSlotStates.Releasing)))
             throw Refuse("slot_preparation_mismatch");
@@ -161,7 +162,7 @@ public sealed class RunnerWorkspaceSlotPool
             {
                 var record = state.Slot(slot.Id)!;
                 record.State = WorkspaceSlotStates.Leased;
-                if (request.StoreBoundReplay)
+                if (request.BoundAttempt is not null)
                     state.IssuedPreparations.Add(request.PreparationId);
                 record.LeasedAt = _clock.GetUtcNow();
                 record.LastResetKind = cold ? "cold" : "warm";
@@ -228,6 +229,7 @@ public sealed class RunnerWorkspaceSlotPool
                     picked.State = WorkspaceSlotStates.Leasing;
                     picked.TaskId = request.TaskId;
                     picked.PreparationId = request.PreparationId;
+                    picked.BoundAttempt = request.BoundAttempt;
                     picked.Branch = request.Branch;
                     picked.Sha = request.Sha;
                     picked.Cold = request.Cold;
@@ -566,6 +568,7 @@ public sealed class RunnerWorkspaceSlotPool
             record.LastTaskId = task;
         record.TaskId = null;
         record.PreparationId = null;
+        record.BoundAttempt = null;
         record.Branch = null;
         record.Sha = null;
         record.Cold = false;

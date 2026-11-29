@@ -102,6 +102,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
 
         using var changed = await retry.PostAsJsonAsync(routes + "/lease", request with { Sha = scratch.ShaB }, ct);
         changed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var otherAttempt = await retry.PostAsJsonAsync(routes + "/lease",
+            request with { Binding = request.Binding! with { Attempt = 2 } }, ct);
+        otherAttempt.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var publish = new DirectWorkspaceSlotPublish(store, first.SlotId!, first.Generation!.Value, TaskA,
             new(first.Path, BranchA, scratch.ShaA, scratch.ShaA, false));
         using var wrongTask = await retry.PostAsJsonAsync(routes + "/publish", publish with { TaskId = TaskB }, ct);

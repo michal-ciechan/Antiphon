@@ -36,6 +36,9 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_StaleGenerationReleaseRefused), "single", 0.582, 1.535)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines), "single", 0.325, 1.17)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines), "single", 0.29, 0.879)]
+    // CARD-2140 S1 CP-1 on Windows at 91ea4c131c5b7169f168807875182e812e32f46c.
+    // One provisional sample for the direct transport case, measured at 5.0737044s in TRX.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_routes_gate_and_replay_bound_lease), "single", 5.074, 5.074)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {

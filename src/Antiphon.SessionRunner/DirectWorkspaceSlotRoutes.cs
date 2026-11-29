@@ -44,7 +44,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             var repository = Path.Combine(_root, "repos", "antiphon");
             _rootIdentity = RunnerWorkspaceNoFollowDelete.Identity(_root);
             _repositoryIdentity = RunnerWorkspaceNoFollowDelete.Identity(Path.Combine(repository, ".git"));
-            var workspace = new RunnerWorkspaceService(repository, _root) { Activity = activity };
+            var workspace = new RunnerWorkspaceService(repository, _root, timeout: TimeSpan.FromSeconds(60)) { Activity = activity };
             workspace.SlotPool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
             _ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             Executor = new RunnerWorkspaceSlotExecutor(() => workspace, RunnerPlatformWire.DesktopId, ReadStore, TimeProvider.System);
