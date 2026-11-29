@@ -125,6 +125,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
     {
         var client = ResilienceReadClients.Select(
             _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead);
+        using var request = CreateReadRequest(relative, operation, budget, ifNoneMatch);
+        return await client.SendAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private HttpRequestMessage CreateReadRequest(
+        string relative, string operation, ResilienceBudget? budget, string? ifNoneMatch = null)
+    {
         var request = new HttpRequestMessage(HttpMethod.Get, relative);
         if (!string.IsNullOrEmpty(ifNoneMatch))
             request.Headers.TryAddWithoutValidation("If-None-Match", "\"" + ifNoneMatch + "\"");
@@ -139,7 +146,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
             TimeSpan.FromSeconds(Math.Max(1, _settings.RequestTimeoutSeconds)));
         ResilienceRequest.Stamp(request, operation, budget);
         ResilienceRequest.CopyDefaultHeaders(_httpClient, request);
-        return await client.SendAsync(request, ct).ConfigureAwait(false);
+        return request;
     }
 
     private async Task<T?> ReadJsonAsync<T>(string relative, string operation, CancellationToken ct, ResilienceBudget? budget = null)
@@ -161,10 +168,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
         string relative, string operation, JsonTypeInfo<T> type, CancellationToken ct, ResilienceBudget? budget = null)
         where T : class
     {
-        using var response = await SendReadAsync(relative, operation, ct, budget).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync(RunnerReadJson.Use(type), ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Session runner returned an empty response.");
+        var client = ResilienceReadClients.Select(
+            _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead);
+        using var request = CreateReadRequest(relative, operation, budget);
+        return await AdmittedResponseStream.ReadAsync(client, request,
+            async (stream, token) => await JsonSerializer.DeserializeAsync(stream, RunnerReadJson.Use(type), token)
+                .ConfigureAwait(false) ?? throw new InvalidOperationException("Session runner returned an empty response."),
+            ct).ConfigureAwait(false);
     }
 
     public async Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
