@@ -1048,7 +1048,8 @@ public sealed partial class RunnerWorkspaceService
         if (observer is null && (startProcess.Target is not null || startProcess.Method != ProcessStart)) return null;
         // Never for the inspection child: nothing it runs fetches or pushes.
         var fetch = !inspection && (Antiphon.GitInProcess.InProcessGitReads.IsSingleBranchFetch(args)
-            || Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args));
+            || Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
+            || Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args));
         if (observer is not null && !observer.MayAnswerInProcess(psi)) return null;
         if (!Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
         if (fetch)
@@ -1101,7 +1102,9 @@ public sealed partial class RunnerWorkspaceService
         var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var work = Task.Factory.StartNew(() =>
             {
-                var result = Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
+                var result = Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args)
+                    ? Antiphon.GitInProcess.InProcessGitReads.TryAddWorktree(workingDirectory, args, child, token)
+                    : Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
                     ? Antiphon.GitInProcess.InProcessGitReads.TryPush(workingDirectory, args, child, token, abandoned)
                     : Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);
                 declined = Antiphon.GitInProcess.InProcessGitReads.LastFetchDecline;
