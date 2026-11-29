@@ -262,16 +262,17 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
 
-    public RunnerTranscriptDto SnapshotPage(long since) => ReadSnapshot(since, paged: true);
+    public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
+        ReadSnapshot(since, paged: true, format: format);
 
-    private RunnerTranscriptDto ReadSnapshot(long since, bool paged)
+    private RunnerTranscriptDto ReadSnapshot(long since, bool paged, TranscriptPageFormat format = default)
     {
         Interlocked.Increment(ref _snapshots);
         lock (_gate)
         {
             var metadata = new RunnerTranscriptDto(_sessionId, [], _seq,
                 _completion.IsComplete && !_claimRevoked, Readiness: ObserveReadiness());
-            return paged ? TranscriptEntries.Page(metadata, _entries, since)
+            return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
                 : metadata with { Entries = TranscriptEntries.After(_entries, since) };
         }
     }

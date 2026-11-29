@@ -38,7 +38,7 @@ internal interface ITranscriptTailer : IAsyncDisposable
     }
 
     /// <summary>Copies only the bounded page and observes its stream end under the same lock.</summary>
-    RunnerTranscriptDto SnapshotPage(long since);
+    RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format);
 
     /// <summary>
     /// <see cref="TranscriptWorkingState.Classify"/> over <see cref="Snapshot"/>'s entries. A tailer

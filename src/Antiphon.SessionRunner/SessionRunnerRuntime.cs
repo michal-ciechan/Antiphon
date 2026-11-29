@@ -1242,6 +1242,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
         GetSession(sessionId).GetTranscript(since, stream, paged);
 
+    internal RunnerTranscriptDto GetPhoneHomeTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        GetSession(sessionId).GetTranscript(since, stream, paged, phoneHome: true);
+
     /// <summary>
     /// The runner's working/idle judgement for a session — <see cref="TranscriptWorkingState.Classify"/>
     /// over <see cref="GetTranscript"/>'s entries, without copying them (CARD-1624).
@@ -4592,7 +4595,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         /// CARD-1764. The rows after <paramref name="since"/> when <paramref name="stream"/> names the
         /// tailer bound now; the full transcript otherwise. The answer always carries the current stream.
         /// </summary>
-        public RunnerTranscriptDto GetTranscript(long since, string? stream, bool paged = false)
+        public RunnerTranscriptDto GetTranscript(long since, string? stream, bool paged = false, bool phoneHome = false)
         {
             ITranscriptTailer? tailer;
             string? current;
@@ -4607,11 +4610,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     with { AcceptedStartedAt = _acceptedStartedAt, PageStart = paged ? 0 : null };
             var delta = TranscriptSince.IsCursor(since, stream) && string.Equals(stream, current, StringComparison.Ordinal);
             var start = delta ? since : 0;
-            var read = paged ? tailer.SnapshotPage(start) : tailer.SnapshotAfter(start);
+            var format = new TranscriptPageFormat(_acceptedStartedAt, current, phoneHome);
+            var read = paged ? tailer.SnapshotPage(start, format) : tailer.SnapshotAfter(start);
             // A stale cursor restarts at zero in the same read mode.
             if (delta && read.LastSequence < since)
-                read = paged ? tailer.SnapshotPage(0) : tailer.Snapshot();
-            return read with { AcceptedStartedAt = _acceptedStartedAt, Stream = current };
+                read = paged ? tailer.SnapshotPage(0, format) : tailer.Snapshot();
+            return paged ? read : read with { AcceptedStartedAt = _acceptedStartedAt, Stream = current };
         }
 
         public async Task WriteAsync(string input, CancellationToken ct, Action? beforeBackendWrite = null)

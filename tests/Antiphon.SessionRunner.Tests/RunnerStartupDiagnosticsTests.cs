@@ -78,7 +78,7 @@ public class RunnerStartupDiagnosticsTests
         public void NotifyChildExited() { }
         public void NotifyClaimRevoked(string path, Guid newOwner) { }
         public RunnerTranscriptDto Snapshot() => throw new NotSupportedException();
-        public RunnerTranscriptDto SnapshotPage(long since) => throw new NotSupportedException();
+        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
     // A scratch session log root. Until unit 30 of the 2026-11-22 plan it was the root of RestartFixture, the PowerShell

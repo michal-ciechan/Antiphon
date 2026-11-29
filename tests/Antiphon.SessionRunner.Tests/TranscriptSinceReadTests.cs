@@ -275,10 +275,10 @@ public class TranscriptSinceReadTests
                 return new RunnerTranscriptDto(id, _entries.ToArray(), _entries.Count);
         }
 
-        public RunnerTranscriptDto SnapshotPage(long since)
+        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format)
         {
             lock (_gate)
-                return TranscriptEntries.Page(new(id, [], _entries.Count), _entries, since);
+                return TranscriptEntries.Page(new(id, [], _entries.Count), _entries, since, format);
         }
 
         public string? BoundTranscriptPath => "/owned/conversation.jsonl";

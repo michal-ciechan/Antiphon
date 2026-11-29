@@ -170,7 +170,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         _runtime.GetTranscript(sessionId, since, stream);
 
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
-        _runtime.GetTranscript(sessionId, since, stream, paged);
+        _runtime.GetPhoneHomeTranscript(sessionId, since, stream, paged);
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         _runtime.SendInputAsync(sessionId, input, ct);
     public Task<RunnerConditionalInputResult> SendConditionalInputAsync(

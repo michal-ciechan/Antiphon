@@ -221,16 +221,17 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
 
     public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
 
-    public RunnerTranscriptDto SnapshotPage(long since) => ReadSnapshot(since, paged: true);
+    public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
+        ReadSnapshot(since, paged: true, format: format);
 
-    private RunnerTranscriptDto ReadSnapshot(long since, bool paged)
+    private RunnerTranscriptDto ReadSnapshot(long since, bool paged, TranscriptPageFormat format = default)
     {
         lock (_gate)
         {
             var metadata = new RunnerTranscriptDto(_sessionId, [], _seq,
                 _completion.IsComplete && !_claimRevoked,
                 CodexTokenCountAt: _codexTokenCountAt);
-            return paged ? TranscriptEntries.Page(metadata, _entries, since)
+            return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
                 : metadata with { Entries = TranscriptEntries.After(_entries, since) };
         }
     }
