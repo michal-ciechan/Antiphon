@@ -1,3 +1,5 @@
+using Antiphon.HostCleanup.Checkpoints;
+
 namespace Antiphon.Checkpoints;
 
 public sealed class RowRequest
@@ -79,12 +81,14 @@ public sealed class RowRunner
     private readonly IDriver _driver;
     private readonly IPlatform _platform;
     private readonly TimeProvider _time;
+    private readonly CheckpointCleanupContext _outputContext;
 
-    public RowRunner(IDriver driver, IPlatform platform, TimeProvider? timeProvider = null)
+    public RowRunner(IDriver driver, IPlatform platform, TimeProvider? timeProvider = null, CheckpointCleanupContext? outputContext = null)
     {
         _driver = driver;
         _platform = platform;
         _time = timeProvider ?? TimeProvider.System;
+        _outputContext = outputContext ?? CheckpointCleanupDefaults.Context;
     }
 
     public async Task<RowRunResult> RunAsync(RowRequest request, TextWriter output, CancellationToken cancellationToken)
@@ -141,6 +145,7 @@ public sealed class RowRunner
         if (request.SourceBoundary?.Invoke() == false)
             return SourceFailure(request, buffer, combined);
         CheckpointBuildBinding? binding = null;
+        var outputLedger = new CheckpointOutputLedger(_outputContext);
         if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
         {
             var managedLayout = CheckpointIntermediateCache.UsesManagedRoot(properties);
@@ -150,7 +155,7 @@ public sealed class RowRunner
                 request.OutputPath, properties, request.Source.Start);
             if (request.NoBuild)
             {
-                request.Source.BuildSource = binding.Check();
+                request.Source.BuildSource = binding.Check(_outputContext);
                 if ((managedLayout || request.ExpectedSourceSha is not null || request.Repeat > 1)
                     && request.Source.BuildSource != "verified")
                     return SourceFailure(request, buffer, combined, "build_source_mismatch");
@@ -216,7 +221,8 @@ public sealed class RowRunner
             }
             if (binding is not null)
             {
-                var invalidated = binding.Invalidate() ?? SafeWrite.CreateFreshDirectory(binding.OutputPath, SafeWrite.Under(binding.OutputPath));
+                var write = new CheckpointWrite(_outputContext);
+                var invalidated = binding.Invalidate(_outputContext) ?? write.CreateFreshDirectory(binding.OutputPath, write.Under(binding.OutputPath));
                 if (invalidated is not null)
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {invalidated}");
@@ -261,7 +267,7 @@ public sealed class RowRunner
             if (!buildSourceOk) return WithTiming(SourceFailure(request, buffer, combined), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
             if (binding is not null)
             {
-                var written = binding.Write(built.Exited) ?? OwnedOutputLedger.CheckForReceipt(binding.OutputPath);
+                var written = binding.Write(built.Exited, _outputContext) ?? outputLedger.CheckForReceipt(binding.OutputPath);
                 if (written is not null)
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");
@@ -306,8 +312,8 @@ public sealed class RowRunner
         var hostExit = _time.GetUtcNow();
         var hostElapsed = _time.GetElapsedTime(hostStartTick);
         var sourceStable = request.SourceBoundary?.Invoke() != false;
-        if (binding is not null && !run.TimedOut) OwnedOutputLedger.Adopt(binding.OutputPath, run.Exited);
-        if (binding is not null && binding.Check() != "verified")
+        if (binding is not null && !run.TimedOut) outputLedger.Adopt(binding.OutputPath, run.Exited);
+        if (binding is not null && binding.Check(_outputContext) != "verified")
         {
             combined.WriteLine("refused: checkpoint-build-source.json receipt-missing-or-mismatching");
             request.Source.BuildSource = "mismatch";
@@ -316,7 +322,7 @@ public sealed class RowRunner
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
 
-        if (binding is not null && OwnedOutputLedger.CheckForReceipt(binding.OutputPath) is { } initialCustody)
+        if (binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } initialCustody)
             return OutputRefused(initialCustody);
 
         if (!File.Exists(trxPath))
@@ -380,7 +386,7 @@ public sealed class RowRunner
                 _time,
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
-                if (binding is not null && !second.TimedOut) OwnedOutputLedger.Adopt(binding.OutputPath, second.Exited);
+                if (binding is not null && !second.TimedOut) outputLedger.Adopt(binding.OutputPath, second.Exited);
                 var secondParsed = File.Exists(rerunTrx) ? TrxReport.Parse(rerunTrx) : null;
                 if (second.TimedOut || secondParsed is not { Ok: true })
                     sawOk = false;
@@ -422,7 +428,7 @@ public sealed class RowRunner
             }
         }
 
-        if (reruns > 0 && binding is not null && OwnedOutputLedger.CheckForReceipt(binding.OutputPath) is { } finalCustody)
+        if (reruns > 0 && binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } finalCustody)
             return OutputRefused(finalCustody);
 
         var misses = new List<string>();
@@ -521,11 +527,12 @@ public sealed class RowRunner
         }
     }
 
-    private static DriverRequest Child(RowRequest request, string fileName, IReadOnlyList<string> arguments, string log,
+    private DriverRequest Child(RowRequest request, string fileName, IReadOnlyList<string> arguments, string log,
         IReadOnlyDictionary<string, string>? environment) =>
         new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
+            OutputContext = _outputContext,
         };
 
     private static string? JournalDiagnosticFor(RowRequest request, IReadOnlyDictionary<string, string>? environment)

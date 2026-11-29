@@ -1,3 +1,4 @@
+using Antiphon.HostCleanup.Checkpoints;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
@@ -260,7 +261,8 @@ public static class BuildConfinement
         CancellationToken cancellationToken,
         Ledger? ledger = null,
         int graphEvaluationParallelism = 1,
-        Func<string, string>? stamp = null)
+        Func<string, string>? stamp = null,
+        CheckpointCleanupContext? outputContext = null)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -302,7 +304,8 @@ public static class BuildConfinement
         }
 
         var layout = LayoutFor(workingDirectory, project, outputValue);
-        var fresh = SafeWrite.WasCreated(layout.Owned) ? null : SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(layout.Owned));
+        var outputWrite = new CheckpointWrite(outputContext ?? CheckpointCleanupDefaults.Context);
+        var fresh = outputWrite.WasCreated(layout.Owned) ? null : outputWrite.CreateFreshDirectory(layout.Owned, outputWrite.Under(layout.Owned));
         if (fresh is not null) return Refuse(fresh, layout.Owned);
         var rewritten = Rewrite(arguments, layout.Owned, layout.Artifacts);
         var forwarded = Forwarded(arguments);

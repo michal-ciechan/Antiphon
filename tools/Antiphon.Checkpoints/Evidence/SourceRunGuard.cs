@@ -1,3 +1,4 @@
+using Antiphon.HostCleanup.Checkpoints;
 using System.Text.Json;
 
 namespace Antiphon.Checkpoints;
@@ -92,12 +93,13 @@ public sealed class CheckpointBuildBinding
             : full;
     }
 
-    public string Check()
+    public string Check(CheckpointCleanupContext? context = null)
     {
-        if (!File.Exists(PathName)) return "unknown";
+        context ??= CheckpointCleanupDefaults.Context;
+        if (!context.Io.FileExists(PathName)) return "unknown";
         try
         {
-            var actual = ReceiptJson.Read<CheckpointBuildBinding>(PathName, CheckpointApp.Json);
+            var actual = ReceiptJson.Read<CheckpointBuildBinding>(context, PathName, CheckpointApp.Json);
             if (actual is null || actual.Version != 1) return "mismatch";
             var rootComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!string.Equals(NormalizeDirectory(actual.RepositoryRoot), NormalizeDirectory(RepositoryRoot), rootComparison) ||
@@ -110,22 +112,26 @@ public sealed class CheckpointBuildBinding
         catch (Exception) { return "mismatch"; }
     }
 
-    public string? Invalidate()
+    public string? Invalidate(CheckpointCleanupContext? context = null)
     {
-        var reason = SafeWrite.Preflight(RepositoryRoot, [OutputPath]);
+        context ??= CheckpointCleanupDefaults.Context;
+        var write = new CheckpointWrite(context);
+        var reason = write.Preflight(RepositoryRoot, [OutputPath]);
         if (reason is not null) return reason;
-        if (File.Exists(PathName)) return "pre-existing-build-source";
-        return Directory.Exists(OutputPath) || File.Exists(OutputPath) ? "pre-existing-output" : null;
+        if (context.Io.FileExists(PathName)) return "pre-existing-build-source";
+        return context.Io.DirectoryExists(OutputPath) || context.Io.FileExists(OutputPath) ? "pre-existing-output" : null;
     }
 
-    public string? Write(DateTimeOffset? buildExited = null)
+    public string? Write(DateTimeOffset? buildExited = null, CheckpointCleanupContext? context = null)
     {
-        var preflight = SafeWrite.Preflight(RepositoryRoot, [PathName]);
+        context ??= CheckpointCleanupDefaults.Context;
+        var write = new CheckpointWrite(context);
+        var preflight = write.Preflight(RepositoryRoot, [PathName]);
         if (preflight is not null) return preflight;
-        if (File.Exists(PathName)) return "pre-existing-build-source";
-        var written = SafeWrite.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), SafeWrite.Under(OutputPath));
+        if (context.Io.FileExists(PathName)) return "pre-existing-build-source";
+        var written = write.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), write.Under(OutputPath));
         // A direct qualification build also writes source stamps. The checkpoint
         // producers check the ledger before they certify custody for a receipt.
-        return written ?? OwnedOutputLedger.Seal(OutputPath, buildExited, recordContents: true);
+        return written ?? new CheckpointOutputLedger(context).Seal(OutputPath, buildExited, recordContents: true);
     }
 }

@@ -904,9 +904,6 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 return journal;
             },
         };
-        // Each arm represents a fresh CLI process at the same paths. The
-        // append-only custody records from the previous arm cannot follow it.
-        using var custody = CheckpointCleanupDefaults.UseContext(runtime.CleanupContext);
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request),

@@ -14,7 +14,7 @@ internal sealed class CleanRowCheckout
     private const string DeletingName = "cleanup-authorized";
     private const string RetainedName = "retained";
     private static readonly Regex DirectoryName = new("^" + Prefix + "[a-f0-9]{32}$", RegexOptions.CultureInvariant);
-    private static CheckpointCleanupContext Context => CheckpointCleanupDefaults.Context;
+    private static readonly CheckpointCleanupContext Context = CheckpointCleanupDefaults.Context;
     private static ICheckpointCleanupIo Io => Context.Io;
 
     // The marker is published before Git can register the worktree. The pre-created
@@ -93,10 +93,11 @@ internal sealed class CleanRowCheckout
             ? null : "detached checkout custody changed: " + Path);
     }
 
-    public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal = null) =>
-        RemoveCore(console, recovering: false, requireSeal, custodyRefusal);
+    public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal, CheckpointCleanupContext outputContext) =>
+        RemoveCore(console, recovering: false, requireSeal, custodyRefusal, outputContext);
 
-    private string? RemoveCore(TextWriter console, bool recovering, bool requireSeal = false, string? custodyRefusal = null)
+    private string? RemoveCore(TextWriter console, bool recovering, bool requireSeal = false, string? custodyRefusal = null,
+        CheckpointCleanupContext? outputContext = null)
     {
         string Refused(string detail) => "refused: clean_source_cleanup_failed; " + Path + ": " + detail;
         var root = _owner.Root;
@@ -125,7 +126,7 @@ internal sealed class CleanRowCheckout
                 {
                     if (!DirectoryMatches(Path, _owner.CheckoutIdentity))
                         return Refused("detached checkout custody changed");
-                    custodyRefusal ??= CheckOutput(requireSeal, deleting);
+                    custodyRefusal ??= CheckOutput(requireSeal, deleting, outputContext ?? Context);
                     if (custodyRefusal is not null)
                     {
                         SafeWrite.Require(SafeWrite.Text(System.IO.Path.Combine(root, RetainedName), custodyRefusal, SafeWrite.Under(root)));
@@ -181,7 +182,7 @@ internal sealed class CleanRowCheckout
             && RunOwnershipStore.SamePath(field["worktree ".Length..], Path, Context));
     }
 
-    private string? CheckOutput(bool requireSeal, bool deleting)
+    private string? CheckOutput(bool requireSeal, bool deleting, CheckpointCleanupContext outputContext)
     {
         var output = System.IO.Path.GetFullPath(_owner.OutputRelative, Path);
         if (!Context.IsStrictlyInside(Path, output))
@@ -191,7 +192,7 @@ internal sealed class CleanRowCheckout
         if (!ContainedCleanup.SafeAncestors(output))
             return "output_custody_unverified: linked output " + output;
         if (!deleting && OwnedOutputLedger.HasSeal(output))
-            return OwnedOutputLedger.CheckForReceipt(output);
+            return new CheckpointOutputLedger(outputContext).CheckForReceipt(output);
         if (requireSeal) return "output_custody_unverified: missing ledger " + output;
         // A failing or killed child may leave an unsealed partial output. No
         // receipt can use it. Only plain files and directories may be reclaimed.

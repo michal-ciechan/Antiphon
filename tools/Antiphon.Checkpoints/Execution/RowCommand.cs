@@ -1,3 +1,4 @@
+using Antiphon.HostCleanup.Checkpoints;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -155,7 +156,8 @@ internal static class RowCommand
         }
         finally
         {
-            row.CleanupRefusal = checkout.Remove(console, outcome.ExitCode == ExitCodes.Green, outcome.Run?.OutputCustodyRefusal);
+            row.CleanupRefusal = checkout.Remove(console, outcome.ExitCode == ExitCodes.Green, outcome.Run?.OutputCustodyRefusal,
+                runtime.CleanupContext);
             if (row.CleanupRefusal is { } refusal)
                 console.WriteLine(refusal);
         }
@@ -223,7 +225,7 @@ internal static class RowCommand
         if (input.ExpectedSourceSha is not null && (start.DirtyFiles != 0 || start.Commit != input.ExpectedSourceSha))
             return new Outcome(ExitCodes.Invalid, start.DirtyFiles != 0 ? "source_dirty" : "source_mismatch");
         var replay = input.NoBuild
-            ? ResolveReplay(input, repo, project, outputPath, start, platform, cancellationToken)
+            ? ResolveReplay(input, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken)
             : null;
         using var replayCache = replay?.Cache;
         if (replay is not null)
@@ -302,7 +304,8 @@ internal static class RowCommand
                 ChildOutput = console.WriteLine,
                 ClearedEnvironmentPrefixes = [PhaseEnvironmentPrefix],
             };
-            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim }, platform, time);
+            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim },
+                platform, time, runtime.CleanupContext);
             RowRunResult result;
             try
             {
@@ -336,12 +339,12 @@ internal static class RowCommand
         IReadOnlyList<string>? Properties = null, CheckpointIntermediateCache? Cache = null);
 
     private static Replay ResolveReplay(Inputs input, string repo, string project, string outputPath,
-        SourceObservation source, IPlatform platform, CancellationToken cancellationToken)
+        SourceObservation source, IPlatform platform, CheckpointCleanupContext outputContext, CancellationToken cancellationToken)
     {
         var original = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
         var cold = original.ToList();
         BuildStep.AppendSharedLayout(cold, repo, project, outputPath);
-        var coldCheck = CheckpointBuildBinding.Expected(repo, project, outputPath, cold, source).Check();
+        var coldCheck = CheckpointBuildBinding.Expected(repo, project, outputPath, cold, source).Check(outputContext);
         var explicitWarmRoot = CheckpointIntermediateCache.UsesManagedRoot(original);
         if (coldCheck == "verified" && !explicitWarmRoot)
             return new Replay(coldCheck, Properties: cold);
@@ -358,7 +361,7 @@ internal static class RowCommand
             var warm = warmInputs.ToList();
             var partition = CheckpointIntermediateCache.PathFor(repo, project, warmInputs, source);
             BuildStep.AppendSharedLayout(warm, repo, project, outputPath, partition);
-            if (CheckpointBuildBinding.Expected(repo, project, outputPath, warm, source).Check() == "verified")
+            if (CheckpointBuildBinding.Expected(repo, project, outputPath, warm, source).Check(outputContext) == "verified")
             {
                 var cache = CheckpointIntermediateCache.TryOpen(repo, source, source.Commit, replay: true,
                     cancellationToken: cancellationToken);

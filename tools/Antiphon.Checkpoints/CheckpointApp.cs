@@ -188,7 +188,7 @@ public static class CheckpointApp
         await using var budget = new RunBudgetClock(executionLimit,
             wallLimit is int wall ? TimeSpan.FromMinutes(wall) : executionLimit + admissionLimit, runtime.TimeProvider);
         state.HardWallTimeoutAt = budget.StartedAt + budget.HardWallLimit;
-        var scheduler = new RunScheduler(driver, platform, runtime.TimeProvider ?? TimeProvider.System);
+        var scheduler = new RunScheduler(driver, platform, runtime.TimeProvider ?? TimeProvider.System, context);
         // The owner's session GUID identifies its launch attempt on broker lease records.
         var buildObservation = request.ObserveBuilds
             ? new CheckpointBuildObservation(runDirectory, state.RunId, owner.TaskId, owner.SessionId,
