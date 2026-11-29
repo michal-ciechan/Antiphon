@@ -250,6 +250,8 @@ internal static class WorktreeNoFollowDelete
         return new EntryStamp(windowsKind, windowsLength, DateTime.FromFileTimeUtc(write).Ticks);
     }
 
+    internal static readonly AsyncLocal<Func<string, int?>?> WindowsAttributeError = new();
+
     /// <summary>Read entry attributes without throwing for a missing file or parent directory.</summary>
     internal static FileAttributes? ReadPathAttributes(string path)
     {
@@ -267,8 +269,13 @@ internal static class WorktreeNoFollowDelete
         {
             try
             {
-                if (GetFileAttributesExW(nativePath, 0, out var data)) return (FileAttributes)data.FileAttributes;
-                if (Marshal.GetLastPInvokeError() is 2 or 3) return null;
+                var error = WindowsAttributeError.Value?.Invoke(nativePath);
+                if (error is null)
+                {
+                    if (GetFileAttributesExW(nativePath, 0, out var data)) return (FileAttributes)data.FileAttributes;
+                    error = Marshal.GetLastPInvokeError();
+                }
+                if (error is 2 or 3) return null;
             }
             finally { SetThreadErrorMode(previousMode, out _); }
         }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "381d66a9e5602e3f113c4b7537ea1d62672a00ac1eef1ec88c7513335ec15106",
+  "policyHash": "4cf76d018166e07df8ca5306a385541f6cf54bd7432b01732317f636769dd331",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -690,6 +690,16 @@
           "platform": "linux",
           "reason": "Windows DPAPI round trip: the capability command writes and the test reads a ProtectedData CurrentUser blob, which only Windows supports. The method remains required on Windows; error_paths_never_contain_the_token stays required on both platforms.",
           "owner": "CARD-1811"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup"
+          ],
+          "platform": "linux",
+          "reason": "Runs the Windows attribute fallback and asserts that an unready volume refuses cleanup. The method remains required on Windows.",
+          "owner": "CARD-2137"
         },
         {
           "suite": "antiphon",

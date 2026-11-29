@@ -6,6 +6,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -202,6 +203,53 @@ public class WorktreeManagerGitIntegrationTests
         scan.Select(x => x.Branch).Order().ShouldBe(branches.Take(4).Order(), "scan-excludes-canary");
         scan.Where(x => !x.Registered).Select(x => x.Branch).Order().ShouldBe(branches.Take(2).Order(), "dangling-set");
         scan.Select(x => x.ShortId).Order().ShouldBe(new[] { "deadbeef", "cafebabe", "aabbccdd", "11223344" }.Order());
+    }
+
+    [Test]
+    public async Task C2137_Create_recognizes_and_preserves_a_branch_made_after_a_cached_miss()
+    {
+        using var env = await GitTestEnvironment.CreateAsync();
+        var manager = BuildManager(env.WorktreeRoot, new FakeTimeProvider());
+        var root = Directory.CreateDirectory(Path.Combine(env.TempRoot, "new-repository")).FullName;
+        var child = Directory.CreateDirectory(Path.Combine(root, "child")).FullName;
+        const string branch = "feat/card-task-deadbeef";
+        (await manager.ScanDelegateWorktreesAsync(child, default)).ShouldBeEmpty();
+
+        await GitTestEnvironment.RunGitAsync(root, "init", "-b", "main");
+        await GitTestEnvironment.RunGitAsync(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--allow-empty", "-m", "seed");
+        await GitTestEnvironment.RunGitAsync(root, "branch", branch);
+        var before = (await GitTestEnvironment.RunGitAsync(root, "rev-parse", branch)).Trim();
+
+        var conflict = await Should.ThrowAsync<ConflictException>(
+            () => manager.CreateAsync(child, "task-deadbeef", "HEAD", default));
+        conflict.Message.ShouldContain("Worktree branch already exists");
+        (await GitTestEnvironment.RunGitAsync(root, "rev-parse", branch)).Trim().ShouldBe(before);
+        Directory.Exists(Path.Combine(env.WorktreeRoot, "card-task-deadbeef")).ShouldBeFalse();
+        Directory.EnumerateFiles(Path.Combine(env.WorktreeRoot, ".antiphon", "worktrees"), "*.json").ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2137_Interrupted_creation_reads_the_restored_registration_despite_a_cached_miss()
+    {
+        using var env = await GitTestEnvironment.CreateAsync();
+        var manager = BuildManager(env.WorktreeRoot, new FakeTimeProvider());
+        var child = Directory.CreateDirectory(Path.Combine(env.RepoPath, "child")).FullName;
+        var worktree = await manager.CreateAsync(child, "task-deadbeef", "HEAD", default);
+        InterruptedWorktreeCreation.Simulate(env.WorktreeRoot, worktree.Path);
+        var gitDirectory = Path.Combine(env.RepoPath, ".git");
+        var parked = Path.Combine(env.TempRoot, "parked-git");
+        Directory.Move(gitDirectory, parked);
+        try { (await manager.ScanDelegateWorktreesAsync(child, default)).ShouldBeEmpty(); }
+        finally { Directory.Move(parked, gitDirectory); }
+
+        var recreated = await manager.CreateAsync(child, "task-deadbeef", "HEAD", default);
+        recreated.Path.ShouldBe(worktree.Path);
+        (await manager.ReadVerificationCreationAsync(recreated.Path, default)).ShouldNotBeNull();
+        var registrations = await GitTestEnvironment.RunGitAsync(env.RepoPath, "worktree", "list", "--porcelain");
+        registrations.ShouldContain(RegistrationLine(recreated.Path));
+        registrations.ShouldNotContain("locked initializing");
+        File.Exists(Path.Combine(recreated.Path, "README.md")).ShouldBeTrue();
     }
 
     [Test]
