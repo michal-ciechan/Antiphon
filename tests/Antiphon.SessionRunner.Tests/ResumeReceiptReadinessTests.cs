@@ -64,13 +64,15 @@ public class ResumeReceiptReadinessTests
         try
         {
             await File.AppendAllTextAsync(world.Path, Prompt("receipt", "restart note"));
+            await File.AppendAllTextAsync(world.Path, Prompt(null, "UUID-less note"));
             (world.Tailer.Snapshot().Readiness?.Status).ShouldBe("Behind");
         }
         finally { world.Tailer.TerminalObservation.ReadGate.Release(); }
         await Ready(world.Tailer);
         var after = world.Tailer.Snapshot();
-        after.Entries.Select(e => e.Uuid).ShouldBe(new[] { "history", "receipt" });
-        after.Entries.Select(e => e.Sequence).ShouldBe(new long[] { 1, 2 });
+        after.Entries.Select(e => e.Uuid).ShouldBe(new[] { "history", "receipt", null });
+        after.Entries.Select(e => e.Sequence).ShouldBe(new long[] { 1, 2, 3 });
+        after.Entries.Single(e => e.Uuid is null).SourceStream.ShouldBe(world.Tailer.StreamId);
         after.Readiness!.BindingId.ShouldBe(before.Readiness.BindingId);
     }
 
@@ -204,7 +206,7 @@ public class ResumeReceiptReadinessTests
         predicate().ShouldBeTrue("reader must reach the expected observation within 8 seconds");
     }
 
-    private static string Prompt(string uuid, string body) =>
+    private static string Prompt(string? uuid, string body) =>
         JsonSerializer.Serialize(new { type = "user", uuid, message = new { role = "user", content = body } }) + "\n";
 
     private sealed class World : IAsyncDisposable

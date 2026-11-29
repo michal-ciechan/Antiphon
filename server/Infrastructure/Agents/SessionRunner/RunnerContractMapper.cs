@@ -76,7 +76,7 @@ public sealed class RunnerContractMapper
             e.ToolName, e.ToolInput, e.ToolUseId, e.ToolIsError, e.StopReason, e.ApiCallId,
             e.InputTokens, e.OutputTokens, e.CacheReadTokens, e.CacheCreationTokens,
             e.IsApiError, e.ApiErrorClass, e.ApiErrorStatus, e.Model, e.ModelCalls,
-            e.ApiErrorTimeZoneId);
+            e.ApiErrorTimeZoneId, e.SourceStream);
 
     public static AgentExitReason MapExitReason(string reason) =>
         Enum.TryParse<AgentExitReason>(reason, ignoreCase: true, out var parsed)

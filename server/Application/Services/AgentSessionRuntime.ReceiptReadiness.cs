@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -29,10 +31,22 @@ public sealed partial class AgentSessionRuntime
     private sealed record ReceiptPageRequest(ReceiptLaunchStamp Launch, string? Stream, long Sequence);
     private sealed record ReceiptReadRefusal(ReceiptPageRequest Request, string Reason, long RefusedAt, int DelaySeconds);
 
-    private readonly record struct ReceiptRowIdentity(string? Uuid, string Kind, long Sequence)
+    private readonly record struct ReceiptRowIdentity(string? Uuid, string Kind, Guid? ReplayId);
+
+    private const int ReplayIdVersion = 8;
+
+    // The version-8 row ID stores the digest in the existing primary key. Hash the source row
+    // before normalization or rebasing. Both event ingestion and a page replay see that identity.
+    private static Guid? TranscriptReplayId(SessionRunnerTranscriptEvent entry, string? pageStream = null)
     {
-        public static ReceiptRowIdentity From(string? uuid, string kind, long sequence) =>
-            new(uuid, kind, uuid is null ? sequence : 0);
+        var stream = pageStream ?? entry.SourceStream;
+        if (entry.Uuid is not null || string.IsNullOrEmpty(stream)) return null;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { Stream = stream, Row = entry with { SourceStream = null } });
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(bytes, hash);
+        hash[6] = (byte)((hash[6] & 0x0f) | (ReplayIdVersion << 4));
+        hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
+        return new Guid(hash[..16], bigEndian: true);
     }
 
     // The state lease serializes changes. Retain identities through cache reconciliation
@@ -123,6 +137,11 @@ public sealed partial class AgentSessionRuntime
                 if (snapshot.AcceptedStartedAt is null
                     || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, expectedGeneration))
                     return Result(ReceiptReadinessStatus.Unknown, "generation_mismatch");
+                var pageStream = snapshot.PageStart is null ? null : snapshot.Stream;
+                if (snapshot.PageStart is not null && snapshot.Entries.Count > 0
+                    && (string.IsNullOrEmpty(pageStream)
+                        || snapshot.Entries.Any(e => e.SourceStream is { } source && source != pageStream)))
+                    return await RefuseAsync("invalid_transcript_page");
                 var start = snapshot.PageStart ?? 0;
                 if (start != 0 && (start != request.Sequence || snapshot.Stream != request.Stream))
                     return await RefuseAsync("invalid_transcript_page");
@@ -153,21 +172,21 @@ public sealed partial class AgentSessionRuntime
                     try
                     {
                         persisted = await PersistTranscriptCoreAsync(sessionId, snapshot.Entries, lease,
-                            expectedReceipt: before, ct: token);
+                            expectedReceipt: before, pageStream: pageStream, ct: token);
                     }
                     catch (OperationCanceledException)
                     {
                         // A cancellation can obscure a completed commit. Reconcile before releasing
                         // the lease; the caller still gets Unknown (or its own cancellation), not Ready.
-                        if (snapshot.PageStart is not null)
-                            RememberFailedPage(sessionId, before, snapshot.Entries, null);
+                        if (pageStream is { Length: > 0 })
+                            RememberFailedPage(sessionId, before, pageStream, snapshot.Entries, null);
                         await lease.ReconcileAsync(false, CancellationToken.None);
                         throw;
                     }
-                    if (snapshot.PageStart is not null && (persisted.NeedsReload || persisted.HasUnverifiedRows))
+                    if (pageStream is { Length: > 0 } && (persisted.NeedsReload || persisted.HasUnverifiedRows))
                     {
                         TryGetTranscriptPersistFailure(sessionId, out var failure);
-                        RememberFailedPage(sessionId, before, snapshot.Entries, failure);
+                        RememberFailedPage(sessionId, before, pageStream, snapshot.Entries, failure);
                     }
                     await PublishCommittedAsync(lease, persisted);
                     token.ThrowIfCancellationRequested();
@@ -211,13 +230,14 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    private void RememberFailedPage(Guid sessionId, ReceiptLaunchStamp launch,
+    private void RememberFailedPage(Guid sessionId, ReceiptLaunchStamp launch, string stream,
         IReadOnlyList<SessionRunnerTranscriptEvent> entries, TranscriptPersistFailure? failure)
     {
         var rows = _failedReceiptPages.TryGetValue(sessionId, out var previous) && previous.Launch == launch
             ? previous.Rows : [];
-        foreach (var entry in SanitizeEntries(entries))
-            rows.Add(ReceiptRowIdentity.From(entry.Uuid, entry.Kind, entry.Sequence));
+        var sanitized = SanitizeEntries(entries);
+        for (var i = 0; i < entries.Count; i++)
+            rows.Add(new(sanitized[i].Uuid, sanitized[i].Kind, TranscriptReplayId(entries[i], stream)));
         _failedReceiptPages[sessionId] = new(launch, rows, failure ?? previous?.Failure);
     }
 
@@ -230,12 +250,12 @@ public sealed partial class AgentSessionRuntime
             foreach (var batch in failed.Rows.Chunk(512))
             {
                 var uuids = batch.Where(r => r.Uuid is not null).Select(r => r.Uuid!).Distinct().ToArray();
-                var sequences = batch.Where(r => r.Uuid is null).Select(r => r.Sequence).Distinct().ToArray();
+                var replayIds = batch.Where(r => r.ReplayId is not null).Select(r => r.ReplayId!.Value).ToArray();
                 var stored = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-                    && (t.Uuid != null ? uuids.Contains(t.Uuid) : sequences.Contains(t.Sequence))
+                    && (t.Uuid != null ? uuids.Contains(t.Uuid) : replayIds.Contains(t.Id))
                     && (t.Text == null || !t.Text.StartsWith(TranscriptStubPrefix)))
-                    .Select(t => new { t.Uuid, t.Kind, t.Sequence }).ToListAsync(ct);
-                var identities = stored.Select(t => ReceiptRowIdentity.From(t.Uuid, t.Kind, t.Sequence)).ToHashSet();
+                    .Select(t => new { t.Uuid, t.Kind, t.Id }).ToListAsync(ct);
+                var identities = stored.Select(t => new ReceiptRowIdentity(t.Uuid, t.Kind, t.Uuid is null ? t.Id : null)).ToHashSet();
                 if (batch.Any(r => !identities.Contains(r)))
                     return true;
             }

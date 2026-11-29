@@ -242,8 +242,10 @@ and reuse `since` and the opaque runner stream ID. Each bounded page contains up
 observed stream end. A stale cursor restarts at page zero. The server advances its
 process-local cursor only after a gap-free page is committed under the current owner,
 launch, route and state-store fence. A server restart or state reload replays bounded
-pages. A failed page leaves outstanding row identities. A replay can advance past committed
-duplicates, and Ready waits for every failed page's rows to be present. Each observation reads up to
+pages. A failed page leaves outstanding row identities. A UUID-less row with a stream carries
+a content-derived database ID based on that stream and the original row, including its runner
+sequence. Live events and pages use the same identity before the server rebases ordering.
+A replay can advance past committed duplicates, and Ready waits for every failed page's rows to be present. Each observation reads up to
 eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
 the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
 refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain

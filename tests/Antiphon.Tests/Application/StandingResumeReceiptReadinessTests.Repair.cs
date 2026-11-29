@@ -55,10 +55,21 @@ public partial class StandingResumeReceiptReadinessTests
 
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready,
             "the lost acknowledgment left the replacement rows durably committed beyond the old sequences");
+        await h.Runtime.ObserveTranscriptAsync(replacement[0] with { SourceStream = stream }, default);
         await using var db = h.CreateObserverContext();
         (await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId)
             .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync())
             .ShouldBe(original.Concat(replacement).Select(e => e.Text).ToArray());
+
+        stream = "uncommitted";
+        visible = [Prompt(1, "never committed")];
+        commit.Fail = true;
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
+        commit.Fail = false;
+        stream = "original";
+        visible = original;
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown,
+            "the older prompt at the same runner sequence cannot prove the missing row");
     }
 
     [Test]

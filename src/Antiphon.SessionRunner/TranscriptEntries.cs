@@ -59,7 +59,8 @@ internal static class TranscriptEntries
         return Length(entry.Kind) + Length(entry.Uuid) + Length(entry.ParentUuid)
             + Length(entry.Role) + Length(entry.Text) + Length(entry.ToolName) + Length(entry.ToolInput)
             + Length(entry.ToolUseId) + Length(entry.StopReason) + Length(entry.ApiCallId)
-            + Length(entry.ApiErrorClass) + Length(entry.Model) + Length(entry.ApiErrorTimeZoneId);
+            + Length(entry.ApiErrorClass) + Length(entry.Model) + Length(entry.ApiErrorTimeZoneId)
+            + Length(entry.SourceStream);
     }
 
     private static int MeasureRow(RunnerTranscriptEvent entry, RunnerReadJsonContext json, int limit)
