@@ -249,18 +249,7 @@ public class ReceiptFailureDeliveryTests
 
             fault.ReceiptThrows.ShouldBe(1);
             fault.QueueThrows.ShouldBe(0);
-            await using (var pending = CreateContext(schema))
-            {
-                var queued = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
-                queued.Status.ShouldBe(AgentTaskStatus.Queued);
-                queued.FailureReason.ShouldBeNull();
-                queued.AgentSessionId.ShouldBeNull();
-                var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
-                reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
-                reservation.AdmissionCount.ShouldBe(0);
-                reservation.LaunchSessionId.ShouldBeNull();
-                (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == task.Id)).ShouldBe(0);
-            }
+            await AssertBackoffPreservesGrantAsync(schema, producer, clock, task.Id, waitId);
 
             using (var scope = producer.CreateScope())
             {
@@ -584,18 +573,7 @@ public class ReceiptFailureDeliveryTests
             }
 
             fault.ReceiptThrows.ShouldBe(1);
-            await using (var pending = CreateContext(schema))
-            {
-                var stored = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
-                stored.Status.ShouldBe(AgentTaskStatus.Queued);
-                stored.AgentSessionId.ShouldBeNull();
-                stored.FailureReason.ShouldBeNull();
-                var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == wait.Id);
-                reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
-                reservation.AdmissionCount.ShouldBe(0);
-                reservation.LaunchSessionId.ShouldBeNull();
-                (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == task.Id)).ShouldBe(0);
-            }
+            await AssertBackoffPreservesGrantAsync(schema, provider, clock, task.Id, wait.Id);
 
             using (var scope = provider.CreateScope())
             {
@@ -709,6 +687,42 @@ public class ReceiptFailureDeliveryTests
             await provider.DisposeAsync();
             await adapter.DisposeAsync();
         }
+    }
+
+    private static async Task AssertBackoffPreservesGrantAsync(IsolatedTestSchema schema, ServiceProvider provider,
+        OffsetClock clock, Guid taskId, Guid waitId)
+    {
+        await using var pending = CreateContext(schema);
+        var before = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
+        before.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
+        var grant = pending.CapacityRecoveryProviderStates.AsNoTracking()
+            .Where(s => s.Kind == before.ExecutionKind && s.GrantedWaitId == waitId);
+        var beforeGrant = await grant.SingleAsync();
+
+        await using var scope = provider.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+        result.Dispatched.ShouldBe(0);
+        result.Failures.ShouldBe(0);
+
+        var task = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        task.Status.ShouldBe(AgentTaskStatus.Queued);
+        task.AgentSessionId.ShouldBeNull();
+        task.FailureReason.ShouldBeNull();
+        var retry = await pending.AgentTaskAdmissionRetries.AsNoTracking()
+            .SingleAsync(r => r.TaskId == taskId && r.Revision == task.ConcurrencyToken);
+        retry.Attempts.ShouldBe(1);
+        retry.TerminalReason.ShouldBeNull();
+        var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
+        reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
+        reservation.ActionKey.ShouldBe(before.ActionKey);
+        var afterGrant = await grant.SingleAsync();
+        afterGrant.GrantVersion.ShouldBe(beforeGrant.GrantVersion);
+        afterGrant.GrantedActionKey.ShouldBe(beforeGrant.GrantedActionKey);
+        reservation.AdmissionCount.ShouldBe(0);
+        reservation.LaunchSessionId.ShouldBeNull();
+        (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == taskId)).ShouldBe(0);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
     }
 
     private static ServiceProvider CreateProvider(IsolatedTestSchema schema, IInterceptor? fault, TimeProvider clock) =>
