@@ -1544,10 +1544,13 @@ public sealed partial class AgentTaskReplyService
         // Added before any helper below can flush this tracker (the zero-progress incident saves),
         // so a terminal task/outcome can never commit without it. CARD-0657: a runner-sync block is a
         // decide repair handoff, not a question, and owes the same obligation.
-        var owesCompletion = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
-                && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true
-            ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
-            : TaskCompletionNotification.Applies(task);
+        var runnerSyncBlock = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
+            && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true;
+        var owesCompletion = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+            ? TaskCompletionNotification.AppliesToAdmissionExpiry(task)
+            : runnerSyncBlock
+                ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
+                : TaskCompletionNotification.Applies(task);
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
         await TaskSuccessorFence.ApplyAsync(db, task, now, ct);
@@ -3154,7 +3157,7 @@ public sealed partial class AgentTaskReplyService
         var snapshot = new TaskCompletionNotification.Snapshot(
             TaskCompletionNotification.SnapshotVersion, task.Id, task.RootTaskId, settlementEvent.Id, outcome?.Id,
             task.ParentSessionId!.Value, task.Status, report, TaskCompletionNotification.Sha256(report),
-            DelegationNoteDigest.Compute(report), task.VerificationProfileVersion!.Value, task.VerificationRound!.Value,
+            DelegationNoteDigest.Compute(report), task.VerificationProfileVersion, task.VerificationRound,
             outcome?.OrdinaryScopeCompleted, task.VerificationSubjectTaskId, task.VerificationBaselineOutcomeId,
             admission?.Selection, task.VerificationRound == VerificationRound.Interim,
             handoff.Kind is { } kind ? PipelineHandoff.Token(kind) : null, handoff.Handoff,

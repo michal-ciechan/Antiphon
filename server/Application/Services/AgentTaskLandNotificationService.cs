@@ -22,7 +22,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
     /// <summary>
     /// Kinds whose keyed row is also the caller's completion note: task-root conversation key,
     /// completion-note stamp. <see cref="LandNotificationKind.TaskCompletion"/> is CARD-0527's commit-outcome
-    /// note and, when it carries a snapshot, the CARD-0544 D-9 obligation (<see cref="TaskCompletionNotification.IsProfiled"/>).
+    /// note and, when it carries a snapshot, the CARD-0544 D-9 obligation (<see cref="TaskCompletionNotification.HasSnapshot"/>).
     /// </summary>
     internal static bool IsCompletionNoteKind(LandNotificationKind kind) =>
         kind is LandNotificationKind.DeliveryFailure or LandNotificationKind.TaskCompletion;
@@ -159,7 +159,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 // hold deadline fixed at settlement — after making sure the report it points at is
                 // the snapshot's raw result, never whatever the task row holds now.
                 TaskCompletionNotification.Snapshot? completion = null;
-                if (TaskCompletionNotification.IsProfiled(note))
+                if (TaskCompletionNotification.HasSnapshot(note))
                 {
                     completion = TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson);
                     var unresolved = completion is null ? "completion_snapshot_invalid"
@@ -236,7 +236,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
                 ? await LandNotificationReconcileQueries.SessionScanById(db, row.AgentSessionId, ct)
                 : null;
             var deliveredTo = carried is null ? session : row.AgentSessionId;
-            if (TaskCompletionNotification.IsProfiled(note)
+            if (TaskCompletionNotification.HasSnapshot(note)
                 && (row.AgentSessionId != deliveredTo || row.ContentDigest != note.ContentDigest
                     || row.SourceLandNotificationId != note.Id))
             {
@@ -284,7 +284,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             // spill pointer: the pointer is receipt only while its file still has those bytes.
             var expected = note.Body;
             TaskCompletionNotification.Delivery? rendering = null;
-            if (TaskCompletionNotification.IsProfiled(note))
+            if (TaskCompletionNotification.HasSnapshot(note))
             {
                 rendering = TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson);
                 if (rendering is null)
@@ -337,7 +337,7 @@ public sealed class AgentTaskLandNotificationService(AppDbContext db, SessionMes
             }
             if (row.DeliveryAttempts > 0)
             {
-                if (TaskCompletionNotification.IsProfiled(note) && row.LastDeliveryGeneration is null)
+                if (TaskCompletionNotification.HasSnapshot(note) && row.LastDeliveryGeneration is null)
                 {
                     note.LastErrorCode = "completion_delivery_generation_unknown";
                     note.LastErrorAt = now;
