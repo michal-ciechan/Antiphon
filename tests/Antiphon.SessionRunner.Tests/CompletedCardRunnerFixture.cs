@@ -169,6 +169,12 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
     }
 
 
+    /// <summary>A git start's program, directory, argv and environment: what a test hook could rewrite.</summary>
+    /// <remarks>Here, not in HookedGitStarter, because Antiphon.Tests compiles this file without that one.</remarks>
+    internal static string Shape(ProcessStartInfo psi) => psi.FileName + "\0" + psi.UseShellExecute + "\0" + psi.WorkingDirectory
+        + "\0" + string.Join('\0', psi.ArgumentList)
+        + "\0\0" + string.Join('\0', psi.Environment.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + "=" + e.Value));
+
     // GitStarts counts every git command the service issues, whether a child or libgit2 answered it. BeforeGitStart
     // sees every command once, before it is answered either way: a read it leaves alone may still be answered in
     // process (one it redirects, such as GIT_REPLACE_REF_BASE, is git's), and what it throws is thrown where a git
@@ -194,7 +200,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
                 var hooked = new Hooked();
                 _hooked.AddOrUpdate(psi, hooked);
                 fixture.GitStarts++;
-                var before = HookedGitStarter.Shape(psi);
+                var before = Shape(psi);
                 try { hook(psi); }
                 catch (Exception ex)
                 {
@@ -202,7 +208,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
                     return false;
                 }
                 // A hook that rewrote the command or its environment: git runs what it made.
-                if (HookedGitStarter.Shape(psi) != before) return false;
+                if (Shape(psi) != before) return false;
             }
             Isolate(psi);
             return true;

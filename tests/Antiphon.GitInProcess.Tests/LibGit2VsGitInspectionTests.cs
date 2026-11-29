@@ -467,7 +467,7 @@ public sealed class LibGit2VsGitInspectionTests
         finally
         {
             await GitRunAsync(repo.Path, "worktree", "remove", "--force", linked);
-            if (Directory.Exists(linked)) Directory.Delete(linked, recursive: true);
+            if (Directory.Exists(linked)) ReadOnlyDirectory.Delete(linked);
         }
     }
 }

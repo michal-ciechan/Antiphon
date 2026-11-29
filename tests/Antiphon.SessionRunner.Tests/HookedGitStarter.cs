@@ -19,9 +19,7 @@ internal sealed class HookedGitStarter(Action<ProcessStartInfo> isolate, Action<
     private readonly ConditionalWeakTable<ProcessStartInfo, Hooked> _hooked = new();
 
     /// <summary>A git start's program, directory, argv and environment: what a test hook could rewrite.</summary>
-    internal static string Shape(ProcessStartInfo psi) => psi.FileName + "\0" + psi.UseShellExecute + "\0" + psi.WorkingDirectory
-        + "\0" + string.Join('\0', psi.ArgumentList)
-        + "\0\0" + string.Join('\0', psi.Environment.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + "=" + e.Value));
+    internal static string Shape(ProcessStartInfo psi) => CompletedCardRunnerFixture.Shape(psi);
 
     public bool MayAnswerInProcess(ProcessStartInfo psi)
     {
