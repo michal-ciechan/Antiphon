@@ -83,6 +83,8 @@ public partial class AppDbContext : DbContext
     public DbSet<VerificationExecution> VerificationExecutions => Set<VerificationExecution>();
     public DbSet<AgentTaskLandRequest> AgentTaskLandRequests => Set<AgentTaskLandRequest>();
     public DbSet<AgentTaskLandNotification> AgentTaskLandNotifications => Set<AgentTaskLandNotification>();
+    public DbSet<AgentTaskAdmissionRetry> AgentTaskAdmissionRetries => Set<AgentTaskAdmissionRetry>();
+    public DbSet<AgentTaskAdmissionAlert> AgentTaskAdmissionAlerts => Set<AgentTaskAdmissionAlert>();
     public DbSet<AgentTaskDispatchWarningIntent> AgentTaskDispatchWarningIntents => Set<AgentTaskDispatchWarningIntent>();
     public DbSet<WorktreeCleanupAttempt> WorktreeCleanupAttempts => Set<WorktreeCleanupAttempt>();
     public DbSet<TaskWorktreeRetirement> TaskWorktreeRetirements => Set<TaskWorktreeRetirement>();
@@ -2269,6 +2271,15 @@ public partial class AppDbContext : DbContext
             entity.HasOne<AgentTask>().WithMany().HasForeignKey(a => a.TaskId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AgentTaskEvent>().WithMany().HasForeignKey(a => a.TerminalEventId).OnDelete(DeleteBehavior.Restrict);
         });
+        // A busy AgentTask row must not block either a retry record or an admission alert.
+        // These records are fenced by the task's observed revision without a task foreign key.
+        modelBuilder.Entity<AgentTaskAdmissionRetry>().HasKey(row => new { row.TaskId, row.Revision });
+        modelBuilder.Entity<AgentTaskAdmissionAlert>(entity =>
+        {
+            entity.HasKey(row => new { row.TaskId, row.Kind });
+            entity.Property(row => row.Kind).HasMaxLength(40);
+        });
+
         modelBuilder.Entity<AgentTaskLandNotification>(entity =>
         {
             entity.ToTable("AgentTaskLandNotifications");

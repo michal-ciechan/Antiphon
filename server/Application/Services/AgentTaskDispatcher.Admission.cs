@@ -42,7 +42,9 @@ public sealed partial class AgentTaskDispatcher
                 ReferenceEqualityComparer.Instance);
 
         public Guid? ClaimRevision { get; set; }
+        public CapacityClaimReservation? Reservation { get; set; }
         public bool ClaimCommitted { get; set; }
+        public bool LaunchAccepted { get; set; }
         public string? SkipReason { get; set; }
 
         public bool OwnsTracking(object entity) => !_pending.ContainsKey(entity);
@@ -85,7 +87,7 @@ public sealed partial class AgentTaskDispatcher
             if (commandTimeout is null or 0 or > AdmissionCommandTimeoutSeconds)
                 _db.Database.SetCommandTimeout(AdmissionCommandTimeoutSeconds);
 
-            return await DispatchCoreAsync(ready, pass, linked.Token);
+            return await DispatchCoreAsync(ready, pass, ct, linked.Token);
         }
         catch (Exception) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -144,7 +146,8 @@ public sealed partial class AgentTaskDispatcher
         {
             await using var scope = _scopeFactory?.CreateAsyncScope();
             var writer = scope?.ServiceProvider.GetRequiredService<AgentTaskDispatcher>() ?? this;
-            await writer.FailAdmissionRevisionAsync(task.Id, revision.Value, status, reason, code, grokRules, token);
+            await writer.FailAdmissionRevisionAsync(task.Id, revision.Value, status, reason, code, grokRules, token,
+                candidate.Reservation);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -154,7 +157,8 @@ public sealed partial class AgentTaskDispatcher
     }
 
     private async Task FailAdmissionRevisionAsync(Guid taskId, Guid revision, AgentTaskStatus status,
-        string reason, AgentTaskFailureCode? failureCode, ConflictException? grokRules, CancellationToken ct)
+        string reason, AgentTaskFailureCode? failureCode, ConflictException? grokRules, CancellationToken ct,
+        CapacityClaimReservation? reservation = null)
     {
         var expected = _db.AgentTasks.Where(t => t.Id == taskId && t.ConcurrencyToken == revision && t.Status == status);
         var current = await expected.AsNoTracking().SingleOrDefaultAsync(ct);
@@ -193,6 +197,9 @@ public sealed partial class AgentTaskDispatcher
             notification = await StageFailureAsync(current, reason, now, null, null, null, ct);
             await _tasks.RemoveEphemeralAgentAsync(current, current.AgentId, ct);
             await _db.SaveChangesAsync(ct);
+            if (reservation is not null && _capacityRecovery is not null)
+                await _capacityRecovery.ReleaseClaimReservationOnAsync(_db, taskId, current.AgentKind,
+                    "claim-consume-failed", ct, reservation);
             await transaction.CommitAsync(ct);
         }
         await ReleaseFailedTaskAsync(current);

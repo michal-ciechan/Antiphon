@@ -512,7 +512,8 @@ public sealed partial class AgentTaskDispatcher
         return new TickResult(0, 0, 0, 0, 0, sweepFailures, ResumedRoutingBlocked: resumedRoutingBlocked);
     }
 
-    private async Task<TickResult> DispatchCoreAsync(IReadOnlyList<Guid>? ready, AdmissionPass pass, CancellationToken ct)
+    private async Task<TickResult> DispatchCoreAsync(
+        IReadOnlyList<Guid>? ready, AdmissionPass pass, CancellationToken stoppingToken, CancellationToken ct)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, Guid.Empty,
             ready is null ? "dispatcher.admission.full" : "dispatcher.admission.ready");
@@ -558,10 +559,18 @@ public sealed partial class AgentTaskDispatcher
                 .SetProperty(t => t.CompletedAt, expiredAt)
                 .SetProperty(t => t.FailureReason, "Optional work expired before execution.")
                 .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), ct);
-        var queued = await _db.AgentTasks
-            .Where(t => t.Status == AgentTaskStatus.Queued)
-            .OrderBy(t => t.CreatedAt)
-            .ToListAsync(ct);
+        var queueSnapshot = await (
+            from task in _db.AgentTasks
+            where task.Status == AgentTaskStatus.Queued
+            join retry in _db.AgentTaskAdmissionRetries
+                on new { TaskId = task.Id, Revision = task.ConcurrencyToken } equals new { retry.TaskId, retry.Revision }
+                into faults
+            from fault in faults.DefaultIfEmpty()
+            orderby task.CreatedAt
+            select new { Task = task, Fault = fault }).ToListAsync(ct);
+        var queued = queueSnapshot.Select(row => row.Task).ToList();
+        var admissionFaults = queueSnapshot.Where(row => row.Fault is not null)
+            .ToDictionary(row => row.Task.Id, row => row.Fault!);
         // Partial ready passes still read the complete queue. Reconcile that snapshot before
         // selecting a batch (including an empty one), so unrelated workers/results survive.
         _siblingInspections?.Reconcile(queued.Select(t => t.Id).ToHashSet());
@@ -702,6 +711,20 @@ public sealed partial class AgentTaskDispatcher
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
+            if (admissionFaults.TryGetValue(task.Id, out var fault))
+            {
+                if (fault.TerminalReason is not null)
+                {
+                    pass.Skip("database-failure-pending");
+                    await RetryAdmissionFailureWriteAsync(task, fault, ct);
+                    continue;
+                }
+                if (fault.NextAttemptAt > UtcNow())
+                {
+                    pass.Skip("database-retry-backoff");
+                    continue;
+                }
+            }
             if (_db.Entry(task).State == EntityState.Detached)
                 _db.Attach(task);
 
@@ -714,37 +737,48 @@ public sealed partial class AgentTaskDispatcher
             {
                 await DispatchCandidateAsync(task, candidate);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested
+                && (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 && (candidate.ClaimRevision.HasValue || IsAdmissionStorageFailure(ex)))
             {
-                pass.Failures++;
+                var databaseFailure = IsAdmissionStorageFailure(ex);
+                // Capacity deadlocks have historically counted as admission refusals. They now
+                // spend the same durable retry budget as every other transient database fault.
+                if (candidate.Reservation is null || AdmissionPostgresFailure(ex)?.SqlState is not ("40P01" or "40001"))
+                    pass.Failures++;
                 _siblingInspections?.Invalidate(task.Id);
-                if (candidate.ClaimCommitted && pass.Dispatched == dispatchedBefore)
+                if (candidate.ClaimCommitted && !candidate.LaunchAccepted && pass.Dispatched == dispatchedBefore)
                     AccountForRunningTask(task);
 
                 // A failed insert must not be re-sent by the next candidate or the held-age sweep.
                 heldThisTick.RemoveRange(holdCount, heldThisTick.Count - holdCount);
                 candidate.ResetTracking(_db);
-                if (IsAdmissionStorageFailure(ex))
+                if (databaseFailure)
                 {
                     pass.StorageFailures++;
                     candidate.SkipReason = "database-failure";
-                    // A task-event insert can wait on the task's foreign key. The log is the
-                    // failure record for storage errors and needs no database connection.
                     _logger.LogWarning("Dispatch database failure for task {ShortId} ({ErrorType}); continuing admission",
                         DelegationReportFormatter.Short(task.Id), ex.GetBaseException().GetType().Name);
+                    if (!candidate.ClaimCommitted)
+                        await RecordAdmissionStorageFailureAsync(task, candidate, ex, stoppingToken);
                 }
                 else
                 {
                     candidate.SkipReason = "dispatch-failure";
                     _logger.LogWarning(ex, "Failed to dispatch task {ShortId}",
                         DelegationReportFormatter.Short(task.Id));
-                    await TryFailAdmissionCandidateAsync(task, candidate, ex, ct);
+                    if (!candidate.LaunchAccepted)
+                        await TryFailAdmissionCandidateAsync(task, candidate, ex, stoppingToken);
                 }
             }
             finally
             {
                 _activeAdmissionCandidate = null;
+                if (candidate.LaunchAccepted && pass.Dispatched == dispatchedBefore)
+                {
+                    pass.Dispatched++;
+                    AccountForRunningTask(task);
+                }
                 if (pass.Dispatched == dispatchedBefore)
                     pass.Skip(ct.IsCancellationRequested ? "canceled" : candidate.SkipReason
                         ?? (heldThisTick.Count > holdCount ? heldThisTick[^1].Kind.ToString()
@@ -752,6 +786,7 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
+        ct.ThrowIfCancellationRequested();
         // CARD-0672 D-2: only a task refused the lease on THIS tick still waits for it.
         // CARD-1427 D-1/D-2: except that a registered waiter whose only hold this tick is a cut
         // prerequisite (inspection pending, observation stale at claim) keeps its turn and its Since.
@@ -1132,7 +1167,8 @@ public sealed partial class AgentTaskDispatcher
             candidate.ClaimRevision = task.ConcurrencyToken;
             if (_capacityRecovery is { IsEnabled: true }
                 && await FindUnfinishedCapacityWaitAsync(task, ct) is { } wait
-                && !await TryRedeemCapacityWaitAsync(task, wait, CapacityRedemptionPath.Dispatch, ct, consume: false))
+                && !await TryRedeemCapacityWaitAsync(task, wait, CapacityRedemptionPath.Dispatch, ct,
+                    consume: false, candidate))
             {
                 skippedCapacityWait++;
                 if (task.CapacityWaitId != wait.Id)
@@ -1148,7 +1184,10 @@ public sealed partial class AgentTaskDispatcher
                 return;
             }
 
-            var outcome = await DispatchOneAsync(task, ct, siblingObservation, siblingIntent, candidate);
+            // The pass deadline admits new work. Once a claim starts, its launch and brief
+            // handoff belong to the host shutdown token and can finish across that deadline.
+            ct.ThrowIfCancellationRequested();
+            var outcome = await DispatchOneAsync(task, stoppingToken, siblingObservation, siblingIntent, candidate);
             // CARD-1428 D-4: a result is reused only by a task that is still pre-claim. An outcome
             // that left the queue, committed the claim, lost the row or found the observation
             // stale releases it; a lease refusal keeps it for the next attempt.
@@ -2029,7 +2068,7 @@ public sealed partial class AgentTaskDispatcher
 
     private async Task<bool> TryRedeemCapacityWaitAsync(
         AgentTask task, CapacityRecoveryWait wait, CapacityRedemptionPath path, CancellationToken ct,
-        bool consume = true)
+        bool consume = true, AdmissionCandidate? candidate = null)
     {
         if (wait.State == CapacityRecoveryWaitState.WaitingForHold)
             return false;
@@ -2041,8 +2080,12 @@ public sealed partial class AgentTaskDispatcher
             return false;
         if (!consume)
         {
+            if (candidate is not null)
+                candidate.Reservation = new CapacityClaimReservation(wait.Id, wait.ActionKey, provider.GrantVersion);
             var gated = await _capacityRecovery!.RedeemGateAsync(
                 wait.Id, wait.ActionKey, wait.ExecutionKind, path, ct);
+            if (candidate is not null && gated.GrantVersion is int generation)
+                candidate.Reservation = new CapacityClaimReservation(wait.Id, wait.ActionKey, generation);
             return gated.Ok;
         }
 
@@ -5907,10 +5950,13 @@ public sealed partial class AgentTaskDispatcher
                 await _db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {owner} FOR UPDATE")
                     .AsNoTracking().SingleOrDefaultAsync(ct);
         }
+        var claimTime = UtcNow();
         var claimed = await _db.AgentTasks.FromSqlInterpolated(
             $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
             .FirstOrDefaultAsync(t => t.Status == AgentTaskStatus.Queued
-                && t.ConcurrencyToken == task.ConcurrencyToken, ct);
+                && t.ConcurrencyToken == task.ConcurrencyToken
+                && !_db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
+                    && (r.TerminalReason != null || r.NextAttemptAt > claimTime)), ct);
         if (claimed is null)
         {
             claimSpan?.Dispose();
@@ -6099,10 +6145,9 @@ public sealed partial class AgentTaskDispatcher
             {
                 reuse = await TryReuseWarmAgentAsync(claimed, now, ct);
             }
-            catch (Exception ex)
+            catch
             {
-                if (await FailCapacityLaunchAsync(claimed, ex, ct))
-                    return DispatchOneResult.NotClaimed;
+                await RollBackFailedLaunchAsync(ct);
                 throw;
             }
 
@@ -6118,10 +6163,9 @@ public sealed partial class AgentTaskDispatcher
                         if (reuseLaunch == LaunchCommit.Refused)
                             return DispatchOneResult.NotClaimed;
                     }
-                    catch (Exception ex)
+                    catch
                     {
-                        if (await FailCapacityLaunchAsync(claimed, ex, ct))
-                            return DispatchOneResult.NotClaimed;
+                        await RollBackFailedLaunchAsync(ct);
                         throw;
                     }
 
@@ -6129,7 +6173,10 @@ public sealed partial class AgentTaskDispatcher
                     // with the still-queued task. LostAck committed too: the session is already
                     // Running, so the brief is delivered here rather than by interrupted-launch recovery.
                     if (candidate is not null)
+                    {
                         candidate.ClaimCommitted = true;
+                        candidate.LaunchAccepted = true;
+                    }
                     AgentTaskService.RawTokens.TryRemove(claimed.Id, out _);
                     await DeliverReuseMessagesAsync(claimed, ct);
                     await _eventBus.PublishToAllAsync(
@@ -6622,10 +6669,9 @@ public sealed partial class AgentTaskDispatcher
             if (launch == LaunchCommit.Refused)
                 return DispatchOneResult.NotClaimed;
         }
-        catch (Exception ex)
+        catch
         {
-            if (await FailCapacityLaunchAsync(claimed, ex, ct))
-                return DispatchOneResult.NotClaimed;
+            await RollBackFailedLaunchAsync(ct);
             throw;
         }
 
@@ -6633,6 +6679,8 @@ public sealed partial class AgentTaskDispatcher
             candidate.ClaimCommitted = true;
         if (launch == LaunchCommit.LostAck)
         {
+            if (candidate is not null)
+                candidate.LaunchAccepted = true;
             _leaseWaiters?.Clear(claimed.Id);
             if (repositoryLease is not null) await repositoryLease.DisposeAsync();
             return DispatchOneResult.Dispatched;
@@ -6663,8 +6711,10 @@ public sealed partial class AgentTaskDispatcher
                 _taskLaunchSink.Enqueue(session.Id, agent.Id, session.StartedAt, spec);
             else
                 _launchQueue.EnqueueInteractiveSession(session.Id, agent.Id, session.StartedAt, spec, remoteControlName: null, notes: null);
+            if (candidate is not null)
+                candidate.LaunchAccepted = true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // The claim and Starting session already committed. Preserve them for the same
             // interrupted-launch recovery used after a restart, and still persist the brief.
@@ -8007,10 +8057,15 @@ public sealed partial class AgentTaskDispatcher
     /// the persisted reason. Provider detail, statement parameters and connection strings are
     /// never copied; <see cref="AgentService.DescribeDbFailure"/> reads only the error identity.
     /// </summary>
-    private static string DispatchFailureDetail(Exception ex) =>
-        ex is DbUpdateException update && update.InnerException is Npgsql.PostgresException pg
-            ? $"{ex.Message} ({AgentService.DescribeDbFailure(update)}; SQLSTATE {pg.SqlState})"
-            : ex.Message;
+    private static string DispatchFailureDetail(Exception ex)
+    {
+        if (AdmissionPostgresFailure(ex) is { } postgres)
+        {
+            var update = new DbUpdateException("Database rejected dispatcher work.", postgres);
+            return $"{AgentService.DescribeDbFailure(update)} (SQLSTATE {postgres.SqlState})";
+        }
+        return IsAdmissionStorageFailure(ex) ? $"Storage operation failed ({ex.GetBaseException().GetType().Name})" : ex.Message;
+    }
 
     private async Task<bool> RootIsOverBudgetAsync(Guid rootId, CancellationToken ct)
     {
@@ -8726,7 +8781,7 @@ public sealed partial class AgentTaskDispatcher
             && await FindUnfinishedCapacityWaitAsync(claimed, ct) is { } wait)
         {
             await _capacityRecovery.ReleaseClaimReservationOnAsync(
-                _db, claimed.Id, wait.ExecutionKind, "claim-not-launched", ct);
+                _db, claimed.Id, wait.ExecutionKind, "claim-not-launched", ct, _activeAdmissionCandidate?.Reservation);
         }
 
         await transaction.CommitAsync(ct);
@@ -8767,85 +8822,46 @@ public sealed partial class AgentTaskDispatcher
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            await AbandonClaimAsync(ct);
+            using var recoveryDeadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
+            using var recovery = CancellationTokenSource.CreateLinkedTokenSource(ct, recoveryDeadline.Token);
+            var token = recovery.Token;
+            await AbandonClaimAsync(token);
             var stored = await _db.AgentTasks.AsNoTracking()
-                .FirstAsync(t => t.Id == claimed.Id, CancellationToken.None);
-            // A Postgres fault whose reread is already Dispatched lost the acknowledgement
-            // after the commit landed. A transient SQLSTATE may still land and stays queued.
-            // A non-Postgres fault stays queued until NonPostgresCommitFaultBound faults
-            // since the last dispatch or retry, then releases and fails. Any other Postgres SQLSTATE rolled back.
+                .FirstAsync(t => t.Id == claimed.Id, token);
+            // An exact committed session owns recovery even when the original COMMIT lost its ack.
             if (stored.Status == AgentTaskStatus.Dispatched && stored.AgentSessionId == sessionId)
-            {
-                await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), CancellationToken.None);
                 return LaunchCommit.LostAck;
-            }
 
-            if (IsTransientCapacity(ex))
-            {
-                await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), CancellationToken.None);
-                return LaunchCommit.Refused;
-            }
-
-            if (!IsPostgres(ex))
-            {
-                if (await NonPostgresCommitFaultsSinceDispatchOrRetryAsync(claimed.Id, CancellationToken.None) + 1
+            if (IsAdmissionStorageFailure(ex)
+                || stored.Status != AgentTaskStatus.Queued
+                || stored.ConcurrencyToken != (_activeAdmissionCandidate?.ClaimRevision ?? claimed.ConcurrencyToken)
+                || await NonPostgresCommitFaultsSinceDispatchOrRetryAsync(claimed.Id, token) + 1
                     >= NonPostgresCommitFaultBound)
-                {
-                    await ReleaseFailedReservationAsync(claimed, CancellationToken.None);
-                    throw;
-                }
+                throw;
 
-                await RecordNonPostgresCommitFaultAsync(claimed, CancellationToken.None);
-                await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), CancellationToken.None);
-                return LaunchCommit.Refused;
+            await using var diagnostics = await _db.Database.BeginTransactionAsync(token);
+            var unlocked = await _db.AgentTasks.FromSqlInterpolated(
+                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {claimed.Id} FOR UPDATE SKIP LOCKED")
+                .AsNoTracking().AnyAsync(t => t.Status == AgentTaskStatus.Queued
+                    && t.ConcurrencyToken == stored.ConcurrencyToken, token);
+            if (unlocked)
+            {
+                await RecordNonPostgresCommitFaultAsync(claimed, token);
+                await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), token);
             }
-
-            await ReleaseFailedReservationAsync(claimed, CancellationToken.None);
-            throw;
+            await diagnostics.CommitAsync(token);
+            return LaunchCommit.Refused;
         }
 
         return LaunchCommit.Committed;
     }
 
     /// <summary>
-    /// Class 2 keeps the task queued. Class 4 releases the reservation and returns false so the
-    /// caller rethrows into the tick's failure path. Cancellation abandons and rethrows.
+    /// Roll back before the admission pass classifies the exception. Only the atomic failure
+    /// transition can release a still-queued task's reservation.
     /// </summary>
-    private async Task<bool> FailCapacityLaunchAsync(AgentTask claimed, Exception ex, CancellationToken ct)
-    {
-        if (ex is OperationCanceledException && ct.IsCancellationRequested)
-        {
-            await AbandonClaimAsync(ct);
-            throw ex;
-        }
-
-        await AbandonClaimAsync(ct);
-        if (IsTransientCapacity(ex))
-        {
-            await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), ct);
-            return true;
-        }
-
-        await ReleaseFailedReservationAsync(claimed, ct);
-        return false;
-    }
-
-    private async Task ReleaseFailedReservationAsync(AgentTask claimed, CancellationToken ct)
-    {
-        if (_capacityRecovery is null)
-            return;
-        try
-        {
-            await _capacityRecovery.ReleaseClaimReservationAsync(
-                claimed.Id, claimed.AgentKind, "claim-consume-failed", CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "Capacity reservation release failed for task {ShortId}",
-                DelegationReportFormatter.Short(claimed.Id));
-        }
-    }
+    private Task RollBackFailedLaunchAsync(CancellationToken ct) =>
+        _db.Database.CurrentTransaction is null ? Task.CompletedTask : AbandonClaimAsync(ct);
 
     private async Task WarnCapacityConsumeRefusedAsync(AgentTask claimed, string reason, CancellationToken ct)
     {
@@ -8892,28 +8908,6 @@ public sealed partial class AgentTaskDispatcher
             At = UtcNow(),
         });
         await _db.SaveChangesAsync(ct);
-    }
-
-    private static bool IsTransientCapacity(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException pg && pg.SqlState is "40P01" or "40001" or "55P03")
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsPostgres(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException)
-                return true;
-        }
-
-        return false;
     }
 
     private static string CapacityFailureLabel(Exception ex)

@@ -1483,6 +1483,9 @@ public sealed partial class AttentionService
         if (queued.Count == 0)
             return items;
         var ids = queued.Select(t => t.Id).ToList();
+        var admissionFaults = (await _db.AgentTaskAdmissionRetries.AsNoTracking()
+            .Where(r => ids.Contains(r.TaskId) && r.TerminalReason != null)
+            .ToListAsync(ct)).ToDictionary(r => (r.TaskId, r.Revision));
         var events = await _db.AgentTaskEvents.AsNoTracking()
             .Where(e => ids.Contains(e.AgentTaskId)
                 && (e.Type == AgentTaskEventType.Held
@@ -1493,6 +1496,15 @@ public sealed partial class AttentionService
         var byTask = events.GroupBy(e => e.AgentTaskId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var task in queued)
         {
+            if (admissionFaults.TryGetValue((task.Id, task.ConcurrencyToken), out var fault))
+            {
+                items.Add(new AttentionItemDto(AttentionKind.DispatchHeld, AlertSeverity.Error,
+                    task.Id, null, task.AgentId, null, task.Title,
+                    "Waiting to record the dispatcher failure.", fault.TerminalReason!,
+                    fault.FirstFaultAt, null, [AttentionAction.OpenDrawer], task.CardId,
+                    ConditionKey: $"dispatch-held:{task.Id:N}"));
+                continue;
+            }
             if (!byTask.TryGetValue(task.Id, out var rows))
                 continue;
             var latest = rows.OrderByDescending(e => e.At).ThenByDescending(e => e.Id).First();

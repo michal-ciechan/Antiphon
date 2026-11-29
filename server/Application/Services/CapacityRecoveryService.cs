@@ -424,7 +424,7 @@ public sealed partial class CapacityRecoveryService
         }
 
         if (!consume)
-            return CapacityRedemption.Accepted(wait.AdmissionCount, revalidation);
+            return CapacityRedemption.Accepted(wait.AdmissionCount, revalidation) with { GrantVersion = state.GrantVersion };
 
         if (!revalidation)
             wait.AdmissionCount++;
@@ -551,7 +551,8 @@ public sealed partial class CapacityRecoveryService
     /// Caller holds the transaction; this does not commit.
     /// </summary>
     public async Task ReleaseClaimReservationOnAsync(
-        AppDbContext db, Guid taskId, AgentKind kind, string reason, CancellationToken ct)
+        AppDbContext db, Guid taskId, AgentKind kind, string reason, CancellationToken ct,
+        CapacityClaimReservation? reservation = null)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Capacity release requires an ambient transaction.");
@@ -572,6 +573,14 @@ public sealed partial class CapacityRecoveryService
                 continue;
             // Cancel only an ActionPending wait that has not yet named a launch session.
             if (wait.State != CapacityRecoveryWaitState.ActionPending || wait.LaunchSessionId is not null)
+                continue;
+            if (reservation is { } expected
+                && (wait.Id != expected.WaitId || wait.ActionKey != expected.ActionKey
+                    || (state?.GrantedWaitId == wait.Id && state.GrantVersion != expected.GrantVersion)))
+                continue;
+            // A changed action on this wait can belong to a different grant. Leave its wait
+            // and grant together for the owner to redeem or retire under the provider lock.
+            if (state?.GrantedWaitId == wait.Id && state.GrantedActionKey != wait.ActionKey)
                 continue;
             wait.State = CapacityRecoveryWaitState.Canceled;
             wait.Outcome = nameof(CapacityRecoveryWaitState.Canceled);
@@ -1565,6 +1574,7 @@ public sealed partial class CapacityRecoveryService
 
 public readonly record struct CapacityRedemption(bool Ok, bool Deferred, string? Reason, int AdmissionCount, bool Revalidation)
 {
+    public int? GrantVersion { get; init; }
     public static CapacityRedemption Accepted(int count, bool revalidation) =>
         new(true, false, null, count, revalidation);
 
@@ -1574,6 +1584,8 @@ public readonly record struct CapacityRedemption(bool Ok, bool Deferred, string?
     public static CapacityRedemption Defer(string reason) =>
         new(false, true, reason, 0, false);
 }
+
+public readonly record struct CapacityClaimReservation(Guid WaitId, string ActionKey, int GrantVersion);
 
 public enum CapacityRedemptionPath
 {

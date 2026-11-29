@@ -1,5 +1,7 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -7,6 +9,8 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -78,15 +82,20 @@ public sealed partial class DispatcherLockedQueueTests
         timeout.Attempts.ShouldBe(3);
         timeout.WritesToTarget.ShouldBe(0);
 
+        await using var db = fixture.Read();
+        var attention = new AttentionService(db, fixture.Host.Local, Options.Create(new SupervisionSettings()),
+            Options.Create(new DelegationSettings()), fixture.Clock, NullLogger<AttentionService>.Instance);
+        (await attention.GetAsync(default, includeProgressProbe: false)).Items
+            .ShouldContain(item => item.Kind == AttentionKind.DispatchHeld && item.TaskId == oldest);
+
         await transaction.RollbackAsync();
         await RunPassAsync(fixture);
-        await using var db = fixture.Read();
         var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == oldest);
         failed.Status.ShouldBe(AgentTaskStatus.Failed);
         failed.FailureReason.ShouldNotBeNull().ShouldContain("55P03");
         failed.FailureReason.ShouldContain("3 attempts");
-        (await db.Alerts.AsNoTracking().AnyAsync(a => a.Detail != null && a.Detail.Contains(oldest.ToString())))
-            .ShouldBeTrue("exhausting the retry budget must raise Attention");
+        (await attention.GetAsync(default, includeProgressProbe: false)).Items
+            .ShouldContain(item => item.Kind == AttentionKind.RecentFailure && item.TaskId == oldest);
         timeout.Attempts.ShouldBe(3, "terminalizing the original revision must not try to launch it again");
     }
 
