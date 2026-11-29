@@ -2341,18 +2341,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
         "CheckpointSourceGitBoundsTests",
         "CheckpointSourceStateTests",
         "CheckpointStampSafetyTests",
         "CheckpointStepDeadlineTests",
         "CheckpointTempLifecycleTests",
-        "CheckpointTempUsageTests",
-        "CheckpointTrackedBaselineTests"
+        "CheckpointTempUsageTests"
       ]
     },
     {
@@ -18295,6 +18295,7 @@
         "HostCleanupCheckpointCompatibilityTests",
         "HostCleanupCheckpointExtractionTests",
         "ReapedProcStatIdentityTests",
+        "RunSchedulerTests",
         "TempRootSweepAnchoredDeleteTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -18315,6 +18316,7 @@
         "HostCleanupCheckpointCustodyTests",
         "HostCleanupCheckpointExtractionTests",
         "OutputCleanupTests",
+        "RunSchedulerTests",
         "ScriptsLaneRepairTests",
         "TempRootSweepAnchoredDeleteTests",
         "TestPhaseCustodyTests",
@@ -18346,6 +18348,7 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
+        "RunSchedulerTests",
         "ScriptsLaneRepairTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -18360,6 +18363,7 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
+        "RunSchedulerTests",
         "ScriptsLaneRepairTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -18494,7 +18498,8 @@
         "CheckpointToolCopyCleanupTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "HostCleanupCheckpointAuthorityTests",
-        "HostCleanupCheckpointCompatibilityTests"
+        "HostCleanupCheckpointCompatibilityTests",
+        "RunSchedulerTests"
       ]
     },
     {
@@ -19398,7 +19403,8 @@
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests",
         "C1514HostLoadAuthorityTests",
-        "LandVerificationBuildSlotTests"
+        "LandVerificationBuildSlotTests",
+        "RunSchedulerTests"
       ]
     },
     {
@@ -25299,6 +25305,7 @@
         "ExpectationLedgerTests",
         "InboundUnconsumedMonitorTests",
         "OwnedGitProcessContractTests",
+        "RunSchedulerTests",
         "SessionRunnerEventPumpTests",
         "UnixPtyArgvTests",
         "VerifyDindRunnerScriptTests",
@@ -25614,7 +25621,8 @@
         "BuildSlotScriptTests",
         "CheckpointAdmissionContractTests",
         "CheckpointSlotContractTests",
-        "CheckpointSlotExecutorTests"
+        "CheckpointSlotExecutorTests",
+        "RunSchedulerTests"
       ]
     },
     {
@@ -27843,7 +27851,7 @@
         "CheckpointRecoveryWindowsTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
-        "CheckpointShapeConflictTests"
+        "TimingJournalTests"
       ]
     },
     {
@@ -28823,6 +28831,7 @@
         "PlanCheckpointClassSelectionGuardTests",
         "RcIncrementalShadowTests",
         "RollingProductionMountInvariantTests",
+        "RunSchedulerTests",
         "TaskWorktreeRetirementTests",
         "TestClassificationPolicyTests"
       ]
