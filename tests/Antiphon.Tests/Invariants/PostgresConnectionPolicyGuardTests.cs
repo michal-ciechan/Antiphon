@@ -62,6 +62,21 @@ public sealed class PostgresConnectionPolicyGuardTests
         faults[0].ShouldEndWith(" " + expectedApi);
     }
 
+    [Test]
+    public void provider_guard_rejects_a_raw_constructor_using_a_project_global_import()
+    {
+        var faults = FindProjectFaults(new Dictionary<string, string>
+        {
+            ["samples/GlobalUsings.cs"] = "global using Npgsql;",
+            ["samples/Bypass.cs"] = "class Bypass { object Open(string raw) => new NpgsqlConnection(raw); }"
+        });
+
+        faults.ShouldHaveSingleItem().ShouldBe("samples/Bypass.cs:1 NpgsqlConnection");
+    }
+
+    private static List<string> FindProjectFaults(IReadOnlyDictionary<string, string> sources) =>
+        sources.SelectMany(source => FindFaults(source.Value, source.Key)).ToList();
+
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create("PostgresConnectionPolicy",
         references: ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path)),
