@@ -102,8 +102,11 @@ internal static partial class InProcessGitReads
                 // or the ref already has one), and a name on a file system that folds case only where no other ref
                 // differs from it by case alone.
                 if (remote.Config.Any(e => e.Key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(e.Value, "false", StringComparison.OrdinalIgnoreCase))
-                    || File.Exists(Path.Combine(remoteCommon, "logs", shape.DestinationRef.Replace('/', Path.DirectorySeparatorChar))))
+                        && GitRemoteConfigView.GitBool(e.Value ?? "true") != false)
+                    || File.Exists(Path.Combine(remoteCommon, "logs", shape.DestinationRef.Replace('/', Path.DirectorySeparatorChar)))
+                    // HEAD naming the pushed branch: receive-pack appends to HEAD's reflog as well.
+                    || File.Exists(Path.Combine(remoteCommon, "logs", "HEAD")) && remote.Refs.Head is SymbolicReference { TargetIdentifier: var headTarget }
+                        && headTarget == shape.DestinationRef)
                     return Declined("remote reflog");
                 if (RefsIgnoreCase(remote.Info.Path) && remote.Refs.Any(r => r.CanonicalName != shape.DestinationRef
                         && string.Equals(r.CanonicalName, shape.DestinationRef, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded remote ref");
@@ -195,7 +198,7 @@ internal static partial class InProcessGitReads
         for (var dir = Path.GetDirectoryName(path); dir is not null && !Directory.Exists(dir); dir = Path.GetDirectoryName(dir))
             created.Add(dir);
         try { Directory.CreateDirectory(Path.GetDirectoryName(path)!); }
-        catch (IOException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { RemoveEmpty(created); return false; }
         FileStream lockFile;
         try { lockFile = new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
         catch (IOException) { RemoveEmpty(created); return false; }
@@ -219,7 +222,10 @@ internal static partial class InProcessGitReads
             lockFile.Write(bytes);
             lockFile.Flush(flushToDisk: true);
             lockFile.Dispose();
-            File.Move(lockPath, path, overwrite: true);
+            // A directory in the way (an empty one left by a deleted ref git would clear) is a refusal, not a throw.
+            if (Directory.Exists(path)) return false;
+            try { File.Move(lockPath, path, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
             renamed = true;
             return true;
         }
