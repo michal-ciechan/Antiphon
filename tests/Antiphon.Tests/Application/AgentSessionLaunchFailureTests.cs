@@ -28,6 +28,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -574,6 +575,90 @@ public class AgentSessionLaunchFailureTests
         launched.FailureReason.ShouldBeNull();
         if (!resume)
             (await db.RunAttempts.AsNoTracking().SingleAsync(a => a.CardId == cardId)).Phase.ShouldBe(RunPhase.Succeeded);
+    }
+
+    [Test]
+    public Task DirectResumeKeepsItsStartingGenerationDuringReconciliation() =>
+        ContendedDirectResumeAsync(replaceGeneration: false);
+
+    [Test]
+    public Task DirectResumeRefusesToStartAReplacedGeneration() =>
+        ContendedDirectResumeAsync(replaceGeneration: true);
+
+    private static async Task ContendedDirectResumeAsync(bool replaceGeneration)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var waiter = new WorkspaceAdmissionWaitProbe();
+        var adapter = new FakeAgentProtocolAdapter { ReadyResult = true };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(waiter), services =>
+        {
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+        }, database.ConnectionString);
+        var cardId = await fixture.CreateCardAsync();
+        await using var db = fixture.CreateObserverContext();
+        await db.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(setters => setters
+            .SetProperty(s => s.CardId, cardId)
+            .SetProperty(s => s.Status, SessionStatus.Stopped));
+
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = guard.Token;
+        await using var holder = new NpgsqlConnection(database.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        var ownership = fixture.Services.GetRequiredService<ILaunchOwnership>();
+        var operation = fixture.Services.GetRequiredService<AgentSessionService>().ResumeAsync(fixture.SessionId,
+            new AgentLaunchSpec("fake", AgentKind.ClaudeCode, "fake", [], new Dictionary<string, string>(),
+                fixture.Workspace, 120, 30), AgentSessionResumeMode.New, ct);
+        AgentSession whileHeld;
+        DateTime generation;
+        try
+        {
+            await waiter.WaitForPostgresAsync(holder, transaction, ct);
+            var before = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.SessionId, ct);
+            generation = before.StartedAt;
+            if (replaceGeneration)
+            {
+                generation = generation.AddMinutes(1);
+                await db.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(setters => setters
+                    .SetProperty(s => s.StartedAt, generation), ct);
+            }
+            else
+            {
+                // The runner's refreshed inventory is empty even after the Starting grace expires.
+                var clock = new FakeTimeProvider(new DateTimeOffset(generation.AddMinutes(2)));
+                var reconciler = SessionReconciliationServiceTests.BuildService(db,
+                    new SessionReconciliationServiceTests.FakeRunnerClient(),
+                    fixture.Services.GetRequiredService<MockEventBus>(), time: clock, ownership: ownership);
+                await reconciler.ScanAsync(ct);
+            }
+            whileHeld = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.SessionId, ct);
+            adapter.Started.ShouldBeFalse();
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            await Task.WhenAny(operation);
+        }
+
+        if (replaceGeneration)
+        {
+            await Should.ThrowAsync<ConflictException>(operation);
+            adapter.Started.ShouldBeFalse("the admitted resume lost its generation before it reached the runner");
+        }
+        else
+        {
+            whileHeld.Status.ShouldBe(SessionStatus.Starting, "the exact live resume must survive reconciliation past grace");
+            await operation;
+            adapter.Started.ShouldBeTrue();
+        }
+
+        var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.SessionId, ct);
+        session.StartedAt.ShouldBe(generation);
+        session.Status.ShouldBe(replaceGeneration ? SessionStatus.Starting : SessionStatus.Running);
+        session.FailureReason.ShouldBeNull();
+        (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId, ct)).OwnerSessionId.ShouldBe(session.Id);
+        ownership.Owns(fixture.SessionId).ShouldBeFalse();
     }
 
     [Test]
@@ -2914,17 +2999,20 @@ public class AgentSessionLaunchFailureTests
         public static Task<LaunchFixture> CreateAsync(
             FakeAgentProtocolAdapter adapter,
             Action<DbContextOptionsBuilder> configureDb,
-            Action<IServiceCollection> extraServices) =>
-            CreateCoreAsync(new QueueAdapterFactory([adapter]), extraServices, configureDb);
+            Action<IServiceCollection> extraServices,
+            string? connectionString = null) =>
+            CreateCoreAsync(new QueueAdapterFactory([adapter]), extraServices, configureDb, connectionString);
 
         private static async Task<LaunchFixture> CreateCoreAsync(
             IAgentProtocolAdapterFactory adapterFactory,
             Action<IServiceCollection>? extraServices,
-            Action<DbContextOptionsBuilder>? configureDb = null)
+            Action<DbContextOptionsBuilder>? configureDb = null,
+            string? connectionString = null)
         {
             var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
             {
                 AlwaysOn = false,
+                ConnectionString = connectionString,
                 ConfigureDbContext = configureDb,
                 ConfigureServices = s =>
                 {
@@ -2954,7 +3042,7 @@ public class AgentSessionLaunchFailureTests
             Directory.CreateDirectory(workspace);
             var sessionId = Guid.NewGuid();
             var now = DateTime.UtcNow;
-            await using (var db = CreateContext())
+            await using (var db = harness.CreateObserverContext())
             {
                 db.AgentSessions.Add(new AgentSession
                 {
@@ -2989,6 +3077,8 @@ public class AgentSessionLaunchFailureTests
         }
 
         public static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
+
+        public AppDbContext CreateObserverContext() => Harness.CreateObserverContext();
 
         /// <summary>
         /// One usage-bearing transcript row, which is all <c>SessionContextUsage</c> needs to
@@ -3049,7 +3139,7 @@ public class AgentSessionLaunchFailureTests
                 CreatedAt = now,
                 UpdatedAt = now,
             };
-            await using (var db = CreateContext())
+            await using (var db = CreateObserverContext())
             {
                 db.Projects.Add(project);
                 await db.SaveChangesAsync();
@@ -3131,7 +3221,7 @@ public class AgentSessionLaunchFailureTests
             foreach (var projectId in _projectIds)
                 await CleanupCardGraphAsync(projectId);
 
-            await using (var db = CreateContext())
+            await using (var db = CreateObserverContext())
             {
                 await db.SessionQueuedMessages.Where(m => m.AgentSessionId == SessionId).ExecuteDeleteAsync();
                 await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
@@ -3144,9 +3234,9 @@ public class AgentSessionLaunchFailureTests
             await Harness.DisposeAsync();
         }
 
-        private static async Task CleanupCardGraphAsync(Guid projectId)
+        private async Task CleanupCardGraphAsync(Guid projectId)
         {
-            await using var db = CreateContext();
+            await using var db = CreateObserverContext();
             var boardIds = await db.Boards.Where(b => b.ProjectId == projectId).Select(b => b.Id).ToListAsync();
             var cardIds = await db.Cards.Where(c => boardIds.Contains(c.BoardId)).Select(c => c.Id).ToListAsync();
             var sessionIds = await db.AgentSessions
