@@ -246,7 +246,7 @@ public class ReviewIntakeResolverTests
     {
         public ScriptedCodeHost GitHub { get; } = new();
         public FakeLocalHost Local { get; } = new();
-        public FakeGit Git { get; } = new();
+        public RecordingIntakeGit Git { get; } = new();
         public FakeCompletions Completions { get; } = new();
         public bool ChainConfigured { get; init; } = true;
 
@@ -272,7 +272,7 @@ public class ReviewIntakeResolverTests
     }
 
     /// <summary>The repository at <see cref="RepoPath"/> on <c>master</c> with a worktree on <c>feature/login</c>; every path asked about is recorded.</summary>
-    private sealed class FakeGit : IReviewIntakeGit
+    private sealed class RecordingIntakeGit : IReviewIntakeGit
     {
         public List<string> Paths { get; } = [];
         public int Uncommitted { get; set; }

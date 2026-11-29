@@ -79,9 +79,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 162,
+      "classes": 163,
       "reason": "cap",
-      "owed": 137,
+      "owed": 138,
       "first": [
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
@@ -142,9 +142,9 @@
     },
     {
       "path": "README.md",
-      "classes": 136,
+      "classes": 137,
       "reason": "cap",
-      "owed": 111,
+      "owed": 112,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1009,9 +1009,9 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "SourceBundleManifestTests",
         "TaskProgressGitTests",
@@ -1020,7 +1020,7 @@
         "DelegationTestServicesTests",
         "WorktreeListParsingTests",
         "GitIgnorePreviewTests",
-        "AgentTaskInputSpillTests"
+        "ReviewIntakeGitTests"
       ]
     },
     {
@@ -2309,9 +2309,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -2399,9 +2399,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 592,
+      "classes": 594,
       "reason": "cap",
-      "owed": 567,
+      "owed": 569,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentTaskCheckInterpreterTests",
@@ -2511,9 +2511,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs",
-      "classes": 86,
+      "classes": 87,
       "reason": "cap",
-      "owed": 61,
+      "owed": 62,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskServiceIntegrationTests",
@@ -6543,6 +6543,7 @@
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
+        "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests"
       ]
@@ -6551,7 +6552,8 @@
       "path": "server/Application/Interfaces/ICompletionModel.cs",
       "classes": [
         "ClaudeCliFailureTests",
-        "CompletionModelTests"
+        "CompletionModelTests",
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -6562,7 +6564,8 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
-        "ReviewExecutorApiTests"
+        "ReviewExecutorApiTests",
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -6693,6 +6696,12 @@
       "classes": [
         "ClaudeCliTransportTests",
         "ReviewMirrorCheckoutTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IReviewIntakeGit.cs",
+      "classes": [
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -6858,7 +6867,9 @@
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -6866,7 +6877,9 @@
       "classes": [
         "ClaudeCliFailureTests",
         "CompletionModelTests",
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -6943,6 +6956,8 @@
     {
       "path": "server/Application/Review/ReviewDtos.cs",
       "classes": [
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests",
         "ReviewPollingApiTests",
         "ReviewWorkflowApiTests"
       ]
@@ -6963,6 +6978,19 @@
       "path": "server/Application/Review/ReviewIntake.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewIntakeResolver.cs",
+      "classes": [
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewIntakeTextParser.cs",
+      "classes": [
+        "ReviewIntakeTextParserTests"
       ]
     },
     {
@@ -13533,6 +13561,8 @@
         "ClaudeCliTransportTests",
         "ProductionRunnerIsolationTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests",
         "ReviewMirrorCheckoutTests"
       ]
     },
@@ -13550,6 +13580,8 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests"
       ]
@@ -13566,9 +13598,18 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewIntakeSettings.cs",
+      "classes": [
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests"
       ]
     },
     {
@@ -13583,6 +13624,8 @@
     {
       "path": "server/Application/Settings/ReviewPollingSettings.cs",
       "classes": [
+        "ReviewIntakeGitTests",
+        "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests"
@@ -16836,6 +16879,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Git/LocalGitCodeHost.cs",
+      "classes": [
+        "ReviewIntakeGitTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Git/LocalTaskParkPublisher.cs",
       "classes": [
         "TaskParkPublicationTests",
@@ -16923,6 +16972,12 @@
         "TaskParkPublicationTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/ReviewIntakeGit.cs",
+      "classes": [
+        "ReviewIntakeGitTests"
       ]
     },
     {
@@ -26231,6 +26286,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests"
       ]
@@ -28255,6 +28311,7 @@
         "PostgresSnapshotJobTests",
         "RcDirtyOrderCSharpTests",
         "RegisterPostgresSnapshotTests",
+        "ReviewIntakeGitTests",
         "RunCheckpointSourceScriptTests",
         "ServerImagePushCredentialTests",
         "ServerRepositoryMirrorsTests"
