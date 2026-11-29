@@ -39,6 +39,60 @@ public sealed class PostgresJitPolicyTestsComposition
 {
     [Test]
     [Timeout(120_000)]
+    public async Task server_startup_waits_for_migration_history_despite_runtime_lock_timeout(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var locker = new NpgsqlConnection(database.ConnectionString);
+        await locker.OpenAsync(ct);
+        await using var transaction = await locker.BeginTransactionAsync(ct);
+        await using (var takeLock = new NpgsqlCommand("""
+            LOCK TABLE "__EFMigrationsHistory" IN ACCESS EXCLUSIVE MODE
+            """, locker, transaction))
+            await takeLock.ExecuteNonQueryAsync(ct);
+
+        var workspace = OwnedTempRoot.CreateOwned();
+        try
+        {
+            await using var factory = new JitCompositionFactory(database.ConnectionString, workspace, "enabled",
+                lockTimeoutSeconds: 2);
+            var startup = Task.Run(() => factory.CreateClient(), ct);
+            try
+            {
+                await using var blocked = new NpgsqlCommand("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database()
+                          AND query LIKE 'LOCK TABLE %__EFMigrationsHistory%'
+                          AND $1 = ANY(pg_blocking_pids(pid)))
+                    """, locker, transaction);
+                blocked.Parameters.AddWithValue(locker.ProcessID);
+                using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                observation.CancelAfter(TimeSpan.FromSeconds(30));
+                while (!(bool)(await blocked.ExecuteScalarAsync(observation.Token))!)
+                    await Task.Delay(50, observation.Token);
+
+                // The runtime opt-in is two seconds. Startup must still be waiting after it.
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            }
+            finally
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                using var client = await startup;
+            }
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var runtime = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (new NpgsqlConnectionStringBuilder(runtime.Database.GetConnectionString()).Options ?? "")
+                .ShouldContain("-c lock_timeout=2s");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(workspace);
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
     public async Task registered_connections_have_keepalive_and_session_timeouts(CancellationToken ct)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -271,12 +325,14 @@ public sealed class PostgresJitPolicyTestsComposition
         private readonly string _raw;
         private readonly string _workspace;
         private readonly string _mode;
+        private readonly int? _lockTimeoutSeconds;
 
-        public JitCompositionFactory(string raw, string workspace, string mode)
+        public JitCompositionFactory(string raw, string workspace, string mode, int? lockTimeoutSeconds = null)
         {
             _raw = raw;
             _workspace = workspace;
             _mode = mode;
+            _lockTimeoutSeconds = lockTimeoutSeconds;
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -339,6 +395,8 @@ public sealed class PostgresJitPolicyTestsComposition
                 values["Postgres:DisableJit"] = "true";
             else if (_mode == "disabled")
                 values["Postgres:DisableJit"] = "false";
+            if (_lockTimeoutSeconds is { } lockTimeout)
+                values["Postgres:LockTimeoutSeconds"] = lockTimeout.ToString(CultureInfo.InvariantCulture);
             return values;
         }
 

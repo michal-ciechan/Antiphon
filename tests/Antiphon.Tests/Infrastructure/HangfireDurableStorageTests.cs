@@ -839,6 +839,31 @@ public sealed class HangfirePostgreSqlStorageTests
     }
 
     [Test]
+    [Arguments("55P03", "schema installation could not acquire a database lock")]
+    [Arguments("57014", "a schema installation command was canceled or timed out")]
+    [Timeout(30_000)]
+    public async Task Schema_installation_reports_lock_and_statement_expiry(string sqlState, string reason, CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var settings = PostgreSqlSettings();
+        HangfireConfiguration.PreparePostgreSqlStorage(settings, database.ConnectionString);
+        await using var locker = new NpgsqlConnection(database.ConnectionString);
+        await locker.OpenAsync(ct);
+        await using var transaction = await locker.BeginTransactionAsync(ct);
+        await using var takeLock = new NpgsqlCommand($"""LOCK TABLE "{Schema}"."schema" IN ACCESS EXCLUSIVE MODE""", locker, transaction);
+        await takeLock.ExecuteNonQueryAsync(ct);
+
+        // Opt in a short limit only on this test installer connection to provoke a real server error.
+        var source = PostgresConnection.Create("Hangfire installer witness", database.ConnectionString,
+            new PostgresConnectionSettings { LockTimeoutSeconds = sqlState == "55P03" ? 1 : 2 },
+            builder => builder.Options += sqlState == "57014" ? " -c statement_timeout=1s" : "");
+        var refused = Should.Throw<InvalidOperationException>(() =>
+            HangfireConfiguration.PreparePostgreSqlStorage(settings, source));
+        PostgresFailure(refused).SqlState.ShouldBe(sqlState);
+        refused.Message.ShouldContain(reason);
+    }
+
+    [Test]
     [Timeout(180_000)]
     public async Task Authentication_failure_names_authentication_and_keeps_the_inner_exception()
     {

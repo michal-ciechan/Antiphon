@@ -32,35 +32,64 @@ public sealed class PostgresConnectionPolicyGuardTests
             if (path == "src/Antiphon.Postgres/PostgresConnection.cs")
                 continue;
 
-            var tree = CSharpSyntaxTree.ParseText(source, path: path);
-            foreach (var token in tree.GetRoot().DescendantTokens())
-            {
-                if (token.ValueText is "NpgsqlDataSourceBuilder" or "NpgsqlSlimDataSourceBuilder" or "NpgsqlDataSource"
-                    || (token.ValueText == "NpgsqlConnection" && token.Parent?.AncestorsAndSelf()
-                        .OfType<ObjectCreationExpressionSyntax>().Any(creation => creation.Type.Span.Contains(token.Span)) == true))
-                {
-                    faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
-                }
-
-                if (token.ValueText is not ("UseNpgsql" or "AddNpgsqlDataSource" or "AddNpgSql" or "UseNpgsqlConnection"))
-                    continue;
-                var method = token.Parent;
-                if (method?.Parent is MemberAccessExpressionSyntax member && member.Name == method)
-                    method = member;
-                if (method?.Parent is not InvocationExpressionSyntax invocation)
-                    continue;
-                var argument = invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression.ToString();
-                if ((path, token.ValueText, argument) is
-                    ("server/Program.cs", "AddNpgSql", "applicationPostgres.ConnectionString") or
-                    ("server/Infrastructure/Agents/HangfireConfiguration.cs", "UseNpgsqlConnection", "source.ConnectionString ?? string.Empty"))
-                    continue;
-                faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
-            }
-
-            int Line(int offset) => tree.GetText().Lines.GetLineFromPosition(offset).LineNumber + 1;
+            faults.AddRange(FindFaults(source, path));
         }
 
         faults.ShouldBeEmpty("Create PostgreSQL connections through PostgresConnection.\n" + string.Join('\n', faults));
+    }
+
+    [Test]
+    [Arguments("var connection = new NpgsqlConnection(raw);", "NpgsqlConnection")]
+    [Arguments("NpgsqlConnection connection = new(raw);", "NpgsqlConnection")]
+    [Arguments("var builder = new NpgsqlConnectionStringBuilder(raw);", "NpgsqlConnectionStringBuilder")]
+    [Arguments("context.Database.SetConnectionString(raw);", "SetConnectionString")]
+    public void provider_guard_rejects_raw_construction_and_replacement(string statement, string expectedApi)
+    {
+        var source = $$"""
+            using Microsoft.EntityFrameworkCore;
+            using Npgsql;
+            class Bypass
+            {
+                void Open(DbContext context, string raw)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+        FindFaults(source, "samples/Bypass.cs").Single().ShouldEndWith(" " + expectedApi);
+    }
+
+    private static List<string> FindFaults(string source, string path)
+    {
+        var faults = new List<string>();
+        var tree = CSharpSyntaxTree.ParseText(source, path: path);
+        foreach (var token in tree.GetRoot().DescendantTokens())
+        {
+            if (token.ValueText is "NpgsqlDataSourceBuilder" or "NpgsqlSlimDataSourceBuilder" or "NpgsqlDataSource"
+                || (token.ValueText == "NpgsqlConnection" && token.Parent?.AncestorsAndSelf()
+                    .OfType<ObjectCreationExpressionSyntax>().Any(creation => creation.Type.Span.Contains(token.Span)) == true))
+            {
+                faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
+            }
+
+            if (token.ValueText is not ("UseNpgsql" or "AddNpgsqlDataSource" or "AddNpgSql" or "UseNpgsqlConnection"))
+                continue;
+            var method = token.Parent;
+            if (method?.Parent is MemberAccessExpressionSyntax member && member.Name == method)
+                method = member;
+            if (method?.Parent is not InvocationExpressionSyntax invocation)
+                continue;
+            var argument = invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression.ToString();
+            if ((path, token.ValueText, argument) is
+                ("server/Program.cs", "AddNpgSql", "applicationPostgres.ConnectionString") or
+                ("server/Infrastructure/Agents/HangfireConfiguration.cs", "UseNpgsqlConnection", "source.ConnectionString ?? string.Empty"))
+                continue;
+            faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
+        }
+
+        return faults;
+
+        int Line(int offset) => tree.GetText().Lines.GetLineFromPosition(offset).LineNumber + 1;
     }
 
     private static IEnumerable<string> SourceFiles(string directory, bool repositoryRoot = false)

@@ -18,11 +18,43 @@ public sealed class InboxConversationMigrationTests
     {
         await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
         await postgres.StartAsync();
-        var options = new DbContextOptionsBuilder<MessagingDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using var db = new MessagingDbContext(options);
+        await using var db = new MessagingDbContextFactory().CreateDbContext([]);
+        // EF's database update --connection replaces the context's string after factory creation.
+        var target = new NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+        {
+            ApplicationName = "card2118-messaging-override",
+            KeepAlive = 1,
+            TcpKeepAlive = false,
+            Options = "-c lock_timeout=1s -c idle_in_transaction_session_timeout=1s"
+        };
+        db.Database.SetConnectionString(target.ConnectionString);
         var migrator = db.GetService<IMigrator>();
         const string previous = "20260830190000_AddInboxLagMetadata";
-        await migrator.MigrateAsync(previous);
+        migrator.Migrate(previous);
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            var actual = new NpgsqlConnectionStringBuilder(db.Database.GetDbConnection().ConnectionString);
+            actual.KeepAlive.ShouldBe(0);
+            actual.TcpKeepAlive.ShouldBeTrue();
+            actual.TcpKeepAliveTime.ShouldBe(30);
+            actual.TcpKeepAliveInterval.ShouldBe(5);
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = """
+                SELECT current_setting('application_name') = 'card2118-messaging-override',
+                       current_setting('idle_in_transaction_session_timeout')::interval = interval '10 minutes',
+                       current_setting('lock_timeout')::interval = interval '0'
+                """;
+            await using var reader = await command.ExecuteReaderAsync();
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.GetBoolean(0).ShouldBeTrue("the EF override is the migration target");
+            reader.GetBoolean(1).ShouldBeTrue("the override keeps the migration idle timeout");
+            reader.GetBoolean(2).ShouldBeTrue("migration lock wait uses the command budget");
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
         var id = Guid.NewGuid();
         db.Inbox.Add(new InboxMessage
         {
