@@ -9,6 +9,7 @@ public sealed class PostgresConnectionSettings
     // Schema changes use their own command budget. Runtime lock limits must not shorten it.
     public PostgresConnectionSettings ForMigrations() => new()
     {
-        IdleInTransactionTimeoutSeconds = IdleInTransactionTimeoutSeconds
+        IdleInTransactionTimeoutSeconds = IdleInTransactionTimeoutSeconds,
+        LockTimeoutSeconds = 0
     };
 }

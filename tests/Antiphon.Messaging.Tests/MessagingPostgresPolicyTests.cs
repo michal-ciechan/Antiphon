@@ -22,21 +22,23 @@ public sealed class MessagingPostgresPolicyTests
             ["Postgres:LockTimeoutSeconds"] = "17",
         }).Build();
         var services = new ServiceCollection();
-        services.AddMessagingDatabase(configuration);
+        var startupMigrations = services.AddMessagingDatabase(configuration);
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var sources = provider.GetServices<PostgresConnection>().ToArray();
         sources.ShouldNotBeEmpty();
-        foreach (var source in sources)
-            AssertOptions(source.ConnectionString, "-c idle_in_transaction_session_timeout=2s", "-c lock_timeout=17s");
+        sources.ShouldContain(startupMigrations);
+        AssertOptions(startupMigrations.ConnectionString, "-c idle_in_transaction_session_timeout=2s", "-c lock_timeout=0s");
 
         var runtime = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
         var actual = runtime.Database.GetConnectionString();
         sources.Any(source => string.Equals(source.ConnectionString, actual, StringComparison.Ordinal)).ShouldBeTrue();
+        AssertOptions(actual, "-c idle_in_transaction_session_timeout=2s", "-c lock_timeout=17s");
         (new NpgsqlConnectionStringBuilder(actual).Options ?? "").ShouldContain("-c application_name=messaging");
 
         using var migrations = new MessagingDbContextFactory().CreateDbContext([]);
-        AssertOptions(migrations.Database.GetConnectionString(), "-c idle_in_transaction_session_timeout=", "-c lock_timeout=");
+        AssertOptions(migrations.Database.GetConnectionString(), "-c idle_in_transaction_session_timeout=", "-c lock_timeout=0s");
+        migrations.Database.GetCommandTimeout().ShouldBe(PostgresConnection.MigrationCommandTimeoutSeconds);
     }
 
     private static void AssertOptions(string? connectionString, string idleOption, string lockOption)

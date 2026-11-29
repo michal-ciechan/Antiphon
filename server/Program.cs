@@ -146,6 +146,9 @@ try
         connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
     var adminPostgres = builder.Services.AddPostgresConnection("Server database creation",
         rawConnectionString, postgresConnectionSettings, connection => connection.Database = "postgres");
+    var migrationPostgres = builder.Services.AddPostgresConnection("Server startup migrations",
+        rawConnectionString, postgresConnectionSettings.ForMigrations(),
+        connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
     var connectionString = applicationPostgres.ConnectionString;
     builder.Services.AddSingleton<SessionStateCommandMetrics>();
     builder.Services.AddSingleton<DbCommandMetrics>();
@@ -1308,7 +1311,10 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
-            dbContext.Database.Migrate();
+            using var migrationScope = app.Services.CreateScope();
+            var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            migrationPostgres.ConfigureMigrations(migrationDb.Database);
+            migrationDb.Database.Migrate();
             migrateTiming.Complete();
         }
         using (var seedTiming = liveTiming.BeginStartup(StartupOperation.Seed))

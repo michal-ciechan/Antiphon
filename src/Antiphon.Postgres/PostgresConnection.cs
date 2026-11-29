@@ -1,4 +1,7 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -9,6 +12,7 @@ namespace Antiphon.Postgres;
 /// <summary>One PostgreSQL connection configuration shared by pool and direct-connection consumers.</summary>
 public sealed class PostgresConnection
 {
+    public const int MigrationCommandTimeoutSeconds = 120;
     public const int ServerKeepaliveIdleSeconds = 30;
     public const int ServerKeepaliveIntervalSeconds = 10;
     public const int ServerKeepaliveProbeCount = 3;
@@ -85,6 +89,12 @@ public sealed class PostgresConnection
 
     public NpgsqlConnection CreateConnection() => new(ConnectionString);
 
+    public void ConfigureMigrations(DatabaseFacade database)
+    {
+        database.SetConnectionString(ConnectionString);
+        database.SetCommandTimeout(MigrationCommandTimeoutSeconds);
+    }
+
     public void LogSettings(ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(ConnectionString))
@@ -119,4 +129,49 @@ public static class PostgresConnectionRegistration
     public static DbContextOptionsBuilder UseAntiphonPostgres(this DbContextOptionsBuilder options,
         PostgresConnection source, Action<NpgsqlDbContextOptionsBuilder>? configure = null) =>
         options.UseNpgsql(source.ConnectionString, configure);
+
+    public static DbContextOptionsBuilder UseAntiphonPostgresForDesignTimeMigrations(this DbContextOptionsBuilder options,
+        string name, string defaultConnectionString, PostgresConnectionSettings settings, Action<PostgresConnection> logSettings)
+    {
+        var policy = settings.ForMigrations();
+        var source = PostgresConnection.Create(name, defaultConnectionString, policy);
+        logSettings(source);
+        return options.UseAntiphonPostgres(source, npgsql => npgsql.CommandTimeout(PostgresConnection.MigrationCommandTimeoutSeconds))
+            .AddInterceptors(new DesignTimeMigrationConnectionPolicy(name, policy, logSettings));
+    }
+
+    private sealed class DesignTimeMigrationConnectionPolicy(
+        string name, PostgresConnectionSettings policy, Action<PostgresConnection> logSettings) : DbConnectionInterceptor
+    {
+        public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData,
+            InterceptionResult result)
+        {
+            ApplyPolicy(connection, eventData);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection,
+            ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            ApplyPolicy(connection, eventData);
+            return ValueTask.FromResult(result);
+        }
+
+        private void ApplyPolicy(DbConnection connection, ConnectionEventData eventData)
+        {
+            // EF's database update --connection replaces the factory string after context creation.
+            // Keep the relational string in sync so Npgsql's existence and admin probes inherit the policy.
+            var database = eventData.Context?.Database;
+            if (database is not null && ReferenceEquals(database.GetDbConnection(), connection))
+            {
+                var current = database.GetConnectionString();
+                var source = PostgresConnection.Create(name, current, policy);
+                if (source.ConnectionString != current)
+                {
+                    database.SetConnectionString(source.ConnectionString);
+                    logSettings(source);
+                }
+            }
+        }
+    }
 }

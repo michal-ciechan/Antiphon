@@ -224,7 +224,7 @@ internal static class HangfireConfiguration
 
         return new HangfirePostgresConnections(
             services.AddPostgresConnection("Hangfire storage", connectionString, policy),
-            services.AddPostgresConnection("Hangfire schema installation", connectionString, policy, ConfigureProbe),
+            services.AddPostgresConnection("Hangfire schema installation", connectionString, policy.ForMigrations(), ConfigureSchemaInstaller),
             settings.ServerEnabled
                 ? services.AddPostgresConnection("Hangfire worker lease", connectionString, policy, ConfigureLease)
                 : null);
@@ -254,7 +254,7 @@ internal static class HangfireConfiguration
     {
         if (settings.UsesPostgreSql)
             PreparePostgreSqlStorage(settings, PostgresConnection.Create(
-                "Hangfire schema installation", connectionString, configure: ConfigureProbe));
+                "Hangfire schema installation", connectionString, new PostgresConnectionSettings().ForMigrations(), ConfigureSchemaInstaller));
     }
 
     internal static void PreparePostgreSqlStorage(HangfireSettings settings, PostgresConnection source)
@@ -269,7 +269,7 @@ internal static class HangfireConfiguration
         }
         catch (Exception ex) when (IsConnectivityFailure(ex))
         {
-            throw StartupFailure(ex);
+            throw StartupFailure(ex, installingSchema: true);
         }
     }
 
@@ -340,6 +340,13 @@ internal static class HangfireConfiguration
         connection.Pooling = false;
     }
 
+    private static void ConfigureSchemaInstaller(NpgsqlConnectionStringBuilder connection)
+    {
+        ConfigureProbe(connection);
+        // The library applies the same timeout to DDL. Set it for the version probe too.
+        connection.CommandTimeout = PostgresConnection.MigrationCommandTimeoutSeconds;
+    }
+
     private static void ConfigureLease(NpgsqlConnectionStringBuilder connection)
     {
         ConfigureProbe(connection);
@@ -393,15 +400,19 @@ internal static class HangfireConfiguration
         ex is NpgsqlException or TimeoutException or SocketException or ArgumentException
         || (ex is InvalidOperationException && !ex.Message.StartsWith("Hangfire ", StringComparison.Ordinal));
 
-    internal static InvalidOperationException StartupFailure(Exception exception)
+    internal static InvalidOperationException StartupFailure(Exception exception, bool installingSchema = false)
     {
-        var postgres = FindPostgresException(exception);
+        var postgres = FindFailure<PostgresException>(exception);
         var reason = postgres?.SqlState switch
         {
             PostgresErrorCodes.InvalidPassword
                 or PostgresErrorCodes.InvalidAuthorizationSpecification => "authentication failed",
             PostgresErrorCodes.InsufficientPrivilege => "the database role lacks a required privilege",
             PostgresErrorCodes.InvalidCatalogName => "the database does not exist",
+            PostgresErrorCodes.LockNotAvailable when installingSchema => "schema installation could not acquire a database lock",
+            PostgresErrorCodes.QueryCanceled when installingSchema => "a schema installation command was canceled or timed out",
+            _ when installingSchema && FindFailure<TimeoutException>(exception) is not null =>
+                "a schema installation command timed out",
             _ => "the database is not reachable"
         };
         return new InvalidOperationException(
@@ -409,12 +420,12 @@ internal static class HangfireConfiguration
             exception);
     }
 
-    private static PostgresException? FindPostgresException(Exception exception)
+    private static TException? FindFailure<TException>(Exception exception) where TException : Exception
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is PostgresException postgres)
-                return postgres;
+            if (current is TException failure)
+                return failure;
         }
 
         return null;

@@ -10,14 +10,18 @@ public sealed class MessagingDbContextFactory : IDesignTimeDbContextFactory<Mess
     public MessagingDbContext CreateDbContext(string[] args)
     {
         var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
-        var policy = configuration.GetSection(PostgresConnectionSettings.SectionName).Get<PostgresConnectionSettings>();
-        var source = PostgresConnection.Create("Messaging design-time migrations",
-            "Host=localhost;Database=antiphon_messaging;Username=antiphon;Password=antiphon", policy);
+        var policy = configuration.GetSection(PostgresConnectionSettings.SectionName).Get<PostgresConnectionSettings>()
+            ?? new PostgresConnectionSettings();
+        var options = new DbContextOptionsBuilder<MessagingDbContext>();
+        options.UseAntiphonPostgresForDesignTimeMigrations("Messaging design-time migrations",
+            "Host=localhost;Database=antiphon_messaging;Username=antiphon;Password=antiphon", policy, LogSettings);
+        return new MessagingDbContext(options.Options);
+    }
+
+    private static void LogSettings(PostgresConnection source)
+    {
         using var loggerFactory = LoggerFactory.Create(logging => logging.AddConsole(options =>
             options.LogToStandardErrorThreshold = LogLevel.Information));
         source.LogSettings(loggerFactory.CreateLogger<MessagingDbContextFactory>());
-        var options = new DbContextOptionsBuilder<MessagingDbContext>();
-        options.UseAntiphonPostgres(source);
-        return new MessagingDbContext(options.Options);
     }
 }
