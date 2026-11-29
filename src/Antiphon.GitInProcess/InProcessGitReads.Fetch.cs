@@ -36,7 +36,7 @@ internal static partial class InProcessGitReads
         LastFetchDecline = null;
         if (!Enabled || FetchShape(arguments) is not { } shape) return null;
         var branch = shape.Branch;
-        if (!FetchEnvironmentMatches(childEnvironment)) return Declined("environment");
+        if (!FetchEnvironmentMatches(childEnvironment)) return Declined("environment (" + LastEnvironmentDifference + ")");
         byte[]? previousFetchHead = null;
         string? fetchHead = null;
         var fetched = false;
@@ -240,6 +240,9 @@ internal static partial class InProcessGitReads
     /// <see cref="RefusedForFetch(ConfigurationEntry{string})"/> judges libgit2's own view. Any other difference (an
     /// ssh command, a proxy, injected config) is git's to apply.
     /// </summary>
+    /// <summary>The variable that made the last environment check on this thread fail (diagnostics only; never its value).</summary>
+    [ThreadStatic] internal static string? LastEnvironmentDifference;
+
     private static bool FetchEnvironmentMatches(IReadOnlyDictionary<string, string?> child)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -254,9 +257,11 @@ internal static partial class InProcessGitReads
             var allowed = comparer.Equals(name, "GIT_TERMINAL_PROMPT") && theirs == "0"
                 || comparer.Equals(name, "GIT_OPTIONAL_LOCKS") && theirs == "0"
                 || comparer.Equals(name, "GIT_CONFIG_NOSYSTEM") && theirs == "1"
+                // A count of zero injects nothing (a test's isolation sets it so).
+                || comparer.Equals(name, "GIT_CONFIG_COUNT") && theirs == "0"
                 // The file the child names is judged itself (ChildConfigFilesAllowed), and libgit2's own view too.
                 || comparer.Equals(name, "GIT_CONFIG_GLOBAL") || comparer.Equals(name, "GIT_CONFIG_SYSTEM");
-            if (!allowed) return false;
+            if (!allowed) { LastEnvironmentDifference = name; return false; }
         }
         return true;
     }
@@ -296,7 +301,7 @@ internal static partial class InProcessGitReads
     private static bool ChildConfigFilesAllowed(IReadOnlyDictionary<string, string?> child)
     {
         string? Env(string name) => child.TryGetValue(name, out var v) ? v : null;
-        if (!string.IsNullOrEmpty(Env("GIT_CONFIG_PARAMETERS")) || !string.IsNullOrEmpty(Env("GIT_CONFIG_COUNT"))
+        if (!string.IsNullOrEmpty(Env("GIT_CONFIG_PARAMETERS")) || Env("GIT_CONFIG_COUNT") is { Length: > 0 } count && count != "0"
             || !string.IsNullOrEmpty(Env("GIT_CONFIG"))) return false;
         var nullFile = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
         foreach (var name in new[] { "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM" })

@@ -1046,8 +1046,9 @@ public sealed partial class RunnerWorkspaceService
         if (!Antiphon.GitInProcess.InProcessGitReads.Enabled || args.Length == 0) return null;
         var observer = startProcess.Target as IInProcessGitStarter;
         if (observer is null && (startProcess.Target is not null || startProcess.Method != ProcessStart)) return null;
-        // Never for the inspection child: nothing it runs fetches.
-        var fetch = !inspection && Antiphon.GitInProcess.InProcessGitReads.IsSingleBranchFetch(args);
+        // Never for the inspection child: nothing it runs fetches or pushes.
+        var fetch = !inspection && (Antiphon.GitInProcess.InProcessGitReads.IsSingleBranchFetch(args)
+            || Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args));
         if (observer is not null && !observer.MayAnswerInProcess(psi)) return null;
         if (!Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
         if (fetch)
@@ -1079,7 +1080,8 @@ public sealed partial class RunnerWorkspaceService
     private static readonly TimeSpan CancelledFetchWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// A single-branch fetch made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>),
+    /// A single-branch fetch or single-ref push made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>,
+    /// <see cref="Antiphon.GitInProcess.InProcessGitReads.TryPush"/>; a push declines only before it has sent anything),
     /// under the same budget as the git child it replaces (and git, if it then runs, gets only what is left): a budget
     /// spent is git's "timed out" admission, a caller cancellation is thrown. Only a local-path remote is fetched in
     /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly and puts back what
@@ -1099,7 +1101,9 @@ public sealed partial class RunnerWorkspaceService
         var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var work = Task.Factory.StartNew(() =>
             {
-                var result = Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);
+                var result = Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
+                    ? Antiphon.GitInProcess.InProcessGitReads.TryPush(workingDirectory, args, child, token, abandoned)
+                    : Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);
                 declined = Antiphon.GitInProcess.InProcessGitReads.LastFetchDecline;
                 return result;
             },
