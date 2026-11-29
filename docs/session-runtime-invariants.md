@@ -494,10 +494,18 @@ The dispatch claim, launches, reviewer and other helper creation, settlement, pa
 publication, residue sweep and cleanup all use background admission. A durable complete
 removal record lets a later sweep finish retirement without issuing another removal.
 
-A settlement admission timeout leaves the report open for the next sweep and preserves any
-existing repository lease deadline. Direct card resume owns its new generation before publishing
-`Starting`. It checks that generation again after admission and publishes `Running` only if the
-same generation is still `Starting`.
+Settlement starts one workspace admission and repository lease wait budget per task attempt.
+An admission timeout before expiry leaves the report open for the next sweep. At expiry,
+continued admission contention records a `workspace_admission_busy` refusal, keeps the report,
+and surfaces the Blocked task in Attention. Git operations after admission use their per-sweep
+deadline.
+
+Direct card resume owns its exact generation before publishing `Starting`. Card reconciliation
+defers to that owner and checks the observed generation and status when it records an absent
+runtime. Cancellation before publication releases the claim for the canceled generation.
+Resume publishes `Running` with one conditional update of the same `Starting` generation.
+If the update affects zero rows, resume tears down the process it started and releases that
+attempt's workspace reservation.
 
 | Path reaching `(1017,459)` | Lock order |
 |---|---|

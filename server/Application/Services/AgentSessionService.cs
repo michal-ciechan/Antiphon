@@ -2245,6 +2245,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         WorkspaceReservationSnapshot? reservation = null;
         var startingPublished = false;
         var runningPublished = false;
+        var reservationOwnedByRuntime = false;
         try
         {
             // Reconciliation can see the row as soon as this save commits.
@@ -2275,21 +2276,31 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await CaptureGrokRulesReceiptAsync(session, ct);
             await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
 
-            // The runner call runs without a database lock. Recheck under the session lock
-            // before publishing Running so an exit or replacement wins over stale boot state.
+            // Let an exit or a replacement win over stale boot state in one conditional write.
+            // Keep the write cancelable up to commit, then learn its outcome before relinquishing
+            // launch ownership or tearing down the process.
+            var runningAt = UtcNow();
             await using (var transaction = _db.Database.CurrentTransaction is null
                 ? await _db.Database.BeginTransactionAsync(ct) : null)
             {
-                await LockDirectResumeSessionAsync(sessionId, ct);
-                if (!await IsCurrentDirectResumeAsync(sessionId, generation, SessionStatus.Starting, ct))
+                var changed = await _db.AgentSessions
+                    .Where(s => s.Id == sessionId && s.StartedAt == generation && s.Status == SessionStatus.Starting)
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(s => s.Status, SessionStatus.Running)
+                        .SetProperty(s => s.LastSeenAt, runningAt), ct);
+                if (changed != 1)
                     throw DirectResumeSuperseded(sessionId);
-                session.Status = SessionStatus.Running;
-                session.LastSeenAt = UtcNow();
-                await _db.SaveChangesAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 if (transaction is not null)
-                    await transaction.CommitAsync(ct);
+                    await transaction.CommitAsync(CancellationToken.None);
+                runningPublished = true;
+                reservationOwnedByRuntime = true;
             }
-            runningPublished = true;
+
+            // Reflect the bulk update in the tracked entity without staging a second write.
+            var entry = _db.Entry(session);
+            entry.Property(s => s.Status).OriginalValue = session.Status = SessionStatus.Running;
+            entry.Property(s => s.LastSeenAt).OriginalValue = session.LastSeenAt = runningAt;
 
             // Same truth-telling as the interactive relaunch path: a mid-turn transcript on a
             // freshly resumed process means the old turn died — record its end. No auto-continue
@@ -2344,6 +2355,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         catch (Exception ex) when (startingPublished && ex is not OperationCanceledException)
         {
+            reservationOwnedByRuntime = false;
             _logger.LogWarning(ex, "Failed to resume agent session {SessionId}", session.Id);
             // Same evidence-then-teardown order as the interactive launch: read the adapter's output
             // for the not-found needle, then kill what this resume started (KillAndDisposeAsync —
@@ -2363,12 +2375,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         finally
         {
-            _launchOwnership?.Unregister(sessionId);
-            if (adapter is null && reservation is not null)
+            try
             {
-                await using var scope = _scopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
-                    .ReleaseAsync(reservation, CancellationToken.None);
+                if (!reservationOwnedByRuntime && reservation is not null)
+                {
+                    await using var scope = _scopeFactory.CreateAsyncScope();
+                    await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
+                        .ReleaseAsync(reservation, CancellationToken.None);
+                }
+            }
+            finally
+            {
+                _launchOwnership?.Unregister(sessionId);
             }
         }
     }
