@@ -747,6 +747,7 @@ public sealed class RunnerTaskSettlementTests
     {
         const string body = "Workspace changes are pushed.\nThe caller must receive this final line.";
         await using var world = await RunnerSettlementWorld.CreateAsync(
+            role: profiled ? AgentTaskRole.Code : AgentTaskRole.Custom,
             fenced: true, profiled: profiled, controlledSyncClock: true);
         var probe = new WorkspaceAdmissionWaitProbe();
         var cut = new ThrowBoundary("settlement-saved");
