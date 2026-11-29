@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -16,7 +16,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     private static readonly string[] BuildArgs = ["build", Project, "--property:OutputPath=bin-clean-source/"];
 
     [Test]
-    [NativeLinuxOnly("creates npm-style hard links with link(2)")]
     public async Task C2122_clean_source_builds_without_caller_esbuild_hard_links()
     {
         var (repo, sha) = CreateRepository();
@@ -25,7 +24,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         Directory.CreateDirectory(Path.GetDirectoryName(binary)!);
         Directory.CreateDirectory(Path.GetDirectoryName(alias)!);
         File.WriteAllText(binary, "caller dependency");
-        Link(binary, alias).ShouldBe(0);
+        CreateHardLink(binary, alias);
 
         var cwd = new List<string>();
         var driver = new FakeDriver();
@@ -64,7 +63,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [Test]
-    [NativeLinuxOnly("creates an external hard link with link(2)")]
     public void C2122_external_output_alias_refuses_with_path_and_remedy()
     {
         var (repo, _) = CreateRepository();
@@ -73,7 +71,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         const string relative = "App/bin-earlier/payload";
         var output = Path.Combine(repo, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        Link(outside, output).ShouldBe(0);
+        CreateHardLink(outside, output);
 
         var ledger = BuildConfinement.CaptureLedger(repo, BuildArgs).Value!;
         var settlement = BuildConfinement.AdmitLedger(ledger).Settlement;
@@ -86,36 +84,42 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
 
     [Test]
     [Timeout(20_000)]
-    [NativeLinuxOnly("creates a FIFO with mkfifo(3)")]
-    public void C2122_generated_cache_fifo_is_recorded_without_waiting_for_a_writer()
+    public void C2122_generated_cache_read_deadline_is_recorded_and_stops_scan()
     {
         var (repo, _) = CreateRepository();
         const string relative = "client/node_modules/.cache/pending";
-        var cache = Path.Combine(repo, relative);
+        var cache = Path.GetFullPath(Path.Combine(repo, relative));
         Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
-        MakeFifo(cache, 0x180).ShouldBe(0);
-
-        var ledger = BuildConfinement.CaptureLedger(repo, BuildArgs).Value!;
-        var settlement = BuildConfinement.AdmitLedger(ledger).Settlement;
-        settlement.Kind.ShouldBe("unreadable", settlement.Detail);
-        settlement.Paths.ShouldBe([relative]);
-        settlement.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
-        settlement.Detail.ShouldContain("selected file is not regular");
-
-        var later = Path.Combine(repo, "client/node_modules/.cache/z-after-stall");
+        File.WriteAllText(cache, "pending cache bytes");
+        var later = Path.Combine(Path.GetDirectoryName(cache)!, "z-after-stall");
         File.WriteAllText(later, "another generated cache entry");
+
+        var readFixture = new HostCleanupCheckpointFixture();
+        var bytes = "pending cache bytes"u8.ToArray();
+        readFixture.Io.Put(readFixture.Payload, bytes);
+        readFixture.Io.StreamFactory = () => new DelayedCacheRead(bytes, readFixture.Clock);
         var readAfterStall = false;
         var stalled = BuildConfinement.CaptureLedger(repo, BuildArgs, stamp: path =>
         {
-            if (path == cache) return "unreadable|read-stalled: 0 of 65 bytes; no progress within 3s";
+            if (path == cache)
+                return BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(readFixture.Context, readFixture.Payload));
             if (path == later) readAfterStall = true;
             return BuildConfinement.Stamp(path);
-        }).Value!;
+        });
         readAfterStall.ShouldBeFalse("the scanner must not spend another read deadline on a generated cache entry");
-        var stalledAdmission = BuildConfinement.AdmitLedger(stalled).Settlement;
-        stalledAdmission.Kind.ShouldBe("unreadable");
-        stalledAdmission.Paths.ShouldBe([relative]);
-        stalledAdmission.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
+        stalled.Refusal.ShouldBe("unreadable");
+        stalled.Value.ShouldBeNull("a partial capture must never be admitted");
+        stalled.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
+        stalled.Detail.ShouldContain("read-stalled: 0 of 19 bytes; no progress within 3s");
+    }
+
+    private sealed class DelayedCacheRead(byte[] bytes, ControlledTimeProvider clock) : MemoryStream(bytes, writable: false)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            clock.Advance(TimeSpan.FromSeconds(4));
+            return base.ReadAsync(buffer, cancellationToken);
+        }
     }
 
     private (string Root, string Sha) CreateRepository()
@@ -132,8 +136,19 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]
-    private static extern int Link(string existing, string alias);
+    private static extern int LinkUnix(string existing, string alias);
 
-    [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
-    private static extern int MakeFifo(string path, uint mode);
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LinkWindows(string alias, string existing, IntPtr reserved);
+
+    private static void CreateHardLink(string existing, string alias)
+    {
+        if (OperatingSystem.IsWindows())
+            LinkWindows(alias, existing, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
+        else if (OperatingSystem.IsLinux())
+            LinkUnix(existing, alias).ShouldBe(0, Marshal.GetLastPInvokeError().ToString());
+        else
+            Skip.Test("hard-link custody qualification requires Linux or Windows");
+    }
 }
