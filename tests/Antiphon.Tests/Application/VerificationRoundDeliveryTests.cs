@@ -878,7 +878,9 @@ public sealed class VerificationRoundDeliveryTests
     }
 
     [Test]
-    public async Task C2137_Refused_canonical_report_uses_task_result_and_delivers_complete_prompt()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2137_Refused_canonical_report_uses_task_result_and_delivers_complete_prompt(bool tracked)
     {
         using var anchor = new RefOnlyPersistentRoot();
         await File.WriteAllTextAsync(Path.Combine(anchor.Path, ".git"), "gitdir: missing-admin\n");
@@ -890,21 +892,25 @@ public sealed class VerificationRoundDeliveryTests
 
         var (taskId, raw) = await rig.SettleReviewAsync(padding: 400, beforeSettlement: async (world, id) =>
         {
-            var row = await rig.RowAsync(id);
+            var row = await world.TaskAsync(id);
             legacy = Path.Combine(row.WorkingDirectory!, ".antiphon", $"task-{DelegationReportFormatter.Short(id)}.md");
             Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
             await File.WriteAllTextAsync(legacy, "stale checkout report");
-            (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "add", "-f", "--",
-                Path.GetRelativePath(world.RepositoryPath, legacy))).Ok.ShouldBeTrue();
+            var relative = Path.GetRelativePath(world.RepositoryPath, legacy).Replace('\\', '/');
+            await File.AppendAllTextAsync(Path.Combine(world.RepositoryPath, ".git", "info", "exclude"), $"\n/{relative}\n");
+            if (tracked)
+                (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "add", "-f", "--", relative)).Ok.ShouldBeTrue();
+            (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "check-ignore", "--no-index", "-q", "--", relative))
+                .Ok.ShouldBeTrue();
         });
         rig.Fault.Throws.ShouldBe(1);
         Directory.Exists(rig.World.Delegation.ReportStorageRoot).ShouldBeFalse();
         var snapshot = TaskCompletionNotification.TryReadSnapshot((await rig.NotificationAsync(taskId))!.CompletionSnapshotJson)
             .ShouldNotBeNull();
-        snapshot.ReportFilePath.ShouldBeNull("the stale tracked workspace file cannot replace the refused canonical report");
+        snapshot.ReportFilePath.ShouldBeNull("a stale workspace file cannot replace the refused canonical report");
         snapshot.RawBody.ShouldContain($"GET /api/agent-tasks/{taskId}");
         snapshot.RawResult.ShouldContain("evidence line 0399");
-        (await rig.RowAsync(taskId)).Result.ShouldBe(snapshot.RawResult);
+        (await rig.World.TaskAsync(taskId)).Result.ShouldBe(snapshot.RawResult);
         raw.ShouldContain("evidence line 0399");
         (await File.ReadAllTextAsync(legacy!)).ShouldBe("stale checkout report");
 
