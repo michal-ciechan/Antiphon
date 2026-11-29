@@ -63,11 +63,17 @@ public sealed class PostgresConnectionPolicyGuardTests
     {
         var faults = FindProjectFaults(new Dictionary<string, string>
         {
-            ["samples/GlobalUsings.cs"] = "global using Npgsql;",
-            ["samples/Bypass.cs"] = "class Bypass { object Open(string raw) => new NpgsqlConnection(raw); }"
+            ["samples/GlobalUsings.cs"] = "global using Npgsql; global using RawConnection = Npgsql.NpgsqlConnection;",
+            ["samples/Bypass.cs"] = """
+                class Bypass
+                {
+                    object Open(string raw) => new NpgsqlConnection(raw);
+                    object OpenAlias(string raw) => new RawConnection(raw);
+                }
+                """
         });
 
-        faults.ShouldHaveSingleItem().ShouldBe("samples/Bypass.cs:1 NpgsqlConnection");
+        faults.ShouldBe(["samples/Bypass.cs:3 NpgsqlConnection", "samples/Bypass.cs:4 NpgsqlConnection"]);
     }
 
     private static List<string> FindProjectFaults(IReadOnlyDictionary<string, string> sources)
@@ -108,7 +114,10 @@ public sealed class PostgresConnectionPolicyGuardTests
             var type = info.Type ?? info.ConvertedType;
             var typeName = type?.ToDisplayString();
             var providerType = typeName is "Npgsql.NpgsqlConnection" or "Npgsql.NpgsqlConnectionStringBuilder"
-                or "Npgsql.NpgsqlDataSourceBuilder" or "Npgsql.NpgsqlSlimDataSourceBuilder";
+                or "Npgsql.NpgsqlDataSourceBuilder" or "Npgsql.NpgsqlSlimDataSourceBuilder"
+                // Generated project imports may be absent in a clean source checkout.
+                || type is IErrorTypeSymbol { Name: "NpgsqlConnection" or "NpgsqlConnectionStringBuilder"
+                    or "NpgsqlDataSourceBuilder" or "NpgsqlSlimDataSourceBuilder" };
             if (!providerType)
                 continue;
 

@@ -17,84 +17,57 @@ public sealed class PostgresRollingStartupTests
 {
     [Test]
     [Timeout(120_000)]
-    public async Task two_server_processes_serialize_a_pending_migration_and_both_serve_healthy(CancellationToken ct)
+    public async Task two_server_processes_serialize_on_migration_history_and_both_serve_healthy(CancellationToken ct)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(database.ConnectionString)))
             await DatabaseSeeder.SeedAsync(db, new LlmSettings(), ct);
 
-        // Re-stage one transactional migration in this disposable clone. Pre-seeding matches
-        // a rolling start on an existing installation and isolates migration contention.
+        // Queue both server startups at the history table of an existing installation.
+        // ACCESS SHARE allows history reads and the legacy baseline precheck but blocks
+        // the provider's exclusive migration lock, even when the schema is up to date.
         await using var holder = new NpgsqlConnection(database.ConnectionString);
+        await using var observer = new NpgsqlConnection(database.ConnectionString);
         await holder.OpenAsync(ct);
-        await ExecuteAsync(holder, """
-            DROP TABLE "HostLoadRetentionStates";
-            DROP INDEX "IX_HostLoadSamples_DerivedAge";
-            DROP INDEX "IX_HostLoadHourlyRollups_Age";
-            DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261107104114_HostLoadRetentionCatchup';
-            CREATE FUNCTION pause_rolling_history_insert() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                PERFORM pg_advisory_xact_lock(558002);
-                RETURN NEW;
-            END;
-            $$;
-            CREATE TRIGGER pause_rolling_history_insert BEFORE INSERT ON "__EFMigrationsHistory"
-              FOR EACH ROW WHEN (NEW."MigrationId" = '20261107104114_HostLoadRetentionCatchup')
-              EXECUTE FUNCTION pause_rolling_history_insert();
-            SELECT pg_advisory_lock(558002);
-            """, ct);
+        await observer.OpenAsync(ct);
+        await using var holdHistory = await holder.BeginTransactionAsync(ct);
+        await using (var hold = new NpgsqlCommand(
+            """LOCK TABLE "__EFMigrationsHistory" IN ACCESS SHARE MODE""", holder, holdHistory))
+            await hold.ExecuteNonQueryAsync(ct);
 
         await using var first = new StartupProcess(database.ConnectionString, "card2118-first");
-        var firstBackend = await FindBlockedBackendAsync(holder, first, holder.ProcessID, historyOnly: false, ct);
-        await using (var history = new NpgsqlCommand("""
-            SELECT EXISTS (SELECT 1 FROM pg_locks
-                WHERE pid = $1 AND relation = '"__EFMigrationsHistory"'::regclass
-                  AND mode = 'AccessExclusiveLock' AND granted)
-            """, holder))
-        {
-            history.Parameters.AddWithValue(firstBackend);
-            (await history.ExecuteScalarAsync(ct)).ShouldBe(true,
-                "the first server must hold the migration-history lock while applying the pending migration");
-        }
-
+        var firstBackend = await FindBlockedBackendAsync(observer, first, holder.ProcessID, requireExclusive: true, ct);
         await using var second = new StartupProcess(database.ConnectionString, "card2118-second");
-        var secondBackend = await FindBlockedBackendAsync(holder, second, firstBackend, historyOnly: true, ct);
+        // PostgreSQL also reports a conflicting waiter ahead of this backend as a blocker.
+        var secondBackend = await FindBlockedBackendAsync(observer, second, firstBackend, requireExclusive: false, ct);
         secondBackend.ShouldNotBe(firstBackend);
 
-        await ExecuteAsync(holder, "SELECT pg_advisory_unlock(558002)", ct);
+        await holdHistory.RollbackAsync(ct);
         using var client = new HttpClient();
         await Task.WhenAll(first.AssertHealthyAsync(client, ct), second.AssertHealthyAsync(client, ct));
-        await using var count = new NpgsqlCommand("""
-            SELECT count(*) FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261107104114_HostLoadRetentionCatchup'
-            """, holder);
-        (await count.ExecuteScalarAsync(ct)).ShouldBe(1L);
-    }
-
-    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(ct);
     }
 
     private static async Task<int> FindBlockedBackendAsync(
-        NpgsqlConnection observer, StartupProcess child, int blocker, bool historyOnly, CancellationToken ct)
+        NpgsqlConnection observer, StartupProcess child, int blocker, bool requireExclusive, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("""
             SELECT activity.pid FROM pg_stat_activity activity
             WHERE activity.datname = current_database() AND activity.application_name = $1
               AND $2 = ANY(pg_blocking_pids(activity.pid))
-              AND (NOT $3 OR EXISTS (SELECT 1 FROM pg_locks locks
+              AND EXISTS (SELECT 1 FROM pg_locks locks
                   WHERE locks.pid = activity.pid AND NOT locks.granted
-                    AND locks.relation = '"__EFMigrationsHistory"'::regclass))
+                    AND locks.relation = '"__EFMigrationsHistory"'::regclass
+                    AND (NOT $3 OR locks.mode = 'AccessExclusiveLock'))
             """, observer);
         command.Parameters.AddWithValue(child.ApplicationName);
         command.Parameters.AddWithValue(blocker);
-        command.Parameters.AddWithValue(historyOnly);
+        command.Parameters.AddWithValue(requireExclusive);
         using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         observation.CancelAfter(TimeSpan.FromSeconds(45));
         while (true)
         {
             child.AssertRunning();
+            child.AssertWaitingForMigration();
             if (await command.ExecuteScalarAsync(observation.Token) is int pid)
                 return pid;
             await Task.Delay(50, observation.Token);
@@ -157,6 +130,10 @@ public sealed class PostgresRollingStartupTests
             if (_process.HasExited)
                 throw new InvalidOperationException($"{ApplicationName} exited with code {_process.ExitCode}");
         }
+
+        public void AssertWaitingForMigration() =>
+            _address.Task.IsCompletedSuccessfully.ShouldBeFalse(
+                $"{ApplicationName} started serving before waiting on the migration-history lock");
 
         public async Task AssertHealthyAsync(HttpClient client, CancellationToken ct)
         {
