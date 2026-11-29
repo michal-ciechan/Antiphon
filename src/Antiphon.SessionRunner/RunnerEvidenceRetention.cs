@@ -166,7 +166,7 @@ internal sealed class RunnerEvidenceRetention(
 
                 async Task ConfirmDispositionAsync(CancellationToken token)
                 {
-                    if (candidate.Owner is { } owner && !await terminal(owner, token))
+                    if (candidate.Owner is { } owner && (!execute || authorize is null) && !await terminal(owner, token))
                         throw new Refusal("owner_not_terminal", candidate.Path);
                     if (execute)
                         RequireNoHolder(holders.Scan(candidate.Path, token));

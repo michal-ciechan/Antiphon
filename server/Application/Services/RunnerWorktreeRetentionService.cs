@@ -392,19 +392,28 @@ public sealed class RunnerWorktreeRetentionService
         bool writeAll, DateTime tickStarted, Guid? runId, CancellationToken ct)
     {
         var now = Now();
+        var tempSwept = false;
         // CARD-1804 (A-2): the execute route saved its run before answering; any other tick creates its own here.
         var run = runId is { } existing ? await _db.WorktreeResidueRuns.SingleOrDefaultAsync(r => r.Id == existing, ct) : null;
         if (run is null)
         {
             run = NewRun(runId ?? Guid.NewGuid(), runnerId, settings, execute);
             _db.WorktreeResidueRuns.Add(run);
+            if (_diskPressure?.Read(runnerId)?.Emergency == true && settings.TempSweep.Enabled
+                && await EligibleClientAsync(runnerId, ct) is { } emergencyClient)
+            {
+                // When Postgres shares the full disk, the runner can still act on read-only authority.
+                // Its disposition journal restores the run and any removed paths after a failed save.
+                await SweepTempAsync(run, emergencyClient, runnerId, preview: writeAll, tickStarted, ct, saveRows: false);
+                tempSwept = true;
+            }
             // CARD-1796 (A-2): the run is readable while it runs (no FinishedAt yet).
             await _db.SaveChangesAsync(ct);
         }
 
         try
         {
-            return await CensusRunnerAsync(run, runnerId, settings, execute, forced, writeAll, tickStarted, now, ct);
+            return await CensusRunnerAsync(run, runnerId, settings, execute, forced, writeAll, tempSwept, tickStarted, now, ct);
         }
         catch (Exception ex)
         {
@@ -446,7 +455,7 @@ public sealed class RunnerWorktreeRetentionService
     }
 
     private async Task<TickResult> CensusRunnerAsync(WorktreeResidueRun run, string runnerId, RunnerWorktreeRetentionSettings settings,
-        bool execute, bool forced, bool writeAll, DateTime tickStarted, DateTime now, CancellationToken ct)
+        bool execute, bool forced, bool writeAll, bool tempSwept, DateTime tickStarted, DateTime now, CancellationToken ct)
     {
 
         var client = await EligibleClientAsync(runnerId, ct);
@@ -460,7 +469,7 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var emergencyFirst = _diskPressure?.Read(runnerId)?.Emergency == true;
-        if (emergencyFirst)
+        if (emergencyFirst && !tempSwept)
             await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
 
         PhoneHomeWorkspaceRetentionInventoryResponse? inventory = null;
@@ -601,7 +610,7 @@ public sealed class RunnerWorktreeRetentionService
 
         if (inventory is not null)
             await RecordInventoryAsync(run, inventory, population, runnerId, ct);
-        if (!emergencyFirst)
+        if (!emergencyFirst && !tempSwept)
             await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
         run.FinishedAt = Now();
         await _db.SaveChangesAsync(ct);
@@ -620,8 +629,9 @@ public sealed class RunnerWorktreeRetentionService
     /// registered, old, unheld entry; every candidate and every unregistered prefix is a Lane RunnerTemp row.
     /// </summary>
     private async Task SweepTempAsync(WorktreeResidueRun run, PhoneHomeRunnerClient client, string runnerId, bool preview,
-        DateTime tickStarted, CancellationToken ct)
+        DateTime tickStarted, CancellationToken ct, bool saveRows = true)
     {
+        Task SaveRowsAsync() => saveRows ? _db.SaveChangesAsync(ct) : Task.CompletedTask;
         var temp = _settings.CurrentValue.TempSweep;
         if (!temp.Enabled)
             return;
@@ -629,7 +639,7 @@ public sealed class RunnerWorktreeRetentionService
         if (stopped is not null || !_settings.CurrentValue.TempSweep.Enabled)
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, stopped ?? "tick_stopped_disabled", null, null, null, runnerId);
-            await _db.SaveChangesAsync(ct);
+            await SaveRowsAsync();
             return;
         }
         var descriptor = await _runners.DescribeAsync(runnerId, ct);
@@ -640,7 +650,7 @@ public sealed class RunnerWorktreeRetentionService
             || temp.EvidenceEnabled && !features.Contains(RunnerCapabilityFeatures.EvidenceRetentionV1, StringComparer.Ordinal))
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "runner_not_eligible", null, null, null, runnerId);
-            await _db.SaveChangesAsync(ct);
+            await SaveRowsAsync();
             return;
         }
 
@@ -656,7 +666,7 @@ public sealed class RunnerWorktreeRetentionService
             if (owners.Count > 100_000)
             {
                 Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "owner_census_limit", null, null, null, runnerId);
-                await _db.SaveChangesAsync(ct);
+                await SaveRowsAsync();
                 return;
             }
             evidence = new(owners.Select(owner => owner.Id).ToArray(), temp.ReceiptAgeHours, temp.ExemptPaths, emergency);
@@ -669,7 +679,7 @@ public sealed class RunnerWorktreeRetentionService
         if (sweepExecute && !await TickLockStillHeldAsync())
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "tick_lock_lost", null, null, null, runnerId);
-            await _db.SaveChangesAsync(ct);
+            await SaveRowsAsync();
             _logger.LogWarning(
                 "Runner temp sweep {RunnerId} skipped: tick lock lost tick={TickId}", runnerId, TickLockKey);
             return;
@@ -703,7 +713,7 @@ public sealed class RunnerWorktreeRetentionService
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, response?.Reason ?? "unknown", null, null, null, runnerId)
                 .OperationId = request.RequestId;
-            await _db.SaveChangesAsync(ct);
+            await SaveRowsAsync();
             _logger.LogWarning("Runner temp sweep {RunnerId} mode {Mode}: {Reason} {Detail}", runnerId, request.Mode,
                 response?.Reason ?? "unknown", response?.Detail ?? failure ?? "");
             return;
@@ -736,7 +746,7 @@ public sealed class RunnerWorktreeRetentionService
                 null, root, null, runnerId).OperationId = request.RequestId;
         if (response.Truncated)
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
-        await _db.SaveChangesAsync(ct);
+        await SaveRowsAsync();
         _logger.LogInformation(
             "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
             runnerId, request.Mode, emergency, response.Candidates.Count, sweepExecute ? response.Removed : 0,
@@ -775,9 +785,17 @@ public sealed class RunnerWorktreeRetentionService
             || disposition.Outcome is not ("intent" or "removed" or "interrupted"))
             return false;
 
-        var run = await _db.WorktreeResidueRuns.SingleOrDefaultAsync(
-            item => item.Id == disposition.RunId && item.Scope == "runner-retention:" + runnerId, ct);
+        var scope = "runner-retention:" + runnerId;
+        var run = await _db.WorktreeResidueRuns.SingleOrDefaultAsync(item => item.Id == disposition.RunId, ct);
         if (run is null)
+        {
+            if (!_settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
+                return false;
+            run = NewRun(disposition.RunId, runnerId, _settings.CurrentValue, execute: true);
+            run.FinishedAt = Now();
+            _db.WorktreeResidueRuns.Add(run);
+        }
+        else if (run.Scope != scope)
             return false;
 
         var receipt = await _db.WorktreeResidueRunCandidates
