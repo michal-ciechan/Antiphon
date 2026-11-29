@@ -22,7 +22,7 @@ public sealed class LegacyMigrationChainTests
         var before = await CaptureAsync(schema, ct);
         var baseline = db.Database.GetMigrations().First();
 
-        await StartAsync(schema, ct);
+        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
 
         var after = await LedgerAsync(db, ct);
         after.Count.ShouldBe(ledger.Count + 1);
@@ -32,6 +32,10 @@ public sealed class LegacyMigrationChainTests
         // The old assembly only tests for the presence of its own IDs.
         LegacyMigrationChain.LegacyIds.Except(applied).ShouldBeEmpty();
         Differences(before, await CaptureAsync(schema, ct)).ShouldBeEmpty();
+
+        await db.Database.MigrateAsync(ct);
+        (await db.Database.GetAppliedMigrationsAsync(ct))
+            .ShouldBe(LegacyMigrationChain.LegacyIds.Concat(db.Database.GetMigrations()));
         await using var fresh = await MigrationDatabase.CloneTipAsync();
         await using var freshDb = MigrationDatabase.Open(fresh.ConnectionString);
         (await CatalogAsync(db, ct)).ShouldBe(await CatalogAsync(freshDb, ct));
@@ -50,14 +54,14 @@ public sealed class LegacyMigrationChainTests
             await DeleteAsync(db, LegacyMigrationChain.LegacyTip, ct);
         if (history == "none")
         {
-            var baseline = db.Database.GetMigrations().First();
+            var legacyIds = LegacyMigrationChain.LegacyIds.ToArray();
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" <> {baseline}""", ct);
+                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = ANY({legacyIds})""", ct);
         }
         var ledger = await LedgerAsync(db, ct);
         var before = await CaptureAsync(schema, ct);
 
-        await StartAsync(schema, ct);
+        await StartAsync(schema, ct, assertLedgerOnly: true);
 
         (await LedgerAsync(db, ct)).ShouldBe(ledger);
         Differences(before, await CaptureAsync(schema, ct)).ShouldBeEmpty();
@@ -124,7 +128,7 @@ public sealed class LegacyMigrationChainTests
     }
 
     [Test]
-    public async Task Fresh_database_records_only_the_baseline(CancellationToken ct)
+    public async Task Fresh_database_records_the_baseline_and_current_migrations(CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
@@ -132,14 +136,14 @@ public sealed class LegacyMigrationChainTests
         LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
         await db.Database.MigrateAsync(ct);
 
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe([db.Database.GetMigrations().First()]);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(db.Database.GetMigrations());
     }
 
     private static Task<int> DeleteAsync(AppDbContext db, string id, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = {id}""", ct);
 
-    private static async Task StartAsync(IsolatedTestSchema schema, CancellationToken ct)
+    private static async Task StartAsync(IsolatedTestSchema schema, CancellationToken ct, bool assertLedgerOnly = false)
     {
         await using (var db = MigrationDatabase.Open(schema.ConnectionString))
             LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
@@ -147,7 +151,8 @@ public sealed class LegacyMigrationChainTests
         var commands = new MigrationCommands();
         await using var migrator = MigrationDatabase.Open(schema.ConnectionString, commands);
         await migrator.Database.MigrateAsync(ct);
-        commands.AssertLedgerOnly();
+        if (assertLedgerOnly)
+            commands.AssertLedgerOnly();
     }
 
     private static async Task<IsolatedTestSchema> LegacyAsync(CancellationToken ct, bool beforeTip = false)
