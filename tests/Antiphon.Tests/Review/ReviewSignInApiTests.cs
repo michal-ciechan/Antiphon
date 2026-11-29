@@ -489,8 +489,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         seeded.EnsureSuccessStatusCode();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var runId = await db.ReviewRuns.Where(r => r.Subject.Repo == WritableRepo && r.Status == ReviewRunStatus.AtGate)
-            .Select(r => r.Id).FirstAsync();
+        var current = await db.ReviewRuns.Where(run => run.Subject.PrNumber == 441 && run.Status == ReviewRunStatus.AtGate)
+            .SelectMany(run => run.Iterations).OrderByDescending(row => row.Iteration).FirstAsync();
+        var runId = current.RunId;
+        var iteration = current.Iteration;
         var group = "queue-pack-" + Guid.NewGuid().ToString("N");
         var content = "# Reviewer context\n\n" + new string('x', 20_000);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
@@ -498,24 +500,24 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var otherNodeId = Guid.NewGuid();
         db.ReviewNodeExecutions.Add(new ReviewNodeExecution
         {
-            Id = nodeId, RunId = runId, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+            Id = nodeId, RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
             Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
         });
         db.ReviewNodeExecutions.Add(new ReviewNodeExecution
         {
-            Id = otherNodeId, RunId = runId, Iteration = 1, ItemKey = group + "-other", NodeId = "reviewer",
+            Id = otherNodeId, RunId = runId, Iteration = iteration, ItemKey = group + "-other", NodeId = "reviewer",
             Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
         });
         db.ReviewContextPacks.AddRange(
-            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group, Content = content, Hash = hash },
-            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group + "-other", Content = "other pack" });
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group, Content = content, Hash = hash },
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group + "-other", Content = "other pack" });
         await db.SaveChangesAsync();
 
-        var request = new ReviewAgentRequest(runId, 1, 1, group, content, hash, ["SEED-0001"], WritableRepo, 441,
+        var request = new ReviewAgentRequest(runId, iteration, current.Round, group, content, hash, ["SEED-0001"], WritableRepo, 441,
             new string('a', 40), 1, NodeExecutionId: nodeId);
         var create = DelegationReviewAgentRunner.BuildCreateRequest(request, new ReviewAgentSettings());
-        create.Goal.ShouldContain($"/api/review-runs/{runId:D}/packs/1/{group}");
-        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group, nodeId, 1);
+        create.Goal.ShouldContain($"/api/review-runs/{runId:D}/packs/{iteration}/{group}");
+        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, iteration, group, nodeId, 1);
         var (token, tokenHash) = AgentTaskService.NewToken();
         var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<SessionQueuedMessage>()
             .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == taskId));
@@ -549,7 +551,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
                 ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
             };
             db.AgentTasks.Add(task);
-            var otherTaskId = ReviewPackTaskIdentity.ForAttempt(runId, 1, group + "-other", otherNodeId, 1);
+            var otherTaskId = ReviewPackTaskIdentity.ForAttempt(runId, iteration, group + "-other", otherNodeId, 1);
             db.AgentTasks.Add(new AgentTask
             {
                 Id = otherTaskId, RootTaskId = otherTaskId, AgentId = agentId, AgentSessionId = sessionId,
@@ -586,7 +588,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             }
             if (!restart)
             {
-                await AssertPackReceivedAsync(db, taskId, sessionId, runId, group, token, content);
+                await AssertPackReceivedAsync(db, taskId, sessionId, runId, iteration, group, token, content);
                 return;
             }
         }
@@ -602,11 +604,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             existing.MessageId.ShouldBe(messageId);
             await recovered.MarkIdleAsync();
             await recovered.Queue.FlushIfIdleAsync(sessionId, default);
-            await AssertPackReceivedAsync(db, taskId, sessionId, runId, group, token, content);
+            await AssertPackReceivedAsync(db, taskId, sessionId, runId, iteration, group, token, content);
         });
     }
 
-    private async Task AssertPackReceivedAsync(AppDbContext db, Guid taskId, Guid sessionId, Guid runId, string group,
+    private async Task AssertPackReceivedAsync(AppDbContext db, Guid taskId, Guid sessionId, Guid runId, int iteration, string group,
         string token, string content)
     {
         var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == taskId);
@@ -620,7 +622,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             var cwd = await db.AgentSessions.Where(session => session.Id == sessionId).Select(session => session.Cwd).SingleAsync();
             brief = await File.ReadAllTextAsync(Path.Combine(cwd, path));
         }
-        var packRoute = $"/api/review-runs/{runId:D}/packs/1/{group}";
+        var packRoute = $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
         brief.ShouldContain(packRoute);
         brief.ShouldContain("ANTIPHON_TASK_TOKEN");
 
@@ -645,10 +647,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             var reads = new ReviewReadScope(observed, factory.Services.GetRequiredService<IOptions<ReviewSettings>>(),
                 services.ServiceProvider.GetRequiredService<CodeHostRouter>());
             var viewer = new ReviewViewer("task", null, []);
-            (await reads.GetContextPackAsync(viewer, runId, 1, group + "-other", token, default)).ShouldBeNull();
+            (await reads.GetContextPackAsync(viewer, runId, iteration, group + "-other", token, default)).ShouldBeNull();
             var wrongGroup = queries.Commands.ToArray();
             queries.Reset();
-            (await reads.GetContextPackAsync(viewer, runId, 1, group + "-missing", token, default)).ShouldBeNull();
+            (await reads.GetContextPackAsync(viewer, runId, iteration, group + "-missing", token, default)).ShouldBeNull();
             queries.Commands.ShouldBe(wrongGroup);
             queries.Total.ShouldBe(1, "a mismatch should stop after loading the credential's binding");
         }

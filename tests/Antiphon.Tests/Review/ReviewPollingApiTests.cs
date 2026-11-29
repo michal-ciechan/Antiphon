@@ -246,7 +246,9 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
             (pass.CommandsHandled, pass.RunsStarted).ShouldBe((1, iterations == 1 ? 1 : 0));
             var runs = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}"))
                 .GetProperty("items").EnumerateArray().ToArray();
-            var id = runs.ShouldHaveSingleItem().GetProperty("id").GetString()!;
+            var run = runs.Single(item => item.GetProperty("subject").GetProperty("prNumber") is
+                { ValueKind: JsonValueKind.Number } pr && pr.GetInt32() == number);
+            var id = run.GetProperty("id").GetString()!;
             return await WaitForAsync(client, id, "AwaitingFixes", iterations);
         }
     }

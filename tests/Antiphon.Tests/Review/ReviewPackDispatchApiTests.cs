@@ -62,6 +62,7 @@ public sealed class ReviewPackDispatchApiTests
         var freshAdapter = new FakeAgentProtocolAdapter { ReadyResult = true };
         var cut = new DeliveryCut(mode);
         Guid runId;
+        int iteration;
         Guid taskId;
         Guid sessionId;
         DateTime generation;
@@ -75,17 +76,19 @@ public sealed class ReviewPackDispatchApiTests
                 var reviews = ActivatorUtilities.CreateInstance<ReviewService>(
                     create.ServiceProvider, new ReviewViewer("fixture", null, []));
                 await ActivatorUtilities.CreateInstance<ReviewDemoSeeder>(create.ServiceProvider, reviews).SeedAsync(ct);
-                runId = await db.ReviewRuns.Where(run => run.Subject.Repo == "acme/billing" && run.Status == ReviewRunStatus.AtGate)
-                    .Select(run => run.Id).FirstAsync(ct);
+                var current = await db.ReviewRuns.Where(run => run.Subject.Repo == "acme/billing" && run.Status == ReviewRunStatus.AtGate)
+                    .SelectMany(run => run.Iterations).OrderByDescending(row => row.Iteration).FirstAsync(ct);
+                runId = current.RunId;
+                iteration = current.Iteration;
                 var node = new ReviewNodeExecution
                 {
-                    Id = Guid.NewGuid(), RunId = runId, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+                    Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
                     Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
                 };
                 db.ReviewNodeExecutions.Add(node);
                 db.ReviewContextPacks.Add(new ReviewContextPack
                 {
-                    Id = Guid.NewGuid(), RunId = runId, Iteration = 1, GroupKey = group, Content = content, Hash = digest,
+                    Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group, Content = content, Hash = digest,
                 });
                 db.Projects.Add(new Project
                 {
@@ -95,7 +98,7 @@ public sealed class ReviewPackDispatchApiTests
                 await db.SaveChangesAsync(ct);
 
                 var runner = create.ServiceProvider.GetRequiredService<DelegationReviewAgentRunner>();
-                var made = await runner.RunAsync(new ReviewAgentRequest(runId, 1, 1, group, content, digest, ["SEED-0001"],
+                var made = await runner.RunAsync(new ReviewAgentRequest(runId, iteration, current.Round, group, content, digest, ["SEED-0001"],
                     "acme/billing", null, head, 1, Host: ReviewHost.Local, LocalPath: repo.Path, NodeExecutionId: node.Id), ct);
                 made.Status.ShouldBe(ReviewAgentStatus.Pending);
                 taskId = Guid.Parse(made.Handle!);
@@ -175,7 +178,7 @@ public sealed class ReviewPackDispatchApiTests
             }
             else
             {
-                await AssertReceiptAndPackAsync(host, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content,
+                await AssertReceiptAndPackAsync(host, schema.ConnectionString, taskId, sessionId, runId, iteration, group, launchToken, content,
                     DeliveryVerdict.Delivered, ct);
                 return;
             }
@@ -194,12 +197,12 @@ public sealed class ReviewPackDispatchApiTests
             await queue.FlushIfIdleAsync(sessionId, ct);
         }
         attached.SubmittedBodies.ShouldBeEmpty();
-        await AssertReceiptAndPackAsync(restarted, schema.ConnectionString, taskId, sessionId, runId, group, launchToken, content,
+        await AssertReceiptAndPackAsync(restarted, schema.ConnectionString, taskId, sessionId, runId, iteration, group, launchToken, content,
             DeliveryVerdict.LateConfirmed, ct);
     }
 
     private static async Task AssertReceiptAndPackAsync(DeliveryHost host, string connection, Guid taskId, Guid sessionId,
-        Guid runId, string group, string token, string content, DeliveryVerdict expectedVerdict, CancellationToken ct)
+        Guid runId, int iteration, string group, string token, string content, DeliveryVerdict expectedVerdict, CancellationToken ct)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == taskId, ct);
@@ -215,7 +218,7 @@ public sealed class ReviewPackDispatchApiTests
         var text = prompt.Text!;
         if (DispatchBriefEvidence.TryReadPointerLocation(text, TypedBodySpill.TryReadOpeningTaskMarker(text), out var relative))
             text = await File.ReadAllTextAsync(Path.Combine(task.WorkingDirectory, relative), ct);
-        var route = $"/api/review-runs/{runId:D}/packs/1/{group}";
+        var route = $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
         text.ShouldContain(route);
         text.ShouldContain("ANTIPHON_TASK_TOKEN");
         text.Contains(token, StringComparison.Ordinal).ShouldBeFalse();
@@ -226,8 +229,8 @@ public sealed class ReviewPackDispatchApiTests
         fetched.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await fetched.Content.ReadAsStringAsync(ct)).ShouldBe(content);
         using var missing = await client.GetAsync(route + "-missing", ct);
-        using var wrongIteration = await client.GetAsync($"/api/review-runs/{runId:D}/packs/2/{group}", ct);
-        using var wrongRun = await client.GetAsync($"/api/review-runs/{Guid.NewGuid():D}/packs/1/{group}", ct);
+        using var wrongIteration = await client.GetAsync($"/api/review-runs/{runId:D}/packs/{iteration + 1}/{group}", ct);
+        using var wrongRun = await client.GetAsync($"/api/review-runs/{Guid.NewGuid():D}/packs/{iteration}/{group}", ct);
         foreach (var denied in new[] { missing, wrongIteration, wrongRun })
             denied.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var body = await missing.Content.ReadAsByteArrayAsync(ct);
