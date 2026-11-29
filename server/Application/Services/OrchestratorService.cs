@@ -756,7 +756,8 @@ public sealed class OrchestratorService
                 }
                 else if (!await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
                 {
-                    await TryReconcileMissingRuntimeAsync(card, utcNow, SessionStatus.Stopped, scheduleRetry: false, ct);
+                    await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Stopped,
+                        utcNow, scheduleRetry: false, ct);
                 }
 
                 reconciled++;
@@ -773,7 +774,9 @@ public sealed class OrchestratorService
                 catch (NotFoundException ex)
                 {
                     _logger.LogWarning(ex, "Runtime session missing while reconciling card {CardId}", card.Id);
-                    if (!await TryReconcileMissingRuntimeAsync(card, utcNow, SessionStatus.Failed, scheduleRetry: false, ct))
+                    // KillAsync commits the Stopping intent before the runner can report absence.
+                    if (!await TryReconcileMissingRuntimeAsync(card, SessionStatus.Stopping, SessionStatus.Failed,
+                            utcNow, scheduleRetry: false, ct))
                         continue;
                 }
 
@@ -785,7 +788,8 @@ public sealed class OrchestratorService
             if (ShouldProbeMissingRuntime(card.OwnerSession, utcNow)
                 && !await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
             {
-                if (await TryReconcileMissingRuntimeAsync(card, utcNow, SessionStatus.Failed, scheduleRetry: true, ct))
+                if (await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Failed,
+                        utcNow, scheduleRetry: true, ct))
                     reconciled++;
                 continue;
             }
@@ -1101,16 +1105,16 @@ public sealed class OrchestratorService
     private sealed record CardChangedNotification(Guid BoardId, Guid CardId);
 
     private async Task<bool> TryReconcileMissingRuntimeAsync(
-        Card card, DateTime utcNow, SessionStatus outcome, bool scheduleRetry, CancellationToken ct)
+        Card card, SessionStatus expectedStatus, SessionStatus outcome, DateTime utcNow, bool scheduleRetry, CancellationToken ct)
     {
         var owner = card.OwnerSession!;
         var failed = outcome == SessionStatus.Failed;
         await using var transaction = _db.Database.CurrentTransaction is null
             ? await _db.Database.BeginTransactionAsync(ct) : null;
-        // The absence probe runs outside a transaction. Only that same observation may
-        // move the session, cancel its attempt, and release the card's tracked claim.
+        // The runner call runs outside the transaction. Its generation and expected status
+        // must still hold before moving the session, canceling its attempt or releasing the card.
         var changed = await _db.AgentSessions
-            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == owner.Status)
+            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == expectedStatus)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, outcome)
                 .SetProperty(s => s.EndedAt, failed ? utcNow : owner.EndedAt ?? utcNow)
