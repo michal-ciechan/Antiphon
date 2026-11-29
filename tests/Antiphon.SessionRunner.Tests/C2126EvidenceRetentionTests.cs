@@ -199,12 +199,26 @@ public sealed class C2126EvidenceRetentionTests
         Directory.CreateDirectory(Path.Combine(self, "fd"));
         var unreadable = Directory.CreateDirectory(Path.Combine(proc, int.MaxValue.ToString())).FullName;
         Directory.CreateSymbolicLink(Path.Combine(unreadable, "cwd"), scratch.Root);
-        // A process still listed in the table whose fd directory cannot be read.
-        File.WriteAllText(Path.Combine(unreadable, "fd"), "unreadable");
+        var fd = Path.Combine(unreadable, "fd");
+        var unprivileged = TempSweepNative.EffectiveUid() != 0;
+        if (unprivileged)
+        {
+            Directory.CreateDirectory(fd);
+            File.SetUnixFileMode(fd, UnixFileMode.None);
+        }
+        else
+            File.WriteAllText(fd, "unreadable");
 
-        var response = await scratch.Sweep(holders: new ProcWorkspaceSlotProcessProbe(proc)).SweepAsync(Request(), ct);
-
-        KeptIntact(response, name, TempSweepCodes.HolderScanUnknown, entry);
+        try
+        {
+            var response = await scratch.Sweep(holders: new ProcWorkspaceSlotProcessProbe(proc)).SweepAsync(Request(), ct);
+            KeptIntact(response, name, TempSweepCodes.HolderScanUnknown, entry);
+        }
+        finally
+        {
+            if (unprivileged)
+                File.SetUnixFileMode(fd, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
@@ -242,7 +256,9 @@ public sealed class C2126EvidenceRetentionTests
         var name = "c487-probe-" + Hex32();
         var entry = scratch.Entry(name, TimeSpan.FromHours(49));
         var proc = Directory.CreateDirectory(Path.Combine(scratch.Root, "proc")).FullName;
-        Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString()));
+        var self = Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString())).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(self, "cwd"), scratch.Root);
+        Directory.CreateDirectory(Path.Combine(self, "fd"));
         var probe = new ProcWorkspaceSlotProcessProbe(proc, time: new ExpiringScanClock());
 
         var response = await scratch.Sweep(holders: probe).SweepAsync(Request(), ct);
