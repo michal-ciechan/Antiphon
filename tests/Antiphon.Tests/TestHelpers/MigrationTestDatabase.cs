@@ -50,6 +50,7 @@ internal static class MigrationTestDatabase
     public const string ReviewEngineMigration = "20261122173647_AddReviewEngine";
     public const string ReviewNodeExecutionWarningsMigration = "20261128054109_AddReviewNodeExecutionWarnings";
     public const string ReviewPackTaskBindingMigration = "20261128222819_AddReviewPackTaskBinding";
+    public const string ReviewRepositoryIdentityMigration = "20261129075621_BindReviewRepositoryIdentity";
 
     /// <summary>The message <c>AddReviewEngine.Down</c> throws, which the detach repeats for stored rows.</summary>
     public const string ReviewEngineDowngradeRefusal = "Review engine tables cannot be discarded by a downgrade.";
@@ -68,7 +69,8 @@ internal static class MigrationTestDatabase
 
     private static readonly string ReviewEngineDetachSql =
         string.Concat(ReviewEngineTables.Select(t => $"DROP TABLE IF EXISTS \"{t}\";\n"))
-        + $"DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" IN ('{ReviewEngineMigration}', '{ReviewNodeExecutionWarningsMigration}');";
+        + $"DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" IN "
+        + $"('{ReviewEngineMigration}', '{ReviewNodeExecutionWarningsMigration}', '{ReviewRepositoryIdentityMigration}');";
 
     public static string[] Names()
     {

@@ -38,6 +38,7 @@ public sealed class HistoricalMigrationSeedCoverageTests
         (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerRunId", true, false)),
         (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerNodeId", true, false)),
         (MigrationTestDatabase.ReviewPackTaskBindingMigration, new("AgentTasks", "ReviewerAttempt", true, false)),
+        (MigrationTestDatabase.ReviewRepositoryIdentityMigration, new("ReviewSubjects", "ProviderRepositoryKey", true, false)),
     ];
 
     [Test]
