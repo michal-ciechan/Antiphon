@@ -257,7 +257,8 @@ public sealed class DeliverableBundleService
         if (existing is null) return null;
         for (var ancestor = existing; ancestor is not null; ancestor = ancestor.Parent)
             if ((ancestor.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-        var top = await _git.GetRepoToplevelAsync(existing.FullName, ct);
+        var (inspection, top) = await _git.InspectRepositoryRootAsync(existing.FullName, ct);
+        if (inspection == GitWorkspaceService.RepositoryInspection.Unavailable) return null;
         if (top is not null)
         {
             if (!Directory.Exists(Path.Combine(top, ".git"))) return null;

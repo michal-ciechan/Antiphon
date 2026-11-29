@@ -129,6 +129,20 @@ public class GitWorkspaceService
         return code == 0 && toplevel.Length > 0 ? Path.GetFullPath(toplevel) : null;
     }
 
+    /// <summary>Fresh custody inspection. A failed Git command is unavailable, not proof of absence.</summary>
+    internal async Task<(RepositoryInspection Inspection, string? Root)> InspectRepositoryRootAsync(
+        string workingDirectory, CancellationToken ct)
+    {
+        var (code, stdout, stderr) = await ProbeRepositoryAsync(workingDirectory, refresh: true, ct,
+            "rev-parse", "--show-toplevel");
+        var toplevel = stdout.Trim();
+        if (code == 0 && Path.IsPathFullyQualified(toplevel))
+            return (RepositoryInspection.Worktree, Path.GetFullPath(toplevel));
+        return GitRepositoryProbeCache.IsAbsent(code, stderr)
+            ? (RepositoryInspection.NotWorktree, null)
+            : (RepositoryInspection.Unavailable, null);
+    }
+
     private async Task<(int Code, string Stdout, string Stderr)> ProbeRepositoryAsync(
         string directory, bool refresh, CancellationToken ct, params string[] args)
     {
@@ -791,9 +805,12 @@ public class GitWorkspaceService
     /// resolving its parent maps any worktree (or subdirectory) back to the repo it came from.
     /// Non-repos degrade to IsGitRepository=false, never an error.
     /// </summary>
-    public async Task<WorkspaceGitInfoDto> GetWorkspaceInfoAsync(string workingDirectory, CancellationToken ct)
+    public Task<WorkspaceGitInfoDto> GetWorkspaceInfoAsync(string workingDirectory, CancellationToken ct) =>
+        GetWorkspaceInfoAsync(workingDirectory, refresh: false, ct);
+
+    internal async Task<WorkspaceGitInfoDto> GetWorkspaceInfoAsync(string workingDirectory, bool refresh, CancellationToken ct)
     {
-        var (code, stdout, _) = await ProbeRepositoryAsync(workingDirectory, refresh: false, ct,
+        var (code, stdout, _) = await ProbeRepositoryAsync(workingDirectory, refresh, ct,
             "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
         string[] lines = code == 0
             ? stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
