@@ -1,9 +1,11 @@
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data.Seeding;
 
@@ -43,7 +45,11 @@ public static class DatabaseSeeder
     private const string CatalogSonnet = "claude-sonnet-4-6";
     private const string CatalogGpt = "gpt-5.2";
 
-    public static async Task SeedAsync(AppDbContext db, LlmSettings llmSettings, CancellationToken cancellationToken)
+    public static Task SeedAsync(AppDbContext db, LlmSettings llmSettings, CancellationToken cancellationToken) =>
+        SeedAsync(db, llmSettings, TimeSpan.FromSeconds(PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds), cancellationToken);
+
+    public static async Task SeedAsync(
+        AppDbContext db, LlmSettings llmSettings, TimeSpan lockBudget, CancellationToken cancellationToken)
     {
         await SeedDefaultAdminAsync(db, cancellationToken);
         await SeedTemplateGroupsAsync(db, cancellationToken);
@@ -51,16 +57,35 @@ public static class DatabaseSeeder
         await SeedDefaultProvidersAsync(db, cancellationToken);
         await SyncProviderConfigAsync(db, llmSettings, cancellationToken);
         await SeedDefaultModelRoutingAsync(db, cancellationToken);
-        await SeedPipelineDefinitionsAsync(db, PipelineDefinitions.StandardPipeline, cancellationToken);
+        await SeedPipelineDefinitionsAsync(db, PipelineDefinitions.StandardPipeline, lockBudget, cancellationToken);
     }
 
-    public static async Task SeedPipelineDefinitionsAsync(
-        AppDbContext db, IReadOnlyList<PipelineStageSpec> stages, CancellationToken cancellationToken)
+    public static Task SeedPipelineDefinitionsAsync(
+        AppDbContext db, IReadOnlyList<PipelineStageSpec> stages, CancellationToken cancellationToken) =>
+        SeedPipelineDefinitionsAsync(db, stages,
+            TimeSpan.FromSeconds(PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds), cancellationToken);
+
+    private static async Task SeedPipelineDefinitionsAsync(
+        AppDbContext db, IReadOnlyList<PipelineStageSpec> stages, TimeSpan lockBudget, CancellationToken cancellationToken)
     {
         // Several startup hosts can seed the same database. Serialize the fixed-id lookup/insert
         // before either host observes absence; the second sees the first host's committed row.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(558001)", cancellationToken);
+        using (var lockWait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            lockWait.CancelAfter(lockBudget);
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(558001)", lockWait.Token);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested
+                && (ex is OperationCanceledException && lockWait.IsCancellationRequested
+                    || ex is NpgsqlException { InnerException: TimeoutException }))
+            {
+                throw new TimeoutException(
+                    $"Timed out after {lockBudget.TotalSeconds} seconds waiting for the startup pipeline seed lock.", ex);
+            }
+        }
         var definition = await db.PipelineDefinitions
             .Include(d => d.ActiveRevision)
             .FirstOrDefaultAsync(d => d.Id == PipelineDefinitions.StandardPipelineId, cancellationToken);

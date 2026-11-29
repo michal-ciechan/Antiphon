@@ -59,8 +59,7 @@ builder.Services.AddSingleton<IInboundReceiptSink>(sp => sp.GetRequiredService<E
 builder.Services.AddHostedService<InboxConsumerService>();
 
 var app = builder.Build();
-foreach (var source in app.Services.GetServices<PostgresConnection>())
-    source.LogSettings(app.Logger);
+PostgresConnection.LogConfiguredSources(app.Services.GetServices<PostgresConnection>(), app.Logger);
 
 var registeredChannels = app.Services.GetServices<IChannelAdapter>().Select(adapter => adapter.Channel).ToArray();
 if (registeredChannels.Length == 0)

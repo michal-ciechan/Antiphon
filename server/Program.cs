@@ -166,7 +166,9 @@ try
 
     // Typed settings — IOptions<T> pattern (never inject IConfiguration into services)
     builder.Services.Configure<PostgresSettings>(builder.Configuration.GetSection(PostgresSettings.SectionName));
-    builder.Services.Configure<PostgresConnectionSettings>(postgresSection);
+    builder.Services.AddOptions<PostgresConnectionSettings>().Bind(postgresSection)
+        .Validate(settings => settings.SeedLockTimeoutSeconds is >= 1 and <= PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds,
+            $"Postgres:SeedLockTimeoutSeconds must be between 1 and {PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds} seconds.");
     builder.Services.Configure<GitSettings>(builder.Configuration.GetSection("Git"));
     builder.Services.AddSingleton<IValidateOptions<GitSettings>, GitInspectionSettingsValidator>();
     builder.Services.AddOptions<GitSettings>()
@@ -1225,8 +1227,8 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     // exact instance so this host can close it without touching a later host's static logger.
     ownedLogger = Log.Logger;
     ownedLoggerLifetime = app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Logging.HostLoggerLifetime>();
-    foreach (var source in app.Services.GetServices<PostgresConnection>())
-        source.LogSettings(app.Logger);
+    var loggedPostgresTimeoutFallback = PostgresConnection.LogConfiguredSources(
+        app.Services.GetServices<PostgresConnection>(), app.Logger);
 
     if (builder.Configuration["Deliverables:BrowserPath"] is not null
         || builder.Configuration["Deliverables:RenderTimeoutSeconds"] is not null
@@ -1328,7 +1330,17 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
         using (var seedTiming = liveTiming.BeginStartup(StartupOperation.Seed))
         {
-            await DatabaseSeeder.SeedAsync(dbContext, llmSettings, CancellationToken.None);
+            var database = dbContext.Database;
+            var commandTimeout = database.GetCommandTimeout() ?? ((NpgsqlConnection)database.GetDbConnection()).CommandTimeout;
+            if (commandTimeout == 0)
+            {
+                commandTimeout = PostgresConnection.FallbackCommandTimeoutSeconds;
+                database.SetCommandTimeout(commandTimeout);
+                if (!loggedPostgresTimeoutFallback)
+                    PostgresConnection.LogCommandTimeoutFallback(app.Logger);
+            }
+            var lockBudget = TimeSpan.FromSeconds(Math.Min(startupPostgresSettings.SeedLockTimeoutSeconds, commandTimeout));
+            await DatabaseSeeder.SeedAsync(dbContext, llmSettings, lockBudget, app.Lifetime.ApplicationStopping);
             seedTiming.Complete();
         }
         // CARD-0664 D-8: one-time backfill of the orphaned workspace-use Launch backlog, repeated

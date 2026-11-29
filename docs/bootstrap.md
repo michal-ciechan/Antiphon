@@ -570,12 +570,21 @@ in its process environment. A data source can opt in with a positive
 `PostgresConnectionSettings.LockTimeoutSeconds`. That limit can raise `55P03` before
 the caller's command budget expires, even when the other transaction would soon
 release its lock. At the default of zero, the caller's command timeout bounds a
-statement's wait. Workspace admission also has its own advisory lock budget
+statement's wait. The shared policy replaces an explicit `Command Timeout=0`
+with **120 seconds** when the session lock timeout is disabled and logs the
+fallback once per service startup. Startup seeding also clamps an unbounded
+command timeout and separately cancels the pipeline seed lock wait at the
+shorter of the effective command timeout and `Postgres:SeedLockTimeoutSeconds`
+(default **120**, range **1–120** seconds, also settable as
+`Postgres__SeedLockTimeoutSeconds`). An expired seed lock wait fails startup.
+Workspace admission has its own advisory lock budget
 (2 seconds by default, up to 10 seconds).
 
 Server and messaging startup migrations, messaging EF design-time migrations and
 Hangfire schema installation explicitly use `lock_timeout=0` and a 120-second
-command budget. The messaging EF factory reapplies keepalive and session settings
+command budget. Startup migrations derive their connection policy from the database
+selected by the resolved context and use a dedicated scope and connection. The
+messaging EF factory reapplies keepalive and session settings
 to the connection selected by `database update --connection`. Hangfire reports
 lock and command expiry during installation as schema failures. The
 `PostgreSQL source` startup records list the policy for every configured source

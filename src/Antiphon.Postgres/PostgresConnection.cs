@@ -13,6 +13,7 @@ namespace Antiphon.Postgres;
 public sealed class PostgresConnection
 {
     public const int MigrationCommandTimeoutSeconds = 120;
+    public const int FallbackCommandTimeoutSeconds = MigrationCommandTimeoutSeconds;
     public const int ServerKeepaliveIdleSeconds = 30;
     public const int ServerKeepaliveIntervalSeconds = 10;
     public const int ServerKeepaliveProbeCount = 3;
@@ -28,9 +29,10 @@ public sealed class PostgresConnection
     private readonly bool _explicitClientTimers;
     private readonly int _idleTimeoutSeconds;
     private readonly int _lockTimeoutSeconds;
+    private readonly bool _usedCommandTimeoutFallback;
 
     private PostgresConnection(string name, string? connectionString, bool tcp, bool explicitClientTimers,
-        int idleTimeoutSeconds, int lockTimeoutSeconds)
+        int idleTimeoutSeconds, int lockTimeoutSeconds, bool usedCommandTimeoutFallback = false)
     {
         Name = name;
         ConnectionString = connectionString;
@@ -38,6 +40,7 @@ public sealed class PostgresConnection
         _explicitClientTimers = explicitClientTimers;
         _idleTimeoutSeconds = idleTimeoutSeconds;
         _lockTimeoutSeconds = lockTimeoutSeconds;
+        _usedCommandTimeoutFallback = usedCommandTimeoutFallback;
     }
 
     public string Name { get; }
@@ -57,6 +60,9 @@ public sealed class PostgresConnection
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
         builder.Options ??= Environment.GetEnvironmentVariable("PGOPTIONS");
         configure?.Invoke(builder);
+        var useCommandTimeoutFallback = lockTimeout == 0 && builder.CommandTimeout == 0;
+        if (useCommandTimeoutFallback)
+            builder.CommandTimeout = FallbackCommandTimeoutSeconds;
 
         var hosts = (builder.Host ?? "").Split(',', StringSplitOptions.TrimEntries);
         var tcpHosts = hosts.Count(host => !Path.IsPathRooted(host) && !host.StartsWith('@'));
@@ -85,7 +91,8 @@ public sealed class PostgresConnection
         }
 
         builder.Options = applied;
-        return new PostgresConnection(name, builder.ConnectionString, hasTcp, explicitClientTimers, idle, lockTimeout);
+        return new PostgresConnection(name, builder.ConnectionString, hasTcp, explicitClientTimers, idle, lockTimeout,
+            useCommandTimeoutFallback);
     }
 
     public NpgsqlConnection CreateConnection() => new(ConnectionString);
@@ -123,6 +130,24 @@ public sealed class PostgresConnection
             _tcp ? ServerKeepaliveIdleSeconds : 0, _tcp ? ServerKeepaliveIntervalSeconds : 0,
             _tcp ? ServerKeepaliveProbeCount : 0, _idleTimeoutSeconds, _lockTimeoutSeconds);
     }
+
+    public static bool LogConfiguredSources(IEnumerable<PostgresConnection> sources, ILogger logger)
+    {
+        var usedFallback = false;
+        foreach (var source in sources)
+        {
+            source.LogSettings(logger);
+            usedFallback |= source._usedCommandTimeoutFallback;
+        }
+        if (usedFallback)
+            LogCommandTimeoutFallback(logger);
+        return usedFallback;
+    }
+
+    public static void LogCommandTimeoutFallback(ILogger logger) =>
+        logger.LogWarning(
+            "PostgreSQL replaced an unbounded command timeout with a {CommandTimeoutSeconds}-second budget",
+            FallbackCommandTimeoutSeconds);
 
     private static void ValidateTimeout(int seconds, string name, int minimum = 1)
     {
