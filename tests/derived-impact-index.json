@@ -1686,9 +1686,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1702,9 +1702,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1718,9 +1718,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -2032,9 +2032,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/PhoneHomeSettings.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
@@ -6502,6 +6502,7 @@
         "AlertRoutingTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "ChannelIngressIncidentTests",
+        "HostStatsPollServiceTests",
         "OutputDistillationCleanupTests",
         "PhoneHomeReconciliationTests",
         "SessionReconciliationServiceTests"
@@ -12845,7 +12846,8 @@
     {
       "path": "server/Application/Services/WorkspaceDiskPressure.cs",
       "classes": [
-        "C1677DiskAlarmTests"
+        "C1677DiskAlarmTests",
+        "HostStatsPollServiceTests"
       ]
     },
     {
@@ -13812,7 +13814,8 @@
     {
       "path": "server/Application/Settings/WorkspaceDiskAlarmSettings.cs",
       "classes": [
-        "C1677DiskAlarmTests"
+        "C1677DiskAlarmTests",
+        "HostStatsPollServiceTests"
       ]
     },
     {
@@ -21996,17 +21999,6 @@
       "path": "tests/Antiphon.Agents.Pty.Tests/PtyStressTests.cs",
       "classes": [
         "ProcessSpawnLimitInvariantTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Agents.Pty.Tests/TempBatch.cs",
-      "classes": [
-        "ClaudeDetectorsTests",
-        "ModernPtyDa1Tests",
-        "PtyAgentRunnerTests",
-        "PtyStressTests",
-        "TempBatchTests",
-        "WaitForQuietAfterVisibleTests"
       ]
     },
     {
