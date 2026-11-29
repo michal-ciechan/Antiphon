@@ -207,6 +207,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var settings = Settings(settings =>
         {
             settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
             settings.MaxQuarantinedDirectories = 0;
         });
         var pool = scratch.Pool(settings);
@@ -295,7 +296,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_HiddenTrackedEditsHoldQuarantine(string hide, string reveal, CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
         (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
@@ -323,7 +328,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_HiddenSubmoduleEditHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         Git(lease.Path, "-c", "protocol.file.allow=always", "submodule", "add", scratch.Origin, "child");
         Git(lease.Path, "commit", "-m", "add submodule");
@@ -350,7 +359,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_UnreadableTaskBranchHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
         (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
@@ -393,6 +406,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var settings = Settings(settings =>
         {
             settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
             settings.MaxQuarantinedDirectories = 0;
         });
         var pool = scratch.Pool(settings);

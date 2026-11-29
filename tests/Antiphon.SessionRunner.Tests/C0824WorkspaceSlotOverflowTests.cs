@@ -175,25 +175,28 @@ public sealed class C0824WorkspaceSlotOverflowTests
     [Test]
     public async Task C0824_IdleOverflowRetiredGuarded(CancellationToken ct)
     {
-        // V-33a. Free overflow slots idle past IdleRetireHours are removed by git worktree remove, highest first.
+        // V-33a. Free overflow slots idle past IdleRetireHours are disposed highest first.
         using var scratch = Create();
         var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var leases = await scratch.LeaseExtras(pool, 6);
         await Release(pool, leases[4], ExtraTask(5));
         await Release(pool, leases[5], ExtraTask(6));
         scratch.Clock.Advance(TimeSpan.FromHours(72) + TimeSpan.FromSeconds(1));
-        int mark;
-        lock (scratch.Argv)
-            mark = scratch.Argv.Count;
+        var fifth = scratch.Slot("ws-05");
+        var sixth = scratch.Slot("ws-06");
+        var cuts = new List<(bool FifthPresent, bool SixthPresent)>();
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "after-idle-retirement-inventory")
+                cuts.Add((Directory.Exists(fifth), Directory.Exists(sixth)));
+        };
         await pool.MaintainAsync(ct);
-        Directory.Exists(scratch.Slot("ws-05")).ShouldBeFalse();
-        Directory.Exists(scratch.Slot("ws-06")).ShouldBeFalse();
-        List<string[]> removes;
-        lock (scratch.Argv)
-            removes = scratch.Argv.Skip(mark).Where(argv => argv.Length > 4 && argv[1] == "-c" && argv[2] == "core.longpaths=true" && argv[3] == "worktree" && argv[4] == "remove").ToList();
-        removes.Count.ShouldBe(2);
-        removes[0].Last().ShouldBe(scratch.Slot("ws-06"));
-        removes[1].Last().ShouldBe(scratch.Slot("ws-05"));
+        cuts.ShouldBe(new[] { (true, true), (true, false) });
+        Directory.Exists(fifth).ShouldBeFalse();
+        Directory.Exists(sixth).ShouldBeFalse();
+        var registrations = Git(scratch.Clone, "worktree", "list", "--porcelain");
+        registrations.ShouldNotContain("worktree " + fifth + "\n");
+        registrations.ShouldNotContain("worktree " + sixth + "\n");
         pool.Ledger().Slot("ws-05")!.State.ShouldBe(WorkspaceSlotStates.Retired);
         pool.Ledger().Slots.Count(slot => WorkspaceSlotStates.IsActive(slot.State)).ShouldBe(pool.Target);
     }

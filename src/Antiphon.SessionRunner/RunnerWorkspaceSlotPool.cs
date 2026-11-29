@@ -1259,11 +1259,10 @@ public sealed class RunnerWorkspaceSlotPool
     }
 
     private async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> RemoveQuarantineAsync(
-        QuarantinedDirectoryRecord entry, string disposition, string reason, CancellationToken ct, bool automatic = false)
+        QuarantinedDirectoryRecord entry, string disposition, string reason, CancellationToken ct)
     {
         PhaseCut?.Invoke("before-quarantine-removal");
-        if (!automatic)
-            await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
+        await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
         var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", "--force", entry.Path);
         if (remove.ExitCode != 0 || Directory.Exists(entry.Path))
         {
@@ -1273,9 +1272,8 @@ public sealed class RunnerWorkspaceSlotPool
             return new(entry.DirId, "removal_failed", detail);
         }
 
-        if (!automatic)
-            await RepositoryGitAsync(ct, "worktree", "prune");
-        await CloseQuarantineAsync(entry, disposition, reason, automatic);
+        await RepositoryGitAsync(ct, "worktree", "prune");
+        await CloseQuarantineAsync(entry, disposition, reason, automatic: false);
         return new(entry.DirId, "removed");
     }
 
@@ -1320,6 +1318,8 @@ public sealed class RunnerWorkspaceSlotPool
                 await MutateAsync(state =>
                 {
                     var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
+                    if (!record.IsOpen)
+                        return;
                     record.LastAutoCheckAt = _clock.GetUtcNow();
                     record.Outcome = "automatic: " + held;
                 });
@@ -1396,15 +1396,95 @@ public sealed class RunnerWorkspaceSlotPool
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(entry.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
 
+        if (!Settings.ScheduledExecute)
+            return "scheduled_execution_disabled";
+        if (_fence.Held())
+            return "qualification_fence";
+        if (!OperatingSystem.IsLinux())
+            return "protected_removal_unsupported";
+
         try { RetainEvidence(lease, entry.TaskId!.Value); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
-        scan = ScanHolders(entry.Path, ct);
-        if (!scan.Complete || scan.Holders.Count > 0)
-            return scan.Complete ? "holders" : "holder_scan_incomplete";
-        await MutateAsync(state => state.QuarantinedDirectories.First(item => item.DirId == entry.DirId).AutoRemovalStarted = true);
-        var result = await RemoveQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, ct, automatic: true);
-        return result.Outcome == "removed" ? null : result.Outcome;
+        if (await DisposeScheduledWorktreeAsync(lease, ct, entry) is { } held)
+            return held;
+
+        await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+        return null;
+    }
+
+    // Only a proven slot and its exact registration may be removed. The registration
+    // is removed after the descriptor-based disposal has proved the worktree is gone.
+    private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
+        QuarantinedDirectoryRecord? quarantine = null)
+    {
+        await _repository.WaitAsync(ct);
+        using var activity = _activity?.EnterLease();
+        try
+        {
+            var requireLease = quarantine is not null;
+            if (ProveOwnership(slot, requireLease).Owned is not { } owned)
+                return "identity";
+            var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
+            var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.Path, treeLeaf.Identity, ct,
+                allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path);
+
+            // Compare Git custody after the inventory. A change between these checks
+            // and unlink must still pass the held identity and inventory checks.
+            if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
+                return "dirty_or_status_unknown";
+            if (await UnpushedAsync(owned.Path, quarantine?.Branch, ct, fetch: false,
+                    quarantineHead: quarantine?.Head) is not null)
+                return "unpushed_or_history_unknown";
+
+            var adminLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir);
+            var adminEntries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.AdminDir, adminLeaf.Identity, ct,
+                metadataOnly: true, protectRepositoriesUnder: owned.AdminDir);
+            PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
+            await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
+                allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
+                beforeDisposition: async token =>
+                {
+                    if (ProveOwnership(slot, requireLease).Owned != owned
+                        || RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir) != adminLeaf)
+                        throw new RunnerWorkspaceNoFollowDelete.Refusal("identity", owned.Path);
+                    await RunnerWorkspaceNoFollowDelete.ValidateRemainingAsync(owned.AdminDir, adminEntries, token,
+                        metadataOnly: true, protectRepositoriesUnder: owned.AdminDir);
+                    var finalScan = ScanHolders(owned.Path, token);
+                    if (!finalScan.Complete || finalScan.Holders.Count > 0)
+                        throw new RunnerWorkspaceNoFollowDelete.Refusal(
+                            finalScan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
+                    if (!Settings.ScheduledExecute || _fence.Held())
+                        throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", owned.Path);
+                    if (quarantine is not null && !await MutateAsync(state =>
+                        {
+                            var entry = state.QuarantinedDirectories.First(item => item.DirId == quarantine.DirId);
+                            if (!entry.IsOpen)
+                                return false;
+                            entry.AutoRemovalStarted = true;
+                            return true;
+                        }))
+                        throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
+                });
+            await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.AdminDir, adminLeaf.Identity, adminEntries, null,
+                null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir,
+                beforeDisposition: _ =>
+                {
+                    if (Directory.EnumerateFileSystemEntries(_service.WorktreeRoot, Path.GetFileName(owned.Path)).Any())
+                        throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", owned.Path);
+                    return Task.CompletedTask;
+                });
+            return null;
+        }
+        catch (RunnerWorkspaceNoFollowDelete.Refusal ex)
+        {
+            return ex.Reason;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return "filesystem_unreadable_or_changed";
+        }
+        finally { _repository.Release(); }
     }
 
     private async Task<(string Diff, string Untracked, string Commits)> LossAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
@@ -1551,7 +1631,7 @@ public sealed class RunnerWorkspaceSlotPool
                      && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
             await SettleAsync(slot.Id, allowDefer: true, ct);
         await RecheckSettledQuarantinesAsync(ct);
-        if (Settings.ScheduledExecute && !_fence.Held())
+        if (OperatingSystem.IsLinux() && Settings.ScheduledExecute && !_fence.Held())
             await RetireIdleAsync(ct);
     }
 
@@ -1627,23 +1707,17 @@ public sealed class RunnerWorkspaceSlotPool
             if (candidate is null)
                 return;
 
+            var gate = _service.WorkspaceUseGate;
+            await using var admission = gate is null ? null : await gate.TryAcquireSlotQuarantineRemovalAsync(candidate.Path, ct);
+            if (gate is not null && admission is null)
+            {
+                await MutateAsync(state => state.Slot(candidate.Id)!.State = WorkspaceSlotStates.Free);
+                return;
+            }
+
             var failure = await PreflightFreeAsync(candidate, ct);
-            if (failure is null && OperatingSystem.IsLinux())
-            {
-                if (await DirtAsync(candidate.Path, ct, verifyTrackedIndex: true) is { } dirt)
-                    failure = new Failure("custody", "dirty", dirt);
-                else if (await CleanSlotAsync(candidate.Path, cold: true, ct) is { } residue)
-                    failure = new Failure("custody", "retire", residue);
-            }
-            if (failure is null)
-            {
-                PhaseCut?.Invoke("after-idle-retirement-inventory");
-                var remove = OperatingSystem.IsLinux()
-                    ? await RepositoryGitAsync(ct, "worktree", "remove", candidate.Path)
-                    : await RepositoryGitAsync(ct, "worktree", "remove", "--force", candidate.Path);
-                if (remove.ExitCode != 0 || Directory.Exists(candidate.Path))
-                    failure = new Failure("filesystem", "retire", "worktree remove: " + Bound(remove.Stderr));
-            }
+            if (failure is null && await DisposeScheduledWorktreeAsync(candidate, ct) is { } refusal)
+                failure = new Failure("custody", "retire", refusal);
 
             var quarantine = failure is null ? null
                 : await PrepareQuarantineAsync(candidate, failure.Class, failure.Reason, failure.Detail, ct);
