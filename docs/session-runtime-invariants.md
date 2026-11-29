@@ -224,7 +224,8 @@ Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
 and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
 coordinates. A hard page refusal records a deduplicated Attention incident while holding input and recovery.
-The outstanding note and its incident survive queue and incident retention while the hold is active. A complete matching
+Attention, queue arbitration and retention use the exact active launch key and queue note ID
+to associate the outstanding note with its incident. A complete matching
 UserPrompt, cancellation of the Pending note, or the audited abandonment of the unconfirmed Sent
 attempt resolves the hold. Restored reader readiness alone leaves the hold in place.
 New launch notes carry a nonce in the queued body. Existing notes preserve their exact stored body.
@@ -245,8 +246,8 @@ launch, route and state-store fence. A server restart or state reload replays bo
 pages. A failed page leaves outstanding row identities. A UUID-less row with a stream carries
 a content-derived database ID based on that stream and the original row, including its runner
 sequence. Live events and pages use the same identity before the server rebases ordering.
-A replay can advance past committed duplicates, and Ready waits for every failed page's rows to be present. Each observation reads up to
-eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
+A replay can advance past committed duplicates, and Ready waits for every failed page's rows to be present.
+Each observation reads up to eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
 the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
 refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
 their full or delta response shape. Receipt reads enforce the 4 MiB payload cap on HTTP and phone-home.

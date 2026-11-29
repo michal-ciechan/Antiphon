@@ -171,7 +171,7 @@ public partial class StandingResumeReceiptReadinessTests
         var attention = new AttentionService(db, h.Runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
         var items = (await attention.GetAsync(default, includeProgressProbe: false)).Items;
-        items.ShouldContain(i => i.Evidence.Contains(note.ToString("D")));
+        items.ShouldContain(i => i.MessageId == note && i.Evidence.Contains(note.ToString("D")));
         items.ShouldNotContain(i => i.Evidence.Contains(oldNote.ToString("D")));
     }
 

@@ -3567,7 +3567,7 @@ public sealed partial class SessionMessageQueueService
         lateConfirmed?.Record(late);
         var remaining = unknown.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
         if (remaining.Count > 0)
-            await RecordUnknownInputAttentionAsync(sessionId, remaining, null, ct);
+            await RecordUnknownInputAttentionAsync(sessionId, remaining, ct);
 
         // No screen classification, attempt charge, generation reset, Enter, or body write.
         // An operator owns recovery after attention; a complete UserPrompt still wins later.
@@ -3576,11 +3576,11 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task RecordUnknownInputAttentionAsync(
-        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, string? transcriptRefusal, CancellationToken ct)
+        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct)
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
-        if (transcriptRefusal is null && UtcNow() - started < InterruptedAttemptAge) return;
-        var reason = transcriptRefusal is null ? "input-delivery-unknown" : StandingResumeNote.RefusalReason;
+        if (UtcNow() - started < InterruptedAttemptAge) return;
+        const string reason = "input-delivery-unknown";
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -3592,14 +3592,9 @@ public sealed partial class SessionMessageQueueService
             var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
-                transcriptRefusal is null
-                    ? "Input delivery is still unknown after the transcript confirmation deadline; "
-                      + "orchestrator decision required. The attempt is held for a complete UserPrompt "
-                      + "or explicit recovery. No automatic Enter, retype, or process stop is authorized."
-                    : $"Standing Claude resume receipt checks are blocked ({transcriptRefusal}). "
-                      + $"The queue is held for a complete UserPrompt or an explicit decision on message {remaining[0].Id}. "
-                      + $"Cancel the Pending message or abandon an unconfirmed Sent attempt using "
-                      + $"POST /api/sessions/{sessionId}/messages/{remaining[0].Id}/abandon.",
+                "Input delivery is still unknown after the transcript confirmation deadline; "
+                + "orchestrator decision required. The attempt is held for a complete UserPrompt "
+                + "or explicit recovery. No automatic Enter, retype, or process stop is authorized.",
                 failureReason: reason, ct: ct);
             await db.SaveChangesAsync(ct);
             if (owner is Guid agentId)

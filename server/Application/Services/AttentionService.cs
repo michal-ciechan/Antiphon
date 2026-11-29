@@ -2246,11 +2246,12 @@ public sealed partial class AttentionService
                     && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
                     && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
             .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
-                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.CreatedAt <= i.CreatedAt))
+                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id))
             .Select(i => new
             {
                 i.Id, i.AgentId, i.SessionId, i.Kind, i.Severity, i.Message, i.CreatedAt, i.FailureReason,
-                TaskId = _db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
+                TaskId = i.FailureReason == StandingResumeNote.RefusalReason ? null
+                    : _db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
                         && t.CreatedAt <= i.CreatedAt)
                     .OrderByDescending(t => t.CreatedAt).Select(t => (Guid?)t.Id).FirstOrDefault()
             })
@@ -2293,7 +2294,8 @@ public sealed partial class AttentionService
         // DeliveryVerificationFailed into DeliveryTransportFailed on the same agent and lose the
         // diagnosis; per (agent, kind) collapsed 107 live rows into 4 without merging two different
         // problems into one line (measured 2026-08-17).
-        foreach (var group in fresh.GroupBy(i => (i.AgentId, i.Kind)))
+        foreach (var group in fresh.GroupBy(i => (i.AgentId, i.Kind,
+                     ResumeNoteId: i.FailureReason == StandingResumeNote.RefusalReason ? (Guid?)i.Id : null)))
         {
             var newest = group.OrderByDescending(i => i.CreatedAt).First();
             var oldest = group.Min(i => i.CreatedAt);
@@ -2315,9 +2317,11 @@ public sealed partial class AttentionService
                 newest.TaskId,
                 newest.SessionId,
                 group.Key.AgentId,
-                null,
+                group.Key.ResumeNoteId,
                 name,
-                group.Count() == 1
+                group.Key.ResumeNoteId is not null
+                    ? "Standing Claude resume receipt is blocked."
+                    : group.Count() == 1
                     ? $"{severity} {group.Key.Kind} in the last 24h."
                     : $"{group.Count()} x {severity} {group.Key.Kind} in the last 24h, most recently "
                       + $"{Duration(_timeProvider.GetUtcNow().UtcDateTime - newest.CreatedAt)} ago.",
