@@ -152,7 +152,7 @@ public sealed class PostgresJitPolicyTestsComposition
         await connection.OpenAsync(ct);
         await using var command = new NpgsqlCommand("""
             SELECT current_setting('idle_in_transaction_session_timeout')::interval = interval '10 minutes',
-                   current_setting('lock_timeout')::interval = interval '20 seconds',
+                   current_setting('lock_timeout')::interval = interval '0',
                    current_setting('tcp_keepalives_idle')::integer = 30,
                    current_setting('tcp_keepalives_interval')::integer = 10,
                    current_setting('tcp_keepalives_count')::integer = 3

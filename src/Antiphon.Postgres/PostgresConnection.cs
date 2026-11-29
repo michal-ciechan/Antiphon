@@ -46,7 +46,7 @@ public sealed class PostgresConnection
         var idle = settings.IdleInTransactionTimeoutSeconds;
         var lockTimeout = settings.LockTimeoutSeconds;
         ValidateTimeout(idle, nameof(settings.IdleInTransactionTimeoutSeconds));
-        ValidateTimeout(lockTimeout, nameof(settings.LockTimeoutSeconds));
+        ValidateTimeout(lockTimeout, nameof(settings.LockTimeoutSeconds), minimum: 0);
         if (string.IsNullOrWhiteSpace(connectionString))
             return new PostgresConnection(name, connectionString, false, false, idle, lockTimeout);
 
@@ -98,10 +98,10 @@ public sealed class PostgresConnection
             _serverTcp ? ServerKeepaliveProbeCount : 0, _idleTimeoutSeconds, _lockTimeoutSeconds);
     }
 
-    private static void ValidateTimeout(int seconds, string name)
+    private static void ValidateTimeout(int seconds, string name, int minimum = 1)
     {
-        if (seconds is <= 0 or > MaximumTimeoutSeconds)
-            throw new ArgumentOutOfRangeException(name, $"Postgres:{name} must be between 1 and {MaximumTimeoutSeconds} seconds.");
+        if (seconds < minimum || seconds > MaximumTimeoutSeconds)
+            throw new ArgumentOutOfRangeException(name, $"Postgres:{name} must be between {minimum} and {MaximumTimeoutSeconds} seconds.");
     }
 }
 
