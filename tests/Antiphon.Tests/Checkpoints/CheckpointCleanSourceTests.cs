@@ -329,7 +329,14 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [Test]
-    public async Task C2122_real_row_recovers_checkout_and_registration_after_owner_death()
+    public Task C2122_real_row_recovers_checkout_and_registration_after_owner_death() =>
+        RecoverAfterOwnerDeath(replaceCheckout: false);
+
+    [Test]
+    public Task C2122_real_row_recovery_preserves_replacement_with_original_git_pointer() =>
+        RecoverAfterOwnerDeath(replaceCheckout: true);
+
+    private async Task RecoverAfterOwnerDeath(bool replaceCheckout)
     {
         var (repo, _) = CreateRepository();
         WriteSdkProject(repo, """
@@ -354,6 +361,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         RegisterCheckpointChild(owner);
         var stderr = owner.StandardError.ReadToEndAsync();
         string? checkout = null;
+        string? replaced = null;
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -368,11 +376,31 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             Directory.Exists(checkout).ShouldBeTrue();
             Worktrees(repo).ShouldBe(2);
 
+            if (replaceCheckout)
+            {
+                var privateParent = Path.GetDirectoryName(checkout)!;
+                // Resume at the cleanup transition where the old name no longer
+                // identifies the original checkout. Retain the original inode in the fixture.
+                File.WriteAllText(Path.Combine(privateParent, "cleanup-authorized"), checkout);
+                replaced = checkout + "-original";
+                Directory.Move(checkout, replaced);
+                Directory.CreateDirectory(checkout);
+                File.Copy(Path.Combine(replaced, ".git"), Path.Combine(checkout, ".git"));
+                File.WriteAllText(Path.Combine(checkout, "sentinel"), "replacement bytes");
+            }
+
             var next = await RealRow(repo, sha, null, "--clean-source");
 
             next.Exit.ShouldBe(2, next.Output);
             next.Output.ShouldContain("intentional fixture build failure");
-            Directory.Exists(checkout).ShouldBeFalse(next.Output);
+            if (replaceCheckout)
+            {
+                File.ReadAllText(Path.Combine(checkout, "sentinel")).ShouldBe("replacement bytes");
+                File.ReadAllText(Path.Combine(checkout, ".git")).ShouldBe(File.ReadAllText(Path.Combine(replaced!, ".git")));
+                next.Output.ShouldContain("cleanup_refused");
+            }
+            else
+                Directory.Exists(checkout).ShouldBeFalse(next.Output);
             Worktrees(repo).ShouldBe(1);
         }
         finally
@@ -382,7 +410,16 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 owner.Kill(entireProcessTree: true);
                 await owner.WaitForExitAsync();
             }
-            if (checkout is not null && Directory.Exists(checkout))
+            if (checkout is not null && replaced is not null)
+            {
+                if (Directory.Exists(checkout)) Directory.Delete(checkout, recursive: true);
+                Directory.Move(replaced, checkout);
+                if (Worktrees(repo) > 1)
+                    RemoveFixtureCheckout(repo, checkout);
+                else
+                    Directory.Delete(Path.GetDirectoryName(checkout)!, recursive: true);
+            }
+            else if (checkout is not null && Directory.Exists(checkout))
                 RemoveFixtureCheckout(repo, checkout);
         }
     }
