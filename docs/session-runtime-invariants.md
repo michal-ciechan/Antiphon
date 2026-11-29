@@ -1891,6 +1891,20 @@ only after fresh positive observations, independently of the answer.
 
 Durable global and per-project limits live in the revisioned dispatch-concurrency store, not in host budgets and not in a process restart. Startup imports `Delegation:MaxOpenTasks` and `Delegation:RolePolicy` once as the seed. `LegacyOpen` (the import) counts Queued with Dispatched and Working. `SeparateQueues` is an explicit opt-in: `maxParallel` bounds Dispatched and Working, including a retained capacity wait, and `maxQueued` bounds fresh Queued admission. Check, Distill, and Diagnose stay outside those counts. `GET /api/agent-tasks/pipeline` projects the stored policy and does not import, clear a pin, or write a task. A missing store leaves the older advisory `recommendedInFlight` in place until import. Lowering a limit holds new work; it does not cancel work that was already accepted. `--ignore-concurrency-limit` bypasses only a LegacyOpen open cap when the refusal says `population=open` and `canOverride=true`.
 
+CARD-2130 claims queued task rows with PostgreSQL `FOR UPDATE SKIP LOCKED`. A
+skipped claim can be retried on the next pass. A task-level database failure
+logs the task ID and error type, discards its uncommitted EF changes, and lets
+admission continue. The full and lease-ready passes share the
+`Delegation:AdmissionPassBudgetSeconds` cancellation deadline and log examined,
+dispatched, failed and skipped counts by reason. The pass remains owned until
+its operations finish unwinding.
+
+With `Delegation:StallDetection:Enabled`, the server raises a
+`dispatcher-admission` alert after `AdmissionFailurePasses` consecutive
+unsuccessful full passes or when a task has been queued for `QueuedMinutes`
+with capacity on its host. A successful full pass resets the streak. The
+queued alert is deduplicated per task attempt and leaves the task queued.
+
 ## Bounded phone-home observation (CARD-1523 / CARD-1524)
 
 Phone-home event credits are negotiated on registration and owned by that ticket's

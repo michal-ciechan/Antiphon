@@ -2,6 +2,7 @@ using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -28,6 +29,7 @@ public sealed class DispatcherLockedQueueTests
 
         result.Dispatched.ShouldBe(1);
         result.Failures.ShouldBe(0);
+        fixture.Logger.Messages.ShouldContain(message => message.Contains("claim-unavailable=1"));
         await fixture.AssertOutcomeAsync(dispatched: true);
         (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);
         await transaction.RollbackAsync();
@@ -48,6 +50,7 @@ public sealed class DispatcherLockedQueueTests
         var result = await RunPassAsync(fixture);
 
         timeout.Executed.ShouldBeTrue("PostgreSQL must execute the competing locking command");
+        timeout.WritesToTarget.ShouldBe(0, "an admission failure must never write against the locked row");
         result.Failures.ShouldBe(1);
         await fixture.AssertOutcomeAsync(dispatched: true);
         (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);
@@ -87,7 +90,7 @@ public sealed class DispatcherLockedQueueTests
             fixture.Clock.Advance(TimeSpan.FromSeconds(5));
             await DispatcherAdmissionFixture.WaitUntilAsync(
                 () => Task.FromResult(fixture.Logger.FullStarts > full && fixture.Logger.Active == 0
-                    && fixture.Clock.HasPoll), "full pass ended and poll rearmed");
+                    && fixture.Clock.Polls >= 2), "full pass ended and both polls rearmed");
         }
 
         var failure = new TimeoutException("admission snapshot fault");
@@ -112,7 +115,7 @@ public sealed class DispatcherLockedQueueTests
         try
         {
             await fixture.AdmissionEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+            fixture.Clock.Advance(TimeSpan.FromMinutes(3));
             await pass.WaitAsync(TimeSpan.FromSeconds(5));
             fixture.Logger.Messages.ShouldContain(message =>
                 message.Contains("admission") && message.Contains("budget-exhausted"));
@@ -151,7 +154,7 @@ public sealed class DispatcherLockedQueueTests
         return oldest;
     }
 
-    private static Task LockAsync(Antiphon.Server.Infrastructure.Data.AppDbContext db, Guid id) =>
+    private static Task LockAsync(AppDbContext db, Guid id) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE");
 
     private static async Task<AgentTaskStatus> StatusAsync(DispatcherAdmissionFixture fixture, Guid id)
@@ -163,14 +166,33 @@ public sealed class DispatcherLockedQueueTests
     private sealed class ClaimTimeout(Guid? taskId = null) : DbCommandInterceptor
     {
         public bool Executed { get; private set; }
+        public int WritesToTarget { get; private set; }
+
+        private bool TargetsOldest(DbCommand command) =>
+            taskId is Guid id && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id));
+
+        private void ObserveWrite(DbCommand command)
+        {
+            if (TargetsOldest(command) && (command.CommandText.Contains("UPDATE \"AgentTasks\"")
+                || command.CommandText.Contains("INSERT INTO \"AgentTaskEvents\"")))
+                WritesToTarget++;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            ObserveWrite(command);
+            return ValueTask.FromResult(result);
+        }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (taskId is not Guid id || command.Transaction is null
-                || !command.CommandText.Contains("FOR UPDATE")
-                || !command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id)))
+            ObserveWrite(command);
+            if (taskId is not Guid id || !TargetsOldest(command)
+                || command.Transaction is null || !command.CommandText.Contains("FOR UPDATE"))
                 return result;
 
             await using var competing = command.Connection!.CreateCommand();

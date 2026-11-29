@@ -339,7 +339,9 @@ public sealed partial class AgentTaskDispatcher
         /// <summary>CARD-0672 D-3: queued rows refused the repository mutation lease this tick.</summary>
         int HeldOnLease = 0,
         /// <summary>CARD-0672 D-3: runner-bound rows held because their runner is full or not eligible.</summary>
-        int HeldOnRunner = 0);
+        int HeldOnRunner = 0,
+        bool AdmissionBudgetExhausted = false,
+        int AdmissionStorageFailures = 0);
 
     internal enum DispatchOneResult
     {
@@ -378,14 +380,9 @@ public sealed partial class AgentTaskDispatcher
     internal async Task<int> DispatchReadyWaitersAsync(CancellationToken ct)
     {
         if (_leaseWaiters is null || !_leaseWaiters.TryTakeReady(out var ready)) return 0;
-        if (ready.Count == 0)
-            ready = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.Status == AgentTaskStatus.Queued && t.Workspace == WorkspaceMode.Worktree)
-                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).Select(t => t.Id).Take(8).ToListAsync(ct);
-        if (ready.Count == 0) return 0;
-        if (_scopeFactory is null) return (await DispatchCoreAsync(ready, ct)).Dispatched;
+        if (_scopeFactory is null) return (await RunAdmissionPassAsync(ready, ct)).Dispatched;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        return (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchCoreAsync(ready, ct)).Dispatched;
+        return (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RunAdmissionPassAsync(ready, ct)).Dispatched;
     }
 
     /// <summary>Compatibility path for direct callers; hosting owns the two loops separately.</summary>
@@ -405,7 +402,7 @@ public sealed partial class AgentTaskDispatcher
         };
     }
 
-    public Task<TickResult> DispatchQueuedAsync(CancellationToken ct) => DispatchCoreAsync(null, ct);
+    public Task<TickResult> DispatchQueuedAsync(CancellationToken ct) => RunAdmissionPassAsync(null, ct);
 
     public async Task<TickResult> RunMaintenanceAsync(CancellationToken ct)
     {
@@ -515,7 +512,7 @@ public sealed partial class AgentTaskDispatcher
         return new TickResult(0, 0, 0, 0, 0, sweepFailures, ResumedRoutingBlocked: resumedRoutingBlocked);
     }
 
-    private async Task<TickResult> DispatchCoreAsync(IReadOnlyList<Guid>? ready, CancellationToken ct)
+    private async Task<TickResult> DispatchCoreAsync(IReadOnlyList<Guid>? ready, AdmissionPass pass, CancellationToken ct)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, Guid.Empty,
             ready is null ? "dispatcher.admission.full" : "dispatcher.admission.ready");
@@ -523,6 +520,14 @@ public sealed partial class AgentTaskDispatcher
         {
             _leaseWaiters?.ReconcileDispatch(new HashSet<Guid>(), ready);
             return new TickResult(0, 0, 0, 0, 0);
+        }
+        if (ready is { Count: 0 })
+        {
+            ready = await _db.AgentTasks.AsNoTracking()
+                .Where(t => t.Status == AgentTaskStatus.Queued && t.Workspace == WorkspaceMode.Worktree)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).Select(t => t.Id).Take(8).ToListAsync(ct);
+            if (ready.Count == 0)
+                return new TickResult(0, 0, 0, 0, 0);
         }
         // CARD-0653: a runner-bound task occupies that runner's declared seats, not this
         // desktop process cap. An empty RunnerId is the local process-spawning population.
@@ -543,8 +548,12 @@ public sealed partial class AgentTaskDispatcher
         // The injected clock is a local so EF parameters it. Guid.NewGuid() stays inline so
         // Npgsql emits gen_random_uuid() and each canceled row gets its own token.
         var expiredAt = UtcNow();
-        await _db.AgentTasks.Where(AgentTaskRoles.OptionalWork)
-            .Where(t => t.Status == AgentTaskStatus.Queued && t.ExecutionDeadlineAt <= expiredAt)
+        var expiring = _db.AgentTasks.FromSqlInterpolated($"""
+                SELECT * FROM "AgentTasks"
+                WHERE "Status" = {(int)AgentTaskStatus.Queued} AND "ExecutionDeadlineAt" <= {expiredAt}
+                FOR UPDATE SKIP LOCKED
+                """).Where(AgentTaskRoles.OptionalWork).Select(t => t.Id);
+        await _db.AgentTasks.Where(t => expiring.Contains(t.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled)
                 .SetProperty(t => t.CompletedAt, expiredAt)
                 .SetProperty(t => t.FailureReason, "Optional work expired before execution.")
@@ -559,6 +568,7 @@ public sealed partial class AgentTaskDispatcher
         if (ready is not null)
             queued = ready.Select(id => queued.FirstOrDefault(t => t.Id == id))
                 .OfType<AgentTask>().Take(8).ToList();
+        pass.Eligible = queued.Count;
         // The list above is this tick's snapshot. A mirror can commit after it and before the
         // row's hold check; tests finish that mirror here. Production leaves the hook null.
         if (AfterQueuedSnapshotAsync is { } afterQueued)
@@ -616,7 +626,6 @@ public sealed partial class AgentTaskDispatcher
         var holdIndex = await LoadQueuedHoldIndexAsync(queuedIds, ct);
         var lastHeld = holdIndex.LastHeld;
 
-        var dispatched = 0;
         // Only process-spawning dispatches count against the cap — see the `active` query above.
         var dispatchedAgainstCap = 0;
 
@@ -684,7 +693,6 @@ public sealed partial class AgentTaskDispatcher
         var skippedRoutingPin = 0;
         var skippedCapacityWait = 0;
         var blockedRoutingExhausted = 0;
-        var failures = 0;
         var heldThisTick = new List<(Guid TaskId, HoldKind Kind)>();
         // CARD-0672 D-2: the waiter key per repository, resolved once per tick.
         var waiterKeys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -694,12 +702,100 @@ public sealed partial class AgentTaskDispatcher
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
+            if (_db.Entry(task).State == EntityState.Detached)
+                _db.Attach(task);
 
+            pass.Examined++;
+            var candidate = new AdmissionCandidate();
+            var holdCount = heldThisTick.Count;
+            var dispatchedBefore = pass.Dispatched;
+            try
+            {
+                await DispatchCandidateAsync(task, candidate);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested
+                && (candidate.ClaimRevision.HasValue || IsAdmissionStorageFailure(ex)))
+            {
+                pass.Failures++;
+                _siblingInspections?.Invalidate(task.Id);
+                if (candidate.ClaimCommitted && pass.Dispatched == dispatchedBefore)
+                    AccountForRunningTask(task);
+
+                // A failed insert must not be re-sent by the next candidate or the held-age sweep.
+                heldThisTick.RemoveRange(holdCount, heldThisTick.Count - holdCount);
+                _db.ChangeTracker.Clear();
+                if (IsAdmissionStorageFailure(ex))
+                {
+                    pass.StorageFailures++;
+                    candidate.SkipReason = "database-failure";
+                    // A task-event insert can wait on the task's foreign key. The log is the
+                    // failure record for storage errors and needs no database connection.
+                    _logger.LogWarning("Dispatch database failure for task {ShortId} ({ErrorType}); continuing admission",
+                        DelegationReportFormatter.Short(task.Id), ex.GetBaseException().GetType().Name);
+                }
+                else
+                {
+                    candidate.SkipReason = "dispatch-failure";
+                    _logger.LogWarning(ex, "Failed to dispatch task {ShortId}",
+                        DelegationReportFormatter.Short(task.Id));
+                    await TryFailAdmissionCandidateAsync(task, candidate, ex, ct);
+                }
+            }
+            finally
+            {
+                if (pass.Dispatched == dispatchedBefore)
+                    pass.Skip(ct.IsCancellationRequested ? "canceled" : candidate.SkipReason
+                        ?? (heldThisTick.Count > holdCount ? heldThisTick[^1].Kind.ToString()
+                            : task.Status == AgentTaskStatus.Queued ? "deferred" : task.Status.ToString()));
+            }
+        }
+
+        // CARD-0672 D-2: only a task refused the lease on THIS tick still waits for it.
+        // CARD-1427 D-1/D-2: except that a registered waiter whose only hold this tick is a cut
+        // prerequisite (inspection pending, observation stale at claim) keeps its turn and its Since.
+        var heldOnLease = heldThisTick.Where(h => h.Kind == HoldKind.Lease).Select(h => h.TaskId).ToHashSet();
+        var prerequisitePending = heldThisTick.Where(h => h.Kind == HoldKind.SiblingInspectionPending)
+            .Select(h => h.TaskId).ToHashSet();
+        _leaseWaiters?.ReconcileDispatch(heldOnLease, ready, prerequisitePending);
+
+        var occupantShorts = busyScopes
+            .Select(s => DelegationReportFormatter.Short(s.Id))
+            .Take(8)
+            .ToList();
+        await EscalateHeldAgeAsync(
+            heldThisTick, lastHeld, holdIndex, queued, active + dispatchedAgainstCap, occupantShorts, ct);
+
+        if (ready is null)
+            await DetectQueuedAdmissionStallAsync(queued, localLimit - active - dispatchedAgainstCap, ct);
+        ct.ThrowIfCancellationRequested();
+
+        var heldOnRunner = heldThisTick.Count(h =>
+            h.Kind is HoldKind.RunnerCapacity or HoldKind.RunnerUnavailable or HoldKind.RunnerDraining);
+        return new TickResult(
+            queued.Count, pass.Dispatched, skippedConcurrency, skippedScope, pass.Failures, 0,
+            skippedModelAvailability, skippedRoutingPin, blockedRoutingExhausted, 0, skippedCapacityWait,
+            heldOnLease.Count, heldOnRunner, AdmissionStorageFailures: pass.StorageFailures);
+
+        void AccountForRunningTask(AgentTask task)
+        {
+            if (!AgentTaskRoles.IsSpecialist(task.Role) && string.IsNullOrEmpty(task.RunnerId))
+                dispatchedAgainstCap++;
+            if (SharedWriterLeaseProjection.Participates(task.Workspace, task.Role))
+            {
+                var key = ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory);
+                var scope = ScopeResolver.Resolve(task.Scope, AreasFor(task.RepoPath));
+                heldScopes.Add(new SharedWriterLeaseProjection.Holder(
+                    task.Id, task.Title, key, scope, task.Workspace, task.WorktreeBranch));
+            }
+        }
+
+        async Task DispatchCandidateAsync(AgentTask task, AdmissionCandidate candidate)
+        {
             if (task.DispatchNotBeforeAt > UtcNow()
                 && lastHeld.GetValueOrDefault(task.Id) == WorkspaceAdmissionBusyException.ProblemCode)
             {
                 heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
-                continue;
+                return;
             }
 
             // Old rows can retain the public desktop aliases. Use the canonical null binding
@@ -710,14 +806,14 @@ public sealed partial class AgentTaskDispatcher
             {
                 heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
                 await TraceHeldAsync(task, "desktop_workspace_binding_contradictory", lastHeld, ct);
-                continue;
+                return;
             }
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
                 && (string.IsNullOrWhiteSpace(task.RunnerId) || RunnerRequestIntent.IsDesktopAlias(task.RunnerId)))
             {
                 heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
                 await TraceHeldAsync(task, "ref_only_requires_remote_runner", lastHeld, ct);
-                continue;
+                return;
             }
             if (RunnerRequestIntent.IsDesktopAlias(task.RunnerId))
             {
@@ -743,7 +839,7 @@ public sealed partial class AgentTaskDispatcher
                         "Task {ShortId} held: {Detail}",
                         DelegationReportFormatter.Short(task.Id), capDetail);
                 }
-                continue;
+                return;
             }
 
             var taskKey = ScopeResolver.KeyFor(task.RepoPath, task.WorkingDirectory);
@@ -779,7 +875,7 @@ public sealed partial class AgentTaskDispatcher
                         DelegationReportFormatter.Short(held.Holder.TaskId), held.Describe(task));
                 }
 
-                continue;
+                return;
             }
 
             // CARD-0305: a DATED pin holds its work until the operator's instant. Create returned
@@ -802,7 +898,7 @@ public sealed partial class AgentTaskDispatcher
                             DelegationReportFormatter.Short(task.Id), notBefore);
                     }
 
-                    continue;
+                    return;
                 }
             }
 
@@ -813,7 +909,7 @@ public sealed partial class AgentTaskDispatcher
                 await BlockRunnerKindAsync(task, DefaultRunnerRoutingPolicy.RunnerKindBlockedReason(
                     task.RunnerId!, task.AgentKind, ModelLevelAliases.For(task.AgentKind, task.ModelLevel)), ct);
                 blockedRoutingExhausted++;
-                continue;
+                return;
             }
 
             // CARD-0022: a held model must not spawn. Check-role tasks skip only if the
@@ -845,23 +941,23 @@ public sealed partial class AgentTaskDispatcher
                     {
                         // Already Blocked for a human. Do not spawn the held model.
                         blockedRoutingExhausted++;
-                        continue;
+                        return;
                     }
                     else if (rewalk == RewalkOutcome.BlockedRunnerKind)
                     {
                         blockedRoutingExhausted++;
-                        continue;
+                        return;
                     }
                     else if (rewalk == RewalkOutcome.ClaimLost)
                     {
-                        continue;
+                        return;
                     }
                     else if (ComplexityRoutingService.IsListGoverned(task)
                         && _complexityRouting is not null
                         && await BlockQueuedChainIfExhaustedAsync(task, ct))
                     {
                         blockedRoutingExhausted++;
-                        continue;
+                        return;
                     }
                     else
                     {
@@ -896,7 +992,7 @@ public sealed partial class AgentTaskDispatcher
                                 DelegationReportFormatter.Short(task.Id), alias);
                         }
 
-                        continue;
+                        return;
                     }
                 }
             }
@@ -906,7 +1002,7 @@ public sealed partial class AgentTaskDispatcher
             if (await RootIsOverBudgetAsync(task.RootTaskId, ct))
             {
                 await BlockAsync(task, $"Run cost ceiling reached (${_settings.MaxCostUsdPerRoot:0.00}).", ct);
-                continue;
+                return;
             }
 
             // CARD-0215 / CARD-0146 S4: a card-bound Worktree task branches from
@@ -924,7 +1020,7 @@ public sealed partial class AgentTaskDispatcher
                     heldThisTick.Add((task.Id, HoldKind.RepairSourceLanding));
                     await TraceHeldAsync(task, $"{DelegationReportFormatter.Short(owner.Id)} is landing", lastHeld, ct);
 
-                    continue;
+                    return;
                 }
             }
 
@@ -941,7 +1037,7 @@ public sealed partial class AgentTaskDispatcher
                 // No Git runs here. Durable Held precedes advisory enqueue, so restart re-arms safely.
                 using var intentBudget = _siblingInspection.Begin(task.RepoPath ?? "", ct);
                 var fallback = await _siblingInspection.ConfiguredDefaultAsync(task, intentBudget, ct);
-                if (task.RepoPath is null) continue;
+                if (task.RepoPath is null) return;
                 siblingIntent = CardSiblingInspectionIntent.From(task, fallback);
                 // CARD-1428 D-4: a read does not consume the result; a lease refusal below reuses it.
                 var siblingGuard = _siblingInspections.Peek(siblingIntent);
@@ -958,7 +1054,7 @@ public sealed partial class AgentTaskDispatcher
                     await TraceHeldAsync(task, pendingDetail, lastHeld, ct);
                     if (!_siblingInspections.TryEnqueue(siblingIntent))
                         await TraceHeldAsync(task, DispatchHoldDetails.SiblingInspectionCapacity, lastHeld, ct);
-                    continue;
+                    return;
                 }
                 if (siblingGuard.Hold is { } heldSibling)
                 {
@@ -973,7 +1069,7 @@ public sealed partial class AgentTaskDispatcher
                             DelegationReportFormatter.Short(task.Id), heldSibling.HoldDetail);
                     }
 
-                    continue;
+                    return;
                 }
 
                 if (!siblingGuard.PendingKnown)
@@ -981,7 +1077,7 @@ public sealed partial class AgentTaskDispatcher
                     _siblingInspections.Invalidate(task.Id);
                     heldThisTick.Add((task.Id, HoldKind.SiblingLanding));
                     await TraceHeldAsync(task, DispatchHoldDetails.SiblingIntegrationUnknown, lastHeld, ct);
-                    continue;
+                    return;
                 }
                 siblingObservation = siblingGuard;
             }
@@ -993,7 +1089,7 @@ public sealed partial class AgentTaskDispatcher
                 if (platformGate.Block)
                 {
                     await BlockAsync(task, platformGate.Detail, ct);
-                    continue;
+                    return;
                 }
 
                 heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
@@ -1004,7 +1100,7 @@ public sealed partial class AgentTaskDispatcher
                         DelegationReportFormatter.Short(task.Id), platformGate.Detail);
                 }
 
-                continue;
+                return;
             }
 
             // CARD-0633 D-5: a runner-bound task holds cheaply BEFORE any claim - a backoff after a
@@ -1020,218 +1116,166 @@ public sealed partial class AgentTaskDispatcher
                         DelegationReportFormatter.Short(task.Id), remoteHold.Detail);
                 }
 
-                continue;
+                return;
             }
 
-            try
+            candidate.ClaimRevision = task.ConcurrencyToken;
+            if (_capacityRecovery is { IsEnabled: true }
+                && await FindUnfinishedCapacityWaitAsync(task, ct) is { } wait
+                && !await TryRedeemCapacityWaitAsync(task, wait, CapacityRedemptionPath.Dispatch, ct, consume: false))
             {
-                if (_capacityRecovery is { IsEnabled: true }
-                    && await FindUnfinishedCapacityWaitAsync(task, ct) is { } wait
-                    && !await TryRedeemCapacityWaitAsync(task, wait, CapacityRedemptionPath.Dispatch, ct, consume: false))
+                skippedCapacityWait++;
+                if (task.CapacityWaitId != wait.Id)
                 {
-                    skippedCapacityWait++;
-                    if (task.CapacityWaitId != wait.Id)
-                    {
-                        task.CapacityWaitId = wait.Id;
-                        await _db.SaveChangesAsync(ct);
-                    }
-                    var detail = $"waiting for {wait.ExecutionKind} capacity ({wait.RequestedAlias ?? "any alias"}); "
-                        + $"capacity wait {DelegationReportFormatter.Short(wait.Id)} not yet granted.";
-                    heldThisTick.Add((task.Id, HoldKind.CapacityWait));
-                    if (await TraceHeldAsync(task, detail, lastHeld, ct))
-                        _logger.LogInformation("Task {ShortId} held: {Detail}", DelegationReportFormatter.Short(task.Id), detail);
-                    continue;
+                    task.CapacityWaitId = wait.Id;
+                    await _db.SaveChangesAsync(ct);
+                }
+                var detail = $"waiting for {wait.ExecutionKind} capacity ({wait.RequestedAlias ?? "any alias"}); "
+                    + $"capacity wait {DelegationReportFormatter.Short(wait.Id)} not yet granted.";
+                heldThisTick.Add((task.Id, HoldKind.CapacityWait));
+                if (await TraceHeldAsync(task, detail, lastHeld, ct))
+                    _logger.LogInformation("Task {ShortId} held: {Detail}", DelegationReportFormatter.Short(task.Id), detail);
+                return;
+            }
+
+            var outcome = await DispatchOneAsync(task, ct, siblingObservation, siblingIntent, candidate);
+            // CARD-1428 D-4: a result is reused only by a task that is still pre-claim. An outcome
+            // that left the queue, committed the claim, lost the row or found the observation
+            // stale releases it; a lease refusal keeps it for the next attempt.
+            if (siblingIntent is not null && outcome is (DispatchOneResult.Dispatched or DispatchOneResult.HeldForRemotePrep
+                    or DispatchOneResult.NotClaimed or DispatchOneResult.SiblingObservationStale))
+                _siblingInspections!.Invalidate(task.Id);
+            if (outcome == DispatchOneResult.SiblingObservationStale)
+            {
+                // CARD-1428 D-3: the same intent is re-inspected at once, and the task's lease
+                // waiter keeps its turn across this tick (CARD-1427 D-2).
+                heldThisTick.Add((task.Id, HoldKind.SiblingInspectionPending));
+                await TraceHeldAsync(task, DispatchHoldDetails.SiblingInspectionPending, lastHeld, ct);
+                if (!_siblingInspections!.TryEnqueue(siblingIntent!))
+                    await TraceHeldAsync(task, DispatchHoldDetails.SiblingInspectionCapacity, lastHeld, ct);
+                return;
+            }
+
+            if (outcome == DispatchOneResult.HeldOnLease)
+            {
+                var leaseDetail = await DescribeLeaseHoldAsync(task, ct);
+                heldThisTick.Add((task.Id, HoldKind.Lease));
+                await RegisterLeaseWaiterAsync(task, waiterKeys, ct);
+                if (await TraceHeldAsync(task, leaseDetail, lastHeld, ct))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), leaseDetail);
                 }
 
-                var outcome = await DispatchOneAsync(task, ct, siblingObservation, siblingIntent);
-                // CARD-1428 D-4: a result is reused only by a task that is still pre-claim. An outcome
-                // that left the queue, committed the claim, lost the row or found the observation
-                // stale releases it; a lease refusal keeps it for the next attempt.
-                if (siblingIntent is not null && outcome is (DispatchOneResult.Dispatched or DispatchOneResult.HeldForRemotePrep
-                        or DispatchOneResult.NotClaimed or DispatchOneResult.SiblingObservationStale))
-                    _siblingInspections!.Invalidate(task.Id);
-                if (outcome == DispatchOneResult.SiblingObservationStale)
+                return;
+            }
+
+            if (outcome == DispatchOneResult.HeldForRemotePrep)
+            {
+                // The claim is committed and the preparer owns the network work; the task
+                // stays Queued and a later tick launches into the recorded mirror.
+                var since = _remotePrep!.IsInFlight(task.Id, out var began) ? began : UtcNow();
+                var prepDetail = DispatchHoldDetails.RemoteMirrorRequested(task.RunnerId!, since);
+                heldThisTick.Add((task.Id, HoldKind.RemotePrep));
+                if (await TraceHeldAsync(task, prepDetail, lastHeld, ct))
                 {
-                    // CARD-1428 D-3: the same intent is re-inspected at once, and the task's lease
-                    // waiter keeps its turn across this tick (CARD-1427 D-2).
-                    heldThisTick.Add((task.Id, HoldKind.SiblingInspectionPending));
-                    await TraceHeldAsync(task, DispatchHoldDetails.SiblingInspectionPending, lastHeld, ct);
-                    if (!_siblingInspections!.TryEnqueue(siblingIntent!))
-                        await TraceHeldAsync(task, DispatchHoldDetails.SiblingInspectionCapacity, lastHeld, ct);
-                    continue;
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), prepDetail);
                 }
 
-                if (outcome == DispatchOneResult.HeldOnLease)
-                {
-                    var leaseDetail = await DescribeLeaseHoldAsync(task, ct);
-                    heldThisTick.Add((task.Id, HoldKind.Lease));
-                    await RegisterLeaseWaiterAsync(task, waiterKeys, ct);
-                    if (await TraceHeldAsync(task, leaseDetail, lastHeld, ct))
-                    {
-                        _logger.LogInformation(
-                            "Task {ShortId} held: {Detail}",
-                            DelegationReportFormatter.Short(task.Id), leaseDetail);
-                    }
+                return;
+            }
 
-                    continue;
+            if (outcome == DispatchOneResult.HeldForAgent)
+            {
+                var agentDetail = await DescribeAgentWaitAsync(task, ct);
+                heldThisTick.Add((task.Id, HoldKind.PinnedAgent));
+                if (await TraceHeldAsync(task, agentDetail, lastHeld, ct))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), agentDetail);
                 }
 
-                if (outcome == DispatchOneResult.HeldForRemotePrep)
-                {
-                    // The claim is committed and the preparer owns the network work; the task
-                    // stays Queued and a later tick launches into the recorded mirror.
-                    var since = _remotePrep!.IsInFlight(task.Id, out var began) ? began : UtcNow();
-                    var prepDetail = DispatchHoldDetails.RemoteMirrorRequested(task.RunnerId!, since);
-                    heldThisTick.Add((task.Id, HoldKind.RemotePrep));
-                    if (await TraceHeldAsync(task, prepDetail, lastHeld, ct))
-                    {
-                        _logger.LogInformation(
-                            "Task {ShortId} held: {Detail}",
-                            DelegationReportFormatter.Short(task.Id), prepDetail);
-                    }
+                return;
+            }
 
-                    continue;
+            if (outcome == DispatchOneResult.HeldOnParallel)
+            {
+                // The claim transaction already wrote the one deduped Held row.
+                heldThisTick.Add((task.Id, HoldKind.Parallel));
+                return;
+            }
+
+            if (outcome == DispatchOneResult.HeldOnMemory)
+            {
+                var detail = _desktopMemoryHoldDetail
+                    ?? DispatchHoldDetails.DesktopLaunchMemory(
+                        "unknown", null, null, _settings.DesktopLaunchMemoryFloorMb);
+                _desktopMemoryHoldDetail = null;
+                heldThisTick.Add((task.Id, HoldKind.DesktopMemory));
+                if (await TraceHeldAsync(task, detail, lastHeld, ct))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), detail);
                 }
 
-                if (outcome == DispatchOneResult.HeldForAgent)
-                {
-                    var agentDetail = await DescribeAgentWaitAsync(task, ct);
-                    heldThisTick.Add((task.Id, HoldKind.PinnedAgent));
-                    if (await TraceHeldAsync(task, agentDetail, lastHeld, ct))
-                    {
-                        _logger.LogInformation(
-                            "Task {ShortId} held: {Detail}",
-                            DelegationReportFormatter.Short(task.Id), agentDetail);
-                    }
+                return;
+            }
 
-                    continue;
+            if (outcome == DispatchOneResult.HeldOnWorkspaceAdmission)
+            {
+                var retryAt = UtcNow() + WorkspaceAdmissionBusyException.RetryDelay();
+                var updated = await _db.AgentTasks
+                    .Where(t => t.Id == task.Id && t.Status == AgentTaskStatus.Queued
+                        && t.ConcurrencyToken == task.ConcurrencyToken)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.DispatchNotBeforeAt, retryAt), ct);
+                if (updated != 0)
+                {
+                    heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
+                    await TraceHeldAsync(task, WorkspaceAdmissionBusyException.ProblemCode, lastHeld, ct);
                 }
+                return;
+            }
 
-                if (outcome == DispatchOneResult.HeldOnParallel)
+            if (outcome == DispatchOneResult.Dispatched)
+            {
+                pass.Dispatched++;
+                AccountForRunningTask(task);
+
+                // Dispatched anyway, but the caller owes somebody a rebase - say which task and
+                // which branch. Written after the dispatch so a launch that throws leaves no
+                // warning about work that never started.
+                if (warned is not null)
                 {
-                    // The claim transaction already wrote the one deduped Held row.
-                    heldThisTick.Add((task.Id, HoldKind.Parallel));
-                    continue;
-                }
-
-                if (outcome == DispatchOneResult.HeldOnMemory)
-                {
-                    var detail = _desktopMemoryHoldDetail
-                        ?? DispatchHoldDetails.DesktopLaunchMemory(
-                            "unknown", null, null, _settings.DesktopLaunchMemoryFloorMb);
-                    _desktopMemoryHoldDetail = null;
-                    heldThisTick.Add((task.Id, HoldKind.DesktopMemory));
-                    if (await TraceHeldAsync(task, detail, lastHeld, ct))
+                    var warnedAt = UtcNow();
+                    foreach (var overlap in warned)
                     {
-                        _logger.LogInformation(
-                            "Task {ShortId} held: {Detail}",
-                            DelegationReportFormatter.Short(task.Id), detail);
-                    }
-
-                    continue;
-                }
-
-                if (outcome == DispatchOneResult.HeldOnWorkspaceAdmission)
-                {
-                    var retryAt = UtcNow() + WorkspaceAdmissionBusyException.RetryDelay();
-                    var updated = await _db.AgentTasks
-                        .Where(t => t.Id == task.Id && t.Status == AgentTaskStatus.Queued
-                            && t.ConcurrencyToken == task.ConcurrencyToken)
-                        .ExecuteUpdateAsync(s => s.SetProperty(t => t.DispatchNotBeforeAt, retryAt), ct);
-                    if (updated != 0)
-                    {
-                        heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
-                        await TraceHeldAsync(task, WorkspaceAdmissionBusyException.ProblemCode, lastHeld, ct);
-                    }
-                    continue;
-                }
-
-                if (outcome == DispatchOneResult.Dispatched)
-                {
-                    dispatched++;
-                    if (!AgentTaskRoles.IsSpecialist(task.Role) && string.IsNullOrEmpty(task.RunnerId))
-                        dispatchedAgainstCap++;
-                    if (inLease)
-                    {
-                        heldScopes.Add(new SharedWriterLeaseProjection.Holder(
-                            task.Id, task.Title, taskKey, taskScope, task.Workspace, task.WorktreeBranch));
-                    }
-
-                    // Dispatched anyway, but the caller owes somebody a rebase - say which task and
-                    // which branch. Written after the dispatch so a launch that throws leaves no
-                    // warning about work that never started.
-                    if (warned is not null)
-                    {
-                        var warnedAt = UtcNow();
-                        foreach (var overlap in warned)
+                        _db.AgentTaskEvents.Add(new AgentTaskEvent
                         {
-                            _db.AgentTaskEvents.Add(new AgentTaskEvent
-                            {
-                                Id = Guid.NewGuid(),
-                                AgentTaskId = task.Id,
-                                Type = AgentTaskEventType.Warning,
-                                Detail = overlap.Describe(task),
-                                At = warnedAt,
-                            });
-                        }
-
-                        await _db.SaveChangesAsync(ct);
+                            Id = Guid.NewGuid(),
+                            AgentTaskId = task.Id,
+                            Type = AgentTaskEventType.Warning,
+                            Detail = overlap.Describe(task),
+                            At = warnedAt,
+                        });
                     }
 
-                    // The other half of the transition: a task that was held and now runs.
-                    if (lastHeld.TryGetValue(task.Id, out var releasedDetail))
-                    {
-                        _logger.LogInformation(
-                            "Task {ShortId} released: hold cleared (last reason: {Detail})",
-                            DelegationReportFormatter.Short(task.Id), releasedDetail);
-                    }
+                    await _db.SaveChangesAsync(ct);
                 }
-            }
-            catch (ConflictException ex) when (ex.Code == GrokRulesArgvPolicy.ProblemCode)
-            {
-                // CARD-0382: composition ran after the claim transaction, so a session row
-                // exists. Terminalize it with the rules code before failing the task — the
-                // generic catch would leave Starting and mislabel the reason as occurring
-                // before a session existed.
-                if (siblingIntent is not null) _siblingInspections?.Invalidate(task.Id);
-                await FailClaimedGrokRulesDispatchAsync(task, ex, ct);
-                failures++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                if (siblingIntent is not null) _siblingInspections?.Invalidate(task.Id);
-                _logger.LogWarning(ex, "Failed to dispatch task {ShortId}",
-                    DelegationReportFormatter.Short(task.Id));
-                await FailAndNotifyAsync(
-                    task,
-                    $"Dispatch failed before a session existed: {DispatchFailureDetail(ex)}",
-                    "dispatch",
-                    ct, ex is SpecialistIdentityMismatchException ? AgentTaskFailureCode.SpecialistIdentityMismatch : null);
-                failures++;
+
+                // The other half of the transition: a task that was held and now runs.
+                if (lastHeld.TryGetValue(task.Id, out var releasedDetail))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} released: hold cleared (last reason: {Detail})",
+                        DelegationReportFormatter.Short(task.Id), releasedDetail);
+                }
             }
         }
-
-        // CARD-0672 D-2: only a task refused the lease on THIS tick still waits for it.
-        // CARD-1427 D-1/D-2: except that a registered waiter whose only hold this tick is a cut
-        // prerequisite (inspection pending, observation stale at claim) keeps its turn and its Since.
-        var heldOnLease = heldThisTick.Where(h => h.Kind == HoldKind.Lease).Select(h => h.TaskId).ToHashSet();
-        var prerequisitePending = heldThisTick.Where(h => h.Kind == HoldKind.SiblingInspectionPending)
-            .Select(h => h.TaskId).ToHashSet();
-        _leaseWaiters?.ReconcileDispatch(heldOnLease, ready, prerequisitePending);
-
-        var occupantShorts = busyScopes
-            .Select(s => DelegationReportFormatter.Short(s.Id))
-            .Take(8)
-            .ToList();
-        await EscalateHeldAgeAsync(
-            heldThisTick, lastHeld, holdIndex, queued, active + dispatchedAgainstCap, occupantShorts, ct);
-
-        var heldOnRunner = heldThisTick.Count(h =>
-            h.Kind is HoldKind.RunnerCapacity or HoldKind.RunnerUnavailable or HoldKind.RunnerDraining);
-        return new TickResult(
-            queued.Count, dispatched, skippedConcurrency, skippedScope, failures, 0,
-            skippedModelAvailability, skippedRoutingPin, blockedRoutingExhausted, 0, skippedCapacityWait,
-            heldOnLease.Count, heldOnRunner);
     }
 
     /// <summary>
@@ -1548,7 +1592,7 @@ public sealed partial class AgentTaskDispatcher
         if (RemoteWorkspaceReadiness.IsInFlight(detail))
         {
             var current = await _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
+                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
                 .AsNoTracking().SingleOrDefaultAsync(ct);
             if (current is null || current.Status != AgentTaskStatus.Queued
                 || !string.IsNullOrWhiteSpace(current.RemoteWorktreePath)) return false;
@@ -4814,7 +4858,7 @@ public sealed partial class AgentTaskDispatcher
     /// threw before EnqueueAsync).
     /// </summary>
     private async Task FailClaimedGrokRulesDispatchAsync(
-        AgentTask task, ConflictException ex, CancellationToken ct)
+        AgentTask task, ConflictException ex, CancellationToken ct, Func<CancellationToken, Task> commit)
     {
         _logger.LogWarning(ex, "Grok rules argv refused for task {ShortId}",
             DelegationReportFormatter.Short(task.Id));
@@ -4833,7 +4877,7 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        await FailAndNotifyAsync(claimed, ex.Message, "grok-rules", ct);
+        await FailAndNotifyAsync(claimed, ex.Message, "grok-rules", ct, commitBeforeNotify: commit);
     }
 
     private async Task FailAndNotifyAsync(
@@ -5772,7 +5816,7 @@ public sealed partial class AgentTaskDispatcher
 
     private async Task<DispatchOneResult> DispatchOneAsync(
         AgentTask task, CancellationToken ct, SiblingBaseGuard? siblingObservation,
-        CardSiblingInspectionIntent? siblingIntent = null)
+        CardSiblingInspectionIntent? siblingIntent = null, AdmissionCandidate? candidate = null)
     {
         using var span = AntiphonTrace.Span("dispatch.task");
         // CARD-0507 D-2: before the claim, so a task queued before the configuration changed
@@ -5835,7 +5879,7 @@ public sealed partial class AgentTaskDispatcher
 
         // Transactional claim: re-read under the concurrency token so a second tick (or another
         // server instance) racing this one loses cleanly instead of double-launching a delegate.
-        var claimSpan = AntiphonTrace.Span("dispatch.claim");
+        using var claimSpan = AntiphonTrace.Span("dispatch.claim");
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         if (task.SpecialistInputPolicyJson is not null && task.AgentId is Guid physicalId)
         {
@@ -5849,20 +5893,20 @@ public sealed partial class AgentTaskDispatcher
                     .AsNoTracking().SingleOrDefaultAsync(ct);
         }
         var claimed = await _db.AgentTasks.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
+            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
             .FirstOrDefaultAsync(t => t.Status == AgentTaskStatus.Queued
                 && t.ConcurrencyToken == task.ConcurrencyToken, ct);
         if (claimed is null)
         {
             claimSpan?.Dispose();
-            await transaction.RollbackAsync(ct);
+            if (candidate is not null)
+                candidate.SkipReason = "claim-unavailable";
             return DispatchOneResult.NotClaimed;
         }
 
         // FOR UPDATE reuses the tick's tracked instance; reload so Capture sees the locked row
         // (a pre-claim route edit) rather than the outer snapshot. PC-71.
         await _db.Entry(claimed).ReloadAsync(ct);
-        // Ends the claim span on this path; an exception before here leaves it unexported only.
         claimSpan?.Dispose();
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
             && (string.IsNullOrWhiteSpace(claimed.RunnerId) || RunnerRequestIntent.IsDesktopAlias(claimed.RunnerId)))
@@ -5940,6 +5984,8 @@ public sealed partial class AgentTaskDispatcher
 
         if (claimed.DispatchNotBeforeAt > UtcNow())
         {
+            if (candidate is not null)
+                candidate.SkipReason = "not-before";
             await transaction.RollbackAsync(ct);
             return DispatchOneResult.NotClaimed;
         }
@@ -6067,6 +6113,8 @@ public sealed partial class AgentTaskDispatcher
                     // The raw token is discarded only after the reuse commit. A hold leaves it
                     // with the still-queued task. LostAck committed too: the session is already
                     // Running, so the brief is delivered here rather than by interrupted-launch recovery.
+                    if (candidate is not null)
+                        candidate.ClaimCommitted = true;
                     AgentTaskService.RawTokens.TryRemove(claimed.Id, out _);
                     await DeliverReuseMessagesAsync(claimed, ct);
                     await _eventBus.PublishToAllAsync(
@@ -6566,6 +6614,8 @@ public sealed partial class AgentTaskDispatcher
             throw;
         }
 
+        if (candidate is not null)
+            candidate.ClaimCommitted = true;
         if (launch == LaunchCommit.LostAck)
         {
             _leaseWaiters?.Clear(claimed.Id);
@@ -8629,12 +8679,14 @@ public sealed partial class AgentTaskDispatcher
         }
 
         _db.ChangeTracker.Clear();
+        if (ct.IsCancellationRequested)
+            return;
         foreach (var tracked in tasks)
-            await _db.Entry(tracked).ReloadAsync(CancellationToken.None);
+            await _db.Entry(tracked).ReloadAsync(ct);
         foreach (var tracked in agents)
-            await _db.Entry(tracked).ReloadAsync(CancellationToken.None);
+            await _db.Entry(tracked).ReloadAsync(ct);
         foreach (var tracked in sessions)
-            await _db.Entry(tracked).ReloadAsync(CancellationToken.None);
+            await _db.Entry(tracked).ReloadAsync(ct);
     }
 
     private async Task CommitClaimWithoutLaunchAsync(AgentTask claimed, CancellationToken ct)
