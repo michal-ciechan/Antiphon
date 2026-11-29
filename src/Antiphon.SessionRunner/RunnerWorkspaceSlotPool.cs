@@ -836,23 +836,13 @@ public sealed class RunnerWorkspaceSlotPool
                 for (var parent = Path.GetDirectoryName(candidate); parent != path; parent = Path.GetDirectoryName(parent!))
                     if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(parent!).Kind != 0x4000)
                         return "clean: invalid parent";
+                RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate, path);
                 var entries = leaf.Kind == 0x4000
                     ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
-                        allowLinks: true, metadataOnly: true, refuseEntry: Protected)
+                        allowLinks: true, metadataOnly: true, refuseEntry: Protected, protectRepositoriesUnder: path)
                     : [];
                 inventory.Add((candidate, leaf, entries));
             }
-
-            // Bare repositories put their Git metadata directly in the ignored directory. Include
-            // every planned path so separately reported ignored entries get the same protection.
-            var paths = inventory.SelectMany(candidate => candidate.Entries
-                    .Select(entry => Path.Combine(candidate.Path, entry.Path)).Prepend(candidate.Path))
-                .Where(path => Path.GetFileName(path) is "HEAD" or "objects" or "commondir")
-                .ToHashSet(StringComparer.Ordinal);
-            if (paths.Any(entry => Path.GetFileName(entry) == "HEAD"
-                && (paths.Contains(Path.Combine(Path.GetDirectoryName(entry)!, "objects"))
-                    || paths.Contains(Path.Combine(Path.GetDirectoryName(entry)!, "commondir")))))
-                return "clean: protected bare repository";
 
             void RequireNoHolder()
             {
@@ -871,11 +861,12 @@ public sealed class RunnerWorkspaceSlotPool
                         {
                             RequireNoHolder();
                             return Task.CompletedTask;
-                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected);
+                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected, protectRepositoriesUnder: path);
                 else
                 {
                     RequireNoHolder();
-                    RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf);
+                    RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf,
+                        confirmBeforeUnlink: () => RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate.Path, path));
                 }
             }
         }
