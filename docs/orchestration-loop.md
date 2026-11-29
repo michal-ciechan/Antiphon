@@ -905,6 +905,8 @@ The operator's words: "Make sure each future review is based only on the diff fr
 
 A round is one code Review of one subject: the card's change, or a combination of parallel slices reviewed as one land. Plan reviews and receipt-only corrections are not rounds.
 
+Apply the [threat model](project-context.md#threat-model-operator-decision-2026-11-29) and treat read-side isolation findings between signed-in users as notes.
+
 1. **Round 1 is the whole change**, the full ordinary Review the stage contract describes.
 2. **Round 2 reviews only the diff `<round-1 reviewed SHA>..<new tip>`**, reading in full the files that diff touches. It confirms that each round-1 defect is closed and reports substantive defects and regressions the diff introduced. It adds no new attack classes, and the whole change is not re-swept.
 3. **Round 3 has the same diff-only scope (`<round-2 reviewed SHA>..<new tip>`, the diff since the previous reviewed SHA) and reports blockers only.** The operator's "diff from the first review" is read as the diff since the previous reviewed SHA, as the audit and the card's item 1 say. Round 3 confirms that each defect round 2 reported is closed. For round 3 only, a blocker is data loss, a printed secret, a regression, a vacuous gate that lets a real defect through, or a server that cannot start; this list narrows what round 3 reports and does not apply to rounds 1 and 2.
