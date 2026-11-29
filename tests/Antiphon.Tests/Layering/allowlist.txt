@@ -1,4 +1,4 @@
-strict: false
+strict: true
 
 # slice P0-A1
 
@@ -21,6 +21,12 @@ strict: false
 # slice P0-F1
 
 # slice later-phase
+server/Infrastructure/Review/ClaudeCliProcess.cs -> DiagnosticsRedactor @ server/Application/Services/DiagnosticsRedactor.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> CodeHostRouter @ server/Application/Review/CodeHostRouter.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> GitHubSignInException @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> GitHubSignInUser @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> IGitHubSignIn @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> IReviewRepoAccess @ server/Application/Review/ReviewSignIn.cs
 server/Application/Services/AgentTuiMetrics.cs -> AgentTuiKeyProtectionReadiness @ server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs
 server/Application/Services/LandingVerifier.cs -> RepositoryChildJournal @ server/Infrastructure/Git/RepositoryChildJournal.cs
 server/Application/Dtos/AgentLaunchSpec.cs -> ProviderEndpoint @ server/Application/Services/ProviderEndpoint.cs
