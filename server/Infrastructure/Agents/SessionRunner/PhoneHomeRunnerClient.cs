@@ -174,6 +174,8 @@ public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationW
         return Read<RunnerHostSeriesDto>(frame);
     }
 
+    public long? ConnectionEpoch => _connection.Epoch;
+
     public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
         ReadHostPollAsync<RunnerHostStatsDto>(PhoneHomeOperation.HostStats, null, ct);
 

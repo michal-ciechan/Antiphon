@@ -19,6 +19,9 @@ public readonly record struct RunnerHostPollResult<T>(RunnerHostPollStatus Statu
 /// <summary>Nonthrowing outcomes for expected conditions from periodic host observations.</summary>
 public interface IRunnerHostPollClient
 {
+    /// <summary>The connection generation for a remote runner. Direct HTTP has no generation.</summary>
+    long? ConnectionEpoch => null;
+
     Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct);
     Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct);
 }

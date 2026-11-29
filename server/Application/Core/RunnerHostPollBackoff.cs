@@ -7,6 +7,7 @@ internal sealed class RunnerHostPollBackoff(TimeProvider time)
     private const int MaxDelaySeconds = 30;
     private int _delaySeconds;
     private long _lastProbe;
+    private long? _connectionEpoch;
 
     public bool IsWaiting => _delaySeconds != 0
         && time.GetElapsedTime(_lastProbe) < TimeSpan.FromSeconds(_delaySeconds);
@@ -18,4 +19,12 @@ internal sealed class RunnerHostPollBackoff(TimeProvider time)
     }
 
     public void Reset() => _delaySeconds = 0;
+
+    public void ObserveConnection(long? epoch)
+    {
+        if (epoch == _connectionEpoch)
+            return;
+        _connectionEpoch = epoch;
+        Reset();
+    }
 }

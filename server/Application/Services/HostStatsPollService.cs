@@ -131,6 +131,7 @@ public sealed class HostStatsPollService : BackgroundService
                 return;
             }
             state.DirectoryOffline = false;
+            state.Backoff.ObserveConnection(runner.ConnectionEpoch);
             if (state.Backoff.IsWaiting)
                 return;
 

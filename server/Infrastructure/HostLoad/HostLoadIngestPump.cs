@@ -48,6 +48,8 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
             LastFailure = "history_read_unavailable";
             return false;
         }
+        if (runner is not null)
+            backoff?.ObserveConnection(runner.ConnectionEpoch);
         if (backoff?.IsWaiting == true)
             return false;
 
