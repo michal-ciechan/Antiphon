@@ -1696,9 +1696,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 608,
+      "classes": 609,
       "reason": "cap",
-      "owed": 583,
+      "owed": 584,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -1712,9 +1712,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 607,
+      "classes": 608,
       "reason": "cap",
-      "owed": 582,
+      "owed": 583,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -1728,9 +1728,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 608,
+      "classes": 609,
       "reason": "cap",
-      "owed": 583,
+      "owed": 584,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
