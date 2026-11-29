@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -297,6 +298,8 @@ public sealed class C1677TempSweepServerTests
     [Arguments("outage")]
     [Arguments("reopen")]
     [Arguments("lost-response")]
+    [Arguments("lock-lost")]
+    [Arguments("new-hold")]
     [NativeLinuxOnly("CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures")]
     public async Task Real_retention_transport_preserves_authority_and_reconciles_dispositions(string scenario, CancellationToken ct)
     {
@@ -313,6 +316,9 @@ public sealed class C1677TempSweepServerTests
         var owners = scenario == "outage" ? new[] { owner, await SeedOwnerAsync() } : [owner];
         var ticks = world.Rig.Provider.GetRequiredService<RunnerWorktreeRetentionTicks>();
         var checks = 0;
+        await using var tickScope = world.Rig.Provider.CreateAsyncScope();
+        var tickService = tickScope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>();
+        string? heldPath = null;
         await using var server = await PhoneHomeTestHost.StartAsync(connectionString: world.Rig.Schema.ConnectionString,
             configureServices: services =>
             {
@@ -323,11 +329,23 @@ public sealed class C1677TempSweepServerTests
             },
             mapEndpoints: app => app.Use(async (context, next) =>
             {
-                if (context.Request.Path.Value?.EndsWith("/temp-sweep-authority", StringComparison.Ordinal) == true
-                    && Interlocked.Increment(ref checks) == 4 && scenario == "outage")
+                if (context.Request.Path.Value?.EndsWith("/temp-sweep-authority", StringComparison.Ordinal) == true)
                 {
-                    context.Response.StatusCode = 503;
-                    return;
+                    var check = Interlocked.Increment(ref checks);
+                    if (check == 4 && scenario == "outage")
+                    {
+                        context.Response.StatusCode = 503;
+                        return;
+                    }
+                    if (check == 2 && scenario == "lock-lost")
+                    {
+                        var db = tickScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                        await using var command = db.Database.GetDbConnection().CreateCommand();
+                        command.CommandText = "SELECT pg_advisory_unlock_all()";
+                        await command.ExecuteNonQueryAsync(ct);
+                    }
+                    if (check == 2 && scenario == "new-hold")
+                        world.Settings.TempSweep.ExemptPaths.Add(heldPath!);
                 }
                 await next(context);
             }));
@@ -335,6 +353,8 @@ public sealed class C1677TempSweepServerTests
         try
         {
             var evidence = Path.Combine(root, "review-evidence");
+            var ownerPath = Path.Combine(evidence, "task-" + owner.ToString("N")[..8]);
+            heldPath = ownerPath;
             foreach (var id in owners)
             {
                 var directory = Directory.CreateDirectory(Path.Combine(evidence, "task-" + id.ToString("N")[..8])).FullName;
@@ -392,7 +412,7 @@ public sealed class C1677TempSweepServerTests
                     : World.Result(frame, response);
             };
 
-            await world.TickAsync(ct: ct);
+            (await tickService.RunTickAsync(ct)).ShouldHaveSingleItem().RunnerId.ShouldBe(world.Rig.RunnerId);
             response.ShouldNotBeNull();
             if (scenario == "outage")
             {
@@ -403,7 +423,14 @@ public sealed class C1677TempSweepServerTests
                 return;
             }
 
-            var ownerPath = Path.Combine(evidence, "task-" + owner.ToString("N")[..8]);
+            if (scenario is "lock-lost" or "new-hold")
+            {
+                checks.ShouldBeGreaterThanOrEqualTo(2);
+                File.Exists(Path.Combine(ownerPath, "receipt.log")).ShouldBeTrue("final authority must refuse unlink");
+                File.ReadAllText(Path.Combine(ownerPath, "receipt.log")).ShouldBe("fixture");
+                response.Removed.ShouldBe(0);
+                return;
+            }
             if (scenario == "reopen")
             {
                 scans.ShouldBe(2);
