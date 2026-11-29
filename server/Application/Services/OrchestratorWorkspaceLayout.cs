@@ -437,9 +437,10 @@ public sealed record OrchestratorWorkspaceDirectoryFacts(
 /// I/O adapter for <see cref="OrchestratorWorkspaceLayout"/>. Gathers the small fact
 /// record Classify consumes; never shells out to Claude/Codex/Grok.
 /// </summary>
-public sealed class OrchestratorWorkspaceFactGatherer : IOrchestratorWorkspaceProbe
+public sealed class OrchestratorWorkspaceFactGatherer(TimeProvider? timeProvider = null) : IOrchestratorWorkspaceProbe
 {
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(10);
+    private readonly GitRepositoryProbeCache _repositoryProbes = new(timeProvider ?? TimeProvider.System);
 
     public async Task<OrchestratorWorkspaceState> ClassifyFromDiskAsync(
         string directory, OrchestratorWorkspaceCli cli, CancellationToken ct = default)
@@ -570,9 +571,13 @@ public sealed class OrchestratorWorkspaceFactGatherer : IOrchestratorWorkspacePr
         }
     }
 
-    private static async Task<string?> GetGitToplevelAsync(string directory, CancellationToken ct)
+    private async Task<string?> GetGitToplevelAsync(string directory, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (!Directory.Exists(directory))
+            return null;
+        var observed = _repositoryProbes.Observe(directory);
+        if (_repositoryProbes.IsKnownAbsent(directory, observed))
             return null;
         try
         {
@@ -588,14 +593,19 @@ public sealed class OrchestratorWorkspaceFactGatherer : IOrchestratorWorkspacePr
             psi.ArgumentList.Add("rev-parse");
             psi.ArgumentList.Add("--show-toplevel");
             ServerGitProcess.DisableAutoMaintenance(psi);
+            psi.Environment["LC_ALL"] = "C";
             using var process = Process.Start(psi);
             if (process is null)
                 return null;
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(GitTimeout);
+            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
             var stdout = await process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             await process.WaitForExitAsync(timeoutCts.Token);
+            var stderr = await stderrTask;
+            if (GitRepositoryProbeCache.IsAbsent(process.ExitCode, stderr))
+                _repositoryProbes.Record(directory, observed);
             var top = stdout.Trim();
             return process.ExitCode == 0 && top.Length > 0 ? Path.GetFullPath(top) : null;
         }

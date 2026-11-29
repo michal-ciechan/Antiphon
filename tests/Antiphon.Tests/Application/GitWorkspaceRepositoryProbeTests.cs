@@ -1,7 +1,7 @@
-using System.ComponentModel;
 using System.Runtime.ExceptionServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.ExternalChanges;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.Tests.Application;
 
@@ -148,6 +149,31 @@ public sealed class GitWorkspaceRepositoryProbeTests
         Enumerable.Range(0, GitRepositoryProbeCache.MaxEntries + 1)
             .Count(i => cache.IsKnownAbsent($"repo-{i}", stamp))
             .ShouldBe(GitRepositoryProbeCache.MaxEntries);
+    }
+
+    [Test]
+    public async Task Workflow_poll_skips_missing_and_plain_directories_before_fetch()
+    {
+        var directory = Directory.CreateTempSubdirectory("antiphon-c2137-");
+        try
+        {
+            var poller = new ChangeDetectionService(null!, Options.Create(new GitSettings()),
+                NullLogger<ChangeDetectionService>.Instance);
+            foreach (var path in new[] { directory.FullName, Path.Combine(directory.FullName, "missing") })
+                await poller.DetectExternalChangesForWorkflowAsync(null!, null!, Guid.NewGuid(), "main", path, CancellationToken.None);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Git_filesystem_boundary_is_absence_but_other_fatal_errors_are_unavailable()
+    {
+        const string boundary = "fatal: not a git repository (or any parent up to mount point /tmp)\n"
+            + "Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n";
+        GitRepositoryProbeCache.IsAbsent(128, boundary).ShouldBeTrue();
+        GitRepositoryProbeCache.IsAbsent(128, "fatal: detected dubious ownership in repository").ShouldBeFalse();
+        GitRepositoryProbeCache.IsAbsent(128, "fatal: not a git repository: /tmp/.git").ShouldBeFalse();
+        GitRepositoryProbeCache.IsAbsent(127, boundary).ShouldBeFalse();
     }
 
     private static async Task InitAsync(string directory, params string[] args)

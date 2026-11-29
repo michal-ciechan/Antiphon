@@ -13,8 +13,18 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
 
     internal readonly record struct Stamp(DateTime DirectoryWriteTime, long Timestamp);
 
-    internal static bool IsAbsent(int code, string stderr) =>
-        code == 128 && stderr.AsSpan().Trim().SequenceEqual(AbsentMessage);
+    internal static bool IsAbsent(int code, string stderr)
+    {
+        if (code != 128) return false;
+        var diagnostic = stderr.AsSpan().Trim();
+        if (diagnostic.SequenceEqual(AbsentMessage)) return true;
+        if (!diagnostic.StartsWith("fatal: not a git repository (or any parent up to mount point ", StringComparison.Ordinal))
+            return false;
+        const string boundary = "Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).";
+        var lineBreak = diagnostic.LastIndexOf('\n');
+        return lineBreak > 0 && diagnostic[..lineBreak].TrimEnd().EndsWith(")", StringComparison.Ordinal)
+            && diagnostic[(lineBreak + 1)..].SequenceEqual(boundary);
+    }
 
     internal Stamp? Observe(string directory)
     {

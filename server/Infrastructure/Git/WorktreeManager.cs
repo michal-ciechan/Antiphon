@@ -243,19 +243,11 @@ public sealed class WorktreeManager : IWorktreeManager
             return [];
 
         var repoFullPath = Path.GetFullPath(repoPath);
-        ct.ThrowIfCancellationRequested();
-        var observed = _repositoryProbes.Observe(repoFullPath);
-        if (_repositoryProbes.IsKnownAbsent(repoFullPath, observed))
-            return [];
-
         var list = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
         if (list.ExitCode != 0)
         {
             if (GitRepositoryProbeCache.IsAbsent(list.ExitCode, list.Stderr))
-            {
-                _repositoryProbes.Record(repoFullPath, observed);
                 return [];
-            }
             _logger.LogWarning(
                 "Worktree health scan skipped {RepoPath}: git worktree list failed ({ExitCode}): {StdErr}",
                 repoFullPath,
@@ -1326,6 +1318,17 @@ public sealed class WorktreeManager : IWorktreeManager
         CancellationToken ct,
         bool throwOnError = true)
     {
+        ct.ThrowIfCancellationRequested();
+        var checkAbsence = !throwOnError && arguments is (
+            ["worktree", "list", "--porcelain"] or ["show-ref", "--verify", "--quiet", _]
+            or ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored"]);
+        if (checkAbsence && !Directory.Exists(workingDirectory))
+            return new GitCommandResult(-1, "", "Git working directory is unavailable.");
+
+        var observed = checkAbsence ? _repositoryProbes.Observe(workingDirectory) : null;
+        if (_repositoryProbes.IsKnownAbsent(workingDirectory, observed))
+            return new GitCommandResult(128, "", GitRepositoryProbeCache.AbsentMessage);
+
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
             : arguments[0] == "worktree" && arguments.Count > 1 ? "worktree " + arguments[1] : arguments[0]));
@@ -1358,7 +1361,7 @@ public sealed class WorktreeManager : IWorktreeManager
         };
 
         ServerGitProcess.DisableAutoMaintenance(psi);
-        if (arguments is ["worktree", "list", "--porcelain"])
+        if (checkAbsence)
             psi.Environment["LC_ALL"] = "C";
         foreach (var argument in arguments)
             psi.ArgumentList.Add(argument);
@@ -1412,6 +1415,8 @@ public sealed class WorktreeManager : IWorktreeManager
         journal?.Exited(process);
         _cardFiles?.NoteServerGit(workingDirectory, arguments);
         var result = new GitCommandResult(process.ExitCode, stdout, stderr);
+        if (checkAbsence && GitRepositoryProbeCache.IsAbsent(result.ExitCode, result.Stderr))
+            _repositoryProbes.Record(workingDirectory, observed);
 
         if (throwOnError && result.ExitCode != 0)
         {

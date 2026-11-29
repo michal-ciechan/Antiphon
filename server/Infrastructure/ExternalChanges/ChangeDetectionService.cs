@@ -25,6 +25,7 @@ public class ChangeDetectionService : BackgroundService
     private readonly ILogger<ChangeDetectionService> _logger;
     private readonly GitSettings _gitSettings;
     private readonly CardFileBoardLookup? _cardFiles;
+    private readonly GitRepositoryProbeCache _repositoryProbes;
 
     /// <summary>
     /// The artifact directory prefix used to detect cascade-triggering changes (FR68).
@@ -46,12 +47,14 @@ public class ChangeDetectionService : BackgroundService
         IServiceScopeFactory scopeFactory,
         IOptions<GitSettings> gitSettings,
         ILogger<ChangeDetectionService> logger,
-        CardFileBoardLookup? cardFiles = null)
+        CardFileBoardLookup? cardFiles = null,
+        TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory;
         _gitSettings = gitSettings.Value;
         _logger = logger;
         _cardFiles = cardFiles;
+        _repositoryProbes = new(timeProvider ?? TimeProvider.System);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -127,6 +130,21 @@ public class ChangeDetectionService : BackgroundService
         string repoPath,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!Directory.Exists(repoPath))
+            return;
+        if (!GitRepositoryProbeCache.MayOpenDirectly(repoPath))
+        {
+            var observed = _repositoryProbes.Observe(repoPath);
+            if (_repositoryProbes.IsKnownAbsent(repoPath, observed))
+                return;
+            if (await RunGitCommandAsync(repoPath, "rev-parse --git-dir", allowAbsent: true, ct) is null)
+            {
+                _repositoryProbes.Record(repoPath, observed);
+                return;
+            }
+        }
+
         // Fetch latest from remote (FR65)
         await RunGitAsync(repoPath, "fetch origin", ct);
 
@@ -352,7 +370,11 @@ public class ChangeDetectionService : BackgroundService
     /// <summary>
     /// Runs a git command and returns stdout.
     /// </summary>
-    private async Task<string> RunGitAsync(string workingDirectory, string arguments, CancellationToken ct)
+    private async Task<string> RunGitAsync(string workingDirectory, string arguments, CancellationToken ct) =>
+        (await RunGitCommandAsync(workingDirectory, arguments, allowAbsent: false, ct))!;
+
+    private async Task<string?> RunGitCommandAsync(
+        string workingDirectory, string arguments, bool allowAbsent, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(30));
@@ -368,6 +390,8 @@ public class ChangeDetectionService : BackgroundService
             CreateNoWindow = true
         };
         ServerGitProcess.DisableAutoMaintenance(psi);
+        if (allowAbsent)
+            psi.Environment["LC_ALL"] = "C";
 
         _logger.LogDebug("Running git {Arguments} in {WorkingDirectory}", arguments, workingDirectory);
 
@@ -397,6 +421,8 @@ public class ChangeDetectionService : BackgroundService
         if (process.ExitCode != 0)
         {
             var stderr = stderrBuilder.ToString();
+            if (allowAbsent && GitRepositoryProbeCache.IsAbsent(process.ExitCode, stderr))
+                return null;
             _logger.LogError("git {Arguments} failed (exit {ExitCode}): {StdErr}", arguments, process.ExitCode, stderr);
             throw new InvalidOperationException(
                 $"git {arguments} failed with exit code {process.ExitCode}: {stderr}");
