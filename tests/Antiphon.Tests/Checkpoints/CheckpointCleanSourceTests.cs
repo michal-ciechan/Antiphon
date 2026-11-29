@@ -436,12 +436,12 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             }
             if (checkout is not null && replaced is not null)
             {
-                if (Directory.Exists(checkout)) Directory.Delete(checkout, recursive: true);
+                if (Directory.Exists(checkout)) ReadOnlyDirectory.Delete(checkout);
                 Directory.Move(replaced, checkout);
                 if (Worktrees(repo) > 1)
                     RemoveFixtureCheckout(repo, checkout);
                 else
-                    Directory.Delete(Path.GetDirectoryName(checkout)!, recursive: true);
+                    ReadOnlyDirectory.Delete(Path.GetDirectoryName(checkout)!);
             }
             else if (checkout is not null && Directory.Exists(checkout))
                 RemoveFixtureCheckout(repo, checkout);
