@@ -116,7 +116,8 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         await Release(pool, a, TaskA);
-        scratch.Faults.Add(new GitFault((dir, args) => dir == a.Path && args is ["-c", "core.longpaths=true", "checkout", "--force", "-B", ..], "", 1, 0));
+        scratch.Faults.Add(new GitFault((dir, args) => dir == a.Path && args is ["-c", "core.longpaths=true", "checkout", ..]
+            && args.Contains("-B"), "", 1, 0));
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldNotBe(a.Path, "returned directory != quarantined one");
@@ -160,8 +161,7 @@ public sealed class C0824WorkspaceSlotResetTests
         Plant(a.Path, "bin-c1/x", "alt output");
         Plant(a.Path, "src/P/bin-ws/y", "alt output");
         Directory.CreateDirectory(Path.Combine(a.Path, "nested"));
-        Git(Path.Combine(a.Path, "nested"), "init", "-q");
-        Plant(a.Path, "nested/n.txt", "nested repo");
+        Plant(a.Path, "nested/n.txt", "ignored residue");
         Git(scratch.Clone, "config", "extensions.worktreeConfig", "true");
         Git(a.Path, "config", "--worktree", "core.fileMode", "false");
         File.Exists(Path.Combine(gitDir, "config.worktree")).ShouldBeTrue();

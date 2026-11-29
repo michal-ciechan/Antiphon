@@ -547,6 +547,10 @@ internal static class RunnerWorkspaceNoFollowDelete
         foreach (var child in Directory.EnumerateFileSystemEntries(path, "*", ListOnly))
         {
             ct.ThrowIfCancellationRequested();
+            // .NET directory enumeration uses replacement decoding on Unix. Refuse the ambiguous
+            // name before it can be re-encoded for a descriptor-relative filesystem operation.
+            if (OperatingSystem.IsLinux() && Path.GetFileName(child).Contains('\uFFFD'))
+                throw new Refusal("unproven_content", path + " (ambiguous filename)");
             if (children.Count >= 100_000) throw new Refusal("unproven_content", path + " (entry limit)");
             children.Add(child);
         }

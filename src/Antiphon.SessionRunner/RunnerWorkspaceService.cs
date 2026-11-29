@@ -979,13 +979,17 @@ public sealed partial class RunnerWorkspaceService
 
     internal async Task<(int ExitCode, string Stdout, string Stderr)> GitAsync(
         string workingDirectory, CancellationToken ct, params string[] args)
+        => await GitAsync(workingDirectory, ct, strictPathOutput: false, args);
+
+    internal async Task<(int ExitCode, string Stdout, string Stderr)> GitAsync(
+        string workingDirectory, CancellationToken ct, bool strictPathOutput, params string[] args)
     {
         // Held for the whole call, including an in-process read: that is still this task's git call.
         using var git = Activity?.EnterGit();
         using var add = args is ["worktree", "add", ..] ? Activity?.EnterWorktreeOrLand() : null;
         GitCallForTest?.Invoke(args);
         return await RunGitCoreAsync(workingDirectory, _startProcess, _timeout, ct, args, inspection: false,
-            extraEnvironment: GitEnvironmentForTest);
+            extraEnvironment: GitEnvironmentForTest, strictPathOutput: strictPathOutput);
     }
 
     internal Task<(int ExitCode, string Stdout, string Stderr)> InspectionGitAsync(
@@ -1061,7 +1065,7 @@ public sealed partial class RunnerWorkspaceService
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunGitCoreAsync(
         string workingDirectory, Func<ProcessStartInfo, Process?> startProcess, TimeSpan budget,
         CancellationToken ct, string[] args, bool inspection,
-        IReadOnlyDictionary<string, string>? extraEnvironment = null)
+        IReadOnlyDictionary<string, string>? extraEnvironment = null, bool strictPathOutput = false)
     {
         // Same shape as the server's ServerGitProcess spans, so traces attribute runner-side git too.
         using var span = Antiphon.Observability.AntiphonTrace.Span(
@@ -1125,7 +1129,7 @@ public sealed partial class RunnerWorkspaceService
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
-        if (!inspection && InProcessAnswer(workingDirectory, startProcess, psi, args) is { } answered)
+        if (!strictPathOutput && !inspection && InProcessAnswer(workingDirectory, startProcess, psi, args) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
             span?.SetTag("git.spawned", false);
@@ -1168,7 +1172,9 @@ public sealed partial class RunnerWorkspaceService
                 $"{stage} could not start: no process was created.", 409);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(budget);
-        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stdout = strictPathOutput
+            ? ReadStrictGitOutputAsync(process.StandardOutput.BaseStream, timeout.Token)
+            : process.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
@@ -1188,6 +1194,14 @@ public sealed partial class RunnerWorkspaceService
         }
 
         return (process.ExitCode, await stdout, await stderr);
+    }
+
+    private static async Task<string> ReadStrictGitOutputAsync(Stream stdout, CancellationToken ct)
+    {
+        using var bytes = new MemoryStream();
+        await stdout.CopyToAsync(bytes, ct);
+        // An invalid filename could otherwise decode to the valid name of a different inode.
+        return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes.GetBuffer(), 0, checked((int)bytes.Length));
     }
 
     /// <summary>

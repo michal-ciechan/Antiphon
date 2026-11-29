@@ -287,12 +287,8 @@ public sealed class RunnerWorkspaceSlotPool
         if (owned is null)
             return "identity: " + broken!.Detail;
         var path = owned.Path;
-        await AbortSequencersAsync(owned, ct);
-        var checkout = await SlotGitAsync(path, ct, "checkout", "--force", "-B", request.Branch, request.Sha);
-        if (checkout.ExitCode != 0)
-            return "checkout: " + Bound(checkout.Stderr);
-        if (await CleanSlotAsync(path, cold, ct) is { } clean)
-            return clean;
+        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, "-B", request.Branch, request.Sha) is { } refusal)
+            return refusal;
         await ClearWorktreeStateAsync(owned, ct);
         return null;
     }
@@ -547,12 +543,8 @@ public sealed class RunnerWorkspaceSlotPool
         if (!holders.Complete || holders.Holders.Count != 0)
             return "lingering: " + HolderDetail(holders);
         var branch = slot.Branch;
-        await AbortSequencersAsync(owned, ct);
-        var checkout = await SlotGitAsync(path, ct, "checkout", "--force", "--detach", published);
-        if (checkout.ExitCode != 0)
-            return "checkout: " + Bound(checkout.Stderr);
-        if (await CleanSlotAsync(path, cold, ct) is { } clean)
-            return clean;
+        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, "--detach", published) is { } refusal)
+            return refusal;
         // Warm only. A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
         if (!OperatingSystem.IsLinux() && !cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
             return scoped;
@@ -568,6 +560,34 @@ public sealed class RunnerWorkspaceSlotPool
         return null;
     }
 
+    private async Task<string?> ResetSlotCheckoutAsync(WorkspaceSlotRecord slot, Owned owned, bool cold,
+        CancellationToken ct, params string[] target)
+    {
+        var path = owned.Path;
+        if (!OperatingSystem.IsLinux())
+        {
+            await AbortSequencersAsync(owned, ct);
+            var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
+            return forced.ExitCode == 0 ? await CleanSlotAsync(path, cold, ct) : "checkout: " + Bound(forced.Stderr);
+        }
+
+        if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
+            return "dirty: " + dirt;
+        if (await CleanSlotAsync(path, cold, ct) is { } blocked)
+            return blocked;
+
+        // Quit sequencers without replaying their saved index or applying an autostash.
+        await AbortSequencersAsync(owned, ct, quitOnly: true);
+        if (ProveOwnership(slot).Owned != owned)
+            return "checkout: slot identity changed";
+        var holders = ScanHolders(path, ct);
+        if (!holders.Complete || holders.Holders.Count > 0)
+            return "lingering: " + HolderDetail(holders);
+        // Git's own final check also refuses a new collision, including under a keep-list path.
+        var checkout = await SlotGitAsync(path, ct, ["checkout", "--no-overwrite-ignore", "--no-recurse-submodules", .. target]);
+        return checkout.ExitCode == 0 ? null : "checkout: " + Bound(checkout.Stderr);
+    }
+
     /// <summary>
     /// Aborts, then quits, each sequencer whose own state is in the slot's admin directory: a verb with no marker
     /// has nothing to abort and starts no git process, so a clean slot (nearly every reset) starts none. Whatever
@@ -576,18 +596,20 @@ public sealed class RunnerWorkspaceSlotPool
     /// forced checkout, clean and admin-file sweep that follow clear the rest; VerifyLeaseAsync still refuses a
     /// slot that keeps a marker.
     /// </summary>
-    private async Task AbortSequencersAsync(Owned owned, CancellationToken ct)
+    private async Task AbortSequencersAsync(Owned owned, CancellationToken ct, bool quitOnly = false)
     {
         foreach (var (verb, markers) in Sequencers)
         {
             if (!markers.Any(m => Path.Exists(owned.AdminDir + "/" + m))) continue;
-            await SlotGitAsync(owned.Path, ct, verb, "--abort");
+            if (!quitOnly)
+                await SlotGitAsync(owned.Path, ct, verb, "--abort");
             if (markers.Any(m => Path.Exists(owned.AdminDir + "/" + m)))
                 await SlotGitAsync(owned.Path, ct, verb, "--quit");
         }
         if (!SweepMarkers.Any(m => Path.Exists(owned.AdminDir + "/" + m))) return;
-        foreach (var verb in SweepVerbs)
-            await SlotGitAsync(owned.Path, ct, verb, "--abort");
+        if (!quitOnly)
+            foreach (var verb in SweepVerbs)
+                await SlotGitAsync(owned.Path, ct, verb, "--abort");
         foreach (var verb in SweepVerbs)
             await SlotGitAsync(owned.Path, ct, verb, "--quit");
     }
@@ -1695,9 +1717,19 @@ public sealed class RunnerWorkspaceSlotPool
     /// CARD-0824 S3. Every slot git call opts into long paths. Legacy <c>task-&lt;id&gt;</c> mirrors call
     /// <see cref="RunnerWorkspaceService.GitAsync"/> directly and stay byte-identical.
     /// </summary>
-    private Task<(int ExitCode, string Stdout, string Stderr)> SlotGitAsync(
-        string workingDirectory, CancellationToken ct, params string[] args) =>
-        _service.GitAsync(workingDirectory, ct, ["-c", "core.longpaths=true", ..args]);
+    private async Task<(int ExitCode, string Stdout, string Stderr)> SlotGitAsync(
+        string workingDirectory, CancellationToken ct, params string[] args)
+    {
+        try
+        {
+            return await _service.GitAsync(workingDirectory, ct, OperatingSystem.IsLinux() && args.Contains("-z"),
+                ["-c", "core.longpaths=true", ..args]);
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return (1, "", "Git returned a path which is not valid UTF-8");
+        }
+    }
 
     private async Task<(int ExitCode, string Stdout, string Stderr)> RepositoryGitAsync(CancellationToken ct, params string[] args)
     {
