@@ -3580,7 +3580,7 @@ public sealed partial class SessionMessageQueueService
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
         if (transcriptRefusal is null && UtcNow() - started < InterruptedAttemptAge) return;
-        var reason = transcriptRefusal is null ? "input-delivery-unknown" : "resume-receipt-unavailable";
+        var reason = transcriptRefusal is null ? "input-delivery-unknown" : StandingResumeNote.RefusalReason;
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();

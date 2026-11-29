@@ -109,10 +109,14 @@ public partial class StandingResumeReceiptReadinessTests
         }
 
         var reads = 0;
+        var recoveredReader = false;
         h.Runner.ReceiptTranscriptPull = (id, _, _, _) =>
         {
             reads++;
-            return Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0, PageRefusal: TranscriptPage.TooLarge));
+            return Task.FromResult(recoveredReader
+                ? new SessionRunnerTranscriptDto(id, [], 0, AcceptedStartedAt: generation,
+                    Readiness: new("Ready", "binding", 100, 100), Stream: "recovered", PageStart: 0)
+                : new SessionRunnerTranscriptDto(id, [], 0, PageRefusal: TranscriptPage.TooLarge));
         };
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         var expected = 1;
@@ -135,6 +139,13 @@ public partial class StandingResumeReceiptReadinessTests
             (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
                 && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1);
 
+        recoveredReader = true;
+        time.Advance(TimeSpan.FromMinutes(5));
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        reads.ShouldBe(++expected);
+        (await RowAsync(h, noteId)).Status.ShouldBe(QueuedMessageStatus.Sent,
+            "a healthy reader without the complete UserPrompt does not resolve a hard refusal");
+        h.Adapter.Inputs.ShouldBeEmpty();
         await h.Queue.AbandonAsync(h.SessionId, noteId, "Reviewed the blocked receipt", "test operator", default);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         note = await RowAsync(h, noteId);

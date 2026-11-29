@@ -12,6 +12,7 @@ namespace Antiphon.Server.Application.Services;
 internal static class StandingResumeNote
 {
     internal const string KeyPrefix = "standing-resume-note:";
+    internal const string RefusalReason = "resume-receipt-unavailable";
     internal static string Key(DateTime generation) => KeyPrefix
         + SessionGeneration.Normalize(generation).Ticks.ToString(CultureInfo.InvariantCulture);
     internal static bool IsNote(SessionQueuedMessage row) => row.Origin == QueuedMessageOrigin.System
@@ -37,14 +38,22 @@ public sealed partial class SessionMessageQueueService
             if (session is not { AgentKind: AgentKind.ClaudeCode, StandingAgentId: { } owner })
                 return new(null, true);
             var key = StandingResumeNote.Key(session.StartedAt);
-            var note = await db.SessionQueuedMessages.FirstOrDefaultAsync(m => m.AgentSessionId == sessionId
+            var obligation = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
                 && m.RuntimeActionKey == key && m.Origin == QueuedMessageOrigin.System
                 && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-                && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed, ct);
-            if (note is null) return new(null, true);
+                && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed)
+                .Select(m => new
+                {
+                    Note = m,
+                    Refused = db.AgentIncidents.Any(i => i.SessionId == sessionId
+                        && i.FailureReason == StandingResumeNote.RefusalReason && i.CreatedAt >= m.CreatedAt)
+                }).FirstOrDefaultAsync(ct);
+            if (obligation is null) return new(null, true);
+            var note = obligation.Note;
 
             var observation = await _runtime.ObserveReceiptReadinessAsync(sessionId, session.StartedAt, owner, ct);
-            if (!reconcile) return new(note, observation.Status == ReceiptReadinessStatus.Ready);
+            var ready = observation.Status == ReceiptReadinessStatus.Ready && !obligation.Refused;
+            if (!reconcile) return new(note, ready);
             // Positive evidence can arrive even in a Behind snapshot. Reconcile it before Working,
             // selecting another row, or recovering an interrupted claim, with the original floor.
             if (note.DeliveryAttempts > 0)
@@ -53,7 +62,9 @@ public sealed partial class SessionMessageQueueService
                 return new(note, true, true);
             if (observation.AttentionRequired)
                 await RecordUnknownInputAttentionAsync(sessionId, [note], observation.Reason, ct);
-            return new(note, observation.Status == ReceiptReadinessStatus.Ready);
+            // Keep the durable hold after the runner resumes serving history. A
+            // matching UserPrompt or an explicit decision on the queue row resolves it.
+            return new(note, ready);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
