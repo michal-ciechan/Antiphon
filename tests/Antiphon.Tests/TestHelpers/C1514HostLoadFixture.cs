@@ -170,8 +170,8 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
     public Uri Api => Http.BaseAddress!;
     public long LastSequence { get; private set; }
     public int HistoryRequests => _peer?.RequestCount(PhoneHomeOperation.HostLoadHistory) ?? 0;
-    public PhoneHomeHostLoadHistoryRequest? LastScheduledHistoryRequest => _lastScheduledHistoryRequest;
-    private volatile PhoneHomeHostLoadHistoryRequest? _lastScheduledHistoryRequest;
+    public PhoneHomeHostLoadHistoryRequest? LastHistoryRequest => _lastHistoryRequest;
+    private volatile PhoneHomeHostLoadHistoryRequest? _lastHistoryRequest;
     public HostLoadSource? LastSource { get; private set; }
     public string ProxyUrl => new Uri(Api, "c1514/" + Id.ToString("N") + "/").ToString();
     public static DateTimeOffset T0 => new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
@@ -235,7 +235,7 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
         _peer.ReplyAsync = async frame =>
         {
             if (frame.Operation == PhoneHomeOperation.HostLoadHistory)
-                _lastScheduledHistoryRequest = frame.Payload?.Deserialize<PhoneHomeHostLoadHistoryRequest>(PhoneHomeFraming.Json);
+                _lastHistoryRequest = frame.Payload?.Deserialize<PhoneHomeHostLoadHistoryRequest>(PhoneHomeFraming.Json);
             return frame.Operation is PhoneHomeOperation.HostStats or PhoneHomeOperation.HostStatsSeries or PhoneHomeOperation.HostLoadHistory
                 ? await (OldPeer ? oldDispatcher : dispatcher).DispatchAsync(frame, CancellationToken.None) : null;
         };

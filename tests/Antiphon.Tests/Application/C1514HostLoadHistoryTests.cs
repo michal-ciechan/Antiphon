@@ -117,6 +117,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         await using var world = await fixture.WorldAsync(phoneHome: true);
         world.Settings.IngestQueueCapacityPerRunner = 1;
         await world.ProduceAsync(C1514HostLoadWorld.T0.AddSeconds(-5));
+        var prefix = world.History.ReadHistory(null, 120);
         await world.TransferAsync(derive: false);
         await using var db = world.Db(false);
         Task<string?> CursorAsync() => db.HostLoadIngestCursors.AsNoTracking()
@@ -138,6 +139,18 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         sql.Commands.ShouldBeEmpty("a disconnected runner skips the cursor query");
 
         await world.ConnectPeerAsync();
+        // An acknowledged prefix still in the queue makes the first scheduled delivery of
+        // the new sample fail admission. The producer must retry from the unchanged cursor.
+        pump.TryEnqueue(new(runnerId, null, prefix)).ShouldBeTrue();
+        (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeFalse();
+        pump.RefusedBatches.ShouldBe(1);
+        world.LastHistoryRequest!.After.ShouldBe(committed);
+        (await CursorAsync()).ShouldBe(committed);
+        var prefixReplay = await pump.ProcessOneAsync(world.Token);
+        prefixReplay.Inserted.ShouldBe(0);
+        prefixReplay.Duplicates.ShouldBe(1);
+        prefixReplay.CommittedCursor.ShouldBe(committed);
+
         (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
         (await CursorAsync()).ShouldBe(committed, "enqueue cannot acknowledge an uncommitted sample");
         var ingest = world.Own(pump.ProcessOneAsync(world.Token));
@@ -145,9 +158,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         {
             await world.WaitForAsync(sql.Entered.Task);
             (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
-            (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeFalse();
-            pump.RefusedBatches.ShouldBe(1);
-            world.LastScheduledHistoryRequest!.After.ShouldBe(committed);
+            world.LastHistoryRequest!.After.ShouldBe(committed);
             (await CursorAsync()).ShouldBe(committed);
             (await db.HostLoadSamples.CountAsync(row => row.Sequence == sample.Source.Sequence, world.Token)).ShouldBe(0);
         }
@@ -165,7 +176,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         replay.Inserted.ShouldBe(0);
         replay.Duplicates.ShouldBe(1);
         (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
-        world.LastScheduledHistoryRequest!.After.ShouldBe(receipt.CommittedCursor);
+        world.LastHistoryRequest!.After.ShouldBe(receipt.CommittedCursor);
         (await pump.ProcessOneAsync(world.Token)).Inserted.ShouldBe(0);
 
         var stored = await db.HostLoadSamples.SingleAsync(row => row.Sequence == sample.Source.Sequence, world.Token);
