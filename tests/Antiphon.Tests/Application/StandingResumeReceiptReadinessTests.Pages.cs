@@ -11,6 +11,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -150,9 +151,18 @@ public partial class StandingResumeReceiptReadinessTests
         await using (var scope = h.Provider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().PruneIncidentsAsync(default);
         await using (var db = h.CreateObserverContext())
+        {
             (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
                 && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1,
                 "incident retention cannot expire an unresolved queue hold");
+            var audit = Options.Create(new AuditSettings());
+            var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, time,
+                NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
+                h.Provider.GetRequiredService<SessionStateStore>());
+            await retention.PruneQueuedMessagesAsync(default);
+            (await db.SessionQueuedMessages.AnyAsync(m => m.Id == noteId)).ShouldBeTrue(
+                "queue history retention cannot delete the still-unconfirmed Sent attempt");
+        }
         await h.Queue.AbandonAsync(h.SessionId, noteId, "Reviewed the blocked receipt", "test operator", default);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         note = await RowAsync(h, noteId);
