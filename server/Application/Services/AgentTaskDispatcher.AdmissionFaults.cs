@@ -80,7 +80,9 @@ public sealed partial class AgentTaskDispatcher
                     WHEN NOT {transient} THEN {reason}
                     WHEN retry."Attempts" + 1 >= {AdmissionDatabaseAttemptLimit} THEN {exhausted}
                 END,
-                "WaitId" = EXCLUDED."WaitId", "ActionKey" = EXCLUDED."ActionKey", "GrantVersion" = EXCLUDED."GrantVersion"
+                "WaitId" = COALESCE(EXCLUDED."WaitId", retry."WaitId"),
+                "ActionKey" = COALESCE(EXCLUDED."ActionKey", retry."ActionKey"),
+                "GrantVersion" = COALESCE(EXCLUDED."GrantVersion", retry."GrantVersion")
             WHERE retry."TerminalReason" IS NULL AND (NOT {transient} OR retry."NextAttemptAt" <= {now})
             """, ct);
 

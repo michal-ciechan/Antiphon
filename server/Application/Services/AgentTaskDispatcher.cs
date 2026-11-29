@@ -711,6 +711,7 @@ public sealed partial class AgentTaskDispatcher
                      : queued.AsEnumerable())
         {
             ct.ThrowIfCancellationRequested();
+            pass.Examined++;
             if (admissionFaults.TryGetValue(task.Id, out var fault))
             {
                 if (fault.TerminalReason is not null)
@@ -728,7 +729,6 @@ public sealed partial class AgentTaskDispatcher
             if (_db.Entry(task).State == EntityState.Detached)
                 _db.Attach(task);
 
-            pass.Examined++;
             var candidate = new AdmissionCandidate(_db, task, stoppingToken);
             _activeAdmissionCandidate = candidate;
             var holdCount = heldThisTick.Count;
