@@ -33,7 +33,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task RecordAdmissionStorageFailureAsync(AgentTask task, AdmissionCandidate candidate,
         Exception failure, CancellationToken ct)
     {
-        var revision = candidate.ClaimRevision ?? task.ConcurrencyToken;
+        var revision = candidate.ClaimRevision ?? candidate.ObservedRevision;
         using var deadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = linked.Token;

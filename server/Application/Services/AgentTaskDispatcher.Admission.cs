@@ -32,18 +32,19 @@ public sealed partial class AgentTaskDispatcher
 
     private AdmissionCandidate? _activeAdmissionCandidate;
 
-    private sealed class AdmissionCandidate(AppDbContext db, Guid taskId, CancellationToken shutdownToken)
+    private sealed class AdmissionCandidate(AppDbContext db, AgentTask task, CancellationToken shutdownToken)
     {
         // A rolled-back SaveChanges can already have accepted unrelated edits in EF's tracker.
         // Keep the pre-candidate pending values so the next task's changes remain its own.
         private readonly Dictionary<object, PendingWrite> _pending = db.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-                && (e.Entity is not AgentTask task || task.Id != taskId))
+                && (e.Entity is not AgentTask tracked || tracked.Id != task.Id))
             .ToDictionary(e => e.Entity, e => new PendingWrite(e.State, e.OriginalValues.Clone(),
                 e.CurrentValues.Clone(), e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToArray()),
                 ReferenceEqualityComparer.Instance);
 
         public Guid? ClaimRevision { get; set; }
+        public Guid ObservedRevision { get; } = task.ConcurrencyToken;
         public CancellationToken ShutdownToken { get; } = shutdownToken;
         public CapacityClaimReservation? Reservation { get; set; }
         public bool ClaimCommitted { get; set; }

@@ -729,7 +729,7 @@ public sealed partial class AgentTaskDispatcher
                 _db.Attach(task);
 
             pass.Examined++;
-            var candidate = new AdmissionCandidate(_db, task.Id, stoppingToken);
+            var candidate = new AdmissionCandidate(_db, task, stoppingToken);
             _activeAdmissionCandidate = candidate;
             var holdCount = heldThisTick.Count;
             var dispatchedBefore = pass.Dispatched;
@@ -5973,7 +5973,7 @@ public sealed partial class AgentTaskDispatcher
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
             && (string.IsNullOrWhiteSpace(claimed.RunnerId) || RunnerRequestIntent.IsDesktopAlias(claimed.RunnerId)))
         {
-            await AbandonClaimAsync(ct);
+            await AbandonClaimAsync(claimed, ct);
             await RemoteWarnAsync(claimed, UtcNow(), "ref_only_requires_remote_runner", ct);
             return DispatchOneResult.NotClaimed;
         }
@@ -6068,7 +6068,7 @@ public sealed partial class AgentTaskDispatcher
                 }
                 catch (WorkspaceAdmissionBusyException)
                 {
-                    await AbandonClaimAsync(ct);
+                    await AbandonClaimAsync(claimed, ct);
                     return DispatchOneResult.HeldOnWorkspaceAdmission;
                 }
             }
@@ -6148,7 +6148,7 @@ public sealed partial class AgentTaskDispatcher
             }
             catch
             {
-                await RollBackFailedLaunchAsync(ct);
+                await RollBackFailedLaunchAsync(claimed, ct);
                 throw;
             }
 
@@ -6166,7 +6166,7 @@ public sealed partial class AgentTaskDispatcher
                     }
                     catch
                     {
-                        await RollBackFailedLaunchAsync(ct);
+                        await RollBackFailedLaunchAsync(claimed, ct);
                         throw;
                     }
 
@@ -6211,7 +6211,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 if (repositoryLease is not null)
                     await repositoryLease.DisposeAsync();
-                await AbandonClaimAsync(ct);
+                await AbandonClaimAsync(claimed, ct);
                 _desktopMemoryHoldDetail = detail;
                 return DispatchOneResult.HeldOnMemory;
             }
@@ -6482,7 +6482,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 var state = _runners?.DrainState(remoteRunner);
                 var detail = DispatchHoldDetails.RunnerDraining(remoteRunner, state?.DrainReason, state?.RedirectTo);
-                await AbandonClaimAsync(ct);
+                await AbandonClaimAsync(claimed, ct);
                 await RemoteWarnAsync(claimed, now, detail, ct);
                 return DispatchOneResult.NotClaimed;
             }
@@ -6501,7 +6501,7 @@ public sealed partial class AgentTaskDispatcher
 
             if (prepared is null)
             {
-                await AbandonClaimAsync(ct);
+                await AbandonClaimAsync(claimed, ct);
                 return DispatchOneResult.NotClaimed;
             }
 
@@ -6565,7 +6565,7 @@ public sealed partial class AgentTaskDispatcher
         {
             await RemoteWarnAsync(claimed, now,
                 $"Runner '{claimed.RunnerId}' has no live store identity; the task stays Queued.", ct);
-            await AbandonClaimAsync(ct);
+            await AbandonClaimAsync(claimed, ct);
             return DispatchOneResult.NotClaimed;
         }
 
@@ -6588,7 +6588,7 @@ public sealed partial class AgentTaskDispatcher
         claimed.AgentSessionId = session.Id;
         if (await ExpireClaimedOptionalWorkAsync(claimed, ct))
         {
-            await AbandonClaimAsync(ct);
+            await AbandonClaimAsync(claimed, ct);
             // Rollback released the claim. A competing dispatcher may now own it, so the
             // recovery cancellation must be conditional again rather than saving a stale row.
             var expiredAt = UtcNow();
@@ -6672,7 +6672,7 @@ public sealed partial class AgentTaskDispatcher
         }
         catch
         {
-            await RollBackFailedLaunchAsync(ct);
+            await RollBackFailedLaunchAsync(claimed, ct);
             throw;
         }
 
@@ -8720,24 +8720,18 @@ public sealed partial class AgentTaskDispatcher
             """, ct);
 
     /// <summary>
-    /// Roll the claim back and reload every tracked task, agent and session in place.
-    /// A rollback that itself throws (lost commit acknowledgement) is logged and still reloaded.
+    /// Roll back the claim and refresh its task before callers use it after rollback.
+    /// A rollback that itself throws (lost commit acknowledgement) still gets a fresh read.
     /// </summary>
-    private async Task AbandonClaimAsync(CancellationToken ct)
+    private async Task AbandonClaimAsync(AgentTask claimed, CancellationToken ct)
     {
         var candidate = _activeAdmissionCandidate;
-        var tasks = _db.ChangeTracker.Entries<AgentTask>()
-            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
-            .Select(e => e.Entity)
-            .ToList();
-        var agents = _db.ChangeTracker.Entries<Agent>()
-            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
-            .Select(e => e.Entity)
-            .ToList();
-        var sessions = _db.ChangeTracker.Entries<AgentSession>()
-            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
-            .Select(e => e.Entity)
-            .ToList();
+        // Direct callers can retain tracked entities. Admission owns a queue snapshot and
+        // reattaches the following candidates as needed, without rereading the whole queue.
+        var reload = candidate is null
+            ? _db.ChangeTracker.Entries().Where(e => e.State != EntityState.Added
+                && e.Entity is AgentTask or Agent or AgentSession).Select(e => e.Entity).ToArray()
+            : [claimed];
         if (_db.Database.CurrentTransaction is { } transaction)
         {
             try
@@ -8765,11 +8759,7 @@ public sealed partial class AgentTaskDispatcher
             candidate.ResetTracking(_db);
         if (ct.IsCancellationRequested)
             return;
-        foreach (var tracked in tasks)
-            await _db.Entry(tracked).ReloadAsync(ct);
-        foreach (var tracked in agents)
-            await _db.Entry(tracked).ReloadAsync(ct);
-        foreach (var tracked in sessions)
+        foreach (var tracked in reload)
             await _db.Entry(tracked).ReloadAsync(ct);
     }
 
@@ -8810,7 +8800,7 @@ public sealed partial class AgentTaskDispatcher
                 expectedGrantVersion: _activeAdmissionCandidate?.Reservation?.GrantVersion);
             if (!redemption.Ok)
             {
-                await AbandonClaimAsync(ct);
+                await AbandonClaimAsync(claimed, ct);
                 await using var diagnostics = await _db.Database.BeginTransactionAsync(ct);
                 if (await IsQueuedRevisionUnlockedAsync(claimed.Id,
                         _activeAdmissionCandidate?.ClaimRevision ?? claimed.ConcurrencyToken, ct))
@@ -8831,7 +8821,7 @@ public sealed partial class AgentTaskDispatcher
             using var recoveryDeadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
             using var recovery = CancellationTokenSource.CreateLinkedTokenSource(ct, recoveryDeadline.Token);
             var token = recovery.Token;
-            await AbandonClaimAsync(token);
+            await AbandonClaimAsync(claimed, token);
             var stored = await _db.AgentTasks.AsNoTracking()
                 .FirstAsync(t => t.Id == claimed.Id, token);
             // An exact committed session owns recovery even when the original COMMIT lost its ack.
@@ -8862,8 +8852,8 @@ public sealed partial class AgentTaskDispatcher
     /// Roll back before the admission pass classifies the exception. Only the atomic failure
     /// transition can release a still-queued task's reservation.
     /// </summary>
-    private Task RollBackFailedLaunchAsync(CancellationToken ct) =>
-        _db.Database.CurrentTransaction is null ? Task.CompletedTask : AbandonClaimAsync(ct);
+    private Task RollBackFailedLaunchAsync(AgentTask claimed, CancellationToken ct) =>
+        _db.Database.CurrentTransaction is null ? Task.CompletedTask : AbandonClaimAsync(claimed, ct);
 
     private async Task WarnCapacityConsumeRefusedAsync(AgentTask claimed, string reason, CancellationToken ct)
     {
@@ -8930,7 +8920,7 @@ public sealed partial class AgentTaskDispatcher
         _refusedParallel = null;
         var detail = FormatParallelHold(decision);
         var taskId = claimed.Id;
-        await AbandonClaimAsync(ct);
+        await AbandonClaimAsync(claimed, ct);
         var previous = await _db.AgentTaskEvents.AsNoTracking()
             .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Held)
             .OrderByDescending(e => e.At)
