@@ -113,15 +113,16 @@ public static class ReviewRunEndpoints
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = review.MapGroup("/api/review-polling");
-        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads, ReviewViewer viewer) =>
-            Results.Ok(state.ToDto(settings.Value, PollingScope(reads, viewer))))
+        polling.MapGet("/", async (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads,
+            ReviewViewer viewer, CancellationToken ct) =>
+            Results.Ok(state.ToDto(settings.Value, await PollingScopeAsync(settings.Value, reads, viewer, ct))))
             .AllowRepositoryReview();
         polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
             ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
-            var scope = PollingScope(reads, viewer);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
+            var scope = await PollingScopeAsync(settings.Value, reads, viewer, budget.Token);
             try
             {
                 await poller.PollOnceAsync("manual", scope, budget.Token);
@@ -139,8 +140,21 @@ public static class ReviewRunEndpoints
     private static RouteHandlerBuilder AllowRepositoryReview(this RouteHandlerBuilder endpoint) =>
         endpoint.WithMetadata(new RepositoryReviewEndpoint());
 
-    private static Func<ReviewPollingRepo, bool>? PollingScope(ReviewReadScope reads, ReviewViewer viewer) =>
-        reads.HasInstanceScope(viewer) ? null : repo => reads.MayReadRepository(viewer, repo.Host, repo.Repo.Trim());
+    private static async Task<IReadOnlyDictionary<ReviewPollingRepo, string>?> PollingScopeAsync(
+        ReviewPollingSettings settings, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct)
+    {
+        if (reads.HasInstanceScope(viewer))
+            return null;
+
+        var grants = new Dictionary<ReviewPollingRepo, string>();
+        foreach (var repo in ReviewPollingState.ConfiguredRepositories(settings))
+        {
+            var key = await reads.GrantedRepositoryKeyAsync(viewer, repo.Host, repo.Repo.Trim(), ct);
+            if (key is not null)
+                grants.Add(repo, key);
+        }
+        return grants;
+    }
 
     /// <summary>How long <c>POST /api/review-polling/poll</c> waits for its pass; a cut-short pass records the repos it reached.</summary>
     public static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(90);

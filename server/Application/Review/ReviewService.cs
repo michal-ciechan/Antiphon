@@ -30,7 +30,8 @@ public sealed class ReviewService(
     ReviewIntake intake,
     ReviewExecutorSignal executor,
     CodeHostRouter router,
-    IOptions<ReviewPolicySettings> policy)
+    IOptions<ReviewPolicySettings> policy,
+    IReviewTaskGateway reviewTasks)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -133,12 +134,17 @@ public sealed class ReviewService(
             throw new ValidationException("baseSha", "A local review needs a base commit or ref.");
 
         var repo = request.Repo.Trim();
-        if (!reads.MayReadRepository(viewer, request.Host, repo))
+        var restricted = !reads.HasInstanceScope(viewer);
+        var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : null;
+        if (restricted && grantedKey is null)
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
 
         var snapshot = await ReadIntakeAsync(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), ct));
         var pr = snapshot.PullRequest;
+        if (restricted && pr.Repository?.Key != grantedKey)
+            throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
+
         var now = Now();
         var local = request.Host == ReviewHost.Local;
         var subject = new ReviewSubject
@@ -146,6 +152,7 @@ public sealed class ReviewService(
             Id = Guid.NewGuid(),
             Host = request.Host,
             Repo = repo,
+            ProviderRepositoryKey = pr.Repository?.Key,
             PrNumber = request.PrNumber,
             Title = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim()
                 : pr.Title.Length > 0 ? pr.Title
@@ -313,7 +320,10 @@ public sealed class ReviewService(
         await db.SaveChangesAsync(ct);
         await PublishAsync(id, ct);
         if (trigger is not null)
+        {
             executor.Wake();
+            await reviewTasks.ReconcileSupersededAsync(id, ct);
+        }
     }
 
     /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
@@ -932,9 +942,6 @@ public sealed class ReviewService(
             return "Already decided";
         if (subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase))
             return "You are the author";
-        if (!viewer.MayDecideOn(subject.Repo))
-            return $"You need {settings.Value.Auth.RequiredRepoPermission.Trim().ToLowerInvariant()} access to {subject.Repo} on GitHub to decide its gates " +
-                "(checked when you signed in: sign out and in again after your access changes)";
         // TODO(review-engine trust): deciders must also be at or above the gate's trust threshold (design 11.9, 11.10).
         return hasDecisions ? null : "This gate's decisions are not supported yet";
     }

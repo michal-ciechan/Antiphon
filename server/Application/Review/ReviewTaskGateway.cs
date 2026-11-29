@@ -76,6 +76,8 @@ public interface IReviewTaskGateway
 
     /// <summary>Cancels the task; a task already finished or gone is left alone.</summary>
     Task CancelAsync(Guid taskId, string reason, CancellationToken ct);
+
+    Task ReconcileSupersededAsync(Guid? runId, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -146,6 +148,34 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Review delegate task {TaskId} could not be cancelled ({Reason})", taskId, reason);
+        }
+    }
+
+    public async Task ReconcileSupersededAsync(Guid? runId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var taskIds = await db.AgentTasks.AsNoTracking()
+            .Where(task => task.ReviewerRunId != null && (runId == null || task.ReviewerRunId == runId)
+                && (task.Status == AgentTaskStatus.Queued || task.Status == AgentTaskStatus.Dispatched
+                    || task.Status == AgentTaskStatus.Working || task.Status == AgentTaskStatus.Blocked)
+                && db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
+                    && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded))
+            .OrderBy(task => task.CreatedAt)
+            .Select(task => task.Id)
+            .Take(20)
+            .ToListAsync(ct);
+        foreach (var taskId in taskIds)
+        {
+            try
+            {
+                await using var retire = scopes.CreateAsyncScope();
+                await retire.ServiceProvider.GetRequiredService<AgentTaskService>().RetireSupersededReviewTaskAsync(taskId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Superseded reviewer {TaskId} remains pending release", taskId);
+            }
         }
     }
 }

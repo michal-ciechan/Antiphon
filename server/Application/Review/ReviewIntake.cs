@@ -28,11 +28,14 @@ public sealed class ReviewIntake(CodeHostRouter router)
     public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef, CancellationToken ct) =>
         ReadAsync(router.Resolve(host, repo, prNumber, baseRef, headRef), ct);
 
-    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct) => ReadAsync(router.Resolve(subject), ct);
+    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct) =>
+        ReadAsync(router.Resolve(subject), ct, subject.ProviderRepositoryKey);
 
-    private static async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct)
+    private static async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, string? expectedRepositoryKey = null)
     {
         var pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
+        if (expectedRepositoryKey is not null && !string.Equals(pr.Repository?.Key, expectedRepositoryKey, StringComparison.Ordinal))
+            throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
         return new IntakeSnapshot(pr, files);
     }

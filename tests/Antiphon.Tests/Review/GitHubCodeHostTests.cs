@@ -285,22 +285,29 @@ public class GitHubCodeHostTests
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["first"] = new ReviewCodeHost { BaseUrl = first.AbsoluteUri, Token = "fixture-first" };
         settings.Hosts["second"] = new ReviewCodeHost { BaseUrl = second.AbsoluteUri, Token = "fixture-second" };
-        var handler = new FakeHandler(request => Json(HttpStatusCode.OK, request.RequestUri!.Host switch
+        var handler = new FakeHandler(request => Json(HttpStatusCode.OK, (request.RequestUri!.Host, request.RequestUri.AbsolutePath) switch
         {
-            "first.example" => """{"permission":"write","user":{"id":81,"login":"reviewer"}}""",
-            "second.example" => """{"permission":"read","user":{"id":82,"login":"reviewer"}}""",
-            _ => throw new InvalidOperationException("Unexpected issuer."),
+            ("first.example", "/api/v3/repos/acme/widgets" or "/api/v3/repos/acme/renamed") => """{"id":501}""",
+            ("second.example", "/api/v3/repos/acme/widgets") => """{"id":501}""",
+            ("first.example", "/api/v3/repositories/501/collaborators/reviewer/permission") =>
+                """{"permission":"write","user":{"id":81,"login":"reviewer"}}""",
+            ("second.example", "/api/v3/repositories/501/collaborators/reviewer/permission") =>
+                """{"permission":"read","user":{"id":82,"login":"reviewer"}}""",
+            _ => throw new InvalidOperationException("Unexpected repository or issuer."),
         }));
         using var http = new HttpClient(handler);
         var host = new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache());
 
-        (await host.GetRepoPermissionAsync(firstRepo, firstAccount, default)).ShouldBe("write");
-        (await host.GetRepoPermissionAsync(secondRepo, secondAccount, default)).ShouldBe("read");
-        (await host.GetRepoPermissionAsync(firstRepo, secondAccount, default)).ShouldBe("none");
-        (await host.GetRepoPermissionAsync(secondRepo, firstAccount, default)).ShouldBe("none");
-        handler.Requests.Count.ShouldBe(2);
+        var firstGrant = await host.GetRepoPermissionAsync(firstRepo, firstAccount, default);
+        firstGrant.ShouldBe(new ReviewRepositoryPermission(new CodeHostRepositoryIdentity(first, 501), "write"));
+        var secondGrant = await host.GetRepoPermissionAsync(secondRepo, secondAccount, default);
+        secondGrant.ShouldBe(new ReviewRepositoryPermission(new CodeHostRepositoryIdentity(second, 501), "read"));
+        (await host.GetRepoPermissionAsync(firstRepo, secondAccount, default)).ShouldBeNull();
+        (await host.GetRepoPermissionAsync(secondRepo, firstAccount, default)).ShouldBeNull();
+        handler.Requests.Count.ShouldBe(4);
 
-        (await host.GetRepoPermissionAsync(firstRepo, firstAccount with { Id = 99 }, default)).ShouldBe("none");
+        (await host.GetRepoPermissionAsync(firstRepo with { Repo = "acme/renamed" }, firstAccount, default)).ShouldBe(firstGrant);
+        (await host.GetRepoPermissionAsync(firstRepo, firstAccount with { Id = 99 }, default)).ShouldBeNull();
     }
 
     private static GitHubCodeHost Host(FakeHandler handler)

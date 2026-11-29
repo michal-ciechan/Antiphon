@@ -113,7 +113,7 @@ public static class ReviewAuthEndpoints
             await http.SignInAsync(ReviewViewer.AuthScheme, ReviewSignInService.Principal(user, decision),
                 new AuthenticationProperties { IsPersistent = true });
             logger.LogInformation("Signed in @{Login} ({Scope})", user.Login,
-                decision.AllRepos ? "every repo" : $"{decision.Repos.Count} repo(s): {string.Join(", ", decision.Repos)}");
+                decision.AllRepos ? "every repo" : $"{decision.RepositoryKeys.Count} repo(s)");
             return Results.Redirect(returnUrl);
         });
 

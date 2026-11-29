@@ -27,6 +27,10 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct);
 
+    /// <summary>The provider's immutable repository identity, when supported by this host.</summary>
+    Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<CodeHostRepositoryIdentity?>(null);
+
     /// <summary>The changed files with line stats over <paramref name="range"/>.</summary>
     Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct);
 
@@ -121,6 +125,11 @@ public sealed record CodeHostTarget(
     string? BaseRef = null,
     string? HeadRef = null);
 
+public sealed record CodeHostRepositoryIdentity(Uri Issuer, long Id)
+{
+    public string Key => FormattableString.Invariant($"{Issuer.AbsoluteUri}|{Id}");
+}
+
 /// <summary>
 /// The commits a file list or diff covers. With <see cref="SinceSha"/> null it is the whole change:
 /// the PR, or <c>base...head</c> on a local host. With it set, it is the change since that earlier
@@ -151,7 +160,8 @@ public sealed record CodeHostPullRequest(
     string HeadSha,
     string? Url,
     CodeHostPullRequestState State,
-    bool IsDraft);
+    bool IsDraft,
+    CodeHostRepositoryIdentity? Repository = null);
 
 public enum CodeHostFileStatus
 {

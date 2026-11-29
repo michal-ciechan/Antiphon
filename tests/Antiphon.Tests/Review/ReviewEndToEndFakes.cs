@@ -29,6 +29,11 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public ConcurrentQueue<CodeHostTarget> ReviewPostAttempts { get; } = new();
 
+    public Func<CodeHostTarget, CodeHostRepositoryIdentity?>? RepositoryIdentity { get; set; }
+
+    public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(RepositoryIdentity?.Invoke(target));
+
     /// <summary>A conversation comment on PR <paramref name="pr"/>, created now; the polling listing returns it.</summary>
     public CodeHostConversationComment Comment(int pr, string id, string author, string association, string body)
     {
@@ -50,7 +55,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (pr)
         {
             return Task.FromResult(new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
-                "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false));
+                "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
+                RepositoryIdentity?.Invoke(target)));
         }
     }
 

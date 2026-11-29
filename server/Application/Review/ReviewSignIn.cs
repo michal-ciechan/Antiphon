@@ -13,6 +13,8 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>A GitHub user who completed the sign-in redirect.</summary>
 public sealed record GitHubSignInUser(long Id, string Login, string? Name, Uri Issuer);
 
+public sealed record ReviewRepositoryPermission(CodeHostRepositoryIdentity Repository, string Permission);
+
 /// <summary>GitHub's user authorization (the OAuth web flow), for sign-in (<c>Review:Auth</c>).</summary>
 public interface IGitHubSignIn
 {
@@ -32,13 +34,13 @@ public sealed class GitHubSignInException(string message) : Exception(message);
 /// <summary>A person's access to one reviewed repo, as the code host reports it.</summary>
 public interface IReviewRepoAccess
 {
-    /// <summary><c>admin</c>, <c>write</c>, <c>read</c> or <c>none</c>. Throws <see cref="CodeHostException"/> when the host cannot say.</summary>
-    Task<string> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct);
+    /// <summary>Returns an issuer-bound permission when the code host can prove it.</summary>
+    Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct);
 }
 
 /// <summary>Whether a person may sign in, and the repos they may decide gates on.</summary>
 /// <param name="AllRepos">True for an allowed login, or when repo access is not checked.</param>
-public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> Repos);
+public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> RepositoryKeys);
 
 /// <summary>
 /// Who may sign in (<c>Review:Auth</c>): a login in <c>AllowedLogins</c> decides on every repo; anyone else
@@ -86,7 +88,7 @@ public sealed class ReviewSignInService(
         budget.CancelAfter(PermissionBudget);
         var required = ReviewAuthSettings.Rank(auth.RequiredRepoPermission);
         IReadOnlyList<string> repos = [];
-        var granted = new List<string>();
+        var granted = new HashSet<string>(StringComparer.Ordinal);
         var failures = 0;
         try
         {
@@ -96,8 +98,10 @@ public sealed class ReviewSignInService(
                 budget.Token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (ReviewAuthSettings.Rank(await access.GetPermissionAsync(repo, user, budget.Token)) >= required)
-                        granted.Add(repo);
+                    var permission = await access.GetPermissionAsync(repo, user, budget.Token);
+                    if (permission is not null && permission.Repository.Issuer == user.Issuer
+                        && permission.Repository.Id > 0 && ReviewAuthSettings.Rank(permission.Permission) >= required)
+                        granted.Add(permission.Repository.Key);
                 }
                 catch (CodeHostException ex)
                 {
@@ -112,7 +116,7 @@ public sealed class ReviewSignInService(
         }
 
         if (granted.Count > 0)
-            return new ReviewSignInDecision(true, false, granted);
+            return new ReviewSignInDecision(true, false, granted.ToArray());
 
         logger.LogWarning("Sign-in refused for @{Login}: no {Permission} grant across {RepositoryCount} reviewed repositories ({Repositories}); {Failures} provider failures",
             user.Login, auth.RequiredRepoPermission, repos.Count, string.Join(", ", repos.Take(MaxReposChecked)), failures);
@@ -131,12 +135,13 @@ public sealed class ReviewSignInService(
         {
             new(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(ClaimTypes.Name, user.Login),
+            new(ReviewViewer.IssuerClaim, user.Issuer.AbsoluteUri),
         };
         if (!string.IsNullOrWhiteSpace(user.Name))
             claims.Add(new Claim(ReviewViewer.DisplayNameClaim, user.Name.Trim()));
         if (decision.AllRepos)
             claims.Add(new Claim(ReviewViewer.AllReposClaim, "true"));
-        claims.AddRange(decision.Repos.Select(r => new Claim(ReviewViewer.RepoClaim, r)));
+        claims.AddRange(decision.RepositoryKeys.Select(key => new Claim(ReviewViewer.RepoClaim, key)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, ReviewViewer.AuthScheme, ClaimTypes.Name, ClaimTypes.Role));
     }
 }

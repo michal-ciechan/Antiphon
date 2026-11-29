@@ -35,6 +35,10 @@ public sealed class ReviewPackDispatchApiTests
         VerifyDeliveryAsync("launch");
 
     [Test]
+    public Task A_busy_dispatched_reviewer_receives_one_complete_brief_after_turn_end() =>
+        VerifyDeliveryAsync("busy");
+
+    [Test]
     public Task A_dispatched_reviewer_recovers_a_brief_that_was_not_enqueued() =>
         VerifyDeliveryAsync("enqueue-recovery");
 
@@ -119,6 +123,9 @@ public sealed class ReviewPackDispatchApiTests
                     connectionString: schema.ConnectionString);
             };
 
+            if (mode == "busy")
+                await StoreAwareTranscript.SetWorkingAsync(host.Services, schema.ConnectionString, sessionId, working: true);
+
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
             {
                 var task = await db.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == taskId, ct);
@@ -138,9 +145,23 @@ public sealed class ReviewPackDispatchApiTests
             freshAdapter.StartedSessionId.ShouldBe(sessionId);
             launchToken = freshAdapter.StartedEnv["ANTIPHON_TASK_TOKEN"];
             var marker = DelegationReportFormatter.TaskMarker(taskId);
+            if (mode == "busy")
+            {
+                freshAdapter.SubmittedBodies.ShouldBeEmpty();
+                await using var busy = host.Services.CreateAsyncScope();
+                var db = busy.ServiceProvider.GetRequiredService<AppDbContext>();
+                var queued = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == taskId, ct);
+                queued.Status.ShouldBe(QueuedMessageStatus.Pending);
+                queued.DeliveryAttempts.ShouldBe(0);
+                await StoreAwareTranscript.SetWorkingAsync(host.Services, schema.ConnectionString, sessionId, working: false);
+                var queue = busy.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
+                await queue.OnTurnEndAsync(sessionId, ct);
+                await queue.FlushIfIdleAsync(sessionId, ct);
+            }
+
             var submitted = freshAdapter.SubmittedBodies.Where(body => body.Contains(marker, StringComparison.Ordinal)).ToArray();
             submitted.ShouldHaveSingleItem();
-            cut.Fired.ShouldBe(mode != "launch");
+            cut.Fired.ShouldBe(mode is "enqueue-recovery" or "confirmation-recovery");
 
             if (mode == "confirmation-recovery")
             {

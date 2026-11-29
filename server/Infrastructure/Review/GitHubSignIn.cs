@@ -52,7 +52,7 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
 
     public async Task<GitHubSignInUser> GetUserAsync(string accessToken, CancellationToken ct)
     {
-        var issuer = GitHubCodeHost.ApiRoot(settings.Value.Auth.ResolvedApiBaseUrl());
+        var issuer = settings.Value.Auth.Issuer();
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(issuer, "user"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(GitHubCodeHost.JsonMediaType));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
@@ -100,6 +100,6 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
 /// <summary><see cref="IReviewRepoAccess"/> through the repo's GitHub code host, with its App installation token or its PAT.</summary>
 public sealed class GitHubReviewRepoAccess(CodeHostRouter router, GitHubCodeHost gitHub) : IReviewRepoAccess
 {
-    public Task<string> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
+    public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
         gitHub.GetRepoPermissionAsync(router.Resolve(ReviewHost.GitHub, repo, null, null, null).Target, user, ct);
 }

@@ -26,6 +26,7 @@ public partial class AppDbContext
             e.HasKey(s => s.Id);
             e.Property(s => s.Host).HasConversion<string>().HasMaxLength(32);
             e.Property(s => s.Repo).HasMaxLength(256);
+            e.HasIndex(s => s.ProviderRepositoryKey);
             e.Property(s => s.Title).HasMaxLength(1000);
             e.Property(s => s.Url).HasMaxLength(2000);
             e.Property(s => s.AuthorLogin).HasMaxLength(200);

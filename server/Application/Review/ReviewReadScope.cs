@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -11,12 +12,26 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>Repository grants for review queries and mutations.</summary>
-public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> settings)
+public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> settings, CodeHostRouter router)
 {
-    public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.IsGitHub || viewer.Repos is null;
+    public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.IsGitHub || viewer.RepositoryKeys is null;
 
-    public bool MayReadRepository(ReviewViewer viewer, ReviewHost host, string repo) =>
-        HasInstanceScope(viewer) || (host == ReviewHost.GitHub && viewer.MayDecideOn(repo));
+    public async Task<string?> GrantedRepositoryKeyAsync(ReviewViewer viewer, ReviewHost host, string repo, CancellationToken ct)
+    {
+        if (host != ReviewHost.GitHub || viewer.RepositoryKeys is not { Count: > 0 } grants)
+            return null;
+
+        try
+        {
+            var binding = router.Resolve(host, repo, null, null, null);
+            var identity = await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct);
+            return identity is not null && grants.Contains(identity.Key) ? identity.Key : null;
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+    }
 
     public IQueryable<ReviewRun> Runs(ReviewViewer viewer, bool tracked = false)
     {
@@ -30,12 +45,12 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
     private IQueryable<ReviewRun> ScopedRuns(ReviewViewer viewer)
     {
         var runs = db.ReviewRuns.AsQueryable();
-        if (!settings.Value.Auth.IsGitHub || viewer.Repos is not { } grants)
+        if (!settings.Value.Auth.IsGitHub || viewer.RepositoryKeys is not { } grants)
             return runs;
 
-        // GitHub owner and repository names use ASCII and compare case-insensitively.
-        var repos = grants.Select(repo => repo.ToLowerInvariant()).ToArray();
-        return runs.Where(run => run.Subject.Host == ReviewHost.GitHub && repos.Contains(EF.Functions.Collate(run.Subject.Repo, "C").ToLower()));
+        var keys = grants.ToArray();
+        return runs.Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey != null
+            && keys.Contains(run.Subject.ProviderRepositoryKey));
     }
 
     public async Task RequireRunAsync(Guid id, ReviewViewer viewer, CancellationToken ct)
@@ -117,7 +132,7 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
     public async Task<ReviewWorkflowRevision> GetRevisionAsync(Guid id, ReviewViewer viewer, CancellationToken ct)
     {
         var revisions = db.ReviewWorkflowRevisions.AsNoTracking().Where(revision => revision.Id == id);
-        if (settings.Value.Auth.IsGitHub && viewer.Repos is not null)
+        if (!HasInstanceScope(viewer))
         {
             // An immutable revision can be referenced from several repositories.
             var runs = Runs(viewer);

@@ -78,9 +78,21 @@ public sealed class GitHubCodeHost(
 
     public async Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct)
     {
-        var body = await GetAsync(target, $"{RepoPath(target)}/pulls/{RequirePr(target)}", JsonMediaType, ct);
+        var issuer = ApiRoot(Host(target));
+        var body = await GetAsync(target, $"{RepoPath(target)}/pulls/{RequirePr(target)}", JsonMediaType, ct, issuer);
         using var doc = Parse(body, "pull request");
-        return ParsePullRequest(doc.RootElement);
+        var pullRequest = ParsePullRequest(doc.RootElement);
+        var baseRef = doc.RootElement.GetProperty("base");
+        return baseRef.TryGetProperty("repo", out var repository) && ReadId(repository) is long repositoryId
+            ? pullRequest with { Repository = new CodeHostRepositoryIdentity(issuer, repositoryId) }
+            : pullRequest;
+    }
+
+    public async Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var issuer = ApiRoot(Host(target));
+        using var doc = Parse(await GetAsync(target, RepoPath(target), JsonMediaType, ct, issuer), "repository metadata");
+        return ReadId(doc.RootElement) is long id ? new CodeHostRepositoryIdentity(issuer, id) : null;
     }
 
     /// <summary>
@@ -650,28 +662,32 @@ public sealed class GitHubCodeHost(
     /// The verified user's access to a repository on the same GitHub API issuer.
     /// GitHub's collaborator endpoint addresses the account by login and returns its immutable id.
     /// </summary>
-    public async Task<string> GetRepoPermissionAsync(CodeHostTarget target, GitHubSignInUser user, CancellationToken ct)
+    public async Task<ReviewRepositoryPermission?> GetRepoPermissionAsync(CodeHostTarget target, GitHubSignInUser user, CancellationToken ct)
     {
-        if (user.Id <= 0 || ApiRoot(Host(target).BaseUrl) != user.Issuer)
-            return "none";
+        if (user.Id <= 0 || ApiRoot(Host(target)) != user.Issuer)
+            return null;
 
+        CodeHostRepositoryIdentity? repository;
         string body;
         try
         {
-            body = await GetAsync(target, $"{RepoPath(target)}/collaborators/{Uri.EscapeDataString(user.Login)}/permission",
-                JsonMediaType, ct, issuer: user.Issuer);
+            repository = await GetRepositoryIdentityAsync(target, ct);
+            if (repository is null)
+                return null;
+            var path = FormattableString.Invariant($"repositories/{repository.Id}/collaborators/{Uri.EscapeDataString(user.Login)}/permission");
+            body = await GetAsync(target, path, JsonMediaType, ct, issuer: user.Issuer, requireExactEndpoint: true);
         }
         catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
         {
-            return "none";
+            return null;
         }
 
         using var doc = Parse(body, "permission");
         return doc.RootElement.ValueKind == JsonValueKind.Object
             && doc.RootElement.TryGetProperty("user", out var collaborator) && ReadId(collaborator) == user.Id
             && Text(doc.RootElement, "permission") is { Length: > 0 } permission
-            ? permission
-            : "none";
+            ? new ReviewRepositoryPermission(repository, permission)
+            : null;
     }
 
     internal static Uri ApiRoot(string? url) =>
@@ -682,7 +698,8 @@ public sealed class GitHubCodeHost(
         && id.ValueKind == JsonValueKind.Number && id.TryGetInt64(out var result) && result > 0 ? result : null;
 
     /// <summary>One conditional GET. A 304 returns the cached body; any other non-2xx throws <see cref="CodeHostException"/>.</summary>
-    private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct, Uri? issuer = null)
+    private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct,
+        Uri? issuer = null, bool requireExactEndpoint = false)
     {
         var host = Host(target);
         var uri = new Uri(ApiRoot(host.BaseUrl), path);
@@ -703,8 +720,9 @@ public sealed class GitHubCodeHost(
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
-            if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri)))
-                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub answered from outside the configured API issuer.");
+            if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri
+                    || !issuer.IsBaseOf(responseUri) || requireExactEndpoint && responseUri != uri))
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
                 return cached.Body;
             var body = await response.Content.ReadAsStringAsync(budget.Token);
@@ -800,8 +818,7 @@ public sealed class GitHubCodeHost(
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 
-    private static Uri ApiRoot(ReviewCodeHost host) =>
-        new((string.IsNullOrWhiteSpace(host.BaseUrl) ? DefaultApiRoot : host.BaseUrl).TrimEnd('/') + "/");
+    private static Uri ApiRoot(ReviewCodeHost host) => ApiRoot(host.BaseUrl);
 
     private ReviewCodeHost Host(CodeHostTarget target) =>
         settings.Value.Hosts.TryGetValue(target.HostId, out var host) && host.Kind == ReviewHost.GitHub

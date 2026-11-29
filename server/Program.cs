@@ -208,6 +208,13 @@ try
         .Configure<IOptions<ReviewSettings>, ReviewSignInProtection>((o, review, protection) =>
         {
             o.DataProtectionProvider = protection.Provider;
+            o.Events.OnValidatePrincipal = context =>
+            {
+                if (review.Value.Auth.IsGitHub && context.Principal?.HasClaim(
+                        ReviewViewer.IssuerClaim, review.Value.Auth.Issuer().AbsoluteUri) != true)
+                    context.RejectPrincipal();
+                return Task.CompletedTask;
+            };
             o.ExpireTimeSpan = TimeSpan.FromHours(Math.Max(1, review.Value.Auth.SessionHours));
             o.Cookie.SecurePolicy = review.Value.PublicBaseUrl?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true
                 ? Microsoft.AspNetCore.Http.CookieSecurePolicy.Always

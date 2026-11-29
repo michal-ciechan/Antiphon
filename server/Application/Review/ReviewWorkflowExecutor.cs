@@ -134,6 +134,7 @@ public sealed class ReviewWorkflowExecutor(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(null, ct);
             await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

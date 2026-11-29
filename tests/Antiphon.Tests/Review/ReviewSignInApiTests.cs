@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -62,7 +63,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         using var boss = NewClient();
         await SignInAsync(boss, "boss-code", "/reviews");
-        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        using var seeded = await SeedDemoAsync(boss);
         seeded.EnsureSuccessStatusCode();
 
         using var client = NewClient();
@@ -122,7 +123,14 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         }
 
         (await ReceiveAsync()).GetRawText().ShouldBe("{}");
+        var invocation = JsonSerializer.Serialize(new { type = 1, invocationId = "join", target = "JoinGroup", arguments = new[] { "fixture-resource" } });
+        await socket.SendAsync(Encoding.UTF8.GetBytes(invocation + "\u001e").AsMemory(), WebSocketMessageType.Text, true, ct);
+        var deniedJoin = await ReceiveAsync();
+        deniedJoin.GetProperty("invocationId").GetString().ShouldBe("join");
+        deniedJoin.GetProperty("error").GetString()!.ShouldContain("instance-wide access");
+
         var bus = ActivatorUtilities.CreateInstance<EventBus>(factory.Services);
+        await bus.PublishToGroupAsync("fixture-resource", "ArbitraryResourceEvent", new { }, ct);
         await bus.PublishToAllAsync("AgentTaskChanged", new { taskId = Guid.NewGuid() }, ct);
         await bus.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(Guid.NewGuid()), ct);
         var notification = await ReceiveAsync();
@@ -135,7 +143,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         using var boss = NewClient();
         await SignInAsync(boss, "boss-code", "/reviews");
-        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        using var seeded = await SeedDemoAsync(boss);
         seeded.EnsureSuccessStatusCode();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -183,6 +191,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded, WorkingDirectory = Path.GetTempPath(),
             CreatedAt = now, CompletedAt = now, ReviewerRunId = allowedRun, ReviewerNodeId = allowedNode, ReviewerAttempt = 1,
         });
+        var legacyTask = Guid.NewGuid();
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = legacyTask, RootTaskId = legacyTask, Goal = "Legacy review fixture", Title = "Legacy review",
+            Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded, WorkingDirectory = Path.GetTempPath(),
+            CreatedAt = now, CompletedAt = now,
+        });
         db.AgentTaskEvents.Add(new AgentTaskEvent
         {
             Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Created, Detail = pack, At = now,
@@ -203,6 +218,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         detail.GetProperty("result").GetString().ShouldBe(report);
         (await boss.GetStringAsync($"/api/sessions/{sessionId}/transcript")).ShouldContain(pack);
         (await boss.GetStringAsync($"/api/sessions/{sessionId}/messages")).ShouldContain(pack);
+        var legacy = await boss.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{legacyTask}");
+        legacy.GetProperty("goal").GetString().ShouldBe("Legacy review fixture");
 
         using var dev = NewClient();
         await SignInAsync(dev, "dev-code", "/reviews");
@@ -214,6 +231,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             ("/api/agent-tasks/{0}", taskId.ToString("D"), missing.ToString("D")),
             ("/api/agent-tasks/{0}", taskId.ToString("N")[..8], missing.ToString("N")[..8]),
+            ("/api/agent-tasks/{0}", legacyTask.ToString("D"), missing.ToString("D")),
+            ("/api/agent-tasks/{0}", legacyTask.ToString("N")[..8], missing.ToString("N")[..8]),
             ("/api/agent-tasks?rootId={0}", taskId.ToString("D"), missing.ToString("D")),
             ("/api/sessions/{0}/buffer", sessionId.ToString("D"), missing.ToString("D")),
             ("/api/sessions/{0}/transcript", sessionId.ToString("D"), missing.ToString("D")),
@@ -330,7 +349,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         using (var boss = NewClient())
         {
             await SignInAsync(boss, "boss-code", "/reviews");
-            using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+            using var seeded = await SeedDemoAsync(boss);
             seeded.EnsureSuccessStatusCode();
         }
 
@@ -375,7 +394,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         using var boss = NewClient();
         await SignInAsync(boss, "boss-code", "/reviews");
-        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        using var seeded = await SeedDemoAsync(boss);
         seeded.EnsureSuccessStatusCode();
         var runs = (await seeded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();
         Guid Run(int prNumber) => runs.Single(run => run.GetProperty("subject").GetProperty("prNumber").ValueKind == JsonValueKind.Number
@@ -465,7 +484,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         using var boss = NewClient();
         await SignInAsync(boss, "boss-code", "/reviews");
-        using var seeded = await boss.PostAsync("/api/review-runs/demo", null);
+        using var seeded = await SeedDemoAsync(boss);
         seeded.EnsureSuccessStatusCode();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -621,7 +640,9 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var queries = new FullCommandCounter();
         await using (var observed = new AppDbContext(TestDbFixture.CreateDbContextOptions(db.Database.GetConnectionString()!, queries)))
         {
-            var reads = new ReviewReadScope(observed, factory.Services.GetRequiredService<IOptions<ReviewSettings>>());
+            await using var services = factory.Services.CreateAsyncScope();
+            var reads = new ReviewReadScope(observed, factory.Services.GetRequiredService<IOptions<ReviewSettings>>(),
+                services.ServiceProvider.GetRequiredService<CodeHostRouter>());
             var viewer = new ReviewViewer("task", null, []);
             (await reads.GetContextPackAsync(viewer, runId, 1, group + "-other", token, default)).ShouldBeNull();
             var wrongGroup = queries.Commands.ToArray();
@@ -834,6 +855,30 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
     private HttpClient NewClient() => factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
 
+    private async Task<HttpResponseMessage> SeedDemoAsync(HttpClient client)
+    {
+        var response = await client.PostAsync("/api/review-runs/demo", null);
+        if (response.IsSuccessStatusCode)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var subjects = await db.ReviewSubjects.Where(subject => subject.Host == ReviewHost.GitHub).ToListAsync();
+            foreach (var subject in subjects)
+                subject.ProviderRepositoryKey = FixtureRepository(subject.Repo).Key;
+            await db.SaveChangesAsync();
+        }
+        return response;
+    }
+
+    private static readonly Uri FixtureIssuer = new("https://api.github.com/");
+
+    private static CodeHostRepositoryIdentity FixtureRepository(string repo)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(repo.ToLowerInvariant()));
+        var id = BinaryPrimitives.ReadInt64BigEndian(digest) & long.MaxValue;
+        return new CodeHostRepositoryIdentity(FixtureIssuer, Math.Max(1, id));
+    }
+
     /// <summary>Starts sign-in and returns the state GitHub would hand back.</summary>
     private static async Task<string> StartAsync(HttpClient client, string returnUrl)
     {
@@ -857,13 +902,12 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         public const string AuthorizePrefix = "https://github.test/authorize?state=";
 
-        private static readonly Uri Issuer = new("https://api.github.com/");
         private static readonly Dictionary<string, GitHubSignInUser> Users = new()
         {
-            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper", Issuer),
-            ["boss-code"] = new GitHubSignInUser(2, "boss", null, Issuer),
-            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null, Issuer),
-            ["orders-code"] = new GitHubSignInUser(4, "orders", null, Issuer),
+            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper", FixtureIssuer),
+            ["boss-code"] = new GitHubSignInUser(2, "boss", null, FixtureIssuer),
+            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null, FixtureIssuer),
+            ["orders-code"] = new GitHubSignInUser(4, "orders", null, FixtureIssuer),
         };
 
         public List<string> Exchanged { get; } = [];
@@ -888,21 +932,24 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     /// <summary>dev can write to acme/billing and only read the rest; nobody else has access; boss is an allowed login.</summary>
     public sealed class FakeRepoAccess : IReviewRepoAccess
     {
-        public Task<string> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
-            Task.FromResult(user.Login switch
+        public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct)
+        {
+            var permission = user.Login switch
             {
                 "dev" when repo is WritableRepo or "acme/dev-polling" => "write",
                 "orders" when repo == "acme/orders-polling" => "write",
                 "dev" => "read",
                 _ => "none",
-            });
+            };
+            return Task.FromResult<ReviewRepositoryPermission?>(new ReviewRepositoryPermission(FixtureRepository(repo), permission));
+        }
     }
 
     public sealed class Factory : AntiphonWebAppFactory
     {
         public FakeGitHubSignIn GitHub { get; } = new();
         public MockEventBus Events { get; } = new();
-        public ScriptedCodeHost PollingHost { get; } = new();
+        public ScriptedCodeHost PollingHost { get; } = new() { RepositoryIdentity = target => FixtureRepository(target.Repo) };
 
         /// <summary>Sign-in's own key ring, as docker-compose.review.yml sets it.</summary>
         public string SignInKeys { get; } = Path.Combine(Path.GetTempPath(), "antiphon-signin-keys-" + Guid.NewGuid().ToString("N"));
