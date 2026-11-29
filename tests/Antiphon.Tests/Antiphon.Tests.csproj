@@ -304,7 +304,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="Checkpoints/**/*.cs" />
-    <Compile Include="Checkpoints/BuildSlotBrokerFixture.cs;Checkpoints/CheckpointRepeatFixture.cs" />
+    <Compile Include="Checkpoints/BuildSlotBrokerFixture.cs" />
+    <Compile Include="Checkpoints/CheckpointRepeatFixture.cs" />
     <Compile Remove="C1816OutsideFolderProbe.cs" />
     <Compile Remove="Scripts/WindowsUnitSkipRoster.cs" />
     <Compile Remove="TestHelpers/CheckpointReportFixture.cs" />
