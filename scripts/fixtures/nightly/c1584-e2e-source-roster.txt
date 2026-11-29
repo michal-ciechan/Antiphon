@@ -6,7 +6,8 @@
 # CARD-2004 A-1 adds the copied-delegate caller helper (195).
 # The C467 checkout SHA probe adds one identity (196).
 # feat/review-engine adds the review engine browser E2E (197).
-# GH-62 adds the workflow validation problem snapshot (198).
+# The checkout host-path guard adds one case (198).
+# GH-62 adds the workflow validation problem snapshot (199).
 # Planner-only identities, not captured TUnit UIDs or native execution evidence.
 # class|original method|Arguments contents (empty for a non-data test)
 Antiphon.E2E.AgentE2ETests|Agents_page_creates_agent_and_assigns_card_to_queue|

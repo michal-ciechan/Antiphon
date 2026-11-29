@@ -76,8 +76,9 @@ public sealed class C1514LandingSplitBudgetTests
             var exclusions = Exclusions(policy, "rc", "e2e", "windows");
             var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToArray();
             var reasons = new List<string>();
-            // The checkout host-path guard adds one case. Windows rc still excludes seven.
-            if (nodes.Count != 198 || required.Length != 191) reasons.Add("source-census");
+            // The checkout host-path guard and workflow validation snapshot each add one case.
+            // Windows rc still excludes seven.
+            if (nodes.Count != 199 || required.Length != 192) reasons.Add("source-census");
             // Independent conservative per-expanded-case bounds. 600 s is 1.72x the slowest supplied Windows
             // observation (348.1 s), not a p95.
             var bounds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
