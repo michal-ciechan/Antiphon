@@ -33,16 +33,22 @@ public sealed class DesktopLaunchMemoryAdmission(
         if (floorMb <= 0)
             return (null, null);
 
-        var sample = cache.Latest(RunnerPlatformWire.DesktopId);
-        if (priorAdmission is not null && (sample is null || priorAdmission.Snapshot.At >= sample.Snapshot.At))
-            sample = priorAdmission;
+        var sample = LatestCached(priorAdmission);
         var decision = Decide(floorMb, sample, pass.DirectSample);
         if (decision.HoldDetail is null || desktop is null || pass.RefreshAttempted)
             return decision;
 
         pass.RefreshAttempted = true;
         pass.DirectSample = await RefreshAsync(desktop, sample?.Snapshot.At, ct);
-        return Decide(floorMb, sample, pass.DirectSample);
+        return Decide(floorMb, LatestCached(sample), pass.DirectSample);
+    }
+
+    private HostStatsSample? LatestCached(HostStatsSample? previous)
+    {
+        var latest = cache.Latest(RunnerPlatformWire.DesktopId);
+        return previous is not null && (latest is null || previous.Snapshot.At > latest.Snapshot.At)
+            ? previous
+            : latest;
     }
 
     private async Task<HostStatsSample?> RefreshAsync(
@@ -74,8 +80,17 @@ public sealed class DesktopLaunchMemoryAdmission(
     private (string? HoldDetail, HostStatsSample? Sample) Decide(
         int floorMb, HostStatsSample? cached, HostStatsSample? direct)
     {
-        var sample = direct is not null && !(cached?.Snapshot.At >= direct.Snapshot.At) ? direct : cached;
-        return (Describe(floorMb, sample, time.GetUtcNow(), stats.StaleAfterMs), sample);
+        var now = time.GetUtcNow();
+        if (direct is not null && !(cached?.Snapshot.At >= direct.Snapshot.At))
+            return (Describe(floorMb, direct, now, stats.StaleAfterMs), direct);
+
+        var hold = Describe(floorMb, cached, now, stats.StaleAfterMs);
+        // A newer cached sample can veto an in-flight direct reply. While both are
+        // fresh, enforce the floor against both observations.
+        if (hold is null && direct is not null && cached?.Snapshot.At > direct.Snapshot.At
+            && IsFresh(direct, now, stats.StaleAfterMs))
+            hold = Describe(floorMb, direct, now, stats.StaleAfterMs);
+        return (hold, cached);
     }
 
     internal static string? Describe(int floorMb, HostStatsSample? sample, DateTimeOffset now, int staleAfterMs)
@@ -85,8 +100,7 @@ public sealed class DesktopLaunchMemoryAdmission(
         if (sample is null)
             return DispatchHoldDetails.DesktopLaunchMemory("unknown", null, null, floorMb);
 
-        var fresh = now - sample.ObservedAt <= TimeSpan.FromMilliseconds(staleAfterMs);
-        if (!fresh)
+        if (!IsFresh(sample, now, staleAfterMs))
             return DispatchHoldDetails.DesktopLaunchMemory("stale", sample.ObservedAt, null, floorMb);
 
         var available = AvailableMb(sample.Snapshot.Current?.MemoryAvailableBytes);
@@ -96,6 +110,9 @@ public sealed class DesktopLaunchMemoryAdmission(
             return null;
         return DispatchHoldDetails.DesktopLaunchMemory("fresh", sample.ObservedAt, available, floorMb);
     }
+
+    private static bool IsFresh(HostStatsSample sample, DateTimeOffset now, int staleAfterMs) =>
+        now - sample.ObservedAt <= TimeSpan.FromMilliseconds(staleAfterMs);
 
     /// <summary>Whole mebibytes. Null and negative byte counts are unknown, never zero.</summary>
     private static long? AvailableMb(long? bytes) =>
