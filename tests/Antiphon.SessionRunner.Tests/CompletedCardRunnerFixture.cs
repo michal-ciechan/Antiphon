@@ -168,10 +168,19 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
         return service;
     }
 
-    // GitStarts counts every git command the service issues, whether a child or libgit2 answered it. A test that
-    // sets BeforeGitStart observes or alters each command, so every command then starts git.
+    /// <summary>A git start's directory, argv and environment: what a test hook could rewrite.</summary>
+    internal static string Shape(ProcessStartInfo psi) => psi.WorkingDirectory + "\0" + string.Join('\0', psi.ArgumentList)
+        + "\0\0" + string.Join('\0', psi.Environment.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + "=" + e.Value));
+
+    // GitStarts counts every git command the service issues, whether a child or libgit2 answered it. BeforeGitStart
+    // sees every command once, before it is answered either way: a read it leaves alone may still be answered in
+    // process (one it redirects, such as GIT_REPLACE_REF_BASE, is git's), and what it throws is thrown where a git
+    // start would have thrown it.
     private sealed class Starter(CompletedCardRunnerFixture fixture, string emptyConfig) : RunnerWorkspaceService.IInProcessGitStarter
     {
+        private sealed class Hooked { public System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error; }
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProcessStartInfo, Hooked> _hooked = new();
+
         private void Isolate(ProcessStartInfo psi)
         {
             psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
@@ -183,17 +192,39 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
 
         public bool MayAnswerInProcess(ProcessStartInfo psi)
         {
-            if (fixture.BeforeGitStart is not null) return false;
+            if (fixture.BeforeGitStart is { } hook)
+            {
+                var hooked = new Hooked();
+                _hooked.AddOrUpdate(psi, hooked);
+                fixture.GitStarts++;
+                var before = Shape(psi);
+                try { hook(psi); }
+                catch (Exception ex)
+                {
+                    hooked.Error = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                    return false;
+                }
+                // A hook that rewrote the command or its environment: git runs what it made.
+                if (Shape(psi) != before) return false;
+            }
             Isolate(psi);
             return true;
         }
 
-        public void AnsweredInProcess(ProcessStartInfo psi) => fixture.GitStarts++;
+        public void AnsweredInProcess(ProcessStartInfo psi)
+        {
+            if (!_hooked.TryGetValue(psi, out _)) fixture.GitStarts++;
+        }
 
         public Process? Start(ProcessStartInfo psi)
         {
-            fixture.GitStarts++;
-            fixture.BeforeGitStart?.Invoke(psi);
+            if (_hooked.TryGetValue(psi, out var hooked))
+                hooked.Error?.Throw();
+            else
+            {
+                fixture.GitStarts++;
+                fixture.BeforeGitStart?.Invoke(psi);
+            }
             Isolate(psi);
             return Process.Start(psi);
         }
