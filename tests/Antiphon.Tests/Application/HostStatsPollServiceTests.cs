@@ -164,6 +164,33 @@ public sealed class HostStatsPollServiceTests
     }
 
     [Test]
+    public async Task Recovered_connection_bypasses_the_delay_on_its_predecessor()
+    {
+        var (host, peer, _, cache, _, poll) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        using (poll)
+        {
+            peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                ? new PhoneHomeFrame(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                    StatusCode: 503, ErrorCode: PhoneHomeProblemTypes.Unavailable)
+                : null;
+            await poll.TickOnceAsync();
+            cache.Project().Single(row => row.HostId == host.AllowedRunnerId).State.ShouldBe("offline");
+
+            // Replace the connection before the poller can see a tick with no live socket.
+            await using var replacement = await host.ConnectPeerAsync();
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            replacement.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                ? Reply(frame, HostStatsCacheTests.Sample(cpu: 51))
+                : null;
+            await poll.TickOnceAsync();
+            replacement.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(1);
+            cache.Project().Single(row => row.HostId == host.AllowedRunnerId).State.ShouldBe("live");
+        }
+    }
+
+    [Test]
     public async Task Disconnected_runner_polls_without_throwing_and_stays_ineligible()
     {
         var time = new FakeTimeProvider(Now);
