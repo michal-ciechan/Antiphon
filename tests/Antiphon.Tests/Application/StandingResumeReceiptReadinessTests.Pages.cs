@@ -73,6 +73,17 @@ public partial class StandingResumeReceiptReadinessTests
         (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
             && t.Uuid != null && t.Uuid.StartsWith("replay-")).OrderBy(t => t.Sequence)
             .Select(t => t.Uuid).ToListAsync()).ShouldBe(["replay-1", "replay-2"]);
+
+        visibleLength = 3;
+        commit.LoseAcknowledgement = true;
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown, "the failed acknowledgement is uncertain");
+        (await verify.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "replay-3"))
+            .ShouldBeTrue("the page actually committed before the acknowledgement failed");
+        commit.LoseAcknowledgement = false;
+        requests.Clear();
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready,
+            "the all-duplicate replay proves that the failed page is fully present");
+        requests.ShouldBe([0L, 1L, 2L]);
     }
 
     [Test]
