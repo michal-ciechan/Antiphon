@@ -146,9 +146,6 @@ try
         connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
     var adminPostgres = builder.Services.AddPostgresConnection("Server database creation",
         rawConnectionString, postgresConnectionSettings, connection => connection.Database = "postgres");
-    var migrationPostgres = builder.Services.AddPostgresConnection("Server startup migrations",
-        rawConnectionString, postgresConnectionSettings.ForMigrations(),
-        connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
     var connectionString = applicationPostgres.ConnectionString;
     builder.Services.AddSingleton<SessionStateCommandMetrics>();
     builder.Services.AddSingleton<DbCommandMetrics>();
@@ -169,6 +166,7 @@ try
 
     // Typed settings — IOptions<T> pattern (never inject IConfiguration into services)
     builder.Services.Configure<PostgresSettings>(builder.Configuration.GetSection(PostgresSettings.SectionName));
+    builder.Services.Configure<PostgresConnectionSettings>(postgresSection);
     builder.Services.Configure<GitSettings>(builder.Configuration.GetSection("Git"));
     builder.Services.AddSingleton<IValidateOptions<GitSettings>, GitInspectionSettingsValidator>();
     builder.Services.AddOptions<GitSettings>()
@@ -1269,49 +1267,58 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         context => !context.Request.Path.StartsWithSegments("/hubs"),
         branch => branch.UseResponseCompression());
 
-    // Create database if it doesn't exist, then migrate and seed.
-    // Wrapped in try-catch: in managed environments (k8s, shared postgres) the app user
-    // may not have access to the postgres admin DB or CREATEDB privilege — that's fine if
-    // the database already exists.
-    using var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate);
-    try
-    {
-        var targetDb = new NpgsqlConnectionStringBuilder(rawConnectionString).Database;
-        await using var adminConn = adminPostgres.CreateConnection();
-        using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
-        {
-            await adminConn.OpenAsync();
-            connectTiming.Complete();
-        }
-        using var databaseCallTiming = liveTiming.BeginExternal(ExternalOperation.Database);
-        await using var checkCmd = new NpgsqlCommand(
-            $"SELECT 1 FROM pg_database WHERE datname = '{targetDb}'", adminConn);
-        var exists = await checkCmd.ExecuteScalarAsync() is not null;
-        if (!exists)
-        {
-            Log.Information("Creating database {Database}", targetDb);
-            await using var createCmd = new NpgsqlCommand($"CREATE DATABASE \"{targetDb}\"", adminConn);
-            await createCmd.ExecuteNonQueryAsync();
-        }
-        databaseCallTiming.Complete();
-        databaseCreateTiming.Complete();
-    }
-    catch (Exception ex)
-    {
-        Log.Warning(ex, "Could not auto-create database (may already exist or user lacks CREATEDB permission) — continuing");
-    }
-
-    databaseCreateTiming.Dispose();
     using var setupTiming = liveTiming.BeginStartup(StartupOperation.Setup);
+    var startupPostgresSettings = app.Services.GetRequiredService<IOptions<PostgresConnectionSettings>>().Value;
     // CARD-1743: the lease outlives this scope and is released when the process stops.
     HangfireWorkerLease? hangfireWorkerLease = null;
     using (var migrationScope = app.Services.CreateScope())
     {
         var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        migrationPostgres.ConfigureMigrations(dbContext.Database);
+        var database = dbContext.Database;
+        var effectiveConnectionString = database.GetConnectionString();
+        // The administrative source is paired with the default application source. For a
+        // late override, EF handles database creation using the resolved connection itself.
+        using (var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate))
+        {
+            if (!string.IsNullOrWhiteSpace(effectiveConnectionString)
+                && string.Equals(effectiveConnectionString, applicationPostgres.ConnectionString, StringComparison.Ordinal))
+            {
+                try
+                {
+                    var targetDb = database.GetDbConnection().Database;
+                    await using var adminConn = adminPostgres.CreateConnection();
+                    using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
+                    {
+                        await adminConn.OpenAsync();
+                        connectTiming.Complete();
+                    }
+                    using var databaseCallTiming = liveTiming.BeginExternal(ExternalOperation.Database);
+                    await using var checkCmd = new NpgsqlCommand(
+                        "SELECT 1 FROM pg_database WHERE datname = @name", adminConn);
+                    checkCmd.Parameters.AddWithValue("name", targetDb);
+                    if (await checkCmd.ExecuteScalarAsync() is null)
+                    {
+                        Log.Information("Creating database {Database}", targetDb);
+                        using var identifiers = new NpgsqlCommandBuilder();
+                        await using var createCmd = new NpgsqlCommand($"CREATE DATABASE {identifiers.QuoteIdentifier(targetDb)}", adminConn);
+                        await createCmd.ExecuteNonQueryAsync();
+                    }
+                    databaseCallTiming.Complete();
+                    databaseCreateTiming.Complete();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Could not auto-create database (may already exist or user lacks CREATEDB permission) — continuing");
+                }
+            }
+        }
+
+        var startupJit = migrationScope.ServiceProvider.GetRequiredService<IOptions<PostgresSettings>>().Value.DisableJit;
+        await PostgresConnection.ConfigureMigrationsAsync(database, "Server startup migrations", startupPostgresSettings,
+            app.Logger, connection => ApplicationPostgresConnection.ConfigureJit(connection, startupJit));
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
-            dbContext.Database.Migrate();
+            await database.MigrateAsync();
             migrateTiming.Complete();
         }
     }

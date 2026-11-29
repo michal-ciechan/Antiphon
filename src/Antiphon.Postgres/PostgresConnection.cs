@@ -90,10 +90,25 @@ public sealed class PostgresConnection
 
     public NpgsqlConnection CreateConnection() => new(ConnectionString);
 
-    public void ConfigureMigrations(DatabaseFacade database)
+    public static async Task ConfigureMigrationsAsync(DatabaseFacade database, string name,
+        PostgresConnectionSettings settings, ILogger logger,
+        Action<NpgsqlConnectionStringBuilder>? configure = null, CancellationToken cancellationToken = default)
     {
-        database.SetConnectionString(ConnectionString);
+        var effective = (NpgsqlConnection)database.GetDbConnection();
+        var source = Create(name, database.GetConnectionString(), settings.ForMigrations(), connection =>
+        {
+            configure?.Invoke(connection);
+            connection.CommandTimeout = MigrationCommandTimeoutSeconds;
+            connection.Pooling = false;
+        });
+        if (string.IsNullOrWhiteSpace(source.ConnectionString))
+            throw new InvalidOperationException($"PostgreSQL source {name} has no effective migration connection.");
+
+        // Cloning preserves the resolved target and the connection's authentication details.
+        var migration = await effective.CloneWithAsync(source.ConnectionString, cancellationToken);
+        database.SetDbConnection(migration, contextOwnsConnection: true);
         database.SetCommandTimeout(MigrationCommandTimeoutSeconds);
+        source.LogSettings(logger);
     }
 
     public void LogSettings(ILogger logger)

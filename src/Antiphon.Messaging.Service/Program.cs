@@ -14,7 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<TelegramSettings>(builder.Configuration.GetSection(TelegramSettings.SectionName));
 builder.Services.Configure<SlackSettings>(builder.Configuration.GetSection(SlackSettings.SectionName));
 
-var migrationPostgres = builder.Services.AddMessagingDatabase(builder.Configuration);
+builder.Services.AddMessagingDatabase(builder.Configuration);
 
 // Shared JSON options: camelCase + string enums. Used for both Kafka payloads and the HTTP API.
 builder.Services.AddSingleton(MessagingJson.Options);
@@ -75,7 +75,8 @@ else
 using (var scope = app.Services.CreateScope())
 {
     var database = scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
-    migrationPostgres.ConfigureMigrations(database);
+    var policy = scope.ServiceProvider.GetRequiredService<IOptions<PostgresConnectionSettings>>().Value;
+    await PostgresConnection.ConfigureMigrationsAsync(database, "Messaging startup migrations", policy, app.Logger);
     await database.MigrateAsync();
 }
 
