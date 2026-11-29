@@ -234,10 +234,12 @@ public sealed partial class AgentTaskDispatcher
         TaskProviderWaitReader? providerWait = null,
         DesktopLaunchMemoryAdmission? desktopMemory = null,
         RefOnlyDesktopGate? refOnlyGate = null,
-        RefOnlyDesktopProvisioner? refOnlyProvisioner = null)
+        RefOnlyDesktopProvisioner? refOnlyProvisioner = null,
+        QueuedAdmissionAlertCursor? queuedAdmissionAlerts = null)
     {
         _refOnlyGate = refOnlyGate;
         _refOnlyProvisioner = refOnlyProvisioner;
+        _queuedAdmissionAlerts = queuedAdmissionAlerts ?? new QueuedAdmissionAlertCursor();
         _desktopMemory = desktopMemory;
         _providerWait = providerWait;
         _dispatchConcurrency = dispatchConcurrency;
@@ -587,6 +589,8 @@ public sealed partial class AgentTaskDispatcher
                     && t.CapacityWaitId != null, ct)))
         {
             _leaseWaiters?.ReconcileDispatch(new HashSet<Guid>(), ready);
+            if (ready is null)
+                await DetectQueuedAdmissionStallAsync(queued, 0, ct);
             return new TickResult(
                 0, 0, 0, 0, 0);
         }

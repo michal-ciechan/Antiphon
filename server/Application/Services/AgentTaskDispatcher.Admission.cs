@@ -16,7 +16,9 @@ public sealed partial class AgentTaskDispatcher
     internal const string AdmissionAlertSource = "dispatcher-admission";
     private const int AdmissionCommandTimeoutSeconds = 5;
     private const string ResumedRoutingQueueEventPrefix = "capacity returned: requeued on ";
+    private const string QueuedStallAlertKind = "queued-stall";
     private static readonly TimeSpan AdmissionDiagnosticBudget = TimeSpan.FromSeconds(2);
+    private readonly QueuedAdmissionAlertCursor _queuedAdmissionAlerts;
 
     private sealed class AdmissionPass
     {
@@ -218,21 +220,30 @@ public sealed partial class AgentTaskDispatcher
         var now = UtcNow();
         var cutoff = now.AddMinutes(-_settings.StallDetection.QueuedMinutes);
         var old = queued.Where(t => t.CreatedAt <= cutoff).Select(t => t.Id).ToArray();
-        if (old.Length == 0)
-            return;
-
         using var deadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = linked.Token;
         try
         {
+            if (_queuedAdmissionAlerts.PruneDue())
+                await PruneClosedQueuedAlertMarkersAsync(token);
+            if (old.Length == 0)
+                return;
+
             var candidates = await _db.AgentTasks.AsNoTracking()
                 .Where(t => old.Contains(t.Id) && t.Status == AgentTaskStatus.Queued
                     && (t.DispatchNotBeforeAt == null || t.DispatchNotBeforeAt <= now)
                     && !_db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
                         && (r.TerminalReason != null || r.NextAttemptAt > now)))
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
                 .ToListAsync(token);
-            foreach (var task in candidates)
+            if (candidates.Count == 0)
+                return;
+
+            // The next pass starts one candidate later even if this pass's first probe
+            // spends the entire diagnostic budget.
+            var start = _queuedAdmissionAlerts.NextStart(candidates.Count);
+            foreach (var task in candidates.Skip(start).Concat(candidates.Take(start)))
             {
                 if (!await HasFreeAdmissionCapacityAsync(task.RunnerId, task.Id, localRemaining, token))
                     continue;
@@ -250,11 +261,12 @@ public sealed partial class AgentTaskDispatcher
                     continue;
 
                 var key = $"{AdmissionAlertSource}:queued:{task.Id:D}:{task.Attempt}:{queuedAt.Ticks}";
+                _queuedAdmissionAlerts.RequestPrune();
                 await RaiseAdmissionAlertAsync(new AlertRaise(AlertSeverity.Warning, AdmissionAlertSource,
                     "Delegation task queued with free capacity",
                     $"Task {task.Id:D} (attempt {task.Attempt}) has been queued since {queuedAt:O}. "
                     + $"Host '{task.RunnerId ?? "local"}' has admission capacity.", key), Guid.NewGuid(), token,
-                    new AdmissionQueueEntry(task.Id, task.ConcurrencyToken, "queued-stall", entry?.Id ?? task.Id,
+                    new AdmissionQueueEntry(task.Id, task.ConcurrencyToken, QueuedStallAlertKind, entry?.Id ?? task.Id,
                         queuedAt, task.Attempt));
             }
         }
@@ -263,6 +275,40 @@ public sealed partial class AgentTaskDispatcher
             _logger.LogWarning("Could not check queued admission stalls ({ErrorType})", ex.GetType().Name);
         }
     }
+
+    // A closing task may re-enter the queue while another scope is pruning its old marker.
+    // Capture its entry identity before locking, then skip locked or replaced markers.
+    private Task PruneClosedQueuedAlertMarkersAsync(CancellationToken ct) =>
+        _db.Database.ExecuteSqlInterpolatedAsync($"""
+            WITH closed AS MATERIALIZED (
+                SELECT marker."TaskId", marker."Kind", marker."EntryId"
+                FROM "AgentTaskAdmissionAlerts" marker
+                LEFT JOIN "AgentTasks" task ON task."Id" = marker."TaskId"
+                WHERE marker."Kind" = {QueuedStallAlertKind}
+                    AND (task."Id" IS NULL OR task."Status" <> {(int)AgentTaskStatus.Queued}
+                        OR task."Attempt" <> marker."Attempt"
+                        OR marker."EntryId" <> COALESCE((
+                            SELECT event."Id" FROM "AgentTaskEvents" event
+                            WHERE event."AgentTaskId" = task."Id"
+                                AND (event."Type" IN ({(int)AgentTaskEventType.Retried}, {(int)AgentTaskEventType.Replied},
+                                    {(int)AgentTaskEventType.Escalated})
+                                    OR (event."Type" = {(int)AgentTaskEventType.Rerouted}
+                                        AND event."Detail" LIKE {ResumedRoutingQueueEventPrefix + "%"}))
+                            ORDER BY event."At" DESC, event."Id" DESC
+                            LIMIT 1
+                        ), task."Id"))
+                LIMIT 100
+            ), locked AS (
+                SELECT marker."TaskId", marker."Kind", marker."EntryId"
+                FROM "AgentTaskAdmissionAlerts" marker
+                JOIN closed ON marker."TaskId" = closed."TaskId" AND marker."Kind" = closed."Kind"
+                    AND marker."EntryId" = closed."EntryId"
+                FOR UPDATE OF marker SKIP LOCKED
+            )
+            DELETE FROM "AgentTaskAdmissionAlerts" marker USING locked
+            WHERE marker."TaskId" = locked."TaskId" AND marker."Kind" = locked."Kind"
+                AND marker."EntryId" = locked."EntryId"
+            """, ct);
 
     private async Task<bool> HasFreeAdmissionCapacityAsync(string? runnerId, Guid taskId, int localRemaining, CancellationToken ct)
     {
@@ -296,5 +342,27 @@ public sealed partial class AgentTaskDispatcher
             _logger.LogWarning("Could not raise admission alert {Title} ({ErrorType})", alert.Title, ex.GetType().Name);
         }
         return false;
+    }
+}
+
+/// <summary>Schedules aged alert scans and marker cleanup across scoped dispatcher instances.</summary>
+public sealed class QueuedAdmissionAlertCursor
+{
+    private const int PruneIntervalPasses = 12;
+    private int _pass;
+    private int _prunePass;
+    private int _pruneRequested;
+
+    internal int NextStart(int count) =>
+        (int)(unchecked((uint)(Interlocked.Increment(ref _pass) - 1)) % (uint)count);
+
+    internal void RequestPrune() => Interlocked.Exchange(ref _pruneRequested, 1);
+
+    // Check promptly after a marker write. The periodic check also reclaims rows
+    // left by other replicas or a previous process without querying on every idle tick.
+    internal bool PruneDue()
+    {
+        var periodic = Interlocked.Increment(ref _prunePass) % PruneIntervalPasses == 0;
+        return Interlocked.Exchange(ref _pruneRequested, 0) != 0 || periodic;
     }
 }

@@ -99,6 +99,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddSingleton<IAgentTaskLaunchSink>(f.Sink);
         services.AddSingleton<RepositoryLeaseWaiters>();
         services.AddSingleton<SweepInFlightState>();
+        services.AddSingleton<QueuedAdmissionAlertCursor>();
         services.AddSingleton<ILogger<AgentTaskDispatcher>>(f.Logger);
         services.AddScoped<IAlertService, AlertService>();
         services.AddSingleton<IAlertRouter, NullAlertRouter>();
