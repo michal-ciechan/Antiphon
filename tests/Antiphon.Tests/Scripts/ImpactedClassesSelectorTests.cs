@@ -477,7 +477,7 @@ public sealed partial class ImpactedClassesSelectorTests
         "server/Infrastructure/Git/LandingGit.cs", "server/Infrastructure/Git/GitService.cs",
         "server/Infrastructure/Git/WorktreeManager.cs", "server/Infrastructure/Git/CardFileRepository.cs",
         "server/Application/Services/GitWorkspaceService.cs", "server/Application/Services/DelegationWorktreeService.cs",
-        "server/Application/Services/DelegationWorkspaceResolver.cs", "server/Application/Services/OrchestratorWorkspaceLayout.cs",
+        "server/Application/Services/DelegationWorkspaceResolver.cs", "server/Application/Core/OrchestratorWorkspaceLayout.cs",
         "server/Application/Services/AgentTaskReplyService.cs", "server/Infrastructure/ExternalChanges/ChangeDetectionService.cs",
         "src/Antiphon.Server.Git/**",
     ];

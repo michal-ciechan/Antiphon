@@ -84,7 +84,7 @@ public sealed class ServerGitProcessTests
         ("server/Application/Services/GitWorkspaceService.cs", 3, 2),
         ("server/Application/Services/DelegationWorktreeService.cs", 1, 1),
         ("server/Application/Services/DelegationWorkspaceResolver.cs", 1, 1),
-        ("server/Application/Services/OrchestratorWorkspaceLayout.cs", 1, 1),
+        ("server/Application/Core/OrchestratorWorkspaceLayout.cs", 1, 1),
         ("server/Application/Services/AgentTaskReplyService.cs", 1, 1),
         ("server/Infrastructure/ExternalChanges/ChangeDetectionService.cs", 1, 1),
     ];
