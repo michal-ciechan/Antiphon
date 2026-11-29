@@ -98,6 +98,113 @@ public sealed class C2126EvidenceRetentionTests
         File.ReadAllText(Path.Combine(scratch.Tmp, wrongType)).ShouldBe("keep");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [NativeLinuxOnly("CARD-2126 uses Linux inode identity for a replaced file and parent")]
+    public async Task Registered_file_replacement_is_kept_even_with_matching_size_and_mtime(
+        bool replaceParent, CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = "c487-reg-" + Hex32() + ".txt";
+        var path = Path.Combine(scratch.Tmp, name);
+        var saved = Path.Combine(scratch.Root, "original");
+        File.WriteAllText(path, "original");
+        scratch.Age(path, TimeSpan.FromHours(49));
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var swapped = false;
+        scratch.Holders.Next = _ =>
+        {
+            if (!swapped)
+            {
+                swapped = true;
+                if (replaceParent)
+                {
+                    Directory.Move(scratch.Tmp, saved);
+                    Directory.CreateDirectory(scratch.Tmp);
+                }
+                else
+                    File.Move(path, saved);
+                File.WriteAllText(path, "survives");
+                File.SetLastWriteTimeUtc(path, stamp);
+            }
+            return new(true, []);
+        };
+
+        var response = await scratch.Sweep().SweepAsync(Request(), ct);
+
+        swapped.ShouldBeTrue();
+        Single(response, name).Verdict.ShouldBe(TempSweepCodes.Kept);
+        Single(response, name).Reason.ShouldBe(TempSweepCodes.ChangedSinceInventory);
+        File.ReadAllText(path).ShouldBe("survives");
+        File.ReadAllText(replaceParent ? Path.Combine(saved, name) : saved).ShouldBe("original");
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 exercises native no-follow deletion of a registered directory fixture")]
+    public async Task Registered_temp_directory_with_a_nested_git_repository_is_kept(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = "c487-probe-" + Hex32();
+        var entry = scratch.Entry(name, TimeSpan.FromHours(49));
+        var git = Directory.CreateDirectory(Path.Combine(entry, "nested", ".git")).FullName;
+        var head = Path.Combine(git, "HEAD");
+        File.WriteAllText(head, "ref: refs/heads/local");
+        scratch.Age(entry, TimeSpan.FromHours(49));
+
+        var response = await scratch.Sweep().SweepAsync(Request(), ct);
+
+        Single(response, name).Verdict.ShouldBe(TempSweepCodes.Kept);
+        File.ReadAllText(head).ShouldBe("ref: refs/heads/local");
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 checks exact Linux evidence parent registration")]
+    public async Task Adjacent_evidence_parent_is_outside_scope(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var owner = Guid.NewGuid();
+        var leaf = "task-" + owner.ToString("N")[..8];
+        var candidate = Directory.CreateDirectory(Path.Combine(scratch.Root, "review-evidence", leaf)).FullName;
+        var adjacent = Directory.CreateDirectory(Path.Combine(scratch.Root, "review-evidence-extra", leaf)).FullName;
+        foreach (var directory in new[] { candidate, adjacent })
+        {
+            File.WriteAllText(Path.Combine(directory, "report.log"), "fixture");
+            scratch.Age(directory, TimeSpan.FromHours(200));
+        }
+        var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
+            _ => Uid, Uid, scratch.Clock, new TempSweepLimits(), _ => false,
+            retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"))
+        {
+            OwnerIsTerminal = (task, _) => Task.FromResult(task == owner),
+        };
+
+        var response = await sweep.SweepAsync(Request() with { Evidence = new([owner], 168, []) }, ct);
+
+        Single(response, leaf).Verdict.ShouldBe(TempSweepCodes.Removed);
+        Directory.Exists(candidate).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(adjacent, "report.log")).ShouldBe("fixture");
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 uses a private Linux process-table fixture")]
+    public async Task Unreadable_process_table_entry_keeps_the_candidate(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = "c487-probe-" + Hex32();
+        var entry = scratch.Entry(name, TimeSpan.FromHours(49));
+        var proc = Directory.CreateDirectory(Path.Combine(scratch.Root, "proc")).FullName;
+        Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString()));
+        var unreadable = Directory.CreateDirectory(Path.Combine(proc, int.MaxValue.ToString())).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(unreadable, "cwd"), scratch.Root);
+        // A process still listed in the table whose fd directory cannot be read.
+        File.WriteAllText(Path.Combine(unreadable, "fd"), "unreadable");
+
+        var response = await scratch.Sweep(holders: new ProcWorkspaceSlotProcessProbe(proc)).SweepAsync(Request(), ct);
+
+        KeptIntact(response, name, TempSweepCodes.HolderScanUnknown, entry);
+    }
+
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int Mkfifo(string path, uint mode);
 }

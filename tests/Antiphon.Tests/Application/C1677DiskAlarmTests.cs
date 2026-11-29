@@ -30,6 +30,23 @@ public sealed class C1677DiskAlarmTests
     private const string Server2 = "server2";
 
     [Test]
+    public void C2126_partial_sample_cannot_release_the_affected_volume()
+    {
+        var world = new World();
+        world.Record(Server2, ("/work", 19 * GiB, 200 * GiB));
+        var pressure = new WorkspaceDiskPressure(world.Cache!, Options.Create(world.Settings), world.Clock);
+        pressure.Read(Server2, retainStaleHold: true)!.Hold.ShouldBeTrue();
+
+        world.Clock.Advance(TimeSpan.FromMinutes(16));
+        world.Record(Server2, ("/state", 100 * GiB, 200 * GiB));
+        pressure.Read(Server2, retainStaleHold: true).ShouldNotBeNull().Hold.ShouldBeTrue();
+
+        world.Clock.Advance(TimeSpan.FromSeconds(5));
+        world.Record(Server2, ("/work", 25 * GiB, 200 * GiB));
+        pressure.Read(Server2, retainStaleHold: true).ShouldNotBeNull().Hold.ShouldBeFalse();
+    }
+
+    [Test]
     public async Task C2126_default_watchdog_fires_below_40_GiB_on_a_large_volume()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

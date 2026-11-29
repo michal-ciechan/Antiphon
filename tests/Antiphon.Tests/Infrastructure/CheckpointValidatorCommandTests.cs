@@ -73,7 +73,7 @@ public sealed class CheckpointValidatorCommandTests
     {
         const string dll = @"C:\tools\Antiphon.Checkpoints.DLL";
         var verb = CheckpointValidatorCommand.VerbArguments("r.json", "abc", ["CP-1", "CP-2"]);
-        verb.ShouldBe(["validate", "--evidence", "r.json", "--expected-source-sha", "abc", "--rows", "CP-1,CP-2"]);
+        verb.ShouldBe(["validate", "--evidence", "r.json", "--expected-source-sha", "abc", "--rows", "CP-1,CP-2", "--verify-pack"]);
         foreach (var windows in new[] { true, false })
         {
             var step = CheckpointValidatorCommand.Command(dll, verb, windows).ShouldNotBeNull();

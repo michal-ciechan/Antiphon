@@ -1,4 +1,5 @@
 using Antiphon.Messaging;
+using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -23,6 +24,55 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("AlertRouting")]
 public class AlertRoutingTests
 {
+    [Test]
+    public async Task Failed_send_leaves_the_configured_sink_digest_pending()
+    {
+        var (sinkId, marker) = await CreateSinkAsync(AlertSeverity.Warning);
+        try
+        {
+            var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            var throttle = new AlertThrottle();
+            var producer = new FailFirstSend();
+            var settings = Options.Create(new AlertsSettings { MinMinutesBetweenSends = 5 });
+            await using var db = CreateContext();
+            var alert = NewAlert(AlertSeverity.Warning, "workspace-disk", "Runner disk space is low", null, "disk");
+            db.Alerts.Add(alert);
+            await db.SaveChangesAsync();
+            await new ChannelAlertRouter(db, throttle, settings, NullLogger<ChannelAlertRouter>.Instance)
+                .RouteAsync(alert.Id, CancellationToken.None);
+            var flusher = new AlertDigestFlusher(db, throttle, producer, settings, clock,
+                NullLogger<AlertDigestFlusher>.Instance);
+
+            (await flusher.FlushDueAsync(CancellationToken.None)).ShouldBe(0);
+            (await db.Alerts.AsNoTracking().SingleAsync(row => row.Id == alert.Id)).RoutedAt.ShouldBeNull();
+            (await flusher.FlushDueAsync(CancellationToken.None)).ShouldBe(1);
+            producer.Delivered.ShouldHaveSingleItem().ConversationId.ShouldBe(marker);
+            (await flusher.FlushDueAsync(CancellationToken.None)).ShouldBe(0);
+            (await db.Alerts.AsNoTracking().SingleAsync(row => row.Id == alert.Id)).RoutedAt.ShouldNotBeNull();
+        }
+        finally
+        {
+            await CleanupSinkAsync(sinkId);
+        }
+    }
+
+    private sealed class FailFirstSend : IAntiphonMessagingProducer
+    {
+        public List<ChannelReply> Delivered { get; } = [];
+        private bool _failed;
+
+        public Task SendAsync(ChannelReply reply, CancellationToken cancellationToken = default)
+        {
+            if (!_failed)
+            {
+                _failed = true;
+                throw new IOException("fixture messaging transport unavailable");
+            }
+            Delivered.Add(reply);
+            return Task.CompletedTask;
+        }
+    }
+
     [Test]
     public async Task Burst_collapses_to_one_grouped_digest_and_window_blocks_the_next_send()
     {

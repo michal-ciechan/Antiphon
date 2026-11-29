@@ -8,6 +8,32 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class RowRunnerTests : CheckpointTestBase
 {
     [Test]
+    public async Task Attachment_refusal_keeps_the_trx_counts_and_failure_identity()
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            var trx = CheckpointFixtures.TrxFile(request);
+            CheckpointFixtures.WriteResults(trx, ("Antiphon.Tests.Sample.alpha", "Failed"),
+                ("Antiphon.Tests.Sample.beta", "Passed"));
+            using var oversized = File.Create(Path.Combine(Path.GetDirectoryName(trx)!, "oversized.log"));
+            oversized.SetLength(30L << 20);
+            return Task.FromResult(new DriverResult(1, "", ""));
+        });
+
+        var result = await Run(driver, passed: false, min: 1);
+
+        result.ExitCode.ShouldBe(2);
+        result.Trx.ShouldNotBeNull();
+        result.Trx.Executed.ShouldBe(2);
+        result.Trx.Passed.ShouldBe(1);
+        result.Trx.Failed.ShouldBe(1);
+        result.Trx.FailureNames.ShouldContain("Antiphon.Tests.Sample.alpha");
+        result.Output.ShouldContain("evidence_file_too_large: oversized.log");
+    }
+
+    [Test]
     public async Task green_row_is_exit_0()
     {
         var result = await Run(passed: true, min: 1);
