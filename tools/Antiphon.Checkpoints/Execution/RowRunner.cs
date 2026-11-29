@@ -1,3 +1,5 @@
+using Antiphon.HostCleanup.Checkpoints;
+
 namespace Antiphon.Checkpoints;
 
 public sealed class RowRequest
@@ -325,6 +327,12 @@ public sealed class RowRunner
             return WithTiming(noTrx, Unmeasured(ExitCodes.Invalid, "no-trx"));
         }
 
+        if (EvidenceRefusal(request, cancellationToken) is { } evidenceRefusal)
+        {
+            combined.WriteLine("refused: " + evidenceRefusal);
+            return WithTiming(Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false, "evidence_content"),
+                Unmeasured(ExitCodes.Invalid, "evidence-content"));
+        }
         var parsed = TrxReport.Parse(trxPath);
         if (!parsed.Ok)
         {
@@ -375,6 +383,12 @@ public sealed class RowRunner
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
                 if (binding is not null && !second.TimedOut) OwnedOutputLedger.Adopt(binding.OutputPath, second.Exited);
+                if (EvidenceRefusal(request, cancellationToken) is { } rerunRefusal)
+                {
+                    combined.WriteLine("refused: " + rerunRefusal);
+                    return WithTiming(Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false, "evidence_content"),
+                        Unmeasured(ExitCodes.Invalid, "evidence-content"));
+                }
                 var secondParsed = File.Exists(rerunTrx) ? TrxReport.Parse(rerunTrx) : null;
                 if (second.TimedOut || secondParsed is not { Ok: true })
                     sawOk = false;
@@ -499,6 +513,20 @@ public sealed class RowRunner
         finally
         {
             await CompleteTimingAsync(timing, timingOutcome).ConfigureAwait(false);
+        }
+    }
+
+    private static string? EvidenceRefusal(RowRequest request, CancellationToken ct)
+    {
+        try
+        {
+            EvidenceContentPolicy.RequirePack(request.ResultsDirectory, CheckpointCleanupDefaults.Context.Io,
+                name => request.Environment.GetValueOrDefault(name) ?? Environment.GetEnvironmentVariable(name), ct);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message.StartsWith("evidence_", StringComparison.Ordinal) ? ex.Message : "evidence_unreadable";
         }
     }
 

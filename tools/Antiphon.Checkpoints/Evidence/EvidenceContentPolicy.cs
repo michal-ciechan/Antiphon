@@ -1,0 +1,96 @@
+using System.Globalization;
+using System.Text;
+using Antiphon.HostCleanup.Checkpoints;
+
+namespace Antiphon.Checkpoints;
+
+/// <summary>Receipt pack limits, shared by checkpoint publication and explicit validation.</summary>
+internal static class EvidenceContentPolicy
+{
+    internal const string FileLimitVariable = "ANTIPHON_EVIDENCE_MAX_FILE_MIB";
+    internal const string PackLimitVariable = "ANTIPHON_EVIDENCE_MAX_PACK_MIB";
+    private const long MiB = 1L << 20;
+
+    private static readonly HashSet<string> ForbiddenNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "obj", "node_modules", ".playwright", ".git", "candidate", "source", "dotnet-final",
+    };
+
+    private static readonly HashSet<string> EvidenceExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".json", ".jsonl", ".ndjson", ".trx", ".log", ".md", ".txt", ".yaml", ".yml",
+    };
+
+    internal static long FileLimit(Func<string, string?> environment) => Limit(environment(FileLimitVariable), 25);
+    internal static long PackLimit(Func<string, string?> environment) => Limit(environment(PackLimitVariable), 256);
+
+    private static long Limit(string? raw, int fallback)
+    {
+        if (raw is null)
+            return fallback * MiB;
+        if (int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var mib) && mib > 0)
+            return mib * MiB;
+        throw new IOException("evidence_limit_invalid");
+    }
+
+    internal static void RequireFileSize(ICheckpointCleanupIo io, string path, long maxBytes)
+    {
+        if (io.Length(path) > maxBytes)
+            throw new IOException("evidence_file_too_large: " + Path.GetFileName(path));
+    }
+
+    internal static void RequireReceiptPair(string markdown, string json)
+    {
+        var max = FileLimit(Environment.GetEnvironmentVariable);
+        var markdownBytes = Encoding.UTF8.GetByteCount(markdown);
+        var jsonBytes = Encoding.UTF8.GetByteCount(json);
+        if (markdownBytes > max || jsonBytes > max)
+            throw new IOException("evidence_file_too_large: checkpoint receipt");
+        if ((long)markdownBytes + jsonBytes > PackLimit(Environment.GetEnvironmentVariable))
+            throw new IOException("evidence_budget_exceeded: checkpoint receipt");
+    }
+
+    internal static void RequirePack(string root, ICheckpointCleanupIo io, Func<string, string?> environment,
+        CancellationToken cancellationToken)
+    {
+        var maxFile = FileLimit(environment);
+        var maxPack = PackLimit(environment);
+        if (io.Stat(root, portable: true).Kind == "symlink")
+            throw new IOException("evidence_link: " + Path.GetFileName(root));
+
+        var pending = new Stack<string>();
+        pending.Push(root);
+        long bytes = 0;
+        var scanned = 0;
+        while (pending.TryPop(out var parent))
+        {
+            foreach (var entry in io.ListAnchored(parent))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (++scanned > 100_000)
+                    throw new IOException("evidence_budget_exceeded: entries");
+                var path = Path.Combine(parent, entry.Name);
+                var relative = Path.GetRelativePath(root, path);
+                if (entry.Kind == "symlink")
+                    throw new IOException("evidence_link: " + relative);
+                if (ForbiddenNames.Contains(entry.Name)
+                    || entry.Kind == "directory" && entry.Name.StartsWith("bin", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("evidence_forbidden_path: " + relative);
+                if (entry.Kind == "directory")
+                {
+                    pending.Push(path);
+                    continue;
+                }
+                if (entry.Kind != "file" || !EvidenceExtensions.Contains(Path.GetExtension(entry.Name))
+                    && !entry.Name.EndsWith("-report.html", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("evidence_file_type: " + relative);
+                var size = entry.Size;
+                if (size > maxFile)
+                    throw new IOException("evidence_file_too_large: " + relative);
+                bytes += size;
+                if (bytes > maxPack)
+                    throw new IOException("evidence_budget_exceeded: " + relative);
+            }
+        }
+    }
+}

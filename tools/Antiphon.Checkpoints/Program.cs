@@ -14,7 +14,7 @@ public static class Program
     {
         using var cancellation = new CancellationTokenSource();
         var work = args.Length > 0 && args[0] is "run" or "start" or "wait" or "status"
-            or "stop" or "report" or "validate" or "import" or "coverage" or "row" or "clean" or "execute";
+            or "stop" or "report" or "validate" or "guard-evidence" or "import" or "coverage" or "row" or "clean" or "execute";
         ConsoleCancelEventHandler handler = (_, signal) =>
         {
             signal.Cancel = true;
@@ -69,7 +69,7 @@ public static class Program
         var context = runtime.CleanupContext;
         if (args.Length == 0 || args[0] is "-h" or "--help")
         {
-            Console.WriteLine("antiphon-checkpoints run|start|wait|status|stop|report|validate|import|coverage|row|clean|execute|inspect-temp|hold|--version");
+            Console.WriteLine("antiphon-checkpoints run|start|wait|status|stop|report|validate|guard-evidence|import|coverage|row|clean|execute|inspect-temp|hold|--version");
             return ExitCodes.Green;
         }
 
@@ -93,6 +93,13 @@ public static class Program
         // placement skip asks git at the receipt's commit in this repository, else in the current directory.
         if (verb == "inspect-temp")
             return InspectTempCommand.Run(options, runtime.Output ?? Console.Out);
+        if (verb == "guard-evidence")
+        {
+            var root = Path.GetFullPath(Required(options, "evidence"), runtime.RepoRoot ?? context.Io.CurrentDirectory);
+            EvidenceContentPolicy.RequirePack(root, context.Io, runtime.EnvironmentLookup, runtime.CancellationToken);
+            (runtime.Output ?? Console.Out).WriteLine("EVIDENCE CONTENT VALID");
+            return ExitCodes.Green;
+        }
         if (verb == "validate")
             return Validate(options, options.Get("repo-root") ?? runtime.RepoRoot ?? TryFindRoot(context) ?? context.Io.CurrentDirectory, runtime);
         var repo = options.Get("repo-root") ?? runtime.RepoRoot ?? RepoPaths.FindRoot(context: context);
@@ -519,6 +526,10 @@ public static class Program
             if (options.Get("expected-repeat") is string count && !int.TryParse(count.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
                     System.Globalization.CultureInfo.InvariantCulture, out expectedRepeat))
                 expectedRepeat = 0;
+            EvidenceContentPolicy.RequireFileSize(runtime.CleanupContext.Io, path, EvidenceContentPolicy.FileLimit(runtime.EnvironmentLookup));
+            if (options.Has("verify-pack"))
+                EvidenceContentPolicy.RequirePack(Path.GetDirectoryName(Path.GetFullPath(path))!, runtime.CleanupContext.Io, runtime.EnvironmentLookup,
+                    runtime.CancellationToken);
             var raw = ReceiptFile.ReadStrictText(runtime.CleanupContext, path, runtime.CancellationToken);
             var requiredInvariantCases = options.Get("required-invariant-cases") is string rosterPath
                 ? ReceiptFile.ReadStrictText(runtime.CleanupContext, Path.GetFullPath(rosterPath, repo), runtime.CancellationToken)
@@ -538,7 +549,9 @@ public static class Program
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or System.Xml.XmlException
             or ManifestValidationException or UnauthorizedAccessException)
         {
-            output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + ex.GetType().Name);
+            var reason = ex.Message.StartsWith("evidence_", StringComparison.Ordinal)
+                ? ex.Message.Split(':', 2)[0] : ex.GetType().Name;
+            output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + reason);
             return ExitCodes.Invalid;
         }
     }

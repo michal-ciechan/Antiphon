@@ -87,6 +87,8 @@ public static class ReportWriter
     {
         var markdown = Markdown(context, model);
         model.MarkdownSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
+        var json = JsonText(model);
+        EvidenceContentPolicy.RequireReceiptPair(markdown, json);
         var write = new CheckpointWrite(context);
         var ownership = write.Under(runDirectory, model.RunId, WriteKind.ToolOwnedReplaceable);
         // Refuse either foreign destination before replacing either half.
@@ -95,11 +97,11 @@ public static class ReportWriter
             if (write.Refusal(path, ownership) is string refusal)
                 throw new IOException("refused: required " + Path.GetFileName(path) + " receipt-write-failed: " + refusal);
         var markdownRefusal = write.Text(Path.Combine(runDirectory, "report.md"), markdown, ownership);
-        var jsonRefusal = write.Text(Path.Combine(runDirectory, "report.json"), JsonText(model), ownership);
+        var jsonRefusal = write.Text(Path.Combine(runDirectory, "report.json"), json, ownership);
         if (markdownRefusal is not null || jsonRefusal is not null)
             throw new IOException("refused: required " + (markdownRefusal is not null ? "report.md" : "report.json") + " receipt-write-failed: " + (markdownRefusal ?? jsonRefusal));
         if (ReceiptFile.ReadText(context, Path.Combine(runDirectory, "report.md")) != markdown
-            || ReceiptFile.ReadText(context, Path.Combine(runDirectory, "report.json")) != JsonText(model))
+            || ReceiptFile.ReadText(context, Path.Combine(runDirectory, "report.json")) != json)
             throw new IOException("refused: required report receipt readback mismatching");
     }
 
