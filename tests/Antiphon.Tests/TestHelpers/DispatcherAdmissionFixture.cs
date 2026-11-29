@@ -41,6 +41,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
     public TaskCompletionSource AdmissionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource? HoldAdmission { get; set; }
     public Exception? AdmissionFault { get; set; }
+    public Func<AppDbContext, CancellationToken, Task>? AfterSnapshot { get; set; }
     public AppDbContext? SweepDb { get; private set; }
     public ConcurrentQueue<AppDbContext> AdmissionDbs { get; } = new();
     public bool Cooperative { get; set; }
@@ -126,6 +127,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
             d.AfterQueuedSnapshotAsync = async (db, ct) =>
             {
                 f.AdmissionDbs.Enqueue(db);
+                if (f.AfterSnapshot is { } afterSnapshot) await afterSnapshot(db, ct);
                 if (f.AdmissionFault is { } fault) throw fault;
                 if (f.HoldAdmission is { } hold)
                 {

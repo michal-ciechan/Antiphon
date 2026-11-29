@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -11,6 +12,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -22,6 +24,123 @@ namespace Antiphon.Tests.Application;
 
 public partial class DispatcherSiblingInspectionSchedulingTests
 {
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Locked_row_pass_finishes_the_real_launch_and_brief_when_its_deadline_expires(bool afterEnqueue)
+    {
+        using var repo = new ScratchGitRepo("c2130-recipient");
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var oldest = Guid.NewGuid();
+        var next = Guid.NewGuid();
+        var tail = Guid.NewGuid();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var cut = new AdmissionDeadlineCut(next, clock, afterEnqueue);
+        var slot = new InspectionAdapterSlot();
+        await using var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            AlwaysOn = false, ValidateScopes = true, ConnectionString = schema.ConnectionString,
+            Delegation = new DelegationSettings { MaxConcurrentTasks = 32, AllowedRoots = ["/", "C:\\"] },
+            ConfigureDbContext = options => options.AddInterceptors(cut.BriefInsert),
+            ConfigureServices = services =>
+            {
+                ConfigureInspectionDelivery(services, repo, new InspectionGit(), clock, slot);
+                services.AddSingleton<LandDeliveryBoundary>(cut);
+            },
+        });
+        slot.Adapter = harness.Adapter;
+        harness.Adapter.RegisterOnStart = harness.Runtime;
+        harness.Adapter.OnSubmitted = async submitted =>
+        {
+            var sid = harness.Adapter.StartedSessionId.ShouldNotBeNull();
+            await BridgeQueueHarness.InsertEntryAsync(sid, TranscriptKinds.UserPrompt, submitted,
+                timestamp: DateTime.UtcNow, connectionString: schema.ConnectionString);
+            await BridgeQueueHarness.InsertEntryAsync(sid, TranscriptKinds.TurnEnd, stopReason: "end_turn",
+                connectionString: schema.ConnectionString);
+        };
+        const string goal = "Deliver the entire brief.\nPreserve the second line and café.";
+        await using (var seed = harness.CreateObserverContext())
+        {
+            var now = clock.GetUtcNow().UtcDateTime;
+            seed.AddRange(NewTask(oldest, now.AddSeconds(-2)), NewTask(next, now.AddSeconds(-1)), NewTask(tail, now));
+            await seed.SaveChangesAsync();
+        }
+        await using var holder = harness.CreateObserverContext();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {oldest} FOR UPDATE");
+
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        await using var scope = harness.Provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        var result = await dispatcher.DispatchQueuedAsync(watchdog.Token);
+
+        cut.Fired.ShouldBeTrue();
+        result.AdmissionBudgetExhausted.ShouldBeTrue();
+        result.Dispatched.ShouldBe(1, "a committed and accepted launch counts before the pass stops");
+        var launches = harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), watchdog.Token);
+        await using var read = harness.CreateObserverContext();
+        var task = await read.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == next);
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched, task.FailureReason);
+        var recipient = task.AgentSessionId.ShouldNotBeNull();
+        var session = await read.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == recipient);
+        harness.Adapter.StartedSessionId.ShouldBe(recipient);
+        harness.Adapter.StartedAcceptedGeneration.ShouldBe(session.StartedAt);
+        var queued = await read.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == next);
+        queued.AgentSessionId.ShouldBe(recipient);
+        queued.Body.ShouldContain(goal);
+        await QueuedReceiptAssertions.ConfirmQueuedReceiptAsync(schema.ConnectionString, harness, queued, recipient, false);
+        var prompts = await read.TranscriptEntries.AsNoTracking()
+            .Where(p => p.AgentSessionId == recipient && p.Kind == TranscriptKinds.UserPrompt).ToListAsync();
+        PromptSubmissionMatch.IsCompleteIn(queued.Body, prompts.ShouldHaveSingleItem().Text!).ShouldBeTrue();
+        (await read.AgentTasks.CountAsync(t => (t.Id == oldest || t.Id == tail) && t.Status == AgentTaskStatus.Queued))
+            .ShouldBe(2, "the locked row and the candidate after the deadline both stay queued");
+
+        AgentTask NewTask(Guid id, DateTime createdAt) => new()
+        {
+            Id = id, RootTaskId = id, Title = "locked row delivery", Goal = goal,
+            Role = AgentTaskRole.Custom, AgentKind = AgentKind.Raw, Workspace = WorkspaceMode.ReadOnly,
+            WorkingDirectory = repo.Path, Status = AgentTaskStatus.Queued, Ephemeral = true,
+            ReplyTo = AgentTaskReplyTo.None, CreatedAt = createdAt, ConcurrencyToken = Guid.NewGuid(),
+        };
+    }
+
+    private sealed class AdmissionDeadlineCut(Guid taskId, FakeTimeProvider clock, bool afterEnqueue) : LandDeliveryBoundary
+    {
+        private int _fired;
+        public bool Fired => Volatile.Read(ref _fired) != 0;
+        public DbCommandInterceptor BriefInsert => new BeforeBriefInsert(this, taskId);
+
+        public override Task ReachedAsync(string boundary, Guid id, Guid identity, CancellationToken ct)
+        {
+            if (!afterEnqueue && id == taskId && boundary == "dispatch-warning-claim-committed")
+                Expire(ct);
+            return Task.CompletedTask;
+        }
+
+        private void Expire(CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _fired, 1) == 0)
+                clock.Advance(TimeSpan.FromMinutes(3));
+            ct.ThrowIfCancellationRequested();
+        }
+
+        private sealed class BeforeBriefInsert(AdmissionDeadlineCut owner, Guid id) : DbCommandInterceptor
+        {
+            public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+                DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+                CancellationToken cancellationToken = default)
+            {
+                if (!owner.Fired && command.CommandText.Contains("INSERT INTO \"SessionQueuedMessages\"")
+                    && eventData.Context is AppDbContext db
+                    && db.ChangeTracker.Entries<SessionQueuedMessage>().Any(e => e.Entity.ExecutionTaskId == id))
+                    owner.Expire(cancellationToken);
+                return ValueTask.FromResult(result);
+            }
+        }
+    }
+
     [Test]
     [Arguments("eligible")]
     [Arguments("busy")]

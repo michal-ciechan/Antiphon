@@ -14,7 +14,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-public sealed class DispatcherLockedQueueTests
+public sealed partial class DispatcherLockedQueueTests
 {
     [Test]
     public async Task Locked_oldest_row_is_skipped_and_retried_while_the_next_task_launches_in_the_same_pass()
@@ -116,6 +116,36 @@ public sealed class DispatcherLockedQueueTests
     }
 
     [Test]
+    public async Task Failed_claim_keeps_an_unrelated_pending_task_edit_in_the_same_pass()
+    {
+        var oldest = Guid.NewGuid();
+        var fault = new CompeteWithFailure(oldest, cancel: false);
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(fault);
+        await SeedOldestAsync(fixture, oldest);
+        await using (var seed = fixture.Read())
+        {
+            await seed.AgentTasks.Where(t => t.Id == fixture.Candidate)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Blocked));
+        }
+        const string newTitle = "an unrelated task edit already tracked by the pass";
+        fixture.AfterSnapshot = async (db, ct) =>
+        {
+            var other = await db.AgentTasks.SingleAsync(t => t.Id == fixture.Candidate, ct);
+            other.Title = newTitle;
+        };
+
+        await using var passScope = fixture.Provider.CreateAsyncScope();
+        var dispatcher = passScope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        (await dispatcher.DispatchQueuedAsync(default)).Failures.ShouldBe(1);
+        var passDb = passScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        passDb.AgentTasks.Local.Single(t => t.Id == fixture.Candidate).Title.ShouldBe(newTitle);
+        await passDb.SaveChangesAsync();
+        await using var verify = fixture.Read();
+        (await verify.AgentTasks.SingleAsync(t => t.Id == fixture.Candidate)).Title.ShouldBe(newTitle);
+        (await verify.AgentTasks.SingleAsync(t => t.Id == oldest)).Status.ShouldBe(AgentTaskStatus.Failed);
+    }
+
+    [Test]
     public async Task Old_queued_task_with_free_capacity_raises_one_alert_while_its_row_is_locked()
     {
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync(new ClaimTimeout());
@@ -136,6 +166,13 @@ public sealed class DispatcherLockedQueueTests
 
     [Test]
     public async Task Consecutive_failed_full_passes_raise_an_alert_and_success_resets_the_streak()
+        => await AssertFailedPassAlertAsync(false);
+
+    [Test]
+    public async Task Failed_threshold_alert_is_retried_until_its_row_commits()
+        => await AssertFailedPassAlertAsync(true);
+
+    private static async Task AssertFailedPassAlertAsync(bool failFirstWrite)
     {
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
         await fixture.Service.StartAsync(default);
@@ -163,7 +200,98 @@ public sealed class DispatcherLockedQueueTests
         await PollAsync(failure);
         await using var db = fixture.Read();
         (await db.Alerts.AnyAsync(a => a.Source == "dispatcher-admission")).ShouldBeFalse();
+        if (failFirstWrite)
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Alerts" ADD CONSTRAINT "CK_test_alert_write"
+                CHECK ("Source" <> 'dispatcher-admission')
+                """);
+            await PollAsync(failure);
+            (await db.Alerts.AnyAsync(a => a.Source == "dispatcher-admission")).ShouldBeFalse();
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "Alerts" DROP CONSTRAINT "CK_test_alert_write"
+                """);
+        }
         await PollAsync(failure);
+        (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
+        await PollAsync(failure);
+        (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Aged_task_ineligible_for_its_runner_does_not_raise_a_starvation_alert()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        var oldest = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
+        await using var db = fixture.Read();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await db.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.RequiredPlatform, RequiredPlatform.Windows)
+            .SetProperty(t => t.RunnerId, fixture.Host.AllowedRunnerId));
+
+        await using var holder = fixture.Read();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await LockAsync(holder, oldest);
+        await RunPassAsync(fixture);
+
+        (await db.Alerts.AnyAsync(a => a.Source == "dispatcher-admission")).ShouldBeFalse();
+        (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);
+    }
+
+    [Test]
+    public async Task Overlapping_passes_raise_one_aged_queue_alert()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(new ConcurrentAlertRead());
+        var oldest = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
+        await using var db = fixture.Read();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await using var holder = fixture.Read();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await LockAsync(holder, oldest);
+
+        await Task.WhenAll(RunPassAsync(fixture), RunPassAsync(fixture));
+
+        (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Pruned_queue_alert_stays_deduplicated_until_a_new_queue_entry()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        var oldest = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
+        await using var db = fixture.Read();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await using (var holder = fixture.Read())
+        await using (var transaction = await holder.Database.BeginTransactionAsync())
+        {
+            await LockAsync(holder, oldest);
+            await RunPassAsync(fixture);
+            (await db.Alerts.Where(a => a.Source == "dispatcher-admission").ExecuteDeleteAsync()).ShouldBe(1);
+            await RunPassAsync(fixture);
+            (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(0);
+        }
+
+        await db.AgentTasks.Where(t => t.Id == oldest)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await RunPassAsync(fixture);
+        await db.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.Status, AgentTaskStatus.Queued)
+            .SetProperty(t => t.Attempt, t => t.Attempt + 1)
+            .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()));
+        db.AgentTaskEvents.Add(new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = oldest, Type = AgentTaskEventType.Retried,
+            At = fixture.Clock.GetUtcNow().UtcDateTime, Detail = "new queue entry",
+        });
+        await db.SaveChangesAsync();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(30));
+        await using var second = fixture.Read();
+        await using var secondEntry = await second.Database.BeginTransactionAsync();
+        await LockAsync(second, oldest);
+        await RunPassAsync(fixture);
         (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
     }
 
@@ -276,13 +404,13 @@ public sealed class DispatcherLockedQueueTests
     private sealed class CompeteWithFailure(Guid id, bool cancel) : DbCommandInterceptor
     {
         private bool _claimFailed;
-        public Func<AppDbContext> Open { get; set; } = null!;
+        public Func<AppDbContext>? Open { get; set; }
         public Guid NewRevision { get; } = Guid.NewGuid();
         public int Updated { get; private set; }
 
         private async Task CancelBeforeFailureAsync(DbCommand command, CancellationToken ct)
         {
-            if (Updated != 0 || !command.CommandText.Contains("UPDATE \"AgentTasks\"")
+            if (Open is null || Updated != 0 || !command.CommandText.Contains("UPDATE \"AgentTasks\"")
                 || !command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id))
                 || !command.Parameters.Cast<DbParameter>().Any(p =>
                     p.Value is string reason && reason.StartsWith("Dispatch failed before a session existed")))
@@ -314,6 +442,25 @@ public sealed class DispatcherLockedQueueTests
             CancellationToken cancellationToken = default)
         {
             await CancelBeforeFailureAsync(command, cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class ConcurrentAlertRead : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _bothRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _reads;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM \"Alerts\"") && command.CommandText.Contains("EXISTS"))
+            {
+                if (Interlocked.Increment(ref _reads) == 2)
+                    _bothRead.TrySetResult();
+                await _bothRead.Task.WaitAsync(cancellationToken);
+            }
             return result;
         }
     }
