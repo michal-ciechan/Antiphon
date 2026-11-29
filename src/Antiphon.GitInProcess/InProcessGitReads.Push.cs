@@ -10,7 +10,8 @@ internal static partial class InProcessGitReads
     /// <item><c>push --porcelain --no-follow-tags --recurse-submodules=no -- &lt;origin url&gt; &lt;sha&gt;:refs/heads/&lt;b&gt;</c>
     /// (the park publication): git's porcelain report, <c>To &lt;url&gt;</c>, one status line and <c>Done</c>. The
     /// summary of an update carries full object ids (git abbreviates them; the caller resolves either). The URL is
-    /// origin's, so git treats it as that remote and updates refs/remotes/origin/&lt;b&gt;, as libgit2 does.</item>
+    /// origin's; refs/remotes/origin/&lt;b&gt; is left alone (git 2.43 does; 2.56 updates it, and no caller reads it
+    /// before fetching again).</item>
     /// <item><c>push origin refs/heads/&lt;b&gt;:refs/heads/&lt;b&gt;</c> (the slot publication): exit 0, and
     /// refs/remotes/origin/&lt;b&gt; updated as git's push to a named remote updates it.</item>
     /// </list>
@@ -37,7 +38,12 @@ internal static partial class InProcessGitReads
         if (!FetchEnvironmentMatches(childEnvironment)) return Declined("environment (" + LastEnvironmentDifference + ")");
         try
         {
-            if (!ChildConfigFilesAllowed(childEnvironment)) return Declined("child config file");
+            // The remote's receive-pack inherits the child's config files too: receive.*, a shared repository and
+            // reflog settings there are its to apply.
+            if (!ChildConfigFilesAllowed(childEnvironment, key => key.StartsWith("receive.", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("core.sharedRepository", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)))
+                return Declined("child config file");
             using var repo = new Repository(repository);
             if (Unusual(repo) || CommonDirectory(repo.Info.Path) is not { } common) return Declined("unusual repository");
             if (HasHook(Path.Combine(common, "hooks"), "pre-push", "reference-transaction")) return Declined("local hook");
@@ -53,6 +59,12 @@ internal static partial class InProcessGitReads
                         || e.Key.StartsWith("url.", StringComparison.OrdinalIgnoreCase)
                         || e.Key.Equals("remote.origin.push", StringComparison.OrdinalIgnoreCase)))
                     return Declined("config entry");
+                // libgit2's push updates the local tracking refs origin's fetch refspec maps the pushed ref to; only
+                // the default maps it (and the scratch ref nowhere), as the tracking update below assumes.
+                var configured = view.Config.Where(e => e.Level == ConfigurationLevel.Local
+                    && e.Key.Equals("remote.origin.fetch", StringComparison.OrdinalIgnoreCase)).Select(e => e.Value).ToList();
+                if (configured is not (["+refs/heads/*:refs/remotes/origin/*"] or ["refs/heads/*:refs/remotes/origin/*"]))
+                    return Declined("fetch refspec");
             }
             finally
             {
@@ -86,14 +98,17 @@ internal static partial class InProcessGitReads
                 if (CommonDirectory(remote.Info.Path) is not { } remoteCommon
                     || HasHook(Path.Combine(remoteCommon, "hooks"), null)) return Declined("remote hook");
                 remoteCommonDir = remoteCommon;
-                // The swap below writes the loose ref itself: no reflog (receive-pack would write one where it is on),
-                // and a name on a file system that folds case only where no other ref differs from it by case alone.
-                if (remote.Config.Any(e => e.Key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)))
-                    return Declined("remote reflog config");
+                // The swap below writes the loose ref itself: no reflog (receive-pack writes one where reflogs are on
+                // or the ref already has one), and a name on a file system that folds case only where no other ref
+                // differs from it by case alone.
+                if (remote.Config.Any(e => e.Key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(e.Value, "false", StringComparison.OrdinalIgnoreCase))
+                    || File.Exists(Path.Combine(remoteCommon, "logs", shape.DestinationRef.Replace('/', Path.DirectorySeparatorChar))))
+                    return Declined("remote reflog");
                 if (RefsIgnoreCase(remote.Info.Path) && remote.Refs.Any(r => r.CanonicalName != shape.DestinationRef
                         && string.Equals(r.CanonicalName, shape.DestinationRef, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded remote ref");
                 // receive-pack's own config, at any level it reads (the repository's, and this process's global and
-                // system files the remote child would inherit; a child's own files are judged by RefusedForFetch).
+                // system files the remote child would inherit; a child's own files are judged above).
                 if (remote.Config.Any(e => e.Key.StartsWith("receive.", StringComparison.OrdinalIgnoreCase)
                         || e.Key.StartsWith("transfer.", StringComparison.OrdinalIgnoreCase)
                         || e.Key.Equals("core.hooksPath", StringComparison.OrdinalIgnoreCase)
@@ -117,9 +132,9 @@ internal static partial class InProcessGitReads
             {
                 // libgit2's local push writes its destination with force, where receive-pack swaps it only from the tip
                 // it advertised. So libgit2 sends the objects to a scratch ref nobody else writes, and the destination
-                // is swapped here from the tip read above (libgit2's set-target fails if the ref has moved since; a new
-                // ref is created only if still absent). Until the swap nothing anyone reads has changed, so any failure
-                // or a remote that moved is still git's to push or refuse.
+                // is swapped here from the tip read above by git's ref-locking protocol (SwapRef: a ref that moved, or
+                // a new one that now exists or clashes, is refused). Until the swap nothing anyone reads has changed,
+                // so any failure or a remote that moved is still git's to push or refuse.
                 var scratch = "refs/antiphon/inprocess-push/" + Guid.NewGuid().ToString("N");
                 var options = new PushOptions
                 {
@@ -128,19 +143,13 @@ internal static partial class InProcessGitReads
                 };
                 string? refused = null;
                 options.OnPushStatusError = e => refused = e.Message ?? "rejected";
+                // The scratch ref goes, whatever happens from here (a failure, a cancellation, a refusal, the swap).
                 try
                 {
                     repo.Network.Push(repo.Network.Remotes["origin"], source.Sha + ":" + scratch, options);
-                }
-                finally
-                {
-                    if (refused is not null || ct.IsCancellationRequested) RemoveScratch(remotePath, scratch);
-                }
-                if (refused is not null) return Declined("scratch push refused");
-                ct.ThrowIfCancellationRequested();
-                if (abandoned?.Value == true) { RemoveScratch(remotePath, scratch); return Declined("abandoned by the caller"); }
-                try
-                {
+                    if (refused is not null) return Declined("scratch push refused");
+                    ct.ThrowIfCancellationRequested();
+                    if (abandoned?.Value == true) return Declined("abandoned by the caller");
                     if (!SwapRef(remoteCommonDir!, shape.DestinationRef, remoteOld, source.Sha)) return Declined("remote moved");
                 }
                 finally
@@ -179,10 +188,17 @@ internal static partial class InProcessGitReads
     {
         var path = Path.Combine(common, name.Replace('/', Path.DirectorySeparatorChar));
         var lockPath = path + ".lock";
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // A new name must not clash with a ref by directory prefix (refs/heads/a against refs/heads/a/b, loose or
+        // packed): git refuses that, and a loose file beside the packed one would break its refs.
+        if (oldSha is null && ClashesByPrefix(common, name)) return false;
+        var created = new List<string>();
+        for (var dir = Path.GetDirectoryName(path); dir is not null && !Directory.Exists(dir); dir = Path.GetDirectoryName(dir))
+            created.Add(dir);
+        try { Directory.CreateDirectory(Path.GetDirectoryName(path)!); }
+        catch (IOException) { return false; }
         FileStream lockFile;
         try { lockFile = new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
-        catch (IOException) { return false; }
+        catch (IOException) { RemoveEmpty(created); return false; }
         var renamed = false;
         try
         {
@@ -210,8 +226,45 @@ internal static partial class InProcessGitReads
         finally
         {
             lockFile.Dispose();
-            if (!renamed) try { File.Delete(lockPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (!renamed)
+            {
+                try { File.Delete(lockPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                RemoveEmpty(created);
+            }
         }
+    }
+
+    /// <summary>Whether a ref (loose or packed) is a directory prefix of <paramref name="name"/>, or has it as one.</summary>
+    private static bool ClashesByPrefix(string common, string name)
+    {
+        var parts = name.Split('/');
+        for (var i = 2; i < parts.Length; i++)
+        {
+            var prefix = string.Join('/', parts[..i]);
+            if (File.Exists(Path.Combine(common, prefix.Replace('/', Path.DirectorySeparatorChar)))
+                || PackedRefValue(common, prefix, out _) is not null) return true;
+        }
+        var below = Path.Combine(common, name.Replace('/', Path.DirectorySeparatorChar));
+        if (Directory.Exists(below) && Directory.EnumerateFileSystemEntries(below, "*", SearchOption.AllDirectories).Any()) return true;
+        var packed = Path.Combine(common, "packed-refs");
+        if (!File.Exists(packed)) return false;
+        try
+        {
+            using var stream = new FileStream(packed, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+                if (line.Length > 41 && line[40] == ' ' && line.AsSpan(41).StartsWith(name + "/")) return true;
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>Removes the directories (deepest first) a refused swap created, while they are empty.</summary>
+    private static void RemoveEmpty(List<string> created)
+    {
+        foreach (var dir in created)
+            try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The value packed-refs records for <paramref name="name"/>, or null (<paramref name="readable"/> false when the file could not be read).</summary>

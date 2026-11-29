@@ -283,7 +283,7 @@ internal static partial class InProcessGitReads
         if (key.StartsWith("url.") && key.EndsWith(".pushinsteadof") && !repositoryLevel) return false;
         if (key.StartsWith("url.") || key.StartsWith("include") || key.StartsWith("fetch.") || key.StartsWith("transfer.")
             || key.StartsWith("protocol.") || key.StartsWith("submodule.") || key.StartsWith("extensions.")
-            || key.StartsWith("uploadpack.") || key.StartsWith("lfs.") || key.StartsWith("receive.")) return true;
+            || key.StartsWith("uploadpack.") || key.StartsWith("lfs.")) return true;
         if (key.StartsWith("http.") && key != "http.sslbackend") return true;
         if (key is "core.gitproxy" or "core.hookspath") return true;
         if (key == "core.repositoryformatversion" && value is not ("0" or "1")) return true;
@@ -298,7 +298,7 @@ internal static partial class InProcessGitReads
     /// entries (if it exists) <see cref="RefusedForFetch(string, string?, bool)"/> allows. Injected command-level
     /// config (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT) and the legacy GIT_CONFIG are git's.
     /// </summary>
-    private static bool ChildConfigFilesAllowed(IReadOnlyDictionary<string, string?> child)
+    private static bool ChildConfigFilesAllowed(IReadOnlyDictionary<string, string?> child, Func<string, bool>? alsoRefused = null)
     {
         string? Env(string name) => child.TryGetValue(name, out var v) ? v : null;
         if (!string.IsNullOrEmpty(Env("GIT_CONFIG_PARAMETERS")) || Env("GIT_CONFIG_COUNT") is { Length: > 0 } count && count != "0"
@@ -314,7 +314,7 @@ internal static partial class InProcessGitReads
             using var config = Configuration.BuildFrom(file);
             foreach (var entry in config.Where(e => e.Level == ConfigurationLevel.Local))
             {
-                if (RefusedForFetch(entry.Key, entry.Value, repositoryLevel: false)) return false;
+                if (RefusedForFetch(entry.Key, entry.Value, repositoryLevel: false) || alsoRefused?.Invoke(entry.Key) == true) return false;
             }
         }
         return true;

@@ -228,6 +228,19 @@ public sealed class LibGit2PushVsGitTests
         (await At("refs/heads/other")).ShouldBe(one);
         InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/new/nested", null, two).ShouldBeTrue();
         (await At("refs/heads/new/nested")).ShouldBe(two);
+        // A new name clashing by directory prefix with a ref, loose or packed (git refuses it): refused.
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/other/x", null, two).ShouldBeFalse(); // packed refs/heads/other
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/new", null, two).ShouldBeFalse();     // loose refs/heads/new/nested
+        File.Exists(Path.Combine(w.MyOrigin, "refs", "heads", "other", "x")).ShouldBeFalse();
+        // A refused new nested name leaves no directory behind.
+        var heldDir = Path.Combine(w.MyOrigin, "refs", "heads", "held");
+        Directory.CreateDirectory(heldDir);
+        await File.WriteAllTextAsync(Path.Combine(heldDir, "x.lock"), "");
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/held/x", null, two).ShouldBeFalse();
+        File.Delete(Path.Combine(heldDir, "x.lock"));
+        Directory.Delete(heldDir);
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/fresh/deep/x", one, two).ShouldBeFalse();
+        Directory.Exists(Path.Combine(w.MyOrigin, "refs", "heads", "fresh")).ShouldBeFalse();
         (await RunAsync(w.MyOrigin, "fsck", "--connectivity-only")).Exit.ShouldBe(0);
     }
 
@@ -279,6 +292,23 @@ public sealed class LibGit2PushVsGitTests
             Declined(key, "remote config");
             using (var origin = new LibGit2Sharp.Repository(w.MyOrigin)) origin.Config.Unset(key, LibGit2Sharp.ConfigurationLevel.Local);
         }
+        // A reflog the remote keeps for the ref (receive-pack would append to it).
+        var reflog = Path.Combine(w.MyOrigin, "logs", "refs", "heads", "feat");
+        Directory.CreateDirectory(Path.GetDirectoryName(reflog)!);
+        await File.WriteAllTextAsync(reflog, "");
+        Declined("remote reflog file", "remote reflog");
+        File.Delete(reflog);
+        using (var origin = new LibGit2Sharp.Repository(w.MyOrigin)) origin.Config.Set("core.logAllRefUpdates", "always", LibGit2Sharp.ConfigurationLevel.Local);
+        Declined("remote reflog config", "remote reflog");
+        using (var origin = new LibGit2Sharp.Repository(w.MyOrigin)) origin.Config.Unset("core.logAllRefUpdates", LibGit2Sharp.ConfigurationLevel.Local);
+        // A fetch refspec other than the default: libgit2's push would update other tracking refs.
+        using (var repo = new LibGit2Sharp.Repository(w.Mine))
+        {
+            repo.Config.UnsetAll("remote.origin.fetch", LibGit2Sharp.ConfigurationLevel.Local);
+            repo.Config.Set("remote.origin.fetch", "+refs/*:refs/remotes/origin/*", LibGit2Sharp.ConfigurationLevel.Local);
+        }
+        Declined("fetch refspec", "origin config");
+        using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*", LibGit2Sharp.ConfigurationLevel.Local);
         // Local push config.
         foreach (var (key, value) in new[] { ("push.followTags", "true"), ("remote.origin.pushurl", w.TheirUrl), ("remote.origin.push", "refs/heads/*:refs/heads/*") })
         {

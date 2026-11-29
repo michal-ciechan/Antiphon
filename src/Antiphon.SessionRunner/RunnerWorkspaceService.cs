@@ -1081,7 +1081,7 @@ public sealed partial class RunnerWorkspaceService
 
     /// <summary>
     /// A single-branch fetch or single-ref push made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>,
-    /// <see cref="Antiphon.GitInProcess.InProcessGitReads.TryPush"/>; a push declines only before it has sent anything),
+    /// <see cref="Antiphon.GitInProcess.InProcessGitReads.TryPush"/>; a push declines only before its destination is swapped),
     /// under the same budget as the git child it replaces (and git, if it then runs, gets only what is left): a budget
     /// spent is git's "timed out" admission, a caller cancellation is thrown. Only a local-path remote is fetched in
     /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly and puts back what
