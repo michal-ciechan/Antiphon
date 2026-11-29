@@ -31,7 +31,7 @@ internal static partial class InProcessGitReads
     /// </remarks>
     internal static (int ExitCode, string Output)? TryFetch(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct,
-        System.Runtime.CompilerServices.StrongBox<bool>? abandoned = null)
+        InProcessWriteState? abandoned = null)
     {
         LastFetchDecline = null;
         if (!Enabled || FetchShape(arguments) is not { } shape) return null;
@@ -123,13 +123,14 @@ internal static partial class InProcessGitReads
             (rollbackTracking, rollbackOld, expectedTip) = (tracking, oldSha, sha);
             Commands.Fetch(repo, "origin", ["+" + remoteRef + ":" + tracking], options, command + ": " + how);
             ct.ThrowIfCancellationRequested();
-            if (abandoned?.Value == true) return Restore("abandoned by the caller");
+            if (abandoned?.IsAbandoned == true) return Restore("abandoned by the caller");
             // The remote moved between the read and the fetch: git's answer (it fetches the newer tip).
             if (FetchHeadLines(fetchHead) is not [{ Sha: var fetchedSha, Description: var described }]
                 || fetchedSha != sha || described != "branch '" + branch + "'") return Restore("remote moved during the fetch");
             if (repo.Refs[tracking] is not DirectReference { TargetIdentifier: var updated } || updated != sha)
                 return Restore("tracking ref not updated");
-            if (abandoned?.Value == true) return Restore("abandoned by the caller");
+            // The commit point: from here the fetch is the answer, unless its caller has already abandoned it.
+            if (abandoned is not null && !abandoned.TryCommit()) return Restore("abandoned by the caller");
             WriteFetchHead(repo.Info.Path, sha, branch, url);
             fetched = false;
             rollbackTracking = null;
@@ -155,7 +156,7 @@ internal static partial class InProcessGitReads
         {
             if (!fetched || fetchHead is null) return;
             fetched = false;
-            if (abandoned?.Value == true) return;
+            if (abandoned?.IsAbandoned == true) return;
             try
             {
                 if (rollbackTracking is not null)
@@ -259,6 +260,8 @@ internal static partial class InProcessGitReads
                 || comparer.Equals(name, "GIT_CONFIG_NOSYSTEM") && theirs == "1"
                 // A count of zero injects nothing (a test's isolation sets it so).
                 || comparer.Equals(name, "GIT_CONFIG_COUNT") && theirs == "0"
+                // Identity: it names who a reflog entry is by, which the worktree add writes as git does.
+                || name.StartsWith("GIT_COMMITTER_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("GIT_AUTHOR_", StringComparison.OrdinalIgnoreCase)
                 // The file the child names is judged itself (ChildConfigFilesAllowed), and libgit2's own view too.
                 || comparer.Equals(name, "GIT_CONFIG_GLOBAL") || comparer.Equals(name, "GIT_CONFIG_SYSTEM");
             if (!allowed) { LastEnvironmentDifference = name; return false; }

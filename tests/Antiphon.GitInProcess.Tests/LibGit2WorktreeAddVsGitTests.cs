@@ -32,6 +32,9 @@ public sealed class LibGit2WorktreeAddVsGitTests
         env["GIT_TERMINAL_PROMPT"] = "0";
         env["GIT_OPTIONAL_LOCKS"] = "0";
         env["GIT_CONFIG_COUNT"] = "0";
+        // The committer git's child runs as (RunAsync), so the in-process reflog identity can be compared.
+        env["GIT_COMMITTER_NAME"] = "t";
+        env["GIT_COMMITTER_EMAIL"] = "t@example.invalid";
         return env;
     }
 
@@ -139,7 +142,8 @@ public sealed class LibGit2WorktreeAddVsGitTests
         File.Exists(Path.Combine(w.Mine, ".git", "worktrees", name, "locked")).ShouldBeFalse(shape);
         Admin(w.Mine, name, "ORIG_HEAD").ShouldBe(Admin(w.Theirs, name, "ORIG_HEAD"), shape + " ORIG_HEAD");
         // The reflogs say what git's say: the new worktree's HEAD, and the branch's.
-        (await GitAsync(mine, "reflog", "show", "--format=%gs", "HEAD")).ShouldBe(await GitAsync(theirs, "reflog", "show", "--format=%gs", "HEAD"), shape + " HEAD reflog");
+        (await GitAsync(mine, "reflog", "show", "--format=%gs %gn <%ge>", "HEAD"))
+            .ShouldBe(await GitAsync(theirs, "reflog", "show", "--format=%gs %gn <%ge>", "HEAD"), shape + " HEAD reflog");
         if (args[2] == "-B")
             (await GitAsync(w.Mine, "reflog", "show", "--format=%gs", "refs/heads/" + args[3]))
                 .ShouldBe(await GitAsync(w.Theirs, "reflog", "show", "--format=%gs", "refs/heads/" + args[3]), shape + " branch reflog");
@@ -228,7 +232,8 @@ public sealed class LibGit2WorktreeAddVsGitTests
             Directory.Exists(Path.Combine(w.Mine, ".git", "worktrees", "cancelled")).ShouldBeFalse();
         }
         // Abandoned by its caller: declined, everything it made removed, the branch as it was.
-        var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(true);
+        var abandoned = new InProcessWriteState();
+        abandoned.TryAbandon().ShouldBeTrue();
         var refsBefore = await GitAsync(w.Mine, "for-each-ref", "--format=%(refname) %(objectname)");
         InProcessGitReads.TryAddWorktree(w.Mine, Add("abandoned"), child, CancellationToken.None, abandoned).ShouldBeNull();
         InProcessGitReads.LastFetchDecline.ShouldBe("cancelled");
@@ -261,7 +266,27 @@ public sealed class LibGit2WorktreeAddVsGitTests
         // An environment the git child would see differently.
         var altered = new Dictionary<string, string?>(child) { ["GIT_DIR"] = w.Mine };
         InProcessGitReads.TryAddWorktree(w.Mine, Add("env"), altered, CancellationToken.None).ShouldBeNull();
+        // Reflog settings outside the repository's own config (libgit2 and the git child read different files there).
+        var global = Path.Combine(w.Root, "reflogs.gitconfig");
+        await File.WriteAllTextAsync(global, "[core]\n\tlogAllRefUpdates = false\n");
+        InProcessGitReads.TryAddWorktree(w.Mine, Add("reflogs"), new Dictionary<string, string?>(child) { ["GIT_CONFIG_GLOBAL"] = global },
+            CancellationToken.None).ShouldBeNull();
+        InProcessGitReads.LastFetchDecline.ShouldBe("child config file");
         // With all of that undone, it is taken.
         InProcessGitReads.TryAddWorktree(w.Mine, Add("fine"), child, CancellationToken.None).ShouldNotBeNull(InProcessGitReads.LastFetchDecline);
+    }
+
+    /// <summary>The handshake an in-process write and its waiting caller share: exactly one of commit and abandon wins.</summary>
+    [Test]
+    public void Commit_and_abandon_exclude_each_other()
+    {
+        var committed = new InProcessWriteState();
+        committed.TryCommit().ShouldBeTrue();
+        committed.TryAbandon().ShouldBeFalse();
+        committed.IsAbandoned.ShouldBeFalse();
+        var abandoned = new InProcessWriteState();
+        abandoned.TryAbandon().ShouldBeTrue();
+        abandoned.TryCommit().ShouldBeFalse();
+        abandoned.IsAbandoned.ShouldBeTrue();
     }
 }

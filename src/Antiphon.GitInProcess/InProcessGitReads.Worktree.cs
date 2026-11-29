@@ -26,7 +26,7 @@ internal static partial class InProcessGitReads
     /// </remarks>
     internal static (int ExitCode, string Output)? TryAddWorktree(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct,
-        System.Runtime.CompilerServices.StrongBox<bool>? abandoned = null)
+        InProcessWriteState? abandoned = null)
     {
         LastFetchDecline = null;
         if (!Enabled || WorktreeAddShape(arguments) is not { } shape) return null;
@@ -34,11 +34,13 @@ internal static partial class InProcessGitReads
         string? createdPath = null, createdAdmin = null, branchRef = null, branchBefore = null, branchLog = null;
         long branchLogLength = -1;
         var branchWritten = false;
-        bool Stopped() => ct.IsCancellationRequested || abandoned?.Value == true;
+        bool Stopped() => ct.IsCancellationRequested || abandoned?.IsAbandoned == true;
         try
         {
-            // worktree.useRelativePaths (git 2.48+) makes git write relative registration paths.
-            if (!ChildConfigFilesAllowed(childEnvironment, key => key.Equals("worktree.useRelativePaths", StringComparison.OrdinalIgnoreCase)))
+            // worktree.useRelativePaths (git 2.48+) makes git write relative registration paths; core.logAllRefUpdates
+            // decides which reflogs git writes, and is taken only from the repository's own config (below).
+            if (!ChildConfigFilesAllowed(childEnvironment, key => key.Equals("worktree.useRelativePaths", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)))
                 return Declined("child config file");
             using var repo = new Repository(repository);
             if (Unusual(repo) || CommonDirectory(repo.Info.Path) is not { } common) return Declined("unusual repository");
@@ -50,6 +52,10 @@ internal static partial class InProcessGitReads
                 if (view.Config.Get<string>("core.hooksPath") is not null) return Declined("hooks path");
                 if (view.Config.Get<bool>("core.sparseCheckout")?.Value == true) return Declined("sparse checkout");
                 if (view.Config.Get<string>("worktree.useRelativePaths") is not null) return Declined("relative worktree paths");
+                // libgit2's other levels are not the git child's (its own global file replaces them): only the
+                // repository's own setting is one both read.
+                if (view.Config.Any(e => e.Key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)
+                        && e.Level != ConfigurationLevel.Local)) return Declined("reflog config outside the repository");
                 IReadOnlyList<KeyValuePair<string, string>> overrides = shape.LongPaths ? [new("core.longpaths", "true")] : [];
                 if (GitStatusConfigAgreement.Disagreement(view.Config, childEnvironment, overrides) is { } differs) return Declined("config: " + differs);
                 if (WorkTreeConversion.GitOnly(repo, view.Config, childEnvironment) is { } conversion) return Declined("conversion: " + conversion);
@@ -90,28 +96,21 @@ internal static partial class InProcessGitReads
             }
             ct.ThrowIfCancellationRequested();
 
-            // git's order: the admin directory (locked), the work tree's .git file, the branch, HEAD, then the reset.
-            // The admin directory is made whole under a private name and renamed into place, which fails if the name
-            // exists: a concurrent git or in-process add of the same name wins, and nothing it made is touched. Only
-            // what this call made is undone.
+            // git's order and primitive: mkdir of the admin directory itself (which fails if it exists, so a concurrent
+            // git or in-process add of the same name wins and nothing it made is touched), filled in place, locked
+            // first; then the work tree's .git file, the branch, HEAD and the reset. Only what this call made is undone.
             var worktreesDir = Path.Combine(common, "worktrees");
             Directory.CreateDirectory(worktreesDir);
-            var staging = Path.Combine(worktreesDir, ".antiphon-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(staging);
-            var gitPath = Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
-            try
+            switch (MakeDirectoryExclusive(admin))
             {
-                File.WriteAllText(Path.Combine(staging, "locked"), "initializing\n");
-                File.WriteAllText(Path.Combine(staging, "commondir"), "../..\n");
-                File.WriteAllText(Path.Combine(staging, "gitdir"), gitPath + "/.git\n");
-                Directory.Move(staging, admin);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                try { DeleteTree(staging); } catch (Exception again) when (again is IOException or UnauthorizedAccessException) { }
-                return Declined("worktree name taken");
+                case false: return Declined("worktree name taken");
+                case null: return Declined("could not create the admin directory");
             }
             createdAdmin = admin;
+            var gitPath = Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
+            File.WriteAllText(Path.Combine(admin, "locked"), "initializing\n");
+            File.WriteAllText(Path.Combine(admin, "commondir"), "../..\n");
+            File.WriteAllText(Path.Combine(admin, "gitdir"), gitPath + "/.git\n");
             if (Directory.Exists(path) || File.Exists(path)) return Undone("path taken");
             Directory.CreateDirectory(path);
             using (var dotGit = new FileStream(Path.Combine(path, ".git"), FileMode.CreateNew, FileAccess.Write))
@@ -141,6 +140,8 @@ internal static partial class InProcessGitReads
                 });
             }
             if (Stopped()) return Undone("cancelled");
+            // The commit point: from here the worktree is the answer, unless its caller has already abandoned it.
+            if (abandoned is not null && !abandoned.TryCommit()) return Undone("cancelled");
             WriteGitReflog(repo, admin, shape.Sha, branch: branchRef is not null, childEnvironment);
             File.WriteAllText(Path.Combine(admin, "ORIG_HEAD"), shape.Sha + "\n");
             File.Delete(Path.Combine(admin, "locked"));
@@ -209,24 +210,17 @@ internal static partial class InProcessGitReads
     {
         string? Env(string name) => child.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) ? v : null;
         // git writes no HEAD reflog for a new worktree where reflogs are off.
-        if (repo.Config.Get<string>("core.logAllRefUpdates")?.Value is { } logSetting && GitRemoteConfigView.GitBool(logSetting) == false) return;
+        // (Set only at the repository level here: other levels are declined.)
+        if (GitChildValue(repo, child, "core.logAllRefUpdates") is { } logSetting && GitRemoteConfigView.GitBool(logSetting) == false) return;
         var now = DateTimeOffset.Now;
-        // Each field in git's order, on its own: the environment, the repository's config, the child's own global
-        // file (which libgit2 never reads; the server2 runner's identity file), the global and system config libgit2
-        // reads, then git's fallback (the login name at the host).
-        string? Field(string variable, string key, string fallback)
-        {
-            if (Env(variable) is { } fromEnv) return fromEnv;
-            if (repo.Config.Get<string>(key, ConfigurationLevel.Local)?.Value is { } local) return local;
-            if (Env("GIT_CONFIG_GLOBAL") is { } file && Path.IsPathFullyQualified(file) && File.Exists(file))
-            {
-                using var config = Configuration.BuildFrom(file);
-                if (config.Get<string>(key, ConfigurationLevel.Local)?.Value is { } global) return global;
-            }
-            return repo.Config.Get<string>(key)?.Value ?? fallback;
-        }
-        var who = Field("GIT_COMMITTER_NAME", "user.name", Environment.UserName) + " <"
-            + Field("GIT_COMMITTER_EMAIL", "user.email", Environment.UserName + "@" + Environment.MachineName) + ">";
+        // git's committer identity, field by field: the environment, then committer.<field>, then user.<field>, each
+        // resolved over the levels the git child reads (GitChildValue), then for the email $EMAIL, then git's
+        // fallback (the login name at the host).
+        string Field(string variable, string field, string? alsoEnv, string fallback) =>
+            Env(variable) ?? GitChildValue(repo, child, "committer." + field) ?? GitChildValue(repo, child, "user." + field)
+            ?? (alsoEnv is null ? null : Env(alsoEnv)) ?? fallback;
+        var who = Field("GIT_COMMITTER_NAME", "name", null, Environment.UserName) + " <"
+            + Field("GIT_COMMITTER_EMAIL", "email", "EMAIL", Environment.UserName + "@" + Environment.MachineName) + ">";
         var offset = now.Offset;
         var zone = (offset < TimeSpan.Zero ? "-" : "+") + offset.Duration().ToString("hhmm", System.Globalization.CultureInfo.InvariantCulture);
         var identity = who + " " + now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + zone;
@@ -235,6 +229,59 @@ internal static partial class InProcessGitReads
         var lines = new string('0', 40) + " " + sha + " " + identity + "\n";
         if (branch) lines += sha + " " + sha + " " + identity + "\treset: moving to HEAD\n";
         File.WriteAllText(Path.Combine(logs, "HEAD"), lines);
+    }
+
+    /// <summary>
+    /// <paramref name="key"/> as the git child resolves it, highest level first: the repository's own config; the
+    /// global level (the child's GIT_CONFIG_GLOBAL file if it names one, which replaces ~/.gitconfig and the XDG file,
+    /// else libgit2's global and XDG files); the system level (none under GIT_CONFIG_NOSYSTEM, the child's
+    /// GIT_CONFIG_SYSTEM file if it names one, else libgit2's system files). Null when unset everywhere.
+    /// </summary>
+    private static string? GitChildValue(Repository repo, IReadOnlyDictionary<string, string?> child, string key)
+    {
+        string? Env(string name) => child.TryGetValue(name, out var v) ? v : null;
+        var nullFile = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        string? FromFile(string? file)
+        {
+            if (file is null || file == nullFile || !Path.IsPathFullyQualified(file) || !File.Exists(file)) return null;
+            using var config = Configuration.BuildFrom(file);
+            return config.Get<string>(key, ConfigurationLevel.Local)?.Value;
+        }
+        string? At(params ConfigurationLevel[] levels) => repo.Config
+            .Where(e => levels.Contains(e.Level) && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Value).LastOrDefault();
+        if (At(ConfigurationLevel.Local) is { } local) return local;
+        var global = Env("GIT_CONFIG_GLOBAL") is { } named ? FromFile(named) : At(ConfigurationLevel.Global) ?? At(ConfigurationLevel.Xdg);
+        if (global is not null) return global;
+        if (Env("GIT_CONFIG_NOSYSTEM") is { } noSystem && GitRemoteConfigView.GitBool(noSystem) == true) return null;
+        return Env("GIT_CONFIG_SYSTEM") is { } system ? FromFile(system) : At(ConfigurationLevel.System) ?? At(ConfigurationLevel.ProgramData);
+    }
+
+    /// <summary>
+    /// mkdir of <paramref name="path"/> itself, as git makes a worktree's admin directory: true when this call made it,
+    /// false when it already existed (someone else's), null on any other failure. The platform call, not
+    /// Directory.CreateDirectory (which succeeds on an existing directory) or a rename (which on Linux replaces an
+    /// empty one).
+    /// </summary>
+    private static bool? MakeDirectoryExclusive(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (NativeDirectory.CreateDirectoryW(path, IntPtr.Zero)) return true;
+            return System.Runtime.InteropServices.Marshal.GetLastWin32Error() == 183 /* ERROR_ALREADY_EXISTS */ ? false : null;
+        }
+        if (NativeDirectory.mkdir(path, Convert.ToUInt32("777", 8)) == 0) return true;
+        return System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == 17 /* EEXIST */ ? false : null;
+    }
+
+    private static class NativeDirectory
+    {
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        internal static extern bool CreateDirectoryW(string path, IntPtr securityAttributes);
+
+        [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+        internal static extern int mkdir(string path, uint mode);
     }
 
     /// <summary>Whether any directory from <paramref name="path"/> up to its root is a link (symlink or junction).</summary>

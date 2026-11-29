@@ -31,7 +31,7 @@ internal static partial class InProcessGitReads
     /// </remarks>
     internal static (int ExitCode, string Output)? TryPush(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct,
-        System.Runtime.CompilerServices.StrongBox<bool>? abandoned = null)
+        InProcessWriteState? abandoned = null)
     {
         LastFetchDecline = null;
         if (!Enabled || PushShape(arguments) is not { } shape) return null;
@@ -152,7 +152,8 @@ internal static partial class InProcessGitReads
                     repo.Network.Push(repo.Network.Remotes["origin"], source.Sha + ":" + scratch, options);
                     if (refused is not null) return Declined("scratch push refused");
                     ct.ThrowIfCancellationRequested();
-                    if (abandoned?.Value == true) return Declined("abandoned by the caller");
+                    // The commit point: the swap publishes, so it is made only if the caller has not abandoned the push.
+                    if (abandoned is not null && !abandoned.TryCommit()) return Declined("abandoned by the caller");
                     if (!SwapRef(remoteCommonDir!, shape.DestinationRef, remoteOld, source.Sha)) return Declined("remote moved");
                 }
                 finally
@@ -161,7 +162,7 @@ internal static partial class InProcessGitReads
                 }
             }
             // Published: from here the answer is success, whatever the local bookkeeping below does.
-            if (shape.Url is null && abandoned?.Value != true)
+            if (shape.Url is null)
             {
                 try
                 {

@@ -1099,7 +1099,7 @@ public sealed partial class RunnerWorkspaceService
         var child = ChildEnvironmentOf(psi);
         var token = timeout.Token;
         string? declined = null;
-        var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(false);
+        var abandoned = new Antiphon.GitInProcess.InProcessWriteState();
         var work = Task.Factory.StartNew(() =>
             {
                 var result = Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args)
@@ -1123,11 +1123,14 @@ public sealed partial class RunnerWorkspaceService
             // stop waiting (a disk that stopped answering) and tell it to write nothing more.
             try { await work.WaitAsync(CancelledFetchWait, CancellationToken.None); }
             catch (Exception) { /* cancelled, failed or still running */ }
-            Volatile.Write(ref abandoned.Value, true);
-            // It finished anyway (past its last cancellation check): the write happened, so the budget's caller is told
-            // so rather than that it timed out. A caller's own cancellation still wins.
-            if (!ct.IsCancellationRequested && work.IsCompletedSuccessfully && work.Result is { } late)
-                return (late.ExitCode, late.Output, "");
+            // Exactly one side wins (InProcessWriteState): a write that has committed is the answer, even one past the
+            // budget, so its caller is told it happened rather than that it timed out (a caller's own cancellation
+            // still wins); otherwise it is abandoned and makes no further visible change.
+            if (!abandoned.TryAbandon())
+            {
+                var late = await work;
+                if (!ct.IsCancellationRequested && late is { } done) return (done.ExitCode, done.Output, "");
+            }
             _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             System.Diagnostics.Activity.Current?.SetTag("git.spawned", false);
