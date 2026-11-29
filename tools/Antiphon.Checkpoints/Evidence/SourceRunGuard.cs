@@ -120,17 +120,12 @@ public sealed class CheckpointBuildBinding
 
     public string? Write(DateTimeOffset? buildExited = null)
     {
-        return WriteSourceStamp() ?? OwnedOutputLedger.Seal(OutputPath, buildExited, recordContents: true)
-            ?? OwnedOutputLedger.CheckForReceipt(OutputPath);
-    }
-
-    // The qualification harness runs a direct SDK build. Its child source
-    // check needs the source stamp without claiming a checkpoint output seal.
-    internal string? WriteSourceStamp()
-    {
         var preflight = SafeWrite.Preflight(RepositoryRoot, [PathName]);
         if (preflight is not null) return preflight;
         if (File.Exists(PathName)) return "pre-existing-build-source";
-        return SafeWrite.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), SafeWrite.Under(OutputPath));
+        var written = SafeWrite.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), SafeWrite.Under(OutputPath));
+        // A direct qualification build also writes source stamps. The checkpoint
+        // producers check the ledger before they certify custody for a receipt.
+        return written ?? OwnedOutputLedger.Seal(OutputPath, buildExited, recordContents: true);
     }
 }

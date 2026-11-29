@@ -261,7 +261,7 @@ public sealed class RowRunner
             if (!buildSourceOk) return WithTiming(SourceFailure(request, buffer, combined), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
             if (binding is not null)
             {
-                var written = binding.Write(built.Exited);
+                var written = binding.Write(built.Exited) ?? OwnedOutputLedger.CheckForReceipt(binding.OutputPath);
                 if (written is not null)
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");

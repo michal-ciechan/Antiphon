@@ -657,7 +657,7 @@ public sealed class RunScheduler
             {
                 if (request.BeforeBuildReceiptWrite is not null)
                     await request.BeforeBuildReceiptWrite(built!, cancellationToken).ConfigureAwait(false);
-                var written = built!.Write(result.Exited);
+                var written = built!.Write(result.Exited) ?? OwnedOutputLedger.CheckForReceipt(built.OutputPath);
                 if (written is not null)
                 {
                     succeeded = false;
