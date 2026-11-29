@@ -92,7 +92,9 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         harness.Adapter.StartedAcceptedGeneration.ShouldBe(session.StartedAt);
         var queued = await read.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == next);
         queued.AgentSessionId.ShouldBe(recipient);
-        queued.Body.ShouldContain(goal);
+        var spill = DispatchBriefEvidence.AbsoluteSpillPath(queued.Body);
+        var fullBrief = spill is null ? queued.Body : await File.ReadAllTextAsync(spill, watchdog.Token);
+        fullBrief.ShouldContain(goal);
         await QueuedReceiptAssertions.ConfirmQueuedReceiptAsync(schema.ConnectionString, harness, queued, recipient, false);
         var prompts = await read.TranscriptEntries.AsNoTracking()
             .Where(p => p.AgentSessionId == recipient && p.Kind == TranscriptKinds.UserPrompt).ToListAsync();

@@ -73,7 +73,10 @@ public sealed class CapacityLockOrderTests
                 .ShouldBeTrue("the admission pass must finish while the older task row is still locked");
             var outcome = await pass;
             outcome.Error.ShouldBeNull();
-            outcome.Result.ShouldNotBeNull().Dispatched.ShouldBe(1);
+            var result = outcome.Result.ShouldNotBeNull();
+            result.Dispatched.ShouldBe(1);
+            result.Failures.ShouldBe(0);
+            result.AdmissionStorageFailures.ShouldBe(0);
             (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == later.Id, ct))
                 .Status.ShouldBe(AgentTaskStatus.Dispatched);
             (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id, ct))

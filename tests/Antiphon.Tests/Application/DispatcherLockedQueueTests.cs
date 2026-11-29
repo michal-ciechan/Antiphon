@@ -77,12 +77,16 @@ public sealed partial class DispatcherLockedQueueTests
         timeout.Attempts.ShouldBe(1, "an immediate pass must honor the database retry backoff");
         fixture.Clock.Advance(TimeSpan.FromSeconds(5));
         (await RunPassAsync(fixture)).Failures.ShouldBe(1);
+        timeout.WritesToTarget.ShouldBe(0, "the first two failures only record backoff");
         fixture.Clock.Advance(TimeSpan.FromSeconds(10));
         (await RunPassAsync(fixture)).Failures.ShouldBe(1);
         timeout.Attempts.ShouldBe(3);
-        timeout.WritesToTarget.ShouldBe(0);
+        timeout.RowsWrittenToTarget.ShouldBe(0, "the terminal update must skip the row while its owner holds the lock");
 
         await using var db = fixture.Read();
+        (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);
+        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == oldest && e.Type == AgentTaskEventType.Failed))
+            .ShouldBeFalse();
         var attention = new AttentionService(db, fixture.Host.Local, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), fixture.Clock, NullLogger<AttentionService>.Instance);
         (await attention.GetAsync(default, includeProgressProbe: false)).Items
@@ -156,7 +160,7 @@ public sealed partial class DispatcherLockedQueueTests
         var dispatcher = passScope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
         (await dispatcher.DispatchQueuedAsync(default)).Failures.ShouldBe(1);
         var passDb = passScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        passDb.AgentTasks.Local.Single(t => t.Id == fixture.Candidate).Title.ShouldBe(newTitle);
+        passDb.AgentTasks.Local.ShouldContain(t => t.Id == fixture.Candidate && t.Title == newTitle);
         await passDb.SaveChangesAsync();
         await using var verify = fixture.Read();
         (await verify.AgentTasks.SingleAsync(t => t.Id == fixture.Candidate)).Title.ShouldBe(newTitle);
@@ -386,6 +390,7 @@ public sealed partial class DispatcherLockedQueueTests
         public bool Executed => Attempts > 0;
         public int Attempts { get; private set; }
         public int WritesToTarget { get; private set; }
+        public int RowsWrittenToTarget { get; private set; }
 
         private bool TargetsOldest(DbCommand command) =>
             taskId is Guid id && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id));
@@ -395,6 +400,15 @@ public sealed partial class DispatcherLockedQueueTests
             if (TargetsOldest(command) && (command.CommandText.Contains("UPDATE \"AgentTasks\"")
                 || command.CommandText.Contains("INSERT INTO \"AgentTaskEvents\"")))
                 WritesToTarget++;
+        }
+
+        public override ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (TargetsOldest(command) && command.CommandText.Contains("UPDATE \"AgentTasks\""))
+                RowsWrittenToTarget += Math.Max(0, result);
+            return ValueTask.FromResult(result);
         }
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
