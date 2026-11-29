@@ -384,16 +384,16 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable
         => RequestAsync(operation, payload, beforeWrite: null, ct);
 
     internal Task<PhoneHomeFrame> RequestReceiptTranscriptAsync(object payload, CancellationToken ct) =>
-        RequestAsync(PhoneHomeOperation.Transcript, payload, beforeWrite: null, ct, receiptTranscript: true);
+        RequestAsync(PhoneHomeOperation.Transcript, payload, beforeWrite: null, receiptTranscript: true, ct);
 
     /// <param name="beforeWrite">CARD-0824 S4a round 3 Review B-2: read once the send gate is held, last before the
     /// frame is written. A non-null answer writes nothing and throws <see cref="PhoneHomeRequestRefusedException"/>.</param>
     public Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload,
         Func<CancellationToken, ValueTask<string?>>? beforeWrite, CancellationToken ct) =>
-        RequestAsync(operation, payload, beforeWrite, ct, receiptTranscript: false);
+        RequestAsync(operation, payload, beforeWrite, receiptTranscript: false, ct);
 
     private async Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload,
-        Func<CancellationToken, ValueTask<string?>>? beforeWrite, CancellationToken ct, bool receiptTranscript)
+        Func<CancellationToken, ValueTask<string?>>? beforeWrite, bool receiptTranscript, CancellationToken ct)
     {
         // CARD-0679 D-5: a request on a connection that already closed is a typed transport loss,
         // not a raw WebSocketException from the send. Every throw before the frame is written is
@@ -529,7 +529,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable
         Func<PhoneHomeFrame, bool> isReceiptResult = IsReceiptResult;
         while (!ct.IsCancellationRequested && _socket.State == WebSocketState.Open)
         {
-            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, ct, isReceiptResult);
+            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, isReceiptResult, ct);
             if (frame is null)
                 break;
             if (frame.Epoch != Epoch)
