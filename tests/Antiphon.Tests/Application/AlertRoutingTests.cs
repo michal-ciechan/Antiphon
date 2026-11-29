@@ -7,6 +7,8 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -28,6 +30,89 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("AlertRouting")]
 public class AlertRoutingTests
 {
+    [Test]
+    public async Task C2126_Critical_disk_observation_reaches_recipient_after_intake_recovers()
+    {
+        var (host, peer, time, cache, bus, _) = await HostStatsPollServiceTests.SetupAsync();
+        await using var ownedHost = host;
+        await using var ownedPeer = peer;
+        var (sinkId, destination) = await CreateSinkAsync(AlertSeverity.Critical);
+        var volume = "/disk-alert-" + sinkId.ToString("N");
+        var readFault = new AlertSinkReadFault { Enabled = true };
+        var producer = new FakeAntiphonMessagingClient();
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+            .AddInterceptors(readFault).Options;
+        await using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<TimeProvider>(time)
+            .AddSingleton(Options.Create(new AlertsSettings { RoutingEnabled = true }))
+            .AddSingleton<IEventBus, MockEventBus>()
+            .AddSingleton<IAntiphonMessagingProducer>(producer)
+            .AddSingleton<AlertThrottle>()
+            .AddScoped(_ => new AppDbContext(dbOptions))
+            .AddScoped<IAlertRouter, ChannelAlertRouter>()
+            .AddScoped<IAlertService, AlertService>()
+            .AddScoped<AlertDigestFlusher>()
+            .BuildServiceProvider();
+        await using var verify = CreateContext();
+        var alerts = verify.Alerts.AsNoTracking().Where(row => row.Source == "workspace-disk"
+            && row.Detail != null && row.Detail.StartsWith(volume + " "));
+        try
+        {
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = volume },
+                WarnFreeGiB = 60,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
+                bus, Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: provider.GetRequiredService<IServiceScopeFactory>());
+            const long giB = 1L << 30;
+            var freeGiB = 50;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return HostStatsPollServiceTests.Reply(frame, sample with
+                {
+                    Current = sample.Current! with { Disks = [new(volume, freeGiB * giB, 200 * giB)] }
+                });
+            };
+
+            await poll.TickOnceAsync();
+            var warning = await alerts.SingleAsync();
+            warning.Severity.ShouldBe(AlertSeverity.Warning);
+
+            freeGiB = 10;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            producer.SentReplies.ShouldBeEmpty();
+
+            freeGiB = 150;
+            time.Advance(TimeSpan.FromSeconds(5));
+            readFault.Enabled = false;
+            await poll.TickOnceAsync();
+            await using var delivery = provider.CreateAsyncScope();
+            var flusher = delivery.ServiceProvider.GetRequiredService<AlertDigestFlusher>();
+            (await flusher.FlushDueAsync(default)).ShouldBeGreaterThan(0, "the recipient must get the transient Critical observation");
+            var reply = producer.SentReplies.Where(reply => reply.ConversationId == destination).ShouldHaveSingleItem();
+            reply.Text!.ShouldContain(volume + " has 10 GiB free");
+            reply.Text!.ShouldContain("held");
+
+            var persisted = await alerts.ToListAsync();
+            persisted.Count.ShouldBe(2);
+            persisted.Single(alert => alert.Severity == AlertSeverity.Warning).Id.ShouldBe(warning.Id);
+            persisted.Single(alert => alert.Severity == AlertSeverity.Critical).RoutedAt.ShouldNotBeNull();
+        }
+        finally
+        {
+            await verify.Alerts.Where(row => row.Source == "workspace-disk" && row.Detail != null
+                && row.Detail.StartsWith(volume + " ")).ExecuteDeleteAsync();
+            await verify.ChatChannels.Where(channel => channel.Id == sinkId).ExecuteDeleteAsync();
+        }
+    }
+
     [Test]
     [Arguments("persistence")]
     [Arguments("routing")]

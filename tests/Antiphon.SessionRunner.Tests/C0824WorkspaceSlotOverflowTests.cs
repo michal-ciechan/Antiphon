@@ -143,6 +143,36 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    public async Task C2126_Idle_retirement_preserves_repository_created_after_inventory(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
+        var leases = await scratch.LeaseExtras(pool, 5);
+        var lease = leases[4];
+        (await Release(pool, lease, ExtraTask(5))).Outcome.ShouldBe("released");
+        var nested = Path.Combine(lease.Path, "nested");
+        var appeared = false;
+        pool.PhaseCut = phase =>
+        {
+            if (phase != "after-idle-retirement-inventory")
+                return;
+            Directory.CreateDirectory(nested);
+            Git(nested, "init", "-q");
+            Plant(nested, "only-copy", "unpublished after inventory");
+            appeared = true;
+        };
+
+        scratch.Clock.Advance(TimeSpan.FromHours(72) + TimeSpan.FromSeconds(1));
+        await pool.MaintainAsync(ct);
+
+        appeared.ShouldBeTrue();
+        File.Exists(Path.Combine(nested, "only-copy")).ShouldBeTrue("late Git work must survive retirement");
+        File.ReadAllText(Path.Combine(nested, "only-copy")).ShouldBe("unpublished after inventory");
+        Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(lease.Path);
+    }
+
+    [Test]
     public async Task C0824_IdleOverflowRetiredGuarded(CancellationToken ct)
     {
         // V-33a. Free overflow slots idle past IdleRetireHours are removed by git worktree remove, highest first.

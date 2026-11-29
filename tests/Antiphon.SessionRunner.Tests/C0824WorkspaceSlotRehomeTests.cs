@@ -163,6 +163,44 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task C2126_Settled_quarantine_requires_execution_and_preserves_nested_repository(
+        bool execute, bool hasNestedRepository, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = execute;
+        }));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Path.Combine(lease.Path, "nested");
+        if (hasNestedRepository)
+        {
+            Directory.CreateDirectory(nested);
+            Git(nested, "init", "-q");
+            Plant(nested, "only-copy", "unpublished");
+        }
+        scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "fixture", "cwd")] : [];
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+
+        await pool.MaintainAsync(ct);
+
+        if (hasNestedRepository)
+        {
+            File.Exists(Path.Combine(nested, "only-copy")).ShouldBeTrue("the nested work must survive recheck");
+            File.ReadAllText(Path.Combine(nested, "only-copy")).ShouldBe("unpublished");
+            Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        }
+        Directory.Exists(lease.Path).ShouldBeTrue("automatic recheck has no authority over this tree");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
+    [Test]
     public async Task C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean(CancellationToken ct)
     {
         using var scratch = Create();

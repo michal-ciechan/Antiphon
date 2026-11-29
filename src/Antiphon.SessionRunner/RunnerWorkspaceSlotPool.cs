@@ -1646,6 +1646,7 @@ public sealed class RunnerWorkspaceSlotPool
             }
             if (failure is null)
             {
+                PhaseCut?.Invoke("after-idle-retirement-inventory");
                 var remove = OperatingSystem.IsLinux()
                     ? await RepositoryGitAsync(ct, "worktree", "remove", candidate.Path)
                     : await RepositoryGitAsync(ct, "worktree", "remove", "--force", candidate.Path);

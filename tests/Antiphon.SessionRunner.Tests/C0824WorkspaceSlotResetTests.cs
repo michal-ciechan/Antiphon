@@ -18,6 +18,39 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotResetTests
 {
     [Test]
+    public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
+    {
+        using var scratch = Create();
+        Plant(scratch.Origin, "nested/HEAD", "ref: refs/heads/main\n");
+        Git(scratch.Origin, "add", "-f", "nested/HEAD");
+        Git(scratch.Origin, "commit", "-m", "track outer copy of bare HEAD");
+        var published = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", BranchA);
+        Git(scratch.Origin, "cherry-pick", published);
+        var tip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", "main");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
+        var bare = Path.Combine(lease.Path, "nested");
+        Git(bare, "init", "--bare", "-q", "--initial-branch=main");
+        var onlyCopy = Path.Combine(scratch.Root, "object-content");
+        File.WriteAllText(onlyCopy, "unpublished Git object");
+        var objectId = Git(bare, "hash-object", "-w", onlyCopy).Trim();
+        File.Delete(onlyCopy);
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching")
+            .ShouldContain("!! nested/objects/");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var objectPath = Path.Combine(bare, "objects", objectId[..2], objectId[2..]);
+        File.Exists(objectPath).ShouldBeTrue("the only copy of the Git object must survive");
+        File.ReadAllText(Path.Combine(bare, "HEAD")).ShouldBe("ref: refs/heads/main\n");
+        Git(bare, "cat-file", "-p", objectId).ShouldBe("unpublished Git object");
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
+    [Test]
     public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
     {
         using var scratch = Create();

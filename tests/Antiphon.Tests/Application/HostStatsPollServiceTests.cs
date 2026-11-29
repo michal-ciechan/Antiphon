@@ -21,7 +21,7 @@ public sealed class HostStatsPollServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
     private const int DesktopSeats = 6;
-    private sealed class EmptyCounters : IHostStatsAntiphonCounters
+    internal sealed class EmptyCounters : IHostStatsAntiphonCounters
     {
         public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(new Dictionary<string, HostStatsAntiphonDto>());
@@ -33,11 +33,11 @@ public sealed class HostStatsPollServiceTests
             time, NullLogger<HostStatsPollService>.Instance,
             Options.Create(new DelegationSettings { MaxConcurrentTasks = DesktopSeats }));
 
-    private static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
+    internal static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
         new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation,
             JsonSerializer.SerializeToElement(dto, PhoneHomeFraming.Json));
 
-    private static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
+    internal static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
         HostStatsCache Cache, RecordingHostStatsEventBus Bus, HostStatsPollService Poll)> SetupAsync()
     {
         var time = new FakeTimeProvider(Now);
