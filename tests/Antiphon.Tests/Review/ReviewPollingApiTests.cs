@@ -215,7 +215,8 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
             var firstId = firstRun.GetProperty("id").GetGuid();
             var secondId = secondRun.GetProperty("id").GetGuid();
             var keys = await db.ReviewRuns.Where(run => run.Id == firstId || run.Id == secondId)
-                .ToDictionaryAsync(run => run.Id, run => run.Subject.ProviderRepositoryKey);
+                .Select(run => new { run.Id, run.Subject.ProviderRepositoryKey })
+                .ToDictionaryAsync(run => run.Id, run => run.ProviderRepositoryKey);
             keys[firstId].ShouldBe(firstIdentity.Key);
             keys[secondId].ShouldBe(secondIdentity.Key);
             factory.Reviewer.Requests.ShouldContain(request => request.RunId == firstId && request.Pack.Contains("first fixture"));

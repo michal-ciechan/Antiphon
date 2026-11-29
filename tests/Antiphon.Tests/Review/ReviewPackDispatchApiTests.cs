@@ -126,8 +126,17 @@ public sealed class ReviewPackDispatchApiTests
                     connectionString: schema.ConnectionString);
             };
 
+            var messageQueue = host.Services.GetRequiredService<SessionMessageQueueService>();
             if (mode == "busy")
-                await StoreAwareTranscript.SetWorkingAsync(host.Services, schema.ConnectionString, sessionId, working: true);
+            {
+                // Startup records the end of any interrupted previous turn. Record activity by
+                // the ready recipient after that boundary and before its dispatch brief is read.
+                messageQueue.BeforeDispatchBriefRowLock = async _ =>
+                {
+                    messageQueue.BeforeDispatchBriefRowLock = null;
+                    await StoreAwareTranscript.SetWorkingAsync(host.Services, schema.ConnectionString, sessionId, working: true);
+                };
+            }
 
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
             {
@@ -157,9 +166,8 @@ public sealed class ReviewPackDispatchApiTests
                 queued.Status.ShouldBe(QueuedMessageStatus.Pending);
                 queued.DeliveryAttempts.ShouldBe(0);
                 await StoreAwareTranscript.SetWorkingAsync(host.Services, schema.ConnectionString, sessionId, working: false);
-                var queue = busy.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
-                await queue.OnTurnEndAsync(sessionId, ct);
-                await queue.FlushIfIdleAsync(sessionId, ct);
+                await messageQueue.OnTurnEndAsync(sessionId, ct);
+                await messageQueue.FlushIfIdleAsync(sessionId, ct);
             }
 
             var submitted = freshAdapter.SubmittedBodies.Where(body => body.Contains(marker, StringComparison.Ordinal)).ToArray();
