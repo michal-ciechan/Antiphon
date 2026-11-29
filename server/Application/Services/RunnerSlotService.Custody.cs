@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Globalization;
 using System.Text.Json;
 using Antiphon.Server.Domain.Enums;
@@ -18,7 +19,7 @@ public static partial class RunnerSlotService
     internal static Task<Guid> RecordCustodyReleaseAsync(AppDbContext db, string? runnerId,
         VerificationExecutionBinding binding, DateTime now, CancellationToken ct)
     {
-        var runner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeRunnerDirectory.LocalRunnerId;
+        var runner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeProtocol.LocalRunnerId;
         var generation = binding.Generation;
         var retry = new CustodyReleaseRetry(runner, generation.AcceptedStartedAt, binding.ExecutionId,
             now + CustodyReleaseRetryInterval);
@@ -30,7 +31,7 @@ public static partial class RunnerSlotService
         return RecordPendingOnceAsync(db, intent, ct, retry.Identity);
     }
 
-    private static async Task<bool> RetryCustodyReleaseAsync(PhoneHomeRunnerDirectory directory, AppDbContext db,
+    private static async Task<bool> RetryCustodyReleaseAsync(ISessionRunnerDirectory directory, AppDbContext db,
         Guid intentId, Guid sessionId, TimeProvider clock, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerEligibilitySnapshotSource, IHostedService
+public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhoneHomeRecoveryDirectory, IRunnerEligibilitySnapshotSource, IHostedService
 {
     public const string LocalRunnerId = PhoneHomeProtocol.LocalRunnerId;
     internal const string RegistrationBusy = "phone_home_registration_busy";
@@ -37,7 +37,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
     private readonly ILogger _logger;
     private readonly Antiphon.Server.Application.Services.RemoteSpillCourier? _spills;
     private readonly IRunnerEligibilityObserver? _observer;
-    internal DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
+    public DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
 
     public PhoneHomeRunnerDirectory(
         ISessionRunnerClient local,
@@ -1037,6 +1037,29 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
     }
 
     /// <summary>The live connection for <paramref name="runnerId"/> only. Never another runner's socket.</summary>
+    public int? KnownLiveSessionCount(string runnerId) =>
+        SnapshotLive(runnerId)?.KnownLiveSessions().Count;
+
+    public IPhoneHomeRunnerClient? TryGetLiveClient(string runnerId) =>
+        SnapshotLive(runnerId) is { SocketOpen: true } live ? new PhoneHomeRunnerClient(live) : null;
+
+    IReadOnlyList<string> IPhoneHomeRecoveryDirectory.RemoteRunnerIds => RemoteRunnerIds;
+
+    TimeSpan IPhoneHomeRecoveryDirectory.DefaultInventoryRequestTimeout =>
+        PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.List);
+
+    IPhoneHomeRecoveryConnection? IPhoneHomeRecoveryDirectory.SnapshotRecoveryConnection(string runnerId) =>
+        SnapshotLive(runnerId);
+
+    string? IPhoneHomeRecoveryDirectory.LeaseRecoveryRefusal(IPhoneHomeRecoveryConnection connection) =>
+        LeaseRecoveryRefusal((PhoneHomeLiveConnection)connection);
+
+    bool IPhoneHomeRecoveryDirectory.TryRecoverLease(IPhoneHomeRecoveryConnection connection, out string? refusal) =>
+        TryRecoverLease((PhoneHomeLiveConnection)connection, out refusal);
+
+    void IPhoneHomeRecoveryDirectory.MarkRecovered(IPhoneHomeRecoveryConnection connection) =>
+        MarkRecovered((PhoneHomeLiveConnection)connection);
+
     public PhoneHomeLiveConnection? SnapshotLive(string? runnerId)
     {
         if (string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId))

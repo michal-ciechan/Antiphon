@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
@@ -66,7 +67,7 @@ public sealed class AgentTaskPipelineStatusService
     private readonly HostBudgetService? _budgets;
     private readonly RemoteWorkspacePreparer? _remotePrep;
     private readonly DispatchConcurrencySettingsService? _concurrency;
-    private readonly PhoneHomeRunnerDirectory? _directory;
+    private readonly IPhoneHomeRunnerDirectory? _directory;
     private readonly RunnerDefaultSettingsService? _runnerDefaults;
     private readonly HostLoadShadowCache? _hostLoad;
     private readonly HostLoadRunnerKeys _runnerKeys;
@@ -79,7 +80,7 @@ public sealed class AgentTaskPipelineStatusService
         HostBudgetService? budgets = null,
         RemoteWorkspacePreparer? remotePrep = null,
         DispatchConcurrencySettingsService? concurrency = null,
-        PhoneHomeRunnerDirectory? directory = null,
+        IPhoneHomeRunnerDirectory? directory = null,
         RunnerDefaultSettingsService? runnerDefaults = null, HostLoadShadowCache? hostLoad = null,
         HostLoadRunnerKeys? runnerKeys = null)
     {

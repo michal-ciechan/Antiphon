@@ -888,6 +888,7 @@ public class OrchestratorInstructionsRefreshTests
                     sp.GetRequiredService<IServiceScopeFactory>(),
                     sp.GetRequiredService<TimeProvider>()));
                 services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
+                services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
             },
         };
         // The rc fixture predates the supported-dialog option and its production input gate.

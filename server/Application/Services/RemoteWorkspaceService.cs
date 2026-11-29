@@ -1412,8 +1412,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             ?? task.WorktreeBaseSha;
     }
 
-    private PhoneHomeRunnerClient Remote(string? runnerId) =>
-        _runners.Resolve(runnerId) as PhoneHomeRunnerClient
+    private IPhoneHomeRunnerClient Remote(string? runnerId) =>
+        _runners.Resolve(runnerId) as IPhoneHomeRunnerClient
         ?? throw new InvalidOperationException(
             $"Runner '{runnerId}' did not resolve to a phone-home client; a remote workspace has no meaning locally.");
 

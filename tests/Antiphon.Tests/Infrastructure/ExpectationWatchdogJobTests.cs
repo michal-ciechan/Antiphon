@@ -246,6 +246,8 @@ public sealed class ExpectationWatchdogJobTests
                 sp.GetRequiredService<Antiphon.Server.Application.Interfaces.ISessionRunnerClient>(),
                 Options.Create(new PhoneHomeRunnerSettings { Enabled = true, AllowedRunnerId = "server2" }),
                 sp.GetRequiredService<IServiceScopeFactory>(), Clock));
+            services.AddSingleton<Antiphon.Server.Application.Interfaces.ISessionRunnerDirectory>(
+                sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
             services.AddScoped<SubscriptionUsageReader>();
             services.AddSingleton<IModelAvailability, OpenModel>();
             services.AddSingleton<AgentTuiRunnerCatalog>();

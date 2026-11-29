@@ -612,7 +612,7 @@ public sealed class RunnerWorktreeRetentionService
     /// DryRun unless <c>TempSweep:Execute</c> (the preview route always sends DryRun). The runner decides what is a
     /// registered, old, unheld entry; every candidate and every unregistered prefix is a Lane RunnerTemp row.
     /// </summary>
-    private async Task SweepTempAsync(WorktreeResidueRun run, PhoneHomeRunnerClient client, string runnerId, bool preview,
+    private async Task SweepTempAsync(WorktreeResidueRun run, IPhoneHomeRunnerClient client, string runnerId, bool preview,
         DateTime tickStarted, CancellationToken ct)
     {
         var temp = _settings.CurrentValue.TempSweep;
@@ -718,12 +718,12 @@ public sealed class RunnerWorktreeRetentionService
     }
 
     /// <summary>D-11: only a live phone-home runner that advertises workspaceRetentionV1; never the local runner.</summary>
-    private async Task<PhoneHomeRunnerClient?> EligibleClientAsync(string runnerId, CancellationToken ct)
+    private async Task<IPhoneHomeRunnerClient?> EligibleClientAsync(string runnerId, CancellationToken ct)
     {
-        PhoneHomeRunnerClient? client;
+        IPhoneHomeRunnerClient? client;
         try
         {
-            client = _runners.Resolve(runnerId) as PhoneHomeRunnerClient;
+            client = _runners.Resolve(runnerId) as IPhoneHomeRunnerClient;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

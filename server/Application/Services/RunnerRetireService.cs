@@ -49,7 +49,7 @@ public sealed class RunnerRetireService(
         if (bound || queuedIds.Count > 0)
             return await ClearIdleAsync(row, now, ct);
 
-        var phoneHome = directory as PhoneHomeRunnerDirectory;
+        var phoneHome = directory as IPhoneHomeRunnerDirectory;
         var status = phoneHome?.Status(row.RunnerId);
         if (status is { Available: false })
         {
@@ -78,12 +78,12 @@ public sealed class RunnerRetireService(
         if (now < row.IdleObservedAt.Value.AddSeconds(settings.RetireIdleSeconds))
             return false;
 
-        var live = phoneHome?.SnapshotLive(row.RunnerId);
-        if (live is null || !live.SocketOpen)
+        var client = phoneHome?.TryGetLiveClient(row.RunnerId);
+        if (client is null)
             return false;
         try
         {
-            var result = await new PhoneHomeRunnerClient(live).RetireAsync(false, "idle", ct);
+            var result = await client.RetireAsync(false, "idle", ct);
             logger.LogInformation("Runner {RunnerId} accepted idle retirement, boot {ProcessBootId}",
                 row.RunnerId, result.ProcessBootId);
         }
@@ -128,13 +128,13 @@ public sealed class RunnerRetireService(
         });
         await db.SaveChangesAsync(ct);
 
-        if (directory is PhoneHomeRunnerDirectory phoneHome
+        if (directory is IPhoneHomeRunnerDirectory phoneHome
             && phoneHome.Status(runnerId).Available
-            && phoneHome.SnapshotLive(runnerId) is { SocketOpen: true } live)
+            && phoneHome.TryGetLiveClient(runnerId) is { } client)
         {
             try
             {
-                await new PhoneHomeRunnerClient(live).RetireAsync(true, reason, ct);
+                await client.RetireAsync(true, reason, ct);
             }
             catch (ServiceUnavailableException ex)
             {
@@ -166,7 +166,7 @@ public sealed class RunnerRetireService(
     private async Task SaveAndMirrorAsync(SessionRunnerState row, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
-        if (directory is PhoneHomeRunnerDirectory phoneHome)
+        if (directory is IPhoneHomeRunnerDirectory phoneHome)
             phoneHome.ApplyState(row.RunnerId, RunnerStateService.ToState(row));
     }
 }

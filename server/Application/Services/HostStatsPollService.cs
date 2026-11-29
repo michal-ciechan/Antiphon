@@ -88,7 +88,7 @@ public sealed class HostStatsPollService : BackgroundService
             count ??= new HostStatsAntiphonDto(0, new Dictionary<string, int>(),
                 new Dictionary<string, int>(), 0, 0, 0, null, null, null);
             int? sessions = id == RunnerPlatformWire.DesktopId ? count.TasksInFlight
-                : (_directory as PhoneHomeRunnerDirectory)?.SnapshotLive(id)?.KnownLiveSessions().Count;
+                : (_directory as IPhoneHomeRunnerDirectory)?.KnownLiveSessionCount(id);
             annotated[id] = count with { SessionsLive = sessions };
             _historyCounters?.Observe(id, countsKnown
                 ? new HostLoadCounters(countedAt, count.TasksInFlight, count.ByStage, count.ByKind,

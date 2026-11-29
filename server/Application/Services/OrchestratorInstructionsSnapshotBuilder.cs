@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
@@ -106,7 +107,7 @@ public sealed class OrchestratorInstructionsSnapshotBuilder(
 
     private async Task<IReadOnlyList<RunnerInstructionRow>> ReadRunnersAsync(CancellationToken ct)
     {
-        var directory = services.GetService<PhoneHomeRunnerDirectory>();
+        var directory = services.GetService<IPhoneHomeRunnerDirectory>();
         if (directory is null)
             return [];
 

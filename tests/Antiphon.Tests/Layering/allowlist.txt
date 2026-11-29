@@ -11,23 +11,6 @@ strict: false
 # slice P0-C2
 
 # slice P0-C3
-server/Application/Services/AgentTaskPipelineStatusService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/PhoneHomeRunnerMirrorPublisher.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RemoteWorkspaceService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RunnerRetireService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RunnerRetireService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerSlotService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateAlarmExclusion.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateLoader.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerWorktreeRetentionService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/SessionRunnerCatalogue.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Infrastructure/Agents/ExpectationObservationAdapter.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/HostStatsPollService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerSlotReconcileJob.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
 
 # slice P0-C4-residual
 
@@ -103,10 +86,6 @@ server/Infrastructure/IssueTrackers/JiraTracker.cs -> ResilienceReadClients @ se
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ChannelReplyAttachmentReader @ server/Infrastructure/Files/ChannelReplyAttachmentReader.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> InterimVerificationPolicy @ server/Application/Services/InterimVerificationPolicy.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ReviewEvidenceCorrectionService @ server/Application/Services/ReviewEvidenceCorrectionService.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeEventScheduler @ server/Infrastructure/Agents/SessionRunner/PhoneHomeEventScheduler.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeLiveConnection @ server/Infrastructure/Agents/SessionRunner/PhoneHomeLiveConnection.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeQueuedEvent @ server/Infrastructure/Agents/SessionRunner/PhoneHomeEventDiagnostics.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> TranscriptIncidentReplayGuard @ server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs
 server/Application/Services/RunnerAlarmState.cs -> JournalRecordState @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
 server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ server/Infrastructure/Git/WorktreeSetAside.cs
 
@@ -114,7 +93,6 @@ server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ serve
 
 # slice S4a
 server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeReflogSalvage @ server/Infrastructure/Git/WorktreeReflogSalvage.cs
-server/Application/Services/RemoteWorkspaceService.cs -> PhoneHomeRequestRefusedException @ server/Infrastructure/Agents/SessionRunner/PhoneHomeLiveConnection.cs
 server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> TaskWorktreeRetirementService @ server/Application/Services/TaskWorktreeRetirementService.cs
 
 # slice S5b-2

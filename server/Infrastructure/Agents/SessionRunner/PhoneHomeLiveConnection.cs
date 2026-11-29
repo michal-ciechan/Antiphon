@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Runtime.ExceptionServices;
@@ -8,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class PhoneHomeLiveConnection : IAsyncDisposable
+public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecoveryConnection
 {
     private readonly WebSocket _socket;
     private readonly ILogger? _closeLogger;
@@ -136,6 +138,36 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable
             !string.Equals(session.Status, "Exited", StringComparison.OrdinalIgnoreCase));
     public bool SocketOpen => _socket.State == WebSocketState.Open;
     internal WebSocketState SocketState => _socket.State;
+    bool IPhoneHomeRecoveryConnection.EventsCompleted => Events.Completion.IsCompleted;
+    double IPhoneHomeRecoveryConnection.OldestPendingEventMs => AccountingSnapshot().OldestPendingMs;
+    ISessionRunnerClient IPhoneHomeRecoveryConnection.RecoveryClient => new PhoneHomeRunnerClient(this);
+
+    long IPhoneHomeRecoveryConnection.BeginInventoryRead() => BeginInventoryRead();
+
+    void IPhoneHomeRecoveryConnection.ReplaceKnownLiveSessions(
+        IEnumerable<(Guid SessionId, DateTime? Generation)> live, long readStamp) =>
+        ReplaceKnownLiveSessions(live, readStamp);
+
+    void IPhoneHomeRecoveryConnection.NoteSessionGone(Guid sessionId, DateTime? generation) =>
+        NoteSessionGone(sessionId, generation);
+
+    void IPhoneHomeRecoveryConnection.NoteSessionConfirmed(Guid sessionId) => NoteSessionConfirmed(sessionId);
+
+    PhoneHomeActiveObserver? IPhoneHomeRecoveryConnection.TakeSlowWarning() => Diagnostics.TakeSlowWarning();
+
+    string IPhoneHomeRecoveryConnection.DiagnosticsJson() =>
+        System.Text.Json.JsonSerializer.Serialize(Diagnostics.Snapshot(), PhoneHomeFraming.Json);
+
+    void IPhoneHomeRecoveryConnection.ObservePhase(int worker, Guid sessionId, string eventName, string phase) =>
+        Diagnostics.Phase(worker, sessionId, eventName, phase);
+
+    Task IPhoneHomeRecoveryConnection.ObserveEventsAsync(int concurrency,
+        Func<int, string?, SessionRunnerEvent, CancellationToken, Task> observe,
+        Action<string?, Exception> failed, CancellationToken ct) =>
+        new PhoneHomeEventScheduler(this, concurrency,
+            (worker, item, parsed, token) => observe(worker, item.Frame.EventName, parsed, token),
+            (item, error) => failed(item.Frame.EventName, error)).RunAsync(ct);
+
     public ChannelReader<PhoneHomeQueuedEvent> Events => _events.Reader;
     public int InFlight => Volatile.Read(ref _inFlight);
     public int PendingEvents => Volatile.Read(ref _pendingEvents);
@@ -889,11 +921,4 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable
             $"Phone-home connection to {RunnerId} (epoch {Epoch}) closed while {operation} was in flight: {reason}");
 
     private sealed record Waiter(PhoneHomeOperation Operation, TaskCompletionSource<PhoneHomeFrame> Reply);
-}
-
-/// <summary>CARD-0824 S4a round 3 Review B-2: the caller's gate refused a request still waiting to be written; nothing was sent.</summary>
-public sealed class PhoneHomeRequestRefusedException(PhoneHomeOperation operation, string reason)
-    : Exception($"{operation} was not sent: {reason}")
-{
-    public string Reason { get; } = reason;
 }

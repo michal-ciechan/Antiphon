@@ -8,7 +8,7 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationWorkspaceTransport, ICompletedCardWorkspaceClient
+public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificationWorkspaceTransport, ICompletedCardWorkspaceClient
 {
     public async Task<DecisionPathInspectionResult?> InspectDecisionPathsAsync(DecisionPathInspectionRequest request, CancellationToken ct)
     {

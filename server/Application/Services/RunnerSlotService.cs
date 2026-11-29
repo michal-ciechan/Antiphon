@@ -32,7 +32,7 @@ public static partial class RunnerSlotService
         !pooledWarm && (!desktopLive || !openTask);
 
     public static async Task<RunnerSlotsDto> ListAsync(
-        PhoneHomeRunnerDirectory directory, AppDbContext db, string runnerId, CancellationToken ct)
+        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, CancellationToken ct)
     {
         var sessions = await directory.Resolve(runnerId).ListAsync(ct);
         var ids = sessions.Select(s => s.SessionId).ToArray();
@@ -79,7 +79,7 @@ public static partial class RunnerSlotService
         ReleaseOneAsync(directory, db, runnerId, sessionId, reason, automatic: true, intents: null, ct);
 
     public static async Task<RunnerSlotReleaseDto> ReleaseOrphansAsync(
-        PhoneHomeRunnerDirectory directory, AppDbContext db, string runnerId, string? reason, CancellationToken ct,
+        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, string? reason, CancellationToken ct,
         ICollection<Guid>? intents = null, TerminalRunnerSeatReleaseService? terminalSeats = null)
     {
         RequireReason(reason);
@@ -104,14 +104,14 @@ public static partial class RunnerSlotService
     /// the exact sealed binding and retains its original runner-side host and namespace fences.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> ReconcilePendingReleasesAsync(
-        PhoneHomeRunnerDirectory directory, AppDbContext db, CancellationToken ct,
+        ISessionRunnerDirectory directory, AppDbContext db, CancellationToken ct,
         TimeProvider? clock = null, bool localCustodyOnly = false)
     {
         clock ??= TimeProvider.System;
         var query = PendingIntents(db);
         if (localCustodyOnly)
         {
-            const string local = PendingCustodyReleasePrefix + PhoneHomeRunnerDirectory.LocalRunnerId + ":";
+            const string local = PendingCustodyReleasePrefix + PhoneHomeProtocol.LocalRunnerId + ":";
             query = query.Where(incident => incident.FailureReason!.StartsWith(local)
                 && !incident.FailureReason.Substring(local.Length).Contains(":"));
         }
@@ -221,7 +221,7 @@ public static partial class RunnerSlotService
             var direct = PendingPrefix + runnerId;
             var orphan = PendingPrefix + OrphanMarker + runnerId;
             var kill = PendingKillGenerationPrefix + runnerId + ":";
-            var custodyRunner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeRunnerDirectory.LocalRunnerId;
+            var custodyRunner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeProtocol.LocalRunnerId;
             var custody = PendingCustodyReleasePrefix + custodyRunner + ":";
             query = query.Where(i => i.FailureReason == direct || i.FailureReason == orphan
                 || (i.FailureReason!.StartsWith(kill) && !i.FailureReason.Substring(kill.Length).Contains(":"))
@@ -299,7 +299,7 @@ public static partial class RunnerSlotService
     /// finishes the intent with an audit naming the outcome; a generation mismatch fails it.
     /// </summary>
     private static async Task<bool> KillGenerationAsync(
-        PhoneHomeRunnerDirectory directory, AppDbContext db, Guid intentId, string runnerId, Guid sessionId,
+        ISessionRunnerDirectory directory, AppDbContext db, Guid intentId, string runnerId, Guid sessionId,
         DateTime generation, string? reason, CancellationToken ct)
     {
         var runner = directory.Resolve(runnerId);

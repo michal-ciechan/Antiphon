@@ -17,7 +17,7 @@ namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 /// </summary>
 public sealed class PhoneHomeRecoveryPump : BackgroundService
 {
-    private readonly PhoneHomeRunnerDirectory _directory;
+    private readonly IPhoneHomeRecoveryDirectory _directory;
     private readonly PhoneHomeRunnerSettings _settings;
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<PhoneHomeRecoveryPump> _logger;
@@ -26,13 +26,13 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _catchUpHolds = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _transcriptFailures = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _unverifiedSessions = new(StringComparer.Ordinal);
-    private readonly ConditionalWeakTable<PhoneHomeLiveConnection, ConnectionState> _states = new();
+    private readonly ConditionalWeakTable<IPhoneHomeRecoveryConnection, ConnectionState> _states = new();
 
     // CARD-1219 D-2: one replay guard per runner id (Replayed_frames_across_a_reconnect_record_once).
     private readonly ConcurrentDictionary<string, TranscriptIncidentReplayGuard> _replayGuards = new(StringComparer.Ordinal);
 
     public PhoneHomeRecoveryPump(
-        PhoneHomeRunnerDirectory directory,
+        IPhoneHomeRecoveryDirectory directory,
         IOptions<PhoneHomeRunnerSettings> settings,
         IServiceScopeFactory scopes,
         ILogger<PhoneHomeRecoveryPump> logger,
@@ -129,7 +129,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     private async Task<bool> RunOneAsync(string runnerId, CancellationToken ct)
     {
         var cycle = _cycles.GetOrAdd(runnerId, static _ => new Cycle());
-        var live = _directory.SnapshotLive(runnerId);
+        var live = _directory.SnapshotRecoveryConnection(runnerId);
         if (cycle.Teardown is { } teardown)
         {
             if (!teardown.IsCompleted) return false;
@@ -166,7 +166,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             // channel; that ending is not an error, and the next cycle sees the closed socket.
             if (cycle.Pump is { IsCompleted: true } ended
                 && !ct.IsCancellationRequested
-                && !live.Events.Completion.IsCompleted)
+                && !live.EventsCompleted)
             {
                 _logger.LogError(
                     ended.Exception?.GetBaseException(),
@@ -176,12 +176,12 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                 StartPump(live, cycle, ct);
             }
 
-            if (live.Diagnostics.TakeSlowWarning() is { } slow)
+            if (live.TakeSlowWarning() is { } slow)
                 _logger.LogWarning(
                     "Phone-home slow observer runner={RunnerId} epoch={Epoch} worker={Worker} session={SessionId} event={EventName} phase={Phase} elapsedMs={ElapsedMs} oldestMs={OldestPendingMs} diagnostics={Diagnostics}",
                     runnerId, live.Epoch, slow.Worker, slow.SessionId, slow.EventName, slow.Phase, slow.ElapsedMs,
-                    live.AccountingSnapshot().OldestPendingMs,
-                    System.Text.Json.JsonSerializer.Serialize(live.Diagnostics.Snapshot(), PhoneHomeFraming.Json));
+                    live.OldestPendingEventMs,
+                    live.DiagnosticsJson());
             if (live.DispatchEligible)
             {
                 RefreshInventoryIfDue(live, cycle, ct);
@@ -255,7 +255,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// CARD-0679 D-7: a deferred generation kill lands seconds after the runner is back, not at the
     /// next <c>SlotReconcileCron</c> tick. Best effort: the cron still carries the intent.
     /// </summary>
-    private void EnqueueSlotReconcile(PhoneHomeLiveConnection live)
+    private void EnqueueSlotReconcile(IPhoneHomeRecoveryConnection live)
     {
         if (_jobs is null)
             return;
@@ -276,7 +276,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// while <paramref name="live"/> stays recovered, so the cached inventory also learns what no
     /// ack or event told it. Off the cycle: a silent runner must not hold up pump supervision.
     /// </summary>
-    private void RefreshInventoryIfDue(PhoneHomeLiveConnection live, Cycle cycle, CancellationToken ct)
+    private void RefreshInventoryIfDue(IPhoneHomeRecoveryConnection live, Cycle cycle, CancellationToken ct)
     {
         if (_settings.InventoryRefreshSeconds <= 0
             || cycle.Refresh is { IsCompleted: false }
@@ -286,7 +286,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         cycle.Refresh = RefreshInventoryAsync(live, ct);
     }
 
-    private async Task RefreshInventoryAsync(PhoneHomeLiveConnection live, CancellationToken ct)
+    private async Task RefreshInventoryAsync(IPhoneHomeRecoveryConnection live, CancellationToken ct)
     {
         var state = StateFor(live);
         lock (state.WatchLock)
@@ -341,16 +341,16 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
 
     /// <summary>
     /// CARD-0679 D-10: one List, which replaces <paramref name="live"/>'s cached inventory and
-    /// records its latency as <see cref="PhoneHomeLiveConnection.LastCatchUpMs"/> (D-1).
+    /// records its latency as <see cref="IPhoneHomeRecoveryConnection.LastCatchUpMs"/> (D-1).
     /// CARD-1964 (review 5f96c990 A2): the completion is published under the watchdog's lock
     /// before this returns, so a poll can never fire on a window start it read before it.
     /// </summary>
     private static async Task<IReadOnlyList<SessionRunnerSessionDto>> ReadInventoryAsync(
-        PhoneHomeLiveConnection live, ConnectionState state, CancellationToken ct)
+        IPhoneHomeRecoveryConnection live, ConnectionState state, CancellationToken ct)
     {
         var stamp = live.BeginInventoryRead();
         var started = live.Clock.GetTimestamp();
-        var sessions = await new PhoneHomeRunnerClient(live).ListAsync(ct);
+        var sessions = await live.RecoveryClient.ListAsync(ct);
         live.LastCatchUpMs = (long)live.Clock.GetElapsedTime(started).TotalMilliseconds;
         live.ReplaceKnownLiveSessions(
             sessions.Where(s => s.Status is "Running" or "Starting").Select(s => (s.SessionId, s.AcceptedStartedAt)),
@@ -360,7 +360,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         return sessions;
     }
 
-    private void StartPump(PhoneHomeLiveConnection live, Cycle cycle, CancellationToken ct)
+    private void StartPump(IPhoneHomeRecoveryConnection live, Cycle cycle, CancellationToken ct)
     {
         if (cycle.Pump is { IsCompleted: false })
             throw new InvalidOperationException("The previous phone-home observer group has not joined.");
@@ -370,7 +370,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         cycle.Pump = RunPumpAsync(live, stop);
     }
 
-    private async Task RunPumpAsync(PhoneHomeLiveConnection live, CancellationTokenSource stop)
+    private async Task RunPumpAsync(IPhoneHomeRecoveryConnection live, CancellationTokenSource stop)
     {
         try
         {
@@ -410,7 +410,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     }
 
     /// <summary>CARD-0679 D-2: events on <paramref name="live"/> whose processing threw.</summary>
-    internal int EventFailures(PhoneHomeLiveConnection live) => Volatile.Read(ref StateFor(live).EventFailures);
+    internal int EventFailures(IPhoneHomeRecoveryConnection live) => Volatile.Read(ref StateFor(live).EventFailures);
 
     /// <summary>
     /// CARD-1964 D-1/D-3: the List, then (unless <paramref name="listOnly"/>) each owned session's
@@ -418,7 +418,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// every step await below returns at its budget even when the awaited code ignores its token.
     /// True only after the List completed within this attempt.
     /// </summary>
-    private async Task<bool> CatchUpAsync(PhoneHomeLiveConnection live, ConnectionState state,
+    private async Task<bool> CatchUpAsync(IPhoneHomeRecoveryConnection live, ConnectionState state,
         CancellationToken stopping, CancellationToken attempt, bool listOnly)
     {
         var hold = _catchUpHolds.TryGetValue(live.RunnerId, out var specific) ? specific : CatchUpHold;
@@ -437,7 +437,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         }
 
         using var budget = new Budget(attempt, _settings.CatchUpTimeoutSeconds, live.Clock);
-        var client = new PhoneHomeRunnerClient(live);
+        var client = live.RecoveryClient;
         IReadOnlyList<SessionRunnerSessionDto> sessions;
         SetStep(state, Steps.List);
         using (var step = new Budget(budget.Token, _settings.CatchUpListTimeoutSeconds, live.Clock))
@@ -538,7 +538,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         return true;
     }
 
-    private void LogBudgetExhausted(PhoneHomeLiveConnection live, Budget budget, int completed, int listed, int unverified) =>
+    private void LogBudgetExhausted(IPhoneHomeRecoveryConnection live, Budget budget, int completed, int listed, int unverified) =>
         _logger.LogWarning(
             "Phone-home catch-up for runner {RunnerId} epoch {Epoch} exhausted its {BudgetSeconds}s budget after "
             + "{Completed} of {Listed} listed sessions; {Unverified} sessions counted unverified; eligibility rests "
@@ -600,7 +600,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
 
     private double ListBoundSeconds => _settings.CatchUpListTimeoutSeconds > 0
         ? _settings.CatchUpListTimeoutSeconds
-        : PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.List).TotalSeconds;
+        : _directory.DefaultInventoryRequestTimeout.TotalSeconds;
 
     private double CatchUpBoundSeconds => _settings.CatchUpTimeoutSeconds > 0 ? _settings.CatchUpTimeoutSeconds : 300;
 
@@ -652,7 +652,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             return;
         foreach (var runnerId in _directory.RemoteRunnerIds)
         {
-            var live = _directory.SnapshotLive(runnerId);
+            var live = _directory.SnapshotRecoveryConnection(runnerId);
             if (live is null || !live.SocketOpen)
                 continue;
             var state = StateFor(live);
@@ -719,7 +719,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     }
 
     /// <summary>Apply: Pending back to Watching. The restart opens a new window at now.</summary>
-    private void ApplyRestartIfRequested(PhoneHomeLiveConnection live, ConnectionState state, Cycle cycle)
+    private void ApplyRestartIfRequested(IPhoneHomeRecoveryConnection live, ConnectionState state, Cycle cycle)
     {
         lock (state.WatchLock)
         {
@@ -742,7 +742,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         }
     }
 
-    private static CancellationTokenSource BeginAttempt(PhoneHomeLiveConnection live, ConnectionState state)
+    private static CancellationTokenSource BeginAttempt(IPhoneHomeRecoveryConnection live, ConnectionState state)
     {
         var restart = new CancellationTokenSource();
         lock (state.WatchLock)
@@ -782,7 +782,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// then at most one line per <see cref="PhoneHomeRunnerSettings.RecoveryRefusalLogSeconds"/>.
     /// Every refusal is counted.
     /// </summary>
-    private void NoteRefusal(PhoneHomeLiveConnection live, ConnectionState state, string stage, string reason)
+    private void NoteRefusal(IPhoneHomeRecoveryConnection live, ConnectionState state, string stage, string reason)
     {
         var now = live.Clock.GetUtcNow();
         bool log;
@@ -813,7 +813,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     }
 
     /// <summary>CARD-1964 L5: every successful lease re-recovery; it ends the refusal streak.</summary>
-    private void LogLeaseRecovered(PhoneHomeLiveConnection live, ConnectionState state)
+    private void LogLeaseRecovered(IPhoneHomeRecoveryConnection live, ConnectionState state)
     {
         var now = live.Clock.GetUtcNow();
         int refusals;
@@ -834,12 +834,12 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             live.RunnerId, live.Epoch, (long)(now - lost).TotalSeconds, live.LastCatchUpMs, refusals);
     }
 
-    internal Task PumpEventsAsync(PhoneHomeLiveConnection live, CancellationToken ct) =>
-        new PhoneHomeEventScheduler(live, _settings.EventConsumerConcurrency,
-            (worker, item, parsed, token) => ObserveEventAsync(live, worker, item, parsed, token),
-            (item, error) => RecordEventFailure(live, item, null, error)).RunAsync(ct);
+    internal Task PumpEventsAsync(IPhoneHomeRecoveryConnection live, CancellationToken ct) =>
+        live.ObserveEventsAsync(_settings.EventConsumerConcurrency,
+            (worker, eventName, parsed, token) => ObserveEventAsync(live, worker, eventName, parsed, token),
+            (eventName, error) => RecordEventFailure(live, eventName, null, error), ct);
 
-    private async Task ObserveEventAsync(PhoneHomeLiveConnection live, int worker, PhoneHomeQueuedEvent item,
+    private async Task ObserveEventAsync(IPhoneHomeRecoveryConnection live, int worker, string? eventName,
         SessionRunnerEvent parsed, CancellationToken ct)
     {
         try
@@ -851,7 +851,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                     live.NoteSessionGone(parsed.SessionId, parsed.Exited.AcceptedStartedAt);
                 else
                     live.NoteSessionConfirmed(parsed.SessionId);
-                live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, "owner");
+                live.ObservePhase(worker, parsed.SessionId, parsed.EventName, "owner");
                 if (!await OwnerMatchesAsync(live, parsed.SessionId, ct))
                     return;
 
@@ -859,7 +859,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                 var runtime = scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>();
                 if (parsed.Output is not null)
                     await runtime.ObserveOutputAsync(parsed.Output.SessionId, parsed.Output.Sequence, parsed.Output.Text,
-                        phase => live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, phase switch
+                        phase => live.ObservePhase(worker, parsed.SessionId, parsed.EventName, phase switch
                         {
                             SessionObservationPhase.OutputMention => "output.mention",
                             SessionObservationPhase.OutputPublish => "output.publish",
@@ -867,18 +867,18 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                         }), ct);
                 else if (parsed.Exited is not null)
                 {
-                    live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, "exit.observe");
+                    live.ObservePhase(worker, parsed.SessionId, parsed.EventName, "exit.observe");
                     await runtime.ObserveExitAsync(parsed.Exited, ct);
                 }
                 else if (parsed.Transcript is not null)
                 {
-                    live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, "transcript.persist");
+                    live.ObservePhase(worker, parsed.SessionId, parsed.EventName, "transcript.persist");
                     await runtime.ObserveTranscriptAsync(parsed.Transcript, ct);
                 }
                 // CARD-1219 D-4: transcript fault/bound frames (PhoneHomeTranscriptIncidentTests).
                 else if (parsed.TranscriptFault is { } fault)
                 {
-                    live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, "transcript.incident");
+                    live.ObservePhase(worker, parsed.SessionId, parsed.EventName, "transcript.incident");
                     if (ReplayGuardFor(live).Admit(fault))
                         await scope.ServiceProvider.GetRequiredService<TranscriptBindingIncidentService>()
                             .OnTranscriptFaultAsync(fault, ct);
@@ -887,7 +887,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                 }
                 else if (parsed.TranscriptBound is { } bound)
                 {
-                    live.Diagnostics.Phase(worker, parsed.SessionId, parsed.EventName, "transcript.incident");
+                    live.ObservePhase(worker, parsed.SessionId, parsed.EventName, "transcript.incident");
                     if (ReplayGuardFor(live).Admit(bound))
                         await scope.ServiceProvider.GetRequiredService<TranscriptBindingIncidentService>()
                             .OnHeuristicBindAsync(bound, ct);
@@ -897,16 +897,16 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            RecordEventFailure(live, item, parsed.SessionId, ex);
+            RecordEventFailure(live, eventName, parsed.SessionId, ex);
         }
     }
 
-    private void RecordEventFailure(PhoneHomeLiveConnection live, PhoneHomeQueuedEvent item, Guid? sessionId, Exception ex)
+    private void RecordEventFailure(IPhoneHomeRecoveryConnection live, string? eventName, Guid? sessionId, Exception ex)
     {
         var failures = Interlocked.Increment(ref StateFor(live).EventFailures);
         _logger.LogWarning(ex,
             "Phone-home event {EventName} for session {SessionId} on runner {RunnerId} epoch {Epoch} failed; the pump continues ({EventFailures} failed events on this connection)",
-            item.Frame.EventName, sessionId, live.RunnerId, live.Epoch, failures);
+            eventName, sessionId, live.RunnerId, live.Epoch, failures);
     }
 
     /// <summary>
@@ -915,7 +915,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// <see cref="PhoneHomeRunnerSettings.OwnerCacheNegativeSeconds"/>, so a row committed just
     /// after its first event is still picked up.
     /// </summary>
-    internal async Task<bool> OwnerMatchesAsync(PhoneHomeLiveConnection live, Guid sessionId, CancellationToken ct)
+    internal async Task<bool> OwnerMatchesAsync(IPhoneHomeRecoveryConnection live, Guid sessionId, CancellationToken ct)
     {
         var owners = StateFor(live).Owners;
         var now = live.Clock.GetUtcNow();
@@ -931,23 +931,23 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         return owned;
     }
 
-    private TranscriptIncidentReplayGuard ReplayGuardFor(PhoneHomeLiveConnection live) =>
+    private TranscriptIncidentReplayGuard ReplayGuardFor(IPhoneHomeRecoveryConnection live) =>
         _replayGuards.GetOrAdd(live.RunnerId, _ => new TranscriptIncidentReplayGuard(
             live.Clock, TimeSpan.FromSeconds(_settings.TranscriptIncidentReplayWindowSeconds)));
 
-    private void LogReplay(PhoneHomeLiveConnection live, string eventName, Guid sessionId) =>
+    private void LogReplay(IPhoneHomeRecoveryConnection live, string eventName, Guid sessionId) =>
         _logger.LogDebug(
             "Phone-home {EventName} for session {SessionId} on runner {RunnerId} epoch {Epoch} is a replay "
             + "inside {WindowSeconds}s; not recorded again",
             eventName, sessionId, live.RunnerId, live.Epoch, _settings.TranscriptIncidentReplayWindowSeconds);
 
-    private ConnectionState StateFor(PhoneHomeLiveConnection live) =>
+    private ConnectionState StateFor(IPhoneHomeRecoveryConnection live) =>
         _states.GetValue(live, static connection => new ConnectionState(connection.Clock.GetUtcNow()));
 
     private sealed class Cycle
     {
-        public PhoneHomeLiveConnection? Recovered;
-        public (PhoneHomeLiveConnection Live, DateTimeOffset At)? NextCatchUp;
+        public IPhoneHomeRecoveryConnection? Recovered;
+        public (IPhoneHomeRecoveryConnection Live, DateTimeOffset At)? NextCatchUp;
         public DateTimeOffset NextRefresh;
         public Task? Refresh;
         public Task? Pump;
