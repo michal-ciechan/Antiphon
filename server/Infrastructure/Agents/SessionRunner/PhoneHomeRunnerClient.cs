@@ -411,8 +411,10 @@ public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationW
     {
         try
         {
-            var frame = await _connection.RequestAsync(PhoneHomeOperation.Transcript,
+            var frame = await _connection.RequestReceiptTranscriptAsync(
                 new { sessionId, since, stream, page = 1 }, ct);
+            if (frame.Kind == PhoneHomeFrameKind.Error && frame.ErrorCode == PhoneHomeProblemTypes.MessageTooLarge)
+                return new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge);
             ThrowIfError(frame);
             var wire = RunnerReadJson.ReadElement(frame.Payload, RunnerReadJson.PhoneTranscript) ?? throw Missing("transcript");
             var mapped = _mapper.MapTranscript(wire);
@@ -420,7 +422,8 @@ public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationW
                 ? new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge)
                 : TranscriptSinceRead.ReceiptPage(wire, since, stream, mapped);
         }
-        catch (PhoneHomeTransportException ex) when (ex.Code == PhoneHomeProblemTypes.MessageTooLarge)
+        catch (PhoneHomeTransportException ex) when (ex.Code is PhoneHomeProblemTypes.MessageTooLarge
+            or PhoneHomeProblemTypes.ConnectionClosedInFlight)
         {
             return new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge);
         }
