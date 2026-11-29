@@ -460,6 +460,7 @@ public sealed class RunScheduler
                 BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log));
             if (captured.Refusal is not null)
             {
+                ProcessDriver.AppendLog(log, captured.Detail);
                 progress.AdmissionExitCode = ExitCodes.Invalid;
                 progress.SlotReason = "refused: " + captured.Refusal;
                 progress.State = "failed";

@@ -84,7 +84,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
 
     [Test]
     [Timeout(20_000)]
-    public void C2122_generated_cache_read_deadline_is_recorded_and_stops_scan()
+    public void C2122_generated_cache_read_deadline_is_recorded_and_stops_scan(CancellationToken cancellationToken)
     {
         var (repo, _) = CreateRepository();
         const string relative = "client/node_modules/.cache/pending";
@@ -102,7 +102,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var stalled = BuildConfinement.CaptureLedger(repo, BuildArgs, stamp: path =>
         {
             if (path == cache)
-                return BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(readFixture.Context, readFixture.Payload));
+                return BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(readFixture.Context, readFixture.Payload, cancellationToken));
             if (path == later) readAfterStall = true;
             return BuildConfinement.Stamp(path);
         });

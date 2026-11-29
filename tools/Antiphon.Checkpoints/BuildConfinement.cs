@@ -132,6 +132,9 @@ public static class BuildConfinement
             if (UnderRoots(path, roots)) continue;
             stats[path] = stat(Combine(repository, path));
             files[path] = stamp(Combine(repository, path));
+            // Stop when the first read deadline expires. A partial ledger cannot admit a build.
+            if (ReadDeadlineExpired(files[path]))
+                return new LedgerCapture(null, "unreadable", CapturedUnreadable(repository, head.Stdout.Trim(), files).Detail);
         }
         var tracked = new HashSet<string>(entries.Value.Keys, StringComparer.Ordinal);
         return new LedgerCapture(new Ledger(repository, head.Stdout.Trim(), roots, tracked, files, stats, racyFrom, stat, stamp), null, "");
@@ -289,6 +292,11 @@ public static class BuildConfinement
         if (captured.Error is not null || captured.Value is null)
             return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
         var baseline = captured.Value;
+        if (baseline.Untracked.Values.Any(IsUnreadable))
+        {
+            var refusal = CapturedUnreadable(repository, baseline.Head, baseline.Untracked);
+            return new Prepared(refusal.Kind, refusal.Detail, [], null);
+        }
 
         var layout = LayoutFor(workingDirectory, project, outputValue);
         var fresh = SafeWrite.WasCreated(layout.Owned) ? null : SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(layout.Owned));
@@ -383,20 +391,45 @@ public static class BuildConfinement
                 else
                     text.Append("manual command: git -C ").Append(Quote(repository)).Append(" status --short -- ").Append(Quote(path)).Append("; inspect and recover user bytes from your backup\n");
             }
-            foreach (var path in unprovable)
-                text.Append(UnreadableLine(path, unreadable[path])).Append('\n');
+            AppendUnreadable(text, unprovable, unreadable);
             text.Append("manual restore required; Build-result bytes and index entries were left in place; no source recovery was attempted.\n");
             return new Settlement("tampered", text.ToString(), paths);
         }
 
         text.Append("refused: unreadable\n");
-        foreach (var path in unprovable)
-            text.Append(UnreadableLine(path, unreadable[path])).Append('\n');
+        AppendUnreadable(text, unprovable, unreadable);
         text.Append("no content difference was observed; nothing in the worktree or index was changed; no restore is needed; repeat the run.\n");
         return new Settlement("unreadable", text.ToString(), paths);
     }
 
-    private static string UnreadableLine(string path, string reason) => "UNREADABLE " + path + ": " + reason;
+    private static Settlement CapturedUnreadable(string repository, string head, Dictionary<string, string> stamps)
+    {
+        var unreadable = stamps.Where(entry => IsUnreadable(entry.Value))
+            .ToDictionary(entry => entry.Key, entry => ReasonOf(entry.Value), StringComparer.Ordinal);
+        return Classify(repository, head, [], unreadable, _ => false, _ => false);
+    }
+
+    private static void AppendUnreadable(StringBuilder text, IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> unreadable)
+    {
+        foreach (var path in paths)
+        {
+            var reason = unreadable[path];
+            var code = reason == "selected file has multiple links" ? "hard-linked-source" : "source-read-skipped";
+            text.Append(UnreadableLine(path, reason)).Append('\n');
+            text.Append("SOURCE SKIPPED ").Append(DisplayPath(path)).Append(" reason=").Append(code).Append('\n');
+        }
+        if (paths.Count > 0)
+            text.Append("remedy: rerun the row with --clean-source and --expected-source-sha <full SHA>.\n");
+    }
+
+    private static string DisplayPath(string path) => path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path;
+
+    private static string UnreadableLine(string path, string reason) => "UNREADABLE " + DisplayPath(path) + ": " + reason;
+
+    private static bool ReadDeadlineExpired(string stamp) => IsUnreadable(stamp) && IsReadDeadline(ReasonOf(stamp));
+
+    private static bool IsReadDeadline(string reason) =>
+        reason.Contains("read-stalled:", StringComparison.Ordinal) || reason.Contains("read-deadline-exceeded:", StringComparison.Ordinal);
 
     private static string Combine(string repository, string relative) => Path.Combine(repository, relative.Replace('/', Path.DirectorySeparatorChar));
 
@@ -428,8 +461,11 @@ public static class BuildConfinement
         if (listed.Error is not null || listed.Value is null) return new ManifestResult(null, listed.Error ?? "git-ls-files");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relative in listed.Value)
-            if (covered?.ContainsKey(relative) != true)
-                files[relative] = Stamp(Combine(repository, relative));
+        {
+            if (covered?.ContainsKey(relative) == true) continue;
+            files[relative] = Stamp(Combine(repository, relative));
+            if (ReadDeadlineExpired(files[relative])) break;
+        }
         return new ManifestResult(files, null);
     }
 

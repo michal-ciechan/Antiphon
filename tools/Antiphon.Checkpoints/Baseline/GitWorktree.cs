@@ -1,6 +1,6 @@
 namespace Antiphon.Checkpoints;
 
-/// <summary>Detached worktree commands issued by <see cref="BaselineComparer"/>.</summary>
+/// <summary>Git arguments for a checkpoint-owned detached worktree.</summary>
 public static class GitWorktree
 {
     public static DriverRequest Add(string worktree, string path, string sha) =>

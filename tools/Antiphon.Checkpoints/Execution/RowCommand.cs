@@ -63,7 +63,6 @@ internal static class RowCommand
         var row = new Receipt(console, name, Required(options, "filter"), time, runtime.ReportHost);
         var project = Required(options, "project");
         var outputPath = Required(options, "output-path");
-        var platform = runtime.Platform ?? new RuntimePlatform();
         repo = Path.GetFullPath(repo);
 
         // (1) Inputs. Nothing is created, read or waited for before they pass.
@@ -87,6 +86,61 @@ internal static class RowCommand
         row.RunId = name + "-" + stamp;
         row.Worktree = repo;
 
+        if (!input.CleanSource)
+            return row.Complete(await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false));
+
+        CleanRowCheckout checkout;
+        try { checkout = new CleanRowCheckout(repo, runtime.GitExecutable); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            console.WriteLine("refused: clean_source_checkout_failed: " + ex.Message);
+            return row.Fail(ExitCodes.Invalid, "clean_source_checkout_failed");
+        }
+
+        var outcome = new Outcome(ExitCodes.Invalid, "clean_source_checkout_failed");
+        try
+        {
+            if (checkout.Add(input.ExpectedSourceSha!, cancellationToken) is { } error)
+                console.WriteLine("refused: clean_source_checkout_failed: " + error);
+            else
+            {
+                console.WriteLine("CLEAN SOURCE checkout=" + checkout.Path + " source=" + input.ExpectedSourceSha
+                    + " (caller worktree files excluded)");
+                row.Worktree = checkout.Path;
+                if (input.Repeat > 1)
+                    input = input with { CanonicalProject = RepeatRequest.CanonicalProject(checkout.Path, project) };
+                outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime).ConfigureAwait(false);
+            }
+        }
+        catch (ManifestValidationException ex)
+        {
+            console.WriteLine("refused: clean_source_project_invalid: " + ex.Message);
+            outcome = new Outcome(ExitCodes.Invalid, "clean_source_project_invalid");
+        }
+        finally
+        {
+            row.CleanupRefusal = checkout.Remove();
+            if (row.CleanupRefusal is { } refusal)
+                console.WriteLine(refusal);
+        }
+
+        return row.CleanupRefusal is null
+            ? row.Complete(outcome, printReceipt: true)
+            : row.Fail(ExitCodes.Invalid, "clean_source_cleanup_failed");
+    }
+
+    private sealed record Outcome(int ExitCode, string? Reason = null, RowRunResult? Run = null);
+
+    private static async Task<Outcome> ExecuteAsync(Program.ArgSet options, string repo, string project, string outputPath,
+        Inputs input, Receipt row, CheckpointApp.Runtime runtime)
+    {
+        var console = row.Console;
+        var cancellationToken = runtime.CancellationToken;
+        var platform = runtime.Platform ?? new RuntimePlatform();
+        var time = runtime.TimeProvider ?? TimeProvider.System;
+        var name = row.Name;
+        var results = row.Results!;
+
         // (3) Source identity (CARD-0835).
         var capture = runtime.SourceCapture ?? new SourceSnapshot().Capture;
         var start = capture(repo);
@@ -94,9 +148,9 @@ internal static class RowCommand
         row.Source = source;
         row.Commit = start.CaptureStatus == "known" && start.Commit is not null ? start.Commit : "unknown";
         if (start.CaptureStatus != "known")
-            return row.Fail(ExitCodes.Invalid, "source_unknown");
+            return new Outcome(ExitCodes.Invalid, "source_unknown");
         if (input.ExpectedSourceSha is not null && (start.DirtyFiles != 0 || start.Commit != input.ExpectedSourceSha))
-            return row.Fail(ExitCodes.Invalid, start.DirtyFiles != 0 ? "source_dirty" : "source_mismatch");
+            return new Outcome(ExitCodes.Invalid, start.DirtyFiles != 0 ? "source_dirty" : "source_mismatch");
         var replay = input.NoBuild
             ? ResolveReplay(input, repo, project, outputPath, start, platform, cancellationToken)
             : null;
@@ -106,11 +160,11 @@ internal static class RowCommand
             row.Build = "reused";
             source.BuildSource = replay.BuildSource;
             if (replay.Refusal is not null)
-                return row.Fail(ExitCodes.Invalid, replay.Refusal);
+                return new Outcome(ExitCodes.Invalid, replay.Refusal);
         }
         var guard = new SourceRunGuard(repo, source, runtime.SourceCapture);
         if (!guard.Observe())
-            return row.Fail(ExitCodes.Invalid, guard.Reason);
+            return new Outcome(ExitCodes.Invalid, guard.Reason);
 
         var observation = options.Has("observe-builds")
             ? new CheckpointBuildObservation(results, row.RunId, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
@@ -169,10 +223,10 @@ internal static class RowCommand
             {
                 console.WriteLine($"CHECKPOINT {name} slot=timeout waited={lease.WaitedSeconds}s: no build slot within "
                     + input.SlotWaitMinutes.ToString(CultureInfo.InvariantCulture) + " minutes; nothing was built or run");
-                return row.Fail(ExitCodes.SlotTimeout, null);
+                return new Outcome(ExitCodes.SlotTimeout);
             }
             if (lease.ExitCode != ExitCodes.Green)
-                return row.Fail(lease.ExitCode, null);
+                return new Outcome(lease.ExitCode);
 
             // (5) Build and run under the slot.
             var request = new RowRequest
@@ -211,7 +265,7 @@ internal static class RowCommand
             RowRunResult result;
             try
             {
-                result = await runner.RunAsync(request, new TrailerFilter(console, name), cancellationToken).ConfigureAwait(false);
+                result = await runner.RunAsync(request, new TrailerFilter(console, name, input.CleanSource), cancellationToken).ConfigureAwait(false);
                 observedResult = result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -220,12 +274,12 @@ internal static class RowCommand
                 // No observed end: the source is unknown, never clean.
                 source.End = null;
                 source.State = "unknown";
-                return row.Fail(ExitCodes.Invalid, "source_unknown");
+                return new Outcome(ExitCodes.Invalid, "source_unknown");
             }
 
             held = false;
             await lease.DisposeAsync().ConfigureAwait(false);
-            return row.Finish(result);
+            return new Outcome(result.ExitCode, Run: result);
         }
         finally
         {
@@ -293,7 +347,7 @@ internal static class RowCommand
     }
 
     private sealed record Inputs(
-        bool NoBuild, int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
+        bool NoBuild, bool CleanSource, int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
         TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim);
 
@@ -323,7 +377,8 @@ internal static class RowCommand
         }
 
         string? canonical = null;
-        if (repeat > 1)
+        var cleanSource = options.Has("clean-source");
+        if (repeat > 1 && !cleanSource)
         {
             try { canonical = RepeatRequest.CanonicalProject(repo, project); }
             catch (ManifestValidationException ex) { return ex.Message; }
@@ -334,6 +389,16 @@ internal static class RowCommand
             expected = null;
         else if (!FullObjectId.IsMatch(expected))
             return "ExpectedSourceSha must be a normalized full Git object ID";
+
+        if (cleanSource)
+        {
+            if (expected is null || options.Has("no-build") || options.Has("dotnet"))
+                return "--clean-source requires --expected-source-sha and a new SDK build";
+            var relative = Path.GetRelativePath(repo, Path.GetFullPath(project, repo));
+            if (Path.IsPathRooted(project) || Path.IsPathRooted(relative) || relative == ".."
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return "--clean-source requires a repository-relative project inside the checkout";
+        }
 
         var waitText = options.Get("slot-wait-minutes");
         var wait = 45.0;
@@ -351,7 +416,7 @@ internal static class RowCommand
         }
 
         input = new Inputs(
-            options.Has("no-build"), repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
+            options.Has("no-build"), cleanSource, repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
             options.Has("no-slot"), options.Get("slots") == "off", rowTimeout,
             options.Get("timing-root") is { Length: > 0 } timing ? timing : null,
             options.Get("dotnet") is { Length: > 0 } shim ? shim : null);
@@ -386,7 +451,7 @@ internal static class RowCommand
         options.Get(name) ?? throw new ManifestValidationException(name, "missing --" + name);
 
     // RowRunner ends each outcome with the trailer; this verb prints it itself, last, after the lease is released.
-    private sealed class TrailerFilter(TextWriter inner, string name) : TextWriter
+    private sealed class TrailerFilter(TextWriter inner, string name, bool deferReceipt) : TextWriter
     {
         private readonly string _trailer = "CHECKPOINT " + name + " EXIT CODE:";
 
@@ -394,7 +459,8 @@ internal static class RowCommand
 
         public override void WriteLine(string? value)
         {
-            if (value is not null && value.StartsWith(_trailer, StringComparison.Ordinal))
+            if (value is not null && (value.StartsWith(_trailer, StringComparison.Ordinal)
+                || deferReceipt && value.StartsWith("CHECKPOINT " + name + " commit=", StringComparison.Ordinal)))
                 return;
             inner.WriteLine(value);
         }
@@ -410,6 +476,8 @@ internal static class RowCommand
         private readonly DateTimeOffset _started = time.GetUtcNow();
 
         public string Filter { get; } = filter;
+        public string Name => name;
+        public TextWriter Console => console;
         public string? Results { get; set; }
         public string RunId { get; set; } = "";
         public string Worktree { get; set; } = "";
@@ -419,6 +487,10 @@ internal static class RowCommand
         public string Slot { get; set; } = "skipped";
         public string? SlotReason { get; set; }
         public int WaitedSeconds { get; set; }
+        public string? CleanupRefusal { get; set; }
+
+        public int Complete(Outcome outcome, bool printReceipt = false) =>
+            outcome.Run is { } result ? Finish(result, printReceipt) : Fail(outcome.ExitCode, outcome.Reason);
 
         public int Invalid(string message)
         {
@@ -433,7 +505,7 @@ internal static class RowCommand
             return Close(exit, line, reason ?? "invalid", null);
         }
 
-        public int Finish(RowRunResult result)
+        private int Finish(RowRunResult result, bool printReceipt)
         {
             Build = string.IsNullOrEmpty(result.BuildState) ? Build : result.BuildState;
             var line = result.Line;
@@ -441,8 +513,10 @@ internal static class RowCommand
             {
                 // Every outcome is reported as one line (CARD-0585 rule 3), the early ones included.
                 line = Line(result, null);
-                console.WriteLine(line);
+                printReceipt = true;
             }
+            if (printReceipt)
+                console.WriteLine(line);
             return Close(result.ExitCode, line, result.State, result);
         }
 
@@ -490,6 +564,7 @@ internal static class RowCommand
                         ExitCode = exit,
                         Verdict = exit == ExitCodes.Green ? "GREEN" : "INVALID",
                         Reason = exit == ExitCodes.Green ? null : "source_ineligible",
+                        CleanupRefusals = CleanupRefusal is null ? [] : [CleanupRefusal],
                         Rows =
                         [
                             new ReportRow

@@ -714,6 +714,42 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 
 ### Checkpoint runner tool (CARD-0723)
 
+For a standalone project row, `--clean-source --expected-source-sha <full SHA>`
+builds and runs in a private detached Git worktree at that commit. Use a
+repository-relative project path and a new build. The PowerShell row launcher
+accepts `-CleanSource -ExpectedSourceSha <full SHA>`. The caller's tracked
+edits, ignored caches and generated dependencies stay in the caller's checkout.
+The normal build-slot lease covers the SDK build and test host. The tool
+removes the detached worktree after the row, including on failure or
+cancellation, and keeps the TRX, logs and receipt under the caller's
+`--results-root`. The receipt names the checkout that actually ran. A Git
+checkout failure reports `clean_source_checkout_failed`; a removal or
+ownership failure reports `clean_source_cleanup_failed` and invalidates the
+receipt with `cleanup_refused`.
+
+In a caller's checkout, a source ledger read still requires a regular file
+with one link. A count above one cannot establish where the other names are
+or who can write through them. Package-manager paths and read-only mode bits
+alone confer no custody. The tool emits `SOURCE SKIPPED <path>
+reason=hard-linked-source` for those files and `reason=source-read-skipped`
+for unprovable reads. The adjacent `UNREADABLE` line records the exact read
+failure. An initial cache scan stops after its first bounded read deadline.
+An unproved entry leaves the original build ineligible, with a remedy to
+rerun the row in `--clean-source`. The recovery excludes the caller's cache
+bytes by using the committed tree.
+
+`cleanup_refused` means the report recorded a cleanup refusal. Read
+`cleanupRefusals` in `report.json` or the output diagnostics in
+`report.md`. In the CARD-2122 Review evidence, `output-ledger-mismatch`
+named a generated `TestResults/*-report.html` whose bytes differed from the
+sealed record. `output-ledger-missing` named a build without the required
+ledger. Both retain the affected output. `report_failed` means the overall
+report failed even if a selected row was green. In the project recovery
+report, the build log named a stalled read of
+`Antiphon.CliLauncher.AssemblyInfoInputs.cache` under `obj/` and the row
+executed zero tests. Use the build log and row state to diagnose the failure.
+After a refusal, collect a new receipt from the exact missing row.
+
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
 `.antiphon/checkpoint-obj/obj/` directory, partitioned by source, entry project
 and build properties. The tool writes the per-project `BaseIntermediateOutputPath`

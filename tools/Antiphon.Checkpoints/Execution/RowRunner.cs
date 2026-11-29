@@ -645,6 +645,9 @@ public sealed class RowRunner
         {
             var line = raw.TrimEnd('\r');
             if (line.StartsWith("refused:", StringComparison.Ordinal)
+                || line.StartsWith("UNREADABLE ", StringComparison.Ordinal)
+                || line.StartsWith("SOURCE SKIPPED ", StringComparison.Ordinal)
+                || line.StartsWith("remedy: ", StringComparison.Ordinal)
                 || line.StartsWith("TAMPERED ", StringComparison.Ordinal)
                 || line.StartsWith("DIRTY ", StringComparison.Ordinal)
                 || line.StartsWith("manual command:", StringComparison.Ordinal)
