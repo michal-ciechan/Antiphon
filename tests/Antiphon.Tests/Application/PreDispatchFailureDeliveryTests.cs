@@ -203,6 +203,7 @@ public sealed class PreDispatchFailureDeliveryTests
         }
         if (interruptClaim)
         {
+            var cut = new FailedCommitCut(taskId, interrupted, beforeCommit: true);
             await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey,
                 parent, fault: cut, checkEnabled: false))
                 await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
@@ -342,7 +343,6 @@ public sealed class PreDispatchFailureDeliveryTests
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
-        var cut = new FailedCommitCut(taskId, interrupted);
         await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, checkEnabled: false);
         await TickAsync(provider, CancellationToken.None);
         await using var verify = parent.CreateObserverContext();
@@ -444,12 +444,12 @@ public sealed class PreDispatchFailureDeliveryTests
             ConnectionString = schema.ConnectionString, PreserveDatabaseOnDispose = true,
         });
         using var interrupted = new CancellationTokenSource();
-        var cut = new FailedCommitCut(interrupted);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var sink = new RecordingSink();
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
+        var cut = new FailedCommitCut(taskId, interrupted);
         await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, clock, cut, false))
             await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
         cut.Hits.ShouldBe(1);
@@ -508,7 +508,7 @@ public sealed class PreDispatchFailureDeliveryTests
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RemindUnacknowledgedFailuresAsync(ct);
     }
 
-    private sealed class FailedCommitCut(Guid taskId, CancellationTokenSource interrupted)
+    private sealed class FailedCommitCut(Guid taskId, CancellationTokenSource interrupted, bool beforeCommit = false)
         : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public int Hits { get; private set; }
@@ -525,16 +525,28 @@ public sealed class PreDispatchFailureDeliveryTests
             return ValueTask.FromResult(result);
         }
 
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
+        {
+            if (beforeCommit && _failureTransaction.HasValue
+                && data.Context?.Database.CurrentTransaction?.TransactionId == _failureTransaction)
+                Interrupt();
+            return ValueTask.FromResult(result);
+        }
+
         public Task TransactionCommittedAsync(
             DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
         {
-            if (data.TransactionId == _failureTransaction)
-            {
-                Hits++;
-                interrupted.Cancel();
-                throw new OperationCanceledException(interrupted.Token);
-            }
+            if (!beforeCommit && data.TransactionId == _failureTransaction)
+                Interrupt();
             return Task.CompletedTask;
+        }
+
+        private void Interrupt()
+        {
+            Hits++;
+            interrupted.Cancel();
+            throw new OperationCanceledException(interrupted.Token);
         }
     }
 
