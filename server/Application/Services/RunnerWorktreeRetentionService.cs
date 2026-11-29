@@ -158,6 +158,13 @@ public sealed class RunnerWorktreeRetentionService
 
     // CARD-1804 (A-1). One key per database: every server process on it shares the tick (a cloned test database has its own).
     private const string TickLockKey = "antiphon.runner-worktree-retention.tick";
+    private const string TickLockPredicate = $"""
+        held.locktype = 'advisory' AND held.granted AND held.mode = 'ExclusiveLock'
+        AND held.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        AND held.objsubid = 1
+        AND held.classid = ((hashtextextended('{TickLockKey}', 0) >> 32) & 4294967295)::oid
+        AND held.objid = (hashtextextended('{TickLockKey}', 0) & 4294967295)::oid
+        """;
     private bool _lockHeld;
 
     /// <summary>
@@ -290,12 +297,8 @@ public sealed class RunnerWorktreeRetentionService
             await using var command = _db.Database.GetDbConnection().CreateCommand();
             command.CommandText = $"""
                 SELECT EXISTS (
-                    SELECT 1 FROM pg_locks
-                    WHERE locktype = 'advisory'
-                      AND pid = pg_backend_pid()
-                      AND objsubid = 1
-                      AND classid = ((hashtextextended('{TickLockKey}', 0) >> 32) & 4294967295)::oid
-                      AND objid = (hashtextextended('{TickLockKey}', 0) & 4294967295)::oid)
+                    SELECT 1 FROM pg_locks AS held
+                    WHERE {TickLockPredicate} AND held.pid = pg_backend_pid())
                 """;
             return await command.ExecuteScalarAsync(CancellationToken.None) is true;
         }
@@ -305,6 +308,50 @@ public sealed class RunnerWorktreeRetentionService
                 "Runner worktree retention tick lock check failed tick={TickId}: {Reason}",
                 TickLockKey, ex.Message);
             return false;
+        }
+    }
+
+    private async Task<RunnerWorktreeRetentionTicks.TickLockOwner?> ReadTickLockOwnerAsync(CancellationToken ct)
+    {
+        if (!_lockHeld)
+            return null;
+        try
+        {
+            await using var command = _db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = $"""
+                SELECT held.pid, activity.backend_start
+                FROM pg_locks AS held JOIN pg_stat_activity AS activity ON activity.pid = held.pid
+                WHERE {TickLockPredicate} AND held.pid = pg_backend_pid()
+                """;
+            await using var rows = await command.ExecuteReaderAsync(ct);
+            return await rows.ReadAsync(ct) && !rows.IsDBNull(1) ? new(rows.GetInt32(0), rows.GetDateTime(1)) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Runner temp sweep lock owner unavailable tick={TickId}: {Reason}", TickLockKey, ex.Message);
+            return null;
+        }
+    }
+
+    private async Task<bool> TempBatchLockStillHeldAsync(RunnerWorktreeRetentionTicks.TickLockOwner owner, CancellationToken ct)
+    {
+        // The request has its own DbContext. Check the original backend and its generation without
+        // sharing a connection with the in-flight tick or granting authority to a replacement tick.
+        await _db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await using var command = new NpgsqlCommand($"""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks AS held JOIN pg_stat_activity AS activity ON activity.pid = held.pid
+                    WHERE {TickLockPredicate} AND held.pid = @pid AND activity.backend_start = @started)
+                """, (NpgsqlConnection)_db.Database.GetDbConnection());
+            command.Parameters.AddWithValue("pid", owner.ProcessId);
+            command.Parameters.AddWithValue("started", owner.BackendStartedAt);
+            return await command.ExecuteScalarAsync(ct) is true;
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
         }
     }
 
@@ -654,14 +701,15 @@ public sealed class RunnerWorktreeRetentionService
             return;
         }
 
-        var families = new Dictionary<string, bool>(temp.Families, StringComparer.Ordinal);
+        var policy = RunnerWorktreeRetentionTicks.TempPolicy.Capture(temp);
+        var families = new Dictionary<string, bool>(policy.Families, StringComparer.Ordinal);
         families.TryAdd(RunnerTempSweepSettings.ClaudeScratch, false);
         var emergency = _diskPressure?.Read(runnerId)?.Emergency == true;
         EvidenceRetentionRequest? evidence = null;
         var generations = new Dictionary<Guid, Guid>();
-        if (temp.EvidenceEnabled)
+        if (policy.EvidenceEnabled)
         {
-            var owners = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours)
+            var owners = await EligibleEvidenceOwners(runnerId, policy.MinAgeHours)
                 .OrderBy(task => task.Id).Select(task => new { task.Id, task.ConcurrencyToken }).Take(100_001).ToListAsync(ct);
             if (owners.Count > 100_000)
             {
@@ -669,14 +717,15 @@ public sealed class RunnerWorktreeRetentionService
                 await SaveRowsAsync();
                 return;
             }
-            evidence = new(owners.Select(owner => owner.Id).ToArray(), temp.ReceiptAgeHours, temp.ExemptPaths, emergency);
+            evidence = new(owners.Select(owner => owner.Id).ToArray(), policy.ReceiptAgeHours, policy.Exemptions.ToArray(), emergency);
             if (sweepExecute)
                 generations = owners.ToDictionary(owner => owner.Id, owner => owner.ConcurrencyToken);
         }
         if (StopReason(execute: false, forced: false, tickStarted) is not null
             || !_settings.CurrentValue.TempSweep.Enabled || sweepExecute && !_settings.CurrentValue.TempSweep.Execute)
             return;
-        if (sweepExecute && !await TickLockStillHeldAsync())
+        var lockOwner = sweepExecute ? await ReadTickLockOwnerAsync(ct) : null;
+        if (sweepExecute && lockOwner is null)
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "tick_lock_lost", null, null, null, runnerId);
             await SaveRowsAsync();
@@ -686,10 +735,10 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var request = new PhoneHomeTempSweepRequest(sweepExecute ? TempSweepModes.Execute : TempSweepModes.DryRun,
-            Guid.NewGuid(), temp.MinAgeHours, emergency ? Math.Max(200, temp.MaxEntriesPerTick) : temp.MaxEntriesPerTick,
-            emergency ? Math.Max(20L << 30, temp.MaxBytesPerTick) : temp.MaxBytesPerTick, families, evidence,
+            Guid.NewGuid(), policy.MinAgeHours, emergency ? Math.Max(200, policy.MaxEntries) : policy.MaxEntries,
+            emergency ? Math.Max(20L << 30, policy.MaxBytes) : policy.MaxBytes, families, evidence,
             sweepExecute ? new(run.Id, generations) : null);
-        if (sweepExecute && !_ticks.OpenTempBatch(request.RequestId, run.Id, runnerId))
+        if (sweepExecute && !_ticks.OpenTempBatch(request.RequestId, new(run.Id, runnerId, lockOwner!, policy)))
             throw new InvalidOperationException("Temp sweep batch already active.");
         PhoneHomeTempSweepResponse? response = null;
         string? failure = null;
@@ -758,29 +807,30 @@ public sealed class RunnerWorktreeRetentionService
     public async Task<TempSweepAuthorityStatus> CheckTempExecutionAsync(
         string runnerId, TempSweepAuthorityCheck request, CancellationToken ct)
     {
-        bool Active()
+        RunnerWorktreeRetentionTicks.TempBatch? ActiveBatch()
         {
             var settings = _settings.CurrentValue;
-            return settings.Enabled && settings.TempSweep.Enabled && settings.TempSweep.Execute
-                && settings.Runners.Contains(runnerId, StringComparer.Ordinal)
-                && _ticks.OwnsTempBatch(request.BatchId, request.RunId, runnerId);
+            if (!settings.Enabled || !settings.TempSweep.Enabled || !settings.TempSweep.Execute
+                || !settings.Runners.Contains(runnerId, StringComparer.Ordinal))
+                return null;
+            var active = _ticks.FindTempBatch(request.BatchId, request.RunId, runnerId);
+            // A change (including a new hold) invalidates the old inventory and the entire batch.
+            return active?.Policy.Matches(settings.TempSweep) == true ? active : null;
         }
 
-        if (!Active())
+        if (ActiveBatch() is not { } batch)
             return new(false, false);
 
-        if (request.Owner is not { } owner)
+        var ownerCurrent = true;
+        if (request.Owner is { } owner)
         {
-            // Ownerless diagnostics and registered temps still need a live server and readable database.
-            await _db.AgentTasks.Select(task => task.Id).Take(1).ToListAsync(ct);
-            var active = Active();
-            return new(active, active);
+            var current = await EligibleEvidenceOwners(runnerId, batch.Policy.MinAgeHours).Where(task => task.Id == owner)
+                .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
+            ownerCurrent = batch.Policy.EvidenceEnabled && current.HasValue && current == request.Generation;
         }
 
-        var temp = _settings.CurrentValue.TempSweep;
-        var current = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours).Where(task => task.Id == owner)
-            .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
-        return new(Active(), _settings.CurrentValue.TempSweep.EvidenceEnabled && current.HasValue && current == request.Generation);
+        var active = await TempBatchLockStillHeldAsync(batch.Owner, ct) && ReferenceEquals(ActiveBatch(), batch);
+        return new(active, active && ownerCurrent);
     }
 
     public async Task<bool> ReconcileTempDispositionAsync(string runnerId, TempSweepDisposition disposition, CancellationToken ct)
