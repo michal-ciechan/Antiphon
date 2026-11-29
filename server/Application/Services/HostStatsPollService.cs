@@ -159,7 +159,7 @@ public sealed class HostStatsPollService : BackgroundService
                     _ => HostStatsFailureKind.Transient,
                 });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _cache.RecordFailure(id, HostStatsFailureKind.Transient);
             _logger.LogWarning(ex, "Host stats poll fault for {HostId}", id);

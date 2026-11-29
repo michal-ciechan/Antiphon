@@ -38,10 +38,14 @@ public sealed class DesktopRunnerHostPollClient : IRunnerHostPollClient, IDispos
         {
             response = await _http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, ct);
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConnectionError)
+        catch (HttpRequestException ex) when (!ct.IsCancellationRequested && ex.HttpRequestError == HttpRequestError.ConnectionError)
         {
             // HttpClient throws on a physical connect failure. Don't rethrow it into the poll loop.
             return new(RunnerHostPollStatus.Offline);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && ex.InnerException is TimeoutException)
+        {
+            return new(RunnerHostPollStatus.TimedOut);
         }
 
         using (response)
