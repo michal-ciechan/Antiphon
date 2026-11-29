@@ -12,11 +12,11 @@ public sealed partial class AgentTaskDispatcher
     /// at the spawn boundary.
     /// </summary>
     private async Task<(DispatchOneResult? Hold, HostStatsSample? Sample)> CheckDesktopMemoryBeforeClaimAsync(
-        AgentTask task, CancellationToken ct)
+        AgentTask task, DesktopLaunchMemoryAdmission.Pass pass, CancellationToken ct)
     {
         if (!DesktopMemoryApplies(task) || await ExistingProcessCanTakeAsync(task, ct))
             return (null, null);
-        var (detail, sample) = await _desktopMemory!.CheckAsync(_settings.DesktopLaunchMemoryFloorMb, null, ct);
+        var (detail, sample) = await _desktopMemory!.CheckAsync(_settings.DesktopLaunchMemoryFloorMb, null, pass, ct);
         if (detail is null)
             return (null, sample);
         _desktopMemoryHoldDetail = detail;

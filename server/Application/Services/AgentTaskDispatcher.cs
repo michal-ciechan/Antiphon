@@ -688,6 +688,7 @@ public sealed partial class AgentTaskDispatcher
         var heldThisTick = new List<(Guid TaskId, HoldKind Kind)>();
         // CARD-0672 D-2: the waiter key per repository, resolved once per tick.
         var waiterKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var desktopMemoryPass = new DesktopLaunchMemoryAdmission.Pass();
 
         foreach (var task in ready is null
                      ? queued.OrderBy(t => _siblingInspections?.Attempted(t.Id) == true)
@@ -1043,7 +1044,7 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 }
 
-                var outcome = await DispatchOneAsync(task, ct, siblingObservation, siblingIntent);
+                var outcome = await DispatchOneAsync(task, desktopMemoryPass, siblingObservation, siblingIntent, ct);
                 // CARD-1428 D-4: a result is reused only by a task that is still pre-claim. An outcome
                 // that left the queue, committed the claim, lost the row or found the observation
                 // stale releases it; a lease refusal keeps it for the next attempt.
@@ -5768,11 +5769,11 @@ public sealed partial class AgentTaskDispatcher
     }
 
     internal Task<DispatchOneResult> DispatchOneAsync(AgentTask task, CancellationToken ct) =>
-        DispatchOneAsync(task, ct, siblingObservation: null);
+        DispatchOneAsync(task, new DesktopLaunchMemoryAdmission.Pass(), null, null, ct);
 
     private async Task<DispatchOneResult> DispatchOneAsync(
-        AgentTask task, CancellationToken ct, SiblingBaseGuard? siblingObservation,
-        CardSiblingInspectionIntent? siblingIntent = null)
+        AgentTask task, DesktopLaunchMemoryAdmission.Pass desktopMemoryPass, SiblingBaseGuard? siblingObservation,
+        CardSiblingInspectionIntent? siblingIntent, CancellationToken ct)
     {
         using var span = AntiphonTrace.Span("dispatch.task");
         // CARD-0507 D-2: before the claim, so a task queued before the configuration changed
@@ -5781,7 +5782,7 @@ public sealed partial class AgentTaskDispatcher
         InstructionBundles.ResolveRoleToolBundles(task.Role, _settings);
         _desktopMemoryHoldDetail = null;
         // CARD-1478: a new local worker below the fresh floor never reaches auth, the lease, or the claim.
-        var (memoryHold, admissionMemory) = await CheckDesktopMemoryBeforeClaimAsync(task, ct);
+        var (memoryHold, admissionMemory) = await CheckDesktopMemoryBeforeClaimAsync(task, desktopMemoryPass, ct);
         if (memoryHold is { } heldOnMemory)
             return heldOnMemory;
 
@@ -6096,7 +6097,8 @@ public sealed partial class AgentTaskDispatcher
         // before the program resolve, the session row, and the launch sink.
         if (DesktopMemoryApplies(claimed))
         {
-            var (detail, _) = await _desktopMemory!.CheckAsync(_settings.DesktopLaunchMemoryFloorMb, admissionMemory, ct);
+            var (detail, _) = await _desktopMemory!.CheckAsync(
+                _settings.DesktopLaunchMemoryFloorMb, admissionMemory, desktopMemoryPass, ct);
             if (detail is not null)
             {
                 if (repositoryLease is not null)

@@ -16,12 +16,19 @@ public sealed class DesktopLaunchMemoryAdmission(
 {
     private const int RefreshTimeoutMs = 1000;
 
+    // The dispatcher checks candidates serially. Both checks share this state for the pass.
+    internal sealed class Pass
+    {
+        public bool RefreshAttempted { get; set; }
+        public HostStatsSample? DirectSample { get; set; }
+    }
+
     /// <summary>
-    /// A cached hold gets one direct read before deciding. A successful admission can carry
-    /// its observation to the spawn check without updating the periodic host stats cache.
+    /// The first cached hold in a pass can spend up to one second on a direct read.
+    /// The pass shares that observation without updating the periodic host stats cache.
     /// </summary>
     internal async Task<(string? HoldDetail, HostStatsSample? Sample)> CheckAsync(
-        int floorMb, HostStatsSample? priorAdmission, CancellationToken ct)
+        int floorMb, HostStatsSample? priorAdmission, Pass pass, CancellationToken ct)
     {
         if (floorMb <= 0)
             return (null, null);
@@ -29,31 +36,46 @@ public sealed class DesktopLaunchMemoryAdmission(
         var sample = cache.Latest(RunnerPlatformWire.DesktopId);
         if (priorAdmission is not null && (sample is null || priorAdmission.Snapshot.At >= sample.Snapshot.At))
             sample = priorAdmission;
-        var hold = Describe(floorMb, sample, time.GetUtcNow(), stats.StaleAfterMs);
-        if (hold is null || desktop is null)
-            return (hold, sample);
+        var decision = Decide(floorMb, sample, pass.DirectSample);
+        if (decision.HoldDetail is null || desktop is null || pass.RefreshAttempted)
+            return decision;
 
+        pass.RefreshAttempted = true;
+        pass.DirectSample = await RefreshAsync(desktop, sample?.Snapshot.At, ct);
+        return Decide(floorMb, sample, pass.DirectSample);
+    }
+
+    private async Task<HostStatsSample?> RefreshAsync(
+        IRunnerHostPollClient client, DateTimeOffset? previousSampleAt, CancellationToken ct)
+    {
         using var deadline = new CancellationTokenSource(
             TimeSpan.FromMilliseconds(Math.Min(RefreshTimeoutMs, stats.RequestTimeoutMs)), time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         RunnerHostPollResult<RunnerHostStatsDto> result;
         try
         {
-            result = await desktop.PollHostStatsAsync(linked.Token);
+            result = await client.PollHostStatsAsync(linked.Token).WaitAsync(linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested
             && ex is (OperationCanceledException or HttpRequestException or IOException or JsonException or NotSupportedException))
         {
-            return (hold, sample);
+            return null;
         }
         if (result.Status != RunnerHostPollStatus.Received
             || result.Value is not { At: { } sampledAt, Current: not null } refreshed
-            || sample?.Snapshot.At >= sampledAt)
-            return (hold, sample);
+            || previousSampleAt >= sampledAt)
+            return null;
 
         var now = time.GetUtcNow();
-        var observation = new HostStatsSample(refreshed, sampledAt < now ? sampledAt : now);
-        return (Describe(floorMb, observation, now, stats.StaleAfterMs), observation);
+        return new HostStatsSample(refreshed, sampledAt < now ? sampledAt : now);
+    }
+
+    private (string? HoldDetail, HostStatsSample? Sample) Decide(
+        int floorMb, HostStatsSample? cached, HostStatsSample? direct)
+    {
+        var sample = direct is not null && !(cached?.Snapshot.At >= direct.Snapshot.At) ? direct : cached;
+        return (Describe(floorMb, sample, time.GetUtcNow(), stats.StaleAfterMs), sample);
     }
 
     internal static string? Describe(int floorMb, HostStatsSample? sample, DateTimeOffset now, int staleAfterMs)
