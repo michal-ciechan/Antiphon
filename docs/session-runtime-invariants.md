@@ -497,8 +497,8 @@ removal record lets a later sweep finish retirement without issuing another remo
 Settlement starts one workspace admission and repository lease wait budget per task attempt.
 An admission timeout before expiry leaves the report open for the next sweep. At expiry,
 continued admission contention records a `workspace_admission_busy` refusal, keeps the report,
-and surfaces the Blocked task in Attention. Git operations after admission use their per-sweep
-deadline.
+and surfaces the Blocked task in Attention. A sweep that starts after expiry checks the lock
+without waiting. Git operations after admission use their per-sweep deadline.
 
 Direct card resume owns its exact generation before publishing `Starting`. Card reconciliation
 defers to that owner and checks the observed generation and status when it records an absent

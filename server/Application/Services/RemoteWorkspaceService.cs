@@ -700,13 +700,13 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         ct.ThrowIfCancellationRequested();
         var now = Clock.GetUtcNow();
-        var wait = singleAttempt ? null : LeaseWaits.Start(task.Id, task.Attempt, now);
+        DateTimeOffset? waitStartedAt = singleAttempt ? null : LeaseWaits.Start(task.Id, task.Attempt, now);
         using var budget = new CancellationTokenSource(SyncBudget, Clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
         RemoteSettlementSyncResult result;
         try
         {
-            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, wait,
+            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, waitStartedAt,
                 deadline.Token, ct, beginAttempt);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
@@ -740,7 +740,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncAdmittedAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, RunnerSyncLeaseWaits.Wait? wait, CancellationToken ct, CancellationToken caller,
+        bool inspectMirror, DateTimeOffset? waitStartedAt, CancellationToken ct, CancellationToken caller,
         Func<CancellationToken, Task<bool>>? beginAttempt)
     {
         async Task<RemoteSettlementSyncResult> SyncAsync()
@@ -749,7 +749,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 return Outcome(RemoteSettlementSyncState.Refused,
                     RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, fullRef, baseline.LocalSha);
             return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror,
-                wait?.StartedAt ?? Clock.GetUtcNow(), ct, caller, singleAttempt: wait is null);
+                waitStartedAt ?? Clock.GetUtcNow(), ct, caller, singleAttempt: waitStartedAt is null);
         }
 
         if (_reservations is null)
@@ -757,16 +757,13 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         // Durable sync debt owns its own retry policy. Ordinary settlement keeps one deadline
         // across sweeps and spends only its remaining time waiting to enter the workspace.
-        TimeSpan Remaining() => wait is null ? SyncBudget : SyncBudget - (Clock.GetUtcNow() - wait.StartedAt);
+        TimeSpan Remaining() => waitStartedAt is { } start ? SyncBudget - (Clock.GetUtcNow() - start) : SyncBudget;
         var remaining = Remaining();
-        if (remaining <= TimeSpan.Zero && wait is { AdmissionDeferred: true })
-        {
-            caller.ThrowIfCancellationRequested();
-            return AdmissionBusy(true);
-        }
-        // If the last pass entered the workspace and deferred at the repository lease,
-        // give it a chance to re-enter even at expiry so Git can classify that lease.
-        using var admissionBudget = wait is not null && remaining > TimeSpan.Zero
+        // A sweep can begin after the deadline. Check the lock without waiting so a free
+        // workspace still reaches Git and a held lock produces the typed refusal immediately.
+        var admissionWait = remaining <= TimeSpan.Zero
+            ? WorkspaceAdmissionWaitPolicy.Immediate : WorkspaceAdmissionWaitPolicy.Background;
+        using var admissionBudget = waitStartedAt is not null && remaining > TimeSpan.Zero
             ? new CancellationTokenSource(remaining, Clock) : null;
         using var admissionDeadline = admissionBudget is null ? null
             : CancellationTokenSource.CreateLinkedTokenSource(ct, admissionBudget.Token);
@@ -776,19 +773,15 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         {
             admitted = await _reservations.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
                 WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
-                WorkspaceReservationKind.Launch, task.Id), admissionToken);
+                WorkspaceReservationKind.Launch, task.Id), admissionToken, admissionWait);
         }
         catch (Exception ex) when (ex is WorkspaceAdmissionBusyException or TimeoutException or NpgsqlException { InnerException: TimeoutException }
             or PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.QueryCanceled }
             || ex is OperationCanceledException && admissionToken.IsCancellationRequested)
         {
             caller.ThrowIfCancellationRequested();
-            if (wait is not null)
-                wait.AdmissionDeferred = true;
             return AdmissionBusy(Remaining() <= TimeSpan.Zero);
         }
-        if (wait is not null)
-            wait.AdmissionDeferred = false;
         if (!admitted.Accepted)
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.RetirementReserved,
                 fullRef, baseline.LocalSha);

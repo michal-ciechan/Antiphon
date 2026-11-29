@@ -15,17 +15,11 @@ public sealed class RunnerSyncLeaseWaits
     /// <summary>The one map this server process uses; every sweep's scope builds its own sync service.</summary>
     public static RunnerSyncLeaseWaits Process { get; } = new();
 
-    internal sealed class Wait(DateTimeOffset startedAt)
-    {
-        public DateTimeOffset StartedAt { get; } = startedAt;
-        public volatile bool AdmissionDeferred;
-    }
-
-    private readonly ConcurrentDictionary<(Guid TaskId, int Attempt), Wait> _started = new();
+    private readonly ConcurrentDictionary<(Guid TaskId, int Attempt), DateTimeOffset> _started = new();
 
     /// <summary>When the task's current wait began: <paramref name="now"/> if none is running.</summary>
-    internal Wait Start(Guid taskId, int attempt, DateTimeOffset now) =>
-        _started.GetOrAdd((taskId, attempt), static (_, time) => new(time), now);
+    internal DateTimeOffset Start(Guid taskId, int attempt, DateTimeOffset now) =>
+        _started.GetOrAdd((taskId, attempt), now);
 
     /// <summary>The task's wait, if any, is over.</summary>
     public void End(Guid taskId, int attempt) => _started.TryRemove((taskId, attempt), out _);
