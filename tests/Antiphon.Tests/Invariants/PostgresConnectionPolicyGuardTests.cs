@@ -78,20 +78,34 @@ public sealed class PostgresConnectionPolicyGuardTests
 
     private static List<string> FindProjectFaults(IReadOnlyDictionary<string, string> sources)
     {
-        var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Value, path: source.Key)).ToArray();
-        var project = Compilation.AddSyntaxTrees(trees);
-        var globalAliases = trees.SelectMany(tree => tree.GetCompilationUnitRoot().Usings)
+        // Load every file's project-wide imports. Provider-shaped error types fail closed
+        // below, so unrelated syntax (including generated migration models) stays out of Roslyn.
+        var trees = sources.Where(source => source.Value.Contains("global", StringComparison.Ordinal)
+                && source.Value.Contains("using", StringComparison.Ordinal))
+            .ToDictionary(source => source.Key, source => CSharpSyntaxTree.ParseText(source.Value, path: source.Key));
+        var globalAliases = trees.Values.SelectMany(tree => tree.GetCompilationUnitRoot().Usings)
             .Where(import => import.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)
                 && import.Alias is not null && import.Name is { } name && MentionsProvider(name.ToString()))
             .Select(import => import.Alias!.Name.Identifier.ValueText)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        return trees
-            .Where(tree => tree.FilePath != "src/Antiphon.Postgres/PostgresConnection.cs")
-            .Where(tree => MentionsProvider(sources[tree.FilePath])
-                || globalAliases.Any(alias => sources[tree.FilePath].Contains(alias, StringComparison.Ordinal)))
-            .SelectMany(tree => FindFaults(project, tree))
-            .ToList();
+        var inspected = new List<SyntaxTree>();
+        foreach (var (path, source) in sources)
+        {
+            if (path == "src/Antiphon.Postgres/PostgresConnection.cs"
+                || !MentionsProvider(source) && !globalAliases.Any(alias => source.Contains(alias, StringComparison.Ordinal)))
+                continue;
+
+            if (!trees.TryGetValue(path, out var tree))
+            {
+                tree = CSharpSyntaxTree.ParseText(source, path: path);
+                trees.Add(path, tree);
+            }
+            inspected.Add(tree);
+        }
+
+        var project = Compilation.AddSyntaxTrees(trees.Values);
+        return inspected.SelectMany(tree => FindFaults(project, tree)).ToList();
     }
 
     private static bool MentionsProvider(string source) =>
@@ -179,9 +193,9 @@ public sealed class PostgresConnectionPolicyGuardTests
 
     private static IEnumerable<(string Project, string Path)> SourceFiles(string directory, string? parentProject = null)
     {
-        var project = parentProject is null || Directory.EnumerateFiles(directory, "*.csproj").Any()
-            ? directory : parentProject;
-        foreach (var file in Directory.EnumerateFiles(directory, "*.cs"))
+        var files = Directory.GetFiles(directory);
+        var project = parentProject is null || files.Any(file => Path.GetExtension(file) == ".csproj") ? directory : parentProject;
+        foreach (var file in files.Where(file => Path.GetExtension(file) == ".cs"))
             yield return (project, file);
         foreach (var child in Directory.EnumerateDirectories(directory))
         {
