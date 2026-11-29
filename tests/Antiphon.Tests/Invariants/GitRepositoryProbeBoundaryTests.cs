@@ -1,5 +1,5 @@
 using Antiphon.Server.Application.Services;
-using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Infrastructure;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -35,7 +35,7 @@ public sealed class GitRepositoryProbeBoundaryTests
                 if (!token.IsKind(SyntaxKind.IdentifierToken) || !names.Contains(token.ValueText)) continue;
                 // Files and project setup also have write paths.
                 var method = token.Parent?.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText;
-                var allowed = discovery.Contains(path) && path switch
+                var allowed = discovery.Contains(path) && (path switch
                 {
                     "Application/Services/AgentFilesService.cs" => method is "ProbeProgressAsync" or "GetChangesAsync"
                         or "GetCommitsAsync" or "GetCommitDiffAsync" or "PreviewIgnoreAsync" or "GetDirectoryTreeAsync"
@@ -43,7 +43,7 @@ public sealed class GitRepositoryProbeBoundaryTests
                     "Application/Services/AgentTaskService.cs" => method == "ListAreasAsync",
                     "Application/Services/ProjectSetupService.cs" => method == "GitRepositoryCheckAsync",
                     _ => true,
-                };
+                });
                 if (!allowed) violations.Add($"{path}:{method}: {token.ValueText}");
             }
         }
