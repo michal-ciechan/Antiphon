@@ -250,6 +250,7 @@ internal static class WorktreeNoFollowDelete
         return new EntryStamp(windowsKind, windowsLength, DateTime.FromFileTimeUtc(write).Ticks);
     }
 
+    // Test seam for the Win32 result. An unset seam calls the operating system.
     internal static readonly AsyncLocal<Func<string, int?>?> WindowsAttributeError = new();
 
     /// <summary>Read entry attributes without throwing for a missing file or parent directory.</summary>
@@ -276,6 +277,7 @@ internal static class WorktreeNoFollowDelete
                     error = Marshal.GetLastPInvokeError();
                 }
                 if (error is 2 or 3) return null;
+                throw Failure("stat", path, error);
             }
             finally { SetThreadErrorMode(previousMode, out _); }
         }
