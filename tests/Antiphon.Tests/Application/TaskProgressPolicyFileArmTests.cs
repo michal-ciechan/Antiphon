@@ -180,12 +180,12 @@ public class TaskProgressPolicyFileArmTests
 
     private sealed class FailingGitWorkspace(bool statusFails, bool logFails) : GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance)
     {
-        public override async Task<GitWorkspaceService.GitStrictList<GitChange>> TryGetChangesAsync(string workingDirectory, CancellationToken ct)
+        public override async Task<GitStrictList<GitChange>> TryGetChangesAsync(string workingDirectory, CancellationToken ct)
             => statusFails
                 ? new(false, [], 128)
                 : await base.TryGetChangesAsync(workingDirectory, ct);
 
-        public override async Task<GitWorkspaceService.GitStrictList<GitCommit>> TryGetRecentCommitsAsync(string workingDirectory, int limit, CancellationToken ct)
+        public override async Task<GitStrictList<GitCommit>> TryGetRecentCommitsAsync(string workingDirectory, int limit, CancellationToken ct)
             => logFails
                 ? new(false, [], 128)
                 : await base.TryGetRecentCommitsAsync(workingDirectory, limit, ct);

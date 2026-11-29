@@ -976,6 +976,7 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     builder.Services.AddSingleton<GitProcessGate>(sp =>
         new GitProcessGate(Math.Max(1, sp.GetRequiredService<IOptions<GitSettings>>().Value.MaxConcurrentProcesses)));
     builder.Services.AddSingleton<GitWorkspaceService>();
+    builder.Services.AddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
     builder.Services.AddSingleton<GatedCommitService>();
     builder.Services.AddSingleton<IAgentReportStore, Antiphon.Server.Infrastructure.Files.AgentReportStore>();
     builder.Services.AddSingleton<DeliverableBundleService>();

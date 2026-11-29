@@ -109,6 +109,7 @@ public class ProjectReadinessBatchTests
         services.AddGitWorkspaceService();
         services.AddSingleton<ProjectReadinessCache>();
         services.AddScoped<DelegationWorkspaceResolver>();
+        services.AddGitWorkspaceService();
         services.AddScoped<ProjectSetupService>();
         return services.BuildServiceProvider();
     }

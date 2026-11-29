@@ -278,6 +278,7 @@ public class ProjectSetupServiceTests
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(new DelegationSettings()),
             NullLogger<ProjectSetupService>.Instance,
+            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new ProjectService(db, new StubHttpClientFactory(), Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance, cardFiles: cardFiles),
             new BoardService(db, eventBus, TimeProvider.System, cardFiles: cardFiles),
             agentService,

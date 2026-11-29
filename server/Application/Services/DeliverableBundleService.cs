@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,13 +28,13 @@ public sealed class DeliverableBundleService
         @"`(?<path>[^`\r\n]+\.md)`|(?<![\w./\\:])(?<path>docs/[\p{L}\p{N}_./-]+\.md)(?![\w./\\])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly DeliverablesSettings _settings;
     private readonly ILogger<DeliverableBundleService> _logger;
     internal Func<string, CancellationToken, Task>? BeforeCommittedMemberAsync { get; set; }
 
     public DeliverableBundleService(
-        GitWorkspaceService git,
+        IGitWorkspace git,
         IOptions<DeliverablesSettings> settings,
         ILogger<DeliverableBundleService> logger)
     {

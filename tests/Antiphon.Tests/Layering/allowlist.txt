@@ -35,30 +35,6 @@ server/Application/Core/PipelineStagesJson.cs -> PipelineHandoff @ server/Applic
 server/Application/Core/SubscriptionQuotaPolicy.cs -> SubscriptionUsageSnapshot @ server/Application/Services/SubscriptionUsageReader.cs
 
 # slice P0-C1
-server/Application/Services/AgentFilesService.cs -> GitFileStatus @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentFilesService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentReviewCheckpointService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitChange @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitIgnoreMatch @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitStrictList @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> RepositoryInspection @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> UpstreamSnapshot @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskService.cs -> UpstreamSnapshot @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/CardTaskFileService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/CardThreadService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegateBindRefusalRecovery.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegateCheckProbe.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegationWorktreeService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DeliverableBundleService.cs -> GitFileStatus @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DeliverableBundleService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/GatedCommitService.cs -> GitStrictList @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/GatedCommitService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/PlanCatalogService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/ProjectSetupService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/WorkspaceInfoService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Infrastructure/Files/AgentReportStore.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
 
 # slice P0-C2
 
@@ -182,4 +158,3 @@ server/Application/Services/RemoteWorkspaceService.cs -> PhoneHomeRequestRefused
 server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> TaskWorktreeRetirementService @ server/Application/Services/TaskWorktreeRetirementService.cs
 
 # slice S5b-2
-server/Application/Services/RefOnlyCommittedSource.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs

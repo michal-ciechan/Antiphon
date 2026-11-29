@@ -3782,7 +3782,7 @@ public sealed partial class AgentTaskReplyService
     /// </summary>
     /// <summary>
     /// CARD-0230: an enrichment of the report, not a requirement of it — a harness/host missing
-    /// <see cref="GitWorkspaceService"/> (or any other failure here) must never abort settlement
+    /// <see cref="IGitWorkspace"/> (or any other failure here) must never abort settlement
     /// before <c>SaveChangesAsync</c>, the same contract <see cref="RecordScopeDriftAsync"/> already
     /// holds itself to for the same reason.
     /// </summary>
@@ -3844,7 +3844,7 @@ public sealed partial class AgentTaskReplyService
                     sourceSha = prepared.DesktopAfterSha;
             }
 
-            var git = services.GetRequiredService<GitWorkspaceService>();
+            var git = services.GetRequiredService<IGitWorkspace>();
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
                 var source = await RefOnlyCommittedSource.ResolveAsync(services.GetRequiredService<AppDbContext>(), git, task, ct);
@@ -3878,7 +3878,7 @@ public sealed partial class AgentTaskReplyService
     }
 
     private static async Task<(string Path, string? Ref)?> TryResolveDeliverablePathAsync(
-        GitWorkspaceService git, AgentTask task, string relative, string? sourceSha, CancellationToken ct)
+        IGitWorkspace git, AgentTask task, string relative, string? sourceSha, CancellationToken ct)
     {
         if (sourceSha is not null)
         {
@@ -4752,7 +4752,7 @@ public sealed partial class AgentTaskReplyService
             return null;
 
         var repo = task.RepoPath!;
-        var git = services.GetService<GitWorkspaceService>();
+        var git = services.GetService<IGitWorkspace>();
         var gated = services.GetService<GatedCommitService>();
         if (git is null || gated is null)
             return null;
@@ -4777,7 +4777,7 @@ public sealed partial class AgentTaskReplyService
         var repository = await git.InspectRepositoryAsync(repo, ct);
         // Only a task with no prior mutation obligation can be classified as non-Git.
         // Failed history has no items too; losing .git cannot erase a durable attempt.
-        if (!recoveryStarted && repository == GitWorkspaceService.RepositoryInspection.NotWorktree
+        if (!recoveryStarted && repository == RepositoryInspection.NotWorktree
             && existing.Items.Count == 0)
             return null;
         // CARD-0527 D-2: the durable obligation (or a commit already found for this settlement) is
@@ -4798,7 +4798,7 @@ public sealed partial class AgentTaskReplyService
                 return await CommitSkippedNoteAsync(db, git, task, repo, "history search", existing.Error, now, ct);
         }
 
-        if (repository != GitWorkspaceService.RepositoryInspection.Worktree)
+        if (repository != RepositoryInspection.Worktree)
         {
             if (holds)
                 throw new ServiceUnavailableException("Settlement repository inspection is unavailable.",
@@ -5019,7 +5019,7 @@ public sealed partial class AgentTaskReplyService
     /// this checkout and the child would run the same git under the same load.
     /// </summary>
     private async Task<CommitOnSettleNote?> CommitSkippedNoteAsync(
-        AppDbContext db, GitWorkspaceService git, AgentTask task, string repo,
+        AppDbContext db, IGitWorkspace git, AgentTask task, string repo,
         string what, string? error, DateTime now, CancellationToken ct)
     {
         var dirty = await git.TryGetChangesAsync(repo, ct);
@@ -5051,7 +5051,7 @@ public sealed partial class AgentTaskReplyService
             : new($"uncommitted:{remainingPaths.Length} (selected changes reverted)",
                 $"No selected changes remain to commit. Other dirty paths left as found: {string.Join(", ", remainingPaths)}.", Durable: true);
 
-    private static string[] SettlementDirtyPaths(IReadOnlyList<GitWorkspaceService.GitChange> changes) => changes
+    private static string[] SettlementDirtyPaths(IReadOnlyList<GitChange> changes) => changes
         .SelectMany(c => c.OldPath is null ? new[] { c.Path } : new[] { c.Path, c.OldPath })
         .Select(p => p.Replace('\\', '/'))
         .Where(p => !p.Equals(".antiphon", StringComparison.OrdinalIgnoreCase)
@@ -5080,7 +5080,7 @@ public sealed partial class AgentTaskReplyService
         if (tasks is null)
             return null;
 
-        var git = services.GetRequiredService<GitWorkspaceService>();
+        var git = services.GetRequiredService<IGitWorkspace>();
         var head = await git.HeadShaAsync(task.RepoPath!, ct);
         var child = await tasks.CreateCommitTaskAsync(task, reason, dirtyPaths, head, stderr, ct);
         if (child is null)
@@ -5104,7 +5104,7 @@ public sealed partial class AgentTaskReplyService
     {
         if (task.CommitBaselineSha is null || string.IsNullOrWhiteSpace(task.RepoPath))
             return null;
-        var git = services.GetService<GitWorkspaceService>();
+        var git = services.GetService<IGitWorkspace>();
         if (git is null)
             return null;
 
@@ -5122,7 +5122,7 @@ public sealed partial class AgentTaskReplyService
             var paths = await git.TryDiffTreePathsAsync(task.RepoPath, sha, ct);
             var ignored = paths.Succeeded
                 ? await git.CheckIgnoredAsync(task.RepoPath, paths.Items, ct)
-                : new GitWorkspaceService.GitStrictList<GitWorkspaceService.GitIgnoreMatch>(false, [], paths.ExitCode, paths.Error);
+                : new GitStrictList<GitIgnoreMatch>(false, [], paths.ExitCode, paths.Error);
             if (!ignored.Succeeded)
             {
                 var unavailable = $"commit {sha7} audit unavailable: {ignored.Error}";
@@ -5156,7 +5156,7 @@ public sealed partial class AgentTaskReplyService
                 db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, unavailable, now));
                 lines.Add(unavailable);
             }
-            else if (!GitWorkspaceService.HasExactTrailer(trailers.Items, "antiphon-commit", "gated"))
+            else if (!GitTrailers.HasExactTrailer(trailers.Items, "antiphon-commit", "gated"))
             {
                 var outside = $"commit {sha7} was made outside the gate";
                 db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, outside, now));
@@ -5164,8 +5164,8 @@ public sealed partial class AgentTaskReplyService
             }
         }
 
-        GitWorkspaceService.UpstreamSnapshot? baseline = null;
-        try { baseline = JsonSerializer.Deserialize<GitWorkspaceService.UpstreamSnapshot>(task.CommitUpstreamBaselineJson ?? "null"); }
+        UpstreamSnapshot? baseline = null;
+        try { baseline = JsonSerializer.Deserialize<UpstreamSnapshot>(task.CommitUpstreamBaselineJson ?? "null"); }
         catch (JsonException) { }
         var upstream = await git.InspectUpstreamAsync(task.RepoPath, ct);
         string? upstreamWarning = baseline?.Succeeded != true || !upstream.Succeeded
@@ -5190,7 +5190,7 @@ public sealed partial class AgentTaskReplyService
     {
         try
         {
-            var git = services.GetService<GitWorkspaceService>();
+            var git = services.GetService<IGitWorkspace>();
             if (git is null)
                 return (null, null);
 
@@ -5551,7 +5551,7 @@ public sealed partial class AgentTaskReplyService
     private static async Task<int?> TryCountWorktreeCommitsAsync(
         IServiceProvider services, AgentTask task, CancellationToken ct)
     {
-        var git = services.GetService<GitWorkspaceService>();
+        var git = services.GetService<IGitWorkspace>();
         if (git is null)
             return null;
 

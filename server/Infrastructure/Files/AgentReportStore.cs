@@ -15,7 +15,7 @@ namespace Antiphon.Server.Infrastructure.Files;
 /// canonical identity is full task GUID plus exact byte SHA-256, never the normalized note digest.
 /// </summary>
 public sealed class AgentReportStore(
-    GitWorkspaceService git, IOptions<DelegationSettings> settings, ILogger<AgentReportStore> logger)
+    IGitWorkspace git, IOptions<DelegationSettings> settings, ILogger<AgentReportStore> logger)
     : IAgentReportStore
 {
     // Bound publication coordination without retaining a semaphore for every completed task.

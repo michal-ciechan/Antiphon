@@ -63,7 +63,7 @@ public sealed class AgentTaskService
     private readonly CapacityRecoveryService? _capacityRecovery;
     private readonly SourceLandingAdmission? _sourceLanding;
     private readonly ILandingGit? _landingGit;
-    private readonly GitWorkspaceService? _workspaceGit;
+    private readonly IGitWorkspace? _workspaceGit;
     // CARD-0544. Optional so predating harnesses keep constructing this; absent, an explicit
     // Interim request is refused as unready and Final (the default) is unaffected.
     private readonly InterimVerificationPolicy? _interimPolicy;
@@ -108,7 +108,7 @@ public sealed class AgentTaskService
         CapacityRecoveryService? capacityRecovery = null,
         SourceLandingAdmission? sourceLanding = null,
         ILandingGit? landingGit = null,
-        GitWorkspaceService? workspaceGit = null,
+        IGitWorkspace? workspaceGit = null,
         InterimVerificationPolicy? interimPolicy = null,
         WorkspaceUseAdmission? workspaceUse = null,
         // CARD-0604 D-15: optional like the rest. A harness without it cannot create a
@@ -4709,7 +4709,7 @@ public sealed class AgentTaskService
             CommitUpstreamBaselineJson = JsonSerializer.Serialize(
                 _workspaceGit is not null && settled.RepoPath is not null
                     ? await _workspaceGit.InspectUpstreamAsync(settled.RepoPath, ct)
-                    : new GitWorkspaceService.UpstreamSnapshot(false, null, null)),
+                    : new UpstreamSnapshot(false, null, null)),
         };
 
         await AdmitWorkspaceAsync(task, ct);

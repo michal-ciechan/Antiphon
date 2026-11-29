@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -49,7 +50,7 @@ public sealed class CardThreadService
 
     private readonly AppDbContext _db;
     private readonly PlanCatalogService _plans;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CardThreadService> _logger;
     private readonly ContextWindowSettings _contextWindow;
@@ -57,7 +58,7 @@ public sealed class CardThreadService
     public CardThreadService(
         AppDbContext db,
         PlanCatalogService plans,
-        GitWorkspaceService git,
+        IGitWorkspace git,
         TimeProvider timeProvider,
         ILogger<CardThreadService> logger,
         IOptions<ContextWindowSettings>? contextWindow = null)

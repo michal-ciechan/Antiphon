@@ -23,7 +23,7 @@ public partial class AgentTaskReplyIntegrationTests
         {
             var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.Task.Id);
             task.CommitBaselineSha = baseline;
-            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             await db.SaveChangesAsync();
         }
         return (repo, seeded.Task, seeded.SessionId, seeded.Parent, sha7);

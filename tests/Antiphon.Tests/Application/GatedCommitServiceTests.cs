@@ -30,9 +30,9 @@ public sealed partial class GatedCommitServiceTests
         var result = await spy.InspectRepositoryAsync(directory, CancellationToken.None);
         result.ShouldBe(variant switch
         {
-            "worktree" => GitWorkspaceService.RepositoryInspection.Worktree,
-            "nonrepo" or "bare" => GitWorkspaceService.RepositoryInspection.NotWorktree,
-            _ => GitWorkspaceService.RepositoryInspection.Unavailable,
+            "worktree" => RepositoryInspection.Worktree,
+            "nonrepo" or "bare" => RepositoryInspection.NotWorktree,
+            _ => RepositoryInspection.Unavailable,
         });
         spy.Verbs.ShouldNotContain("add");
         spy.Verbs.ShouldNotContain("commit");

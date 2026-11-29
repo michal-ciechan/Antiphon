@@ -1,7 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Server.Application.Services.GitWorkspaceService;
+using static Antiphon.Server.Application.Services.GitTrailers;
 
 namespace Antiphon.Tests.Application;
 

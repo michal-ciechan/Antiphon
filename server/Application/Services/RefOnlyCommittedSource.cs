@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -22,7 +23,7 @@ internal sealed record RefOnlyCommittedSource(TaskWorkspaceContext Workspace, st
         && WorkspaceReservationKey.PathsEqual(snapshot.Primary.CanonicalRepository, context.GitWorkingDirectory)
         && WorkspaceReservationKey.PathsEqual(snapshot.Primary.CanonicalCommonDirectory, context.CommonDirectory!);
 
-    public static async Task<RefOnlyCommittedSource?> ResolveAsync(AppDbContext db, GitWorkspaceService git,
+    public static async Task<RefOnlyCommittedSource?> ResolveAsync(AppDbContext db, IGitWorkspace git,
         AgentTask task, CancellationToken ct)
     {
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.RefOnly) return null;
@@ -65,7 +66,7 @@ internal sealed record RefOnlyCommittedSource(TaskWorkspaceContext Workspace, st
     }
 
     /// <summary>The workspace service's lock-free read path as an <see cref="IGitCommandRunner"/>.</summary>
-    internal sealed class ReadOnlyRunner(GitWorkspaceService git) : IGitCommandRunner
+    internal sealed class ReadOnlyRunner(IGitWorkspace git) : IGitCommandRunner
     {
         public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
         {
