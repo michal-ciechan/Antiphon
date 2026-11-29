@@ -272,9 +272,48 @@ public sealed partial class DispatcherLockedQueueTests
     }
 
     [Test]
+    public async Task A_stalled_platform_probe_does_not_hide_a_later_aged_candidate()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        var slow = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(2));
+        var later = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(1));
+        await using var db = fixture.Read();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await db.AgentTasks.Where(t => t.Id == slow)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RequiredPlatform, RequiredPlatform.Linux));
+        var stalledScans = 0;
+        fixture.Host.Local.ReadCapabilitiesAsync = async ct =>
+        {
+            var budget = TimeSpan.FromSeconds(2);
+            if (fixture.Clock.HasTimer(budget))
+            {
+                stalledScans++;
+                fixture.Clock.Advance(budget);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            return null;
+        };
+        await using var holder = fixture.Read();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await LockAsync(holder, later);
+
+        await RunPassAsync(fixture);
+        stalledScans.ShouldBe(1);
+        (await db.Alerts.AnyAsync(a => a.Source == "dispatcher-admission")).ShouldBeFalse();
+
+        await RunPassAsync(fixture);
+
+        var alert = await db.Alerts.SingleOrDefaultAsync(a => a.Source == "dispatcher-admission");
+        alert.ShouldNotBeNull().Detail.ShouldNotBeNull().ShouldContain(later.ToString("D"));
+        (await db.AgentTaskAdmissionAlerts.SingleAsync()).TaskId.ShouldBe(later);
+    }
+
+    [Test]
     public async Task Overlapping_passes_raise_one_aged_queue_alert()
     {
-        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(new ConcurrentAlertRead());
+        var writes = new ConcurrentMarkerWrites();
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(writes);
         var oldest = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
         await using var db = fixture.Read();
         await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
@@ -285,6 +324,8 @@ public sealed partial class DispatcherLockedQueueTests
 
         await Task.WhenAll(RunPassAsync(fixture), RunPassAsync(fixture));
 
+        writes.Arrivals.ShouldBe(2);
+        (await db.AgentTaskAdmissionAlerts.CountAsync()).ShouldBe(1);
         (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
     }
 
@@ -309,6 +350,7 @@ public sealed partial class DispatcherLockedQueueTests
         await db.AgentTasks.Where(t => t.Id == oldest)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
         await RunPassAsync(fixture);
+        (await db.AgentTaskAdmissionAlerts.AnyAsync(a => a.TaskId == oldest)).ShouldBeFalse();
         await db.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
             .SetProperty(t => t.Status, AgentTaskStatus.Queued)
             .SetProperty(t => t.Attempt, t => t.Attempt + 1)
@@ -325,6 +367,9 @@ public sealed partial class DispatcherLockedQueueTests
         await LockAsync(second, oldest);
         await RunPassAsync(fixture);
         (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
+        await secondEntry.RollbackAsync();
+        (await RunPassAsync(fixture)).Dispatched.ShouldBe(1);
+        (await db.AgentTaskAdmissionAlerts.AnyAsync(a => a.TaskId == oldest)).ShouldBeFalse();
     }
 
     [Test]
@@ -488,20 +533,21 @@ public sealed partial class DispatcherLockedQueueTests
         }
     }
 
-    private sealed class ConcurrentAlertRead : DbCommandInterceptor
+    private sealed class ConcurrentMarkerWrites : DbCommandInterceptor
     {
-        private readonly TaskCompletionSource _bothRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _reads;
+        private readonly TaskCompletionSource _bothArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivals;
+        public int Arrivals => Volatile.Read(ref _arrivals);
 
-        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("FROM \"Alerts\"") && command.CommandText.Contains("EXISTS"))
+            if (command.CommandText.Contains("INSERT INTO \"AgentTaskAdmissionAlerts\""))
             {
-                if (Interlocked.Increment(ref _reads) == 2)
-                    _bothRead.TrySetResult();
-                await _bothRead.Task.WaitAsync(cancellationToken);
+                if (Interlocked.Increment(ref _arrivals) == 2)
+                    _bothArrived.TrySetResult();
+                await _bothArrived.Task.WaitAsync(cancellationToken);
             }
             return result;
         }

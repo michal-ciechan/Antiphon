@@ -313,6 +313,7 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
     {
         public List<string> Calls { get; } = [];
         public RunnerCapabilitiesDto? Capabilities { get; set; }
+        public Func<CancellationToken, Task<RunnerCapabilitiesDto?>>? ReadCapabilitiesAsync { get; set; }
         public RunnerHostStatsDto? HostStats { get; set; }
         public Exception? HostStatsFault { get; set; }
         public RunnerHostSeriesDto? HostSeries { get; set; }
@@ -325,7 +326,7 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
         }
 
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
-            Task.FromResult(Capabilities);
+            ReadCapabilitiesAsync?.Invoke(ct) ?? Task.FromResult(Capabilities);
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
         {
             Calls.Add("start");
