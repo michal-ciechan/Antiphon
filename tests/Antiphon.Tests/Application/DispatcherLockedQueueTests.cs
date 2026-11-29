@@ -100,7 +100,6 @@ public sealed class DispatcherLockedQueueTests
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync(race);
         race.Open = fixture.Read;
         await SeedOldestAsync(fixture, oldest);
-        await SeedSlugCollisionAsync(fixture, oldest);
 
         var result = await RunPassAsync(fixture);
 
@@ -220,19 +219,6 @@ public sealed class DispatcherLockedQueueTests
     private static Task LockAsync(AppDbContext db, Guid id) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE");
 
-    private static async Task SeedSlugCollisionAsync(DispatcherAdmissionFixture fixture, Guid id)
-    {
-        await using var db = fixture.Read();
-        var now = fixture.Clock.GetUtcNow().UtcDateTime;
-        db.Agents.Add(new Agent
-        {
-            Id = Guid.NewGuid(), Name = "slug witness", Slug = "task-" + DelegationReportFormatter.Short(id),
-            Kind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Frontier,
-            WorkingDirectory = Path.GetTempPath(), Status = AgentStatus.Idle, CreatedAt = now, UpdatedAt = now,
-        });
-        await db.SaveChangesAsync();
-    }
-
     private static async Task<AgentTaskStatus> StatusAsync(DispatcherAdmissionFixture fixture, Guid id)
     {
         await using var db = fixture.Read();
@@ -289,6 +275,7 @@ public sealed class DispatcherLockedQueueTests
 
     private sealed class CompeteWithFailure(Guid id, bool cancel) : DbCommandInterceptor
     {
+        private bool _claimFailed;
         public Func<AppDbContext> Open { get; set; } = null!;
         public Guid NewRevision { get; } = Guid.NewGuid();
         public int Updated { get; private set; }
@@ -312,6 +299,12 @@ public sealed class DispatcherLockedQueueTests
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
+            if (!_claimFailed && command.Transaction is not null && command.CommandText.Contains("FOR UPDATE")
+                && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id)))
+            {
+                _claimFailed = true;
+                throw new InvalidOperationException("force the pre-dispatch failure path");
+            }
             await CancelBeforeFailureAsync(command, cancellationToken);
             return result;
         }
