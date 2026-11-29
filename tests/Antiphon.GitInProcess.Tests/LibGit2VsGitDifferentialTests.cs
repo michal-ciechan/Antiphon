@@ -1214,6 +1214,11 @@ public sealed class LibGit2VsGitDifferentialTests
         await Git("rm", "-q", "--cached", "unstaged.txt");
         await Same("staged after intent removed", staged);
 
+        // The mirror's tip read right after its fetch.
+        await Same("no FETCH_HEAD", ["rev-parse", "FETCH_HEAD"], answered: false);
+        await Git("fetch", "-q", ".", "main");
+        await Same("FETCH_HEAD", ["rev-parse", "FETCH_HEAD"]);
+
         await File.WriteAllTextAsync(Path.Combine(repo, ".git", "shallow"), (await GitInAsync(repo, env, "rev-parse", "HEAD")).Result.Output);
         await Same("shallow file", shallow, answered: false);
         failures.ShouldBeEmpty();

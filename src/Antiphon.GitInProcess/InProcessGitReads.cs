@@ -327,6 +327,11 @@ internal static partial class InProcessGitReads
                 return Commit(repo, a[1][..^"^{commit}".Length], peel: true);
             case "rev-parse" when a.Count == 2 && a[1] == "HEAD":
                 return Commit(repo, "HEAD", peel: false);
+            // rev-parse FETCH_HEAD: the object id that starts the first line of this git dir's FETCH_HEAD (the record a
+            // fetch just wrote), when it names an object present here; anything else (no file, another shape, a
+            // missing object) is git's.
+            case "rev-parse" when a is [_, "FETCH_HEAD"]:
+                return FetchHead(repo);
             // rev-parse --verify --quiet HEAD: HEAD's commit as rev-parse HEAD prints it; an unborn HEAD, naming a
             // branch no ref holds, packed or loose, is the silent 1. Never with another ref read as HEAD (git goes
             // on to read it after an unborn HEAD, and warns of a broken or dangling one even under --quiet).

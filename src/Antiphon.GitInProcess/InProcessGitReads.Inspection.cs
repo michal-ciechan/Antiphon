@@ -132,5 +132,20 @@ internal static partial class InProcessGitReads
         return Ok(string.Concat(changed.Select(p => p + "\0")));
     }
 
-    private const string EmptyBlob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+    private static LandingGitResult? FetchHead(Repository repo)
+    {
+        var file = Path.Combine(repo.Info.Path, "FETCH_HEAD");
+        if (!File.Exists(file)) return null;
+        string? first;
+        using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var reader = new StreamReader(stream))
+            first = reader.ReadLine();
+        if (first is null || first.Length < 41 || first[40] != '\t') return null;
+        var id = first[..40];
+        if (!id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')) return null;
+        if (repo.Refs.Any(r => r.CanonicalName.EndsWith("/FETCH_HEAD", StringComparison.Ordinal))) return null; // git warns
+        return repo.ObjectDatabase.Contains(new ObjectId(id)) ? Ok(id + "\n") : null;
+    }
+
+    private const string EmptyBlob ="e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 }
