@@ -134,7 +134,10 @@ public static class TempSweepCodes
 /// </summary>
 public sealed record PhoneHomeTempSweepRequest(
     string Mode, Guid RequestId, int MinAgeHours, int MaxEntries, long MaxBytes,
-    IReadOnlyDictionary<string, bool>? Families = null);
+    IReadOnlyDictionary<string, bool>? Families = null, EvidenceRetentionRequest? Evidence = null);
+
+public sealed record EvidenceRetentionRequest(
+    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
 
 /// <summary>CARD-1677 S2. One registered-family entry and what the sweep did with it.</summary>
 public sealed record TempSweepCandidate(

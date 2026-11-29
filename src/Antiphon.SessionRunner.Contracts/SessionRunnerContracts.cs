@@ -159,6 +159,7 @@ public static class RunnerCapabilityFeatures
 
     /// <summary>CARD-1677 S2: this (Linux) runner answers TempSweep over its registered temp families.</summary>
     public const string TempSweepV1 = "tempSweepV1";
+    public const string EvidenceRetentionV1 = "evidenceRetentionV1";
 
     /// <summary>CARD-0824 S2: this runner answers WorkspaceBranchRefsDelete for its primary repository.</summary>
     public const string WorkspaceBranchRefsV1 = "workspaceBranchRefsV1";

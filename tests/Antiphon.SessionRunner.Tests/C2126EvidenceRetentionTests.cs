@@ -52,7 +52,10 @@ public sealed class C2126EvidenceRetentionTests
         }), PhoneHomeFraming.Json)!;
         var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
             _ => Uid, Uid, scratch.Clock, new TempSweepLimits(), _ => false,
-            retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"));
+            retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"))
+        {
+            OwnerIsTerminal = (task, _) => Task.FromResult(task == owner),
+        };
         var response = await sweep.SweepAsync(request, ct);
 
         if (scenario == "wrong-parent")

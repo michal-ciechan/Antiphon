@@ -93,10 +93,11 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
         workspace.WorkspaceUseGate = runtime.WorkspaceUseGate;
         workspace.Activity = sp.GetRequiredService<RunnerRepositoryActivity>();
         retention = new RunnerWorkspaceRetention(workspace, new ProcWorkspaceSlotProcessProbe());
-        // CARD-1677 S2: /tmp, registered families only; it acts only on a server TempSweep request, which ships off
-        // (RunnerWorktreeRetention:TempSweep:Enabled=false, Execute=false).
+        var owners = new RunnerEvidenceOwnerProbe(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PhoneHomeConnectionService)), phoneHome);
         tempSweep = RunnerTempSweep.CreateForRunner(retention.RetiringRoot, "/tmp",
-            sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace);
+            sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
+            phoneHome.WorkspaceSlots.EvidenceRetentionDays);
     }
     return new PhoneHomeRuntimeAdapter(runtime, RunnerBuildIdentity.Resolve(), retention, tempSweep);
 });

@@ -82,23 +82,14 @@ public sealed partial class AttentionService
 
         var items = new List<AttentionItemDto>();
         var retention = WorkspaceRetentionMode(_configuration);
-        foreach (var (runnerId, volume) in settings.Runners.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var runnerId in settings.Runners.Keys.Order(StringComparer.Ordinal))
         {
-            // D-11: the desktop is never alarmed, even when listed (the validator refuses that too).
-            if (string.IsNullOrWhiteSpace(runnerId)
-                || string.Equals(runnerId, RunnerPlatformWire.DesktopId, StringComparison.OrdinalIgnoreCase)
-                || string.IsNullOrWhiteSpace(volume))
+            if (WorkspaceDiskPressure.Read(_hostStats, settings, runnerId, now) is not { } reading
+                || !reading.Warn && !reading.Emergency)
                 continue;
-            if (_hostStats.Latest(runnerId) is not { } sample) continue;
-            // A sample the server first saw longer ago than the bound says nothing about now.
-            if (now - sample.ObservedAt > TimeSpan.FromMinutes(settings.SampleFreshMinutes)) continue;
-            var disk = sample.Snapshot.Current?.Disks?
-                .FirstOrDefault(entry => string.Equals(entry.Path, volume, StringComparison.Ordinal));
-            if (disk is null)
-                continue;
-            var underFloor = IsWorkspaceDiskUnderFloor(disk.FreeBytes, disk.TotalBytes, settings.MinFreeGiB);
-            if (!underFloor && !IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, settings.UsedPercent))
-                continue;
+            var disk = reading.Disk;
+            var volume = disk.Path;
+            var underFloor = reading.Emergency;
 
             var usedPercent = (int)((Int128)100 * (disk.TotalBytes - disk.FreeBytes) / disk.TotalBytes);
             var freeGiB = (disk.FreeBytes / (double)(1L << 30)).ToString("0.#", CultureInfo.InvariantCulture);
@@ -111,14 +102,14 @@ public sealed partial class AttentionService
                     ? $"Runner {runnerId} worktree disk {usedPercent}% used, {freeGiB} GiB free"
                     : $"Runner {runnerId} worktree disk {usedPercent}% used",
                 underFloor
-                    ? $"{volume} has {freeGiB} GiB free of {totalGiB} GiB, below the {settings.MinFreeGiB} GiB floor (alarm at {settings.UsedPercent}%). Report only: nothing is deleted; worktree retention is {retention}."
-                    : $"{volume} has {freeGiB} GiB free of {totalGiB} GiB (alarm at {settings.UsedPercent}%). Report only: nothing is deleted; worktree retention is {retention}.",
+                    ? $"{volume} has {freeGiB} GiB free of {totalGiB} GiB, below the {settings.MinFreeGiB} GiB floor. Worktree retention is {retention}."
+                    : $"{volume} has {freeGiB} GiB free of {totalGiB} GiB (alarm at {settings.UsedPercent}% used or below {settings.WarnFreeGiB} GiB free). Worktree retention is {retention}.",
                 $"runner={runnerId}; path={volume}; usedPercent={usedPercent}; threshold={settings.UsedPercent}; "
                     + $"freeBytes={disk.FreeBytes.ToString(CultureInfo.InvariantCulture)}; "
                     + $"totalBytes={disk.TotalBytes.ToString(CultureInfo.InvariantCulture)}; "
                     + $"minFreeBytes={minFreeBytes.ToString(CultureInfo.InvariantCulture)}; "
-                    + $"observedAt={sample.ObservedAt:O}; retention={retention}",
-                sample.ObservedAt.UtcDateTime, null, [AttentionAction.OpenDrawer],
+                    + $"observedAt={reading.ObservedAt:O}; retention={retention}",
+                reading.ObservedAt.UtcDateTime, null, [AttentionAction.OpenDrawer],
                 ConditionKey: $"workspace-disk-low:{runnerId}"));
         }
         return items;

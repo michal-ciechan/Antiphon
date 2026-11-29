@@ -38,5 +38,6 @@ public sealed class PhoneHomeWorkspaceSlotSettings
 
     /// <summary>H-5: evidence retained per task before the wipe, and for how long.</summary>
     public long EvidenceCapBytes { get; set; } = 256L * 1024 * 1024;
+    public long EvidenceFileCapBytes { get; set; } = 25L * 1024 * 1024;
     public int EvidenceRetentionDays { get; set; } = 7;
 }

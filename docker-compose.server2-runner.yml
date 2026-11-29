@@ -76,6 +76,8 @@ services:
       # CARD-0718: indexed keys bind the two volumes the Hosts page stats.
       SessionRunner__HostStats__Volumes__0: /work
       SessionRunner__HostStats__Volumes__1: /state
+      SessionRunner__HostStats__Volumes__2: /tmp
+      SessionRunner__HostStats__Volumes__3: /
       # CARD-1893 S1 (D-5, D-3): host-load history lives on the runner-state volume, never the
       # container layer, and carries a literal binding identity (compose_host passes no env file,
       # so an interpolated value would bind empty). The server binding repeats these values; the

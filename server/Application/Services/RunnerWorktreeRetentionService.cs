@@ -54,10 +54,11 @@ public sealed class RunnerWorktreeRetentionService
     private readonly TimeProvider _clock;
     private readonly ILogger<RunnerWorktreeRetentionService> _logger;
     private readonly RunnerWorktreeRetentionTicks _ticks;
+    private readonly WorkspaceDiskPressure? _diskPressure;
 
     public RunnerWorktreeRetentionService(AppDbContext db, ISessionRunnerDirectory runners,
         IOptionsMonitor<RunnerWorktreeRetentionSettings> settings, TimeProvider clock,
-        ILogger<RunnerWorktreeRetentionService> logger, RunnerWorktreeRetentionTicks ticks)
+        ILogger<RunnerWorktreeRetentionService> logger, RunnerWorktreeRetentionTicks ticks, WorkspaceDiskPressure? diskPressure = null)
     {
         _db = db;
         _runners = runners;
@@ -65,6 +66,7 @@ public sealed class RunnerWorktreeRetentionService
         _clock = clock;
         _logger = logger;
         _ticks = ticks;
+        _diskPressure = diskPressure;
     }
 
     public const string SendCursorPrefix = "runner-retention-sent:";
@@ -626,7 +628,9 @@ public sealed class RunnerWorktreeRetentionService
             return;
         }
         var descriptor = await _runners.DescribeAsync(runnerId, ct);
-        if (descriptor?.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.TempSweepV1, StringComparer.Ordinal) != true)
+        var features = descriptor?.Capabilities?.Features;
+        if (features?.Contains(RunnerCapabilityFeatures.TempSweepV1, StringComparer.Ordinal) != true
+            || temp.EvidenceEnabled && !features.Contains(RunnerCapabilityFeatures.EvidenceRetentionV1, StringComparer.Ordinal))
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "runner_not_eligible", null, null, null, runnerId);
             await _db.SaveChangesAsync(ct);
@@ -636,6 +640,33 @@ public sealed class RunnerWorktreeRetentionService
         var families = new Dictionary<string, bool>(temp.Families, StringComparer.Ordinal);
         families.TryAdd(RunnerTempSweepSettings.ClaudeScratch, false);
         var sweepExecute = temp.Execute && !preview;
+        var emergency = _diskPressure?.Read(runnerId)?.Emergency == true;
+        EvidenceRetentionRequest? evidence = null;
+        if (temp.EvidenceEnabled)
+        {
+            var cutoff = Now().AddHours(-temp.MinAgeHours);
+            var owners = await _db.AgentTasks.AsNoTracking()
+                .Where(task => task.RunnerId == runnerId && Terminal.Contains(task.Status) && task.CompletedAt <= cutoff
+                    && (task.RemoteWorkspaceSlotId == null || task.RemoteWorkspaceSlotReleasedAt != null)
+                    && (task.Result != null || task.ResultFilePath == null)
+                    && task.LandRequestedAt == null && task.LandStartedAt == null
+                    && !_db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
+                    && !_db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
+                    && !_db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
+                        && (session.Id == task.AgentSessionId || _db.AgentTaskEvents.Any(evt =>
+                            evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))))
+                .OrderBy(task => task.Id).Select(task => task.Id).Take(100_001).ToListAsync(ct);
+            if (owners.Count > 100_000)
+            {
+                Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "owner_census_limit", null, null, null, runnerId);
+                await _db.SaveChangesAsync(ct);
+                return;
+            }
+            evidence = new(owners, temp.ReceiptAgeHours, temp.ExemptPaths, emergency);
+        }
+        if (StopReason(execute: false, forced: false, tickStarted) is not null
+            || !_settings.CurrentValue.TempSweep.Enabled || sweepExecute && !_settings.CurrentValue.TempSweep.Execute)
+            return;
         if (sweepExecute && !await TickLockStillHeldAsync())
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "tick_lock_lost", null, null, null, runnerId);
@@ -646,7 +677,8 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var request = new PhoneHomeTempSweepRequest(sweepExecute ? TempSweepModes.Execute : TempSweepModes.DryRun,
-            Guid.NewGuid(), temp.MinAgeHours, temp.MaxEntriesPerTick, temp.MaxBytesPerTick, families);
+            Guid.NewGuid(), temp.MinAgeHours, emergency ? Math.Max(200, temp.MaxEntriesPerTick) : temp.MaxEntriesPerTick,
+            emergency ? Math.Max(20L << 30, temp.MaxBytesPerTick) : temp.MaxBytesPerTick, families, evidence);
         PhoneHomeTempSweepResponse? response = null;
         string? failure = null;
         try
@@ -698,8 +730,10 @@ public sealed class RunnerWorktreeRetentionService
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
         await _db.SaveChangesAsync(ct);
         _logger.LogInformation(
-            "Runner temp sweep {RunnerId} mode {Mode}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
-            runnerId, request.Mode, response.Candidates.Count, response.Removed, response.RemovedBytes, response.Unregistered.Count,
+            "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
+            runnerId, request.Mode, emergency, response.Candidates.Count, sweepExecute ? response.Removed : 0,
+            sweepExecute ? response.RemovedBytes : 0, sweepExecute ? 0 : response.Removed, sweepExecute ? 0 : response.RemovedBytes,
+            response.Unregistered.Count,
             response.Truncated ? " truncated" : "");
     }
 

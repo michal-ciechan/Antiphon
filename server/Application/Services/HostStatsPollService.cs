@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Infrastructure.HostLoad;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
@@ -21,11 +22,15 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly ILogger<HostStatsPollService> _logger;
     private readonly int _desktopCapacity;
     private readonly HostLoadCounterCache? _historyCounters;
+    private readonly WorkspaceDiskPressure? _diskPressure;
+    private readonly IServiceScopeFactory? _scopes;
+    private readonly Dictionary<string, AlertSeverity> _lastDiskAlert = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
         TimeProvider time, ILogger<HostStatsPollService> logger,
-        IOptions<DelegationSettings>? delegation = null, HostLoadCounterCache? historyCounters = null)
+        IOptions<DelegationSettings>? delegation = null, HostLoadCounterCache? historyCounters = null,
+        WorkspaceDiskPressure? diskPressure = null, IServiceScopeFactory? scopes = null)
     {
         _directory = directory;
         _cache = cache;
@@ -36,6 +41,8 @@ public sealed class HostStatsPollService : BackgroundService
         _logger = logger;
         _desktopCapacity = delegation?.Value.MaxConcurrentTasks ?? new DelegationSettings().MaxConcurrentTasks;
         _historyCounters = historyCounters;
+        _diskPressure = diskPressure;
+        _scopes = scopes;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -70,6 +77,7 @@ public sealed class HostStatsPollService : BackgroundService
             .Distinct(StringComparer.Ordinal).ToArray();
         var reads = ids.Select(id => PollHostAsync(id, ct)).ToArray();
         await Task.WhenAll(reads);
+        await PublishDiskAlertsAsync(ids, ct);
         IReadOnlyDictionary<string, HostStatsAntiphonDto> counts;
         var countsKnown = true;
         try { counts = await _counters.ReadAsync(ct); }
@@ -108,6 +116,34 @@ public sealed class HostStatsPollService : BackgroundService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Host stats SignalR publish failed");
+        }
+    }
+
+    private async Task PublishDiskAlertsAsync(IEnumerable<string> ids, CancellationToken ct)
+    {
+        if (_diskPressure is null || _scopes is null)
+            return;
+        foreach (var id in ids)
+        {
+            if (_diskPressure.Read(id) is not { } reading)
+                continue;
+            if (!reading.Warn && !reading.Emergency && !reading.Hold)
+            {
+                _lastDiskAlert.Remove(id);
+                continue;
+            }
+
+            var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
+            if (_lastDiskAlert.TryGetValue(id, out var last) && last >= severity)
+                continue;
+            var disk = reading.Disk;
+            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+            await using var scope = _scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IAlertService>().RaiseAsync(new AlertRaise(
+                severity, "workspace-disk", $"Runner {id} disk space is low",
+                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
+                $"workspace-disk-low:{id}"), ct);
+            _lastDiskAlert[id] = severity;
         }
     }
 

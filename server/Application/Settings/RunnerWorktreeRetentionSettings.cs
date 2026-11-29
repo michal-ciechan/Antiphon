@@ -84,7 +84,10 @@ public sealed class RunnerTempSweepSettings
 
     public bool Enabled { get; set; }
     public bool Execute { get; set; }
-    public int MinAgeHours { get; set; } = 48;
+    public int MinAgeHours { get; set; } = 24;
+    public bool EvidenceEnabled { get; set; }
+    public int ReceiptAgeHours { get; set; } = 7 * 24;
+    public List<string> ExemptPaths { get; set; } = [];
     public int MaxEntriesPerTick { get; set; } = 200;
     public long MaxBytesPerTick { get; set; } = 21474836480;
     public Dictionary<string, bool> Families { get; set; } = new(StringComparer.Ordinal) { ["claude-scratch"] = false };
@@ -124,8 +127,13 @@ public sealed class RunnerWorktreeRetentionSettingsValidator : IValidateOptions<
             failures.Add("RunnerWorktreeRetention:Cron must be a five-field expression.");
         if (options.Runners.Any(string.IsNullOrWhiteSpace))
             failures.Add("RunnerWorktreeRetention:Runners must not contain an empty id.");
-        if (options.TempSweep.MinAgeHours < 1)
-            failures.Add("RunnerWorktreeRetention:TempSweep:MinAgeHours must be at least 1.");
+        if (options.TempSweep.MinAgeHours is < 1 or > 87_600)
+            failures.Add("RunnerWorktreeRetention:TempSweep:MinAgeHours must be between 1 and 87600.");
+        if (options.TempSweep.ReceiptAgeHours > 87_600 || options.TempSweep.ReceiptAgeHours < options.TempSweep.MinAgeHours)
+            failures.Add("RunnerWorktreeRetention:TempSweep:ReceiptAgeHours must be between MinAgeHours and 87600.");
+        if (options.TempSweep.ExemptPaths.Any(path => !IsPosixAbsolute(path)
+            || path.Any(char.IsControl) || path[1..].Split('/').Any(segment => segment is "" or "." or "..")))
+            failures.Add("RunnerWorktreeRetention:TempSweep:ExemptPaths must contain canonical absolute Linux paths.");
         if (options.TempSweep.MaxEntriesPerTick is < 1 or > 1000)
             failures.Add("RunnerWorktreeRetention:TempSweep:MaxEntriesPerTick must be between 1 and 1000.");
         if (options.TempSweep.MaxBytesPerTick < 1)

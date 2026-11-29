@@ -10,19 +10,22 @@ namespace Antiphon.SessionRunner;
 // file is read, and each regular file is hashed through its held no-follow handle.
 internal static class RunnerWorkspaceNoFollowDelete
 {
-    internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1);
+    internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1,
+        string? WriteStamp = null, DateTime? ModifiedUtc = null);
     internal sealed class Refusal(string reason, string path) : IOException(reason + ": " + path)
     {
         internal string Reason { get; } = reason;
     }
-    private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp);
-    private sealed class InventoryBudget
+    private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
+        DateTime? ModifiedUtc = null, int Kind = 0);
+    internal sealed record LinuxLeaf(string Identity, string WriteStamp, int Kind, long Size, DateTime ModifiedUtc);
+    private sealed class InventoryBudget(bool metadataOnly)
     {
         internal int Entries;
         internal long Bytes;
         internal void Add(Metadata info, string path)
         {
-            if (++Entries > 100_000 || (Bytes += info.Size) > 1_073_741_824)
+            if (++Entries > 100_000 || (Bytes += info.Size) > (metadataOnly ? 20L << 30 : 1L << 30))
                 throw new Refusal("unproven_content", path + " (inventory limit)");
         }
     }
@@ -37,6 +40,31 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
         using var fd = OpenLinuxPath(path);
         return LinuxMetadata(fd.DangerousGetHandle().ToInt32()).Identity;
+    }
+
+    internal static LinuxLeaf ReadLinuxLeaf(string path)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        return ReadLinuxLeaf(fd, Path.GetFileName(path));
+    }
+
+    private static LinuxLeaf ReadLinuxLeaf(int fd, string name)
+    {
+        var parentMount = TempSweepNative.MountId(fd, "");
+        if (parentMount is null || TempSweepNative.MountId(fd, name) != parentMount)
+            throw new Refusal("mount_boundary", name);
+        var metadata = LinuxMetadata(fd, name);
+        return new(metadata.Identity, metadata.WriteStamp, metadata.Kind, metadata.Size, metadata.ModifiedUtc!.Value);
+    }
+
+    internal static void DeleteLinuxLeaf(string path, LinuxLeaf expected)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        if (ReadLinuxLeaf(fd, name) != expected) Changed(name);
+        if (unlinkat(fd, name, 0) != 0) throw Failure("unlink", name);
     }
 
     // C1032_TransportRequiredPayload exercises unreadable registration and a Linux link.
@@ -80,11 +108,11 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static async Task<Entry[]> InventoryAsync(string root, string? expectedIdentity, CancellationToken ct,
-        bool allowLinks = false)
+        bool allowLinks = false, bool metadataOnly = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var entries = new List<Entry>(); var budget = new InventoryBudget();
+        var entries = new List<Entry>(); var budget = new InventoryBudget(metadataOnly);
         try
         {
             if (OperatingSystem.IsWindows())
@@ -100,7 +128,9 @@ internal static class RunnerWorkspaceNoFollowDelete
                 using var handle = OpenLinuxPath(root);
                 var info = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
                 if (expectedIdentity is not null && info.Identity != expectedIdentity) Changed(root);
-                await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), "", entries, budget, deadline.Token, allowLinks);
+                var fd = handle.DangerousGetHandle().ToInt32();
+                await WalkLinuxAsync(fd, "", entries, budget, deadline.Token, allowLinks, metadataOnly,
+                    metadataOnly ? TempSweepNative.RequireSameMount(root, fd) : null);
             }
             return entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToArray();
         }
@@ -109,7 +139,7 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     private static async Task WalkLinuxAsync(int parent, string relative, List<Entry> entries,
-        InventoryBudget budget, CancellationToken ct, bool allowLinks = false)
+        InventoryBudget budget, CancellationToken ct, bool allowLinks, bool metadataOnly, ulong? mountId)
     {
         if (relative.Count(c => c == Path.DirectorySeparatorChar) >= 128) throw new Refusal("unproven_content", relative);
         foreach (var child in ListChildren("/proc/self/fd/" + parent, ct))
@@ -119,20 +149,25 @@ internal static class RunnerWorkspaceNoFollowDelete
             // AT_SYMLINK_NOFOLLOW is lstat-equivalent and never opens a FIFO,
             // socket, device or symlink. Record its type as unproven and refuse.
             var listed = LinuxMetadata(parent, name);
+            if (mountId is { } mount && TempSweepNative.MountId(parent, name) != mount)
+                throw new Refusal("mount_boundary", rel);
             // CARD-1677 S2 (opt-in): a symlink is recorded as itself and never opened, so the delete unlinks the link only.
             if (allowLinks && !listed.Directory && !listed.Regular && LinuxIsLink(parent, name))
             {
                 budget.Add(listed, rel);
-                entries.Add(new(rel, false, null, listed.Identity, listed.Size));
+                entries.Add(new(rel, false, null, listed.Identity, listed.Size,
+                    metadataOnly ? listed.WriteStamp : null, metadataOnly ? listed.ModifiedUtc : null));
                 continue;
             }
             RequireSupported(listed, rel); budget.Add(listed, rel);
             using var handle = OpenLinuxEntry(parent, name);
             var opened = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
             if (listed != opened) Changed(rel);
-            var hash = opened.Directory ? null : await HashAsync(handle, opened, rel, ct);
-            entries.Add(new(rel, opened.Directory, hash, opened.Identity, opened.Size));
-            if (opened.Directory) await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks);
+            var hash = opened.Directory || metadataOnly ? null : await HashAsync(handle, opened, rel, ct);
+            entries.Add(new(rel, opened.Directory, hash, opened.Identity, opened.Size,
+                metadataOnly ? opened.WriteStamp : null, metadataOnly ? opened.ModifiedUtc : null));
+            if (opened.Directory)
+                await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks, metadataOnly, mountId);
         }
     }
 
@@ -154,10 +189,10 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static async Task ValidateRemainingAsync(string root, IReadOnlyList<Entry> expected, CancellationToken ct,
-        bool allowLinks = false)
+        bool allowLinks = false, bool metadataOnly = false)
     {
         var allowed = expected.ToDictionary(e => e.Path, StringComparer.Ordinal);
-        foreach (var entry in await InventoryAsync(root, null, ct, allowLinks))
+        foreach (var entry in await InventoryAsync(root, null, ct, allowLinks, metadataOnly))
             if (!allowed.TryGetValue(entry.Path, out var original) || original != entry) Changed(entry.Path);
     }
 
@@ -189,10 +224,11 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static async Task DeleteOwnedAsync(string root, string identity, IReadOnlyList<Entry> entries,
-        Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false)
+        Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false,
+        bool metadataOnly = false)
     {
         if (Identity(root) != identity) Changed(root);
-        await ValidateRemainingAsync(root, entries, ct, allowLinks);
+        await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
         if (OperatingSystem.IsWindows())
         {
@@ -203,18 +239,22 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var full = Path.GetFullPath(root);
             using var parent = OpenLinuxPath(Path.GetDirectoryName(full)!);
-            await DeleteLinuxAsync(parent.DangerousGetHandle().ToInt32(), Path.GetFileName(full), "", root,
-                allowed, beforeEntry, identity, ct);
+            var fd = parent.DangerousGetHandle().ToInt32();
+            await DeleteLinuxAsync(fd, Path.GetFileName(full), "", root, allowed, beforeEntry, identity, ct,
+                metadataOnly, metadataOnly ? TempSweepNative.MountId(fd, "") ?? throw new Refusal("mount_unknown", full) : null);
         }
     }
 
     private static async Task DeleteLinuxAsync(int parent, string name, string relative, string root,
-        Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct)
+        Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
+        bool metadataOnly, ulong? mountId)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
         beforeEntry?.Invoke(Path.Combine(root, relative));
         var listed = LinuxMetadata(parent, name);
+        if (mountId is { } mount && TempSweepNative.MountId(parent, name) != mount)
+            throw new Refusal("mount_boundary", relative);
         // Preserve the existing late-link contract: unlink only the link itself.
         // No other non-regular replacement may be read or deleted.
         if (!listed.Directory && !listed.Regular)
@@ -222,7 +262,10 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (relative.Length != 0 && LinuxIsLink(parent, name))
             {
                 // CARD-1677 S2: a link the inventory recorded must still be that very link.
-                if (allowed[relative] is { Directory: false, Hash: null } recorded && recorded.Identity != listed.Identity) Changed(relative);
+                var recorded = allowed[relative];
+                if (metadataOnly && (recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
+                    || !metadataOnly && !recorded.Directory && recorded.Hash is null && recorded.Identity != listed.Identity)
+                    Changed(relative);
                 if (unlinkat(parent, name, 0) != 0) throw Failure("unlink", name);
                 return;
             }
@@ -239,14 +282,15 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var entry = allowed[relative];
             if (entry.Identity != info.Identity || entry.Directory != info.Directory || entry.Size != info.Size) Changed(relative);
-            if (info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
+            if (metadataOnly && entry.WriteStamp != info.WriteStamp) Changed(relative);
+            if (!metadataOnly && info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
         }
         if (info.Directory)
             foreach (var child in ListChildren("/proc/self/fd/" + handle.DangerousGetHandle().ToInt32(), ct))
             {
                 var childName = Path.GetFileName(child);
                 await DeleteLinuxAsync(handle.DangerousGetHandle().ToInt32(), childName, Path.Combine(relative, childName),
-                    root, allowed, beforeEntry, null, ct);
+                    root, allowed, beforeEntry, null, ct, metadataOnly, mountId);
             }
         ct.ThrowIfCancellationRequested();
         // Linux cannot exclude arbitrary writers with Windows sharing semantics.
@@ -292,7 +336,9 @@ internal static class RunnerWorkspaceNoFollowDelete
             var directory = mode == 0x4000; var regular = mode == 0x8000;
             return new($"{Marshal.ReadInt64(buffer, 0):x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
                 regular ? Marshal.ReadInt64(buffer, 48) : 0,
-                $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}");
+                $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}",
+                DateTimeOffset.FromUnixTimeSeconds(Marshal.ReadInt64(buffer, 88)).UtcDateTime.AddTicks(Marshal.ReadInt64(buffer, 96) / 100),
+                mode);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

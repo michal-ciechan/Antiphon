@@ -149,6 +149,7 @@ public sealed partial class AgentTaskDispatcher
     // CARD-1478. Absent, or a floor of zero, keeps today's launch. The detail is this instance's
     // stash for the tick that traces HeldOnMemory.
     private readonly DesktopLaunchMemoryAdmission? _desktopMemory;
+    private readonly WorkspaceDiskPressure? _diskPressure;
     private string? _desktopMemoryHoldDetail;
 
     public AgentTaskDispatcher(
@@ -234,11 +235,13 @@ public sealed partial class AgentTaskDispatcher
         TaskProviderWaitReader? providerWait = null,
         DesktopLaunchMemoryAdmission? desktopMemory = null,
         RefOnlyDesktopGate? refOnlyGate = null,
-        RefOnlyDesktopProvisioner? refOnlyProvisioner = null)
+        RefOnlyDesktopProvisioner? refOnlyProvisioner = null,
+        WorkspaceDiskPressure? diskPressure = null)
     {
         _refOnlyGate = refOnlyGate;
         _refOnlyProvisioner = refOnlyProvisioner;
         _desktopMemory = desktopMemory;
+        _diskPressure = diskPressure;
         _providerWait = providerWait;
         _dispatchConcurrency = dispatchConcurrency;
         _siblingInspection = siblingInspection;
@@ -354,7 +357,7 @@ public sealed partial class AgentTaskDispatcher
     private enum HoldKind
     {
         Scope, RoutingPin, ModelHeld, CapacityWait, RepairSourceLanding, SiblingLanding, Lease, ConcurrencyCap, PinnedAgent,
-        RemotePrep, RemotePrepBackoff, RunnerUnavailable, RunnerCapacity, RunnerDraining, Parallel,
+        RemotePrep, RemotePrepBackoff, RunnerUnavailable, RunnerCapacity, RunnerDraining, RunnerDisk, Parallel,
         // CARD-1427 D-2: a prerequisite of the cut is pending (the same-card inspection has no
         // result yet, or the observation went stale at claim). Unlike SiblingLanding, a task held
         // here still waits for the lease, so its registered waiter is kept by the end-of-tick reconcile.
@@ -1227,7 +1230,7 @@ public sealed partial class AgentTaskDispatcher
             heldThisTick, lastHeld, holdIndex, queued, active + dispatchedAgainstCap, occupantShorts, ct);
 
         var heldOnRunner = heldThisTick.Count(h =>
-            h.Kind is HoldKind.RunnerCapacity or HoldKind.RunnerUnavailable or HoldKind.RunnerDraining);
+            h.Kind is HoldKind.RunnerCapacity or HoldKind.RunnerUnavailable or HoldKind.RunnerDraining or HoldKind.RunnerDisk);
         return new TickResult(
             queued.Count, dispatched, skippedConcurrency, skippedScope, failures, 0,
             skippedModelAvailability, skippedRoutingPin, blockedRoutingExhausted, 0, skippedCapacityWait,
@@ -1469,6 +1472,8 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-0653: declared seats, before any claim or remote prep. Failed and stopped
         // sessions do not reserve. In-flight mirrors and prepared-but-unlaunched tasks do.
+        if (_diskPressure?.Read(runnerId) is { Hold: true } low)
+            return (HoldKind.RunnerDisk, $"runner_disk_low: {runnerId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes");
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)
         {

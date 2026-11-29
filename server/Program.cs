@@ -313,7 +313,8 @@ try
     builder.Services.AddOptions<AlarmSettings>()
         .Bind(builder.Configuration.GetSection("Alarms"))
         .ValidateOnStart();
-    // CARD-1677 S3: the WorkspaceDiskLow attention row. Report only.
+    // WorkspaceDiskLow, channel alerts and runner-local dispatch admission share samples.
+    builder.Services.AddSingleton<WorkspaceDiskPressure>();
     builder.Services.AddSingleton<IValidateOptions<WorkspaceDiskAlarmSettings>, WorkspaceDiskAlarmSettingsValidator>();
     builder.Services.AddOptions<WorkspaceDiskAlarmSettings>()
         .Bind(builder.Configuration.GetSection(WorkspaceDiskAlarmSettings.SectionName))

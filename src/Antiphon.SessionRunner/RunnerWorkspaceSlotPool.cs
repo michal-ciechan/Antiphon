@@ -543,6 +543,9 @@ public sealed class RunnerWorkspaceSlotPool
         if (owned is null)
             return "identity: " + broken!.Detail;
         var path = owned.Path;
+        var holders = ScanHolders(path);
+        if (!holders.Complete || holders.Holders.Count != 0)
+            return "lingering: " + HolderDetail(holders);
         var branch = slot.Branch;
         await AbortSequencersAsync(owned, ct);
         var checkout = await SlotGitAsync(path, ct, "checkout", "--force", "--detach", published);
@@ -933,49 +936,43 @@ public sealed class RunnerWorkspaceSlotPool
             return;
         var taskRoot = RetainedRoot + "/" + task.ToString("N");
         var destination = taskRoot + "/" + slot.LeaseGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var enumeration = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var root in new[] { source, RetainedRoot, taskRoot, destination })
+            if (Path.Exists(root) && IsLink(root))
+                throw new IOException("evidence_link: " + Path.GetFileName(root));
         var used = Directory.Exists(taskRoot)
-            ? Directory.EnumerateFiles(taskRoot, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length)
+            ? Directory.EnumerateFiles(taskRoot, "*", enumeration).Sum(file => new FileInfo(file).Length)
             : 0;
         var truncated = false;
-        var files = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+        var files = Directory.EnumerateFiles(source, "*", enumeration)
             .Select(file => Path.GetRelativePath(slot.Path, file).Replace('\\', '/'))
-            .Where(relative => relative.EndsWith(".md", StringComparison.Ordinal)
-                               || Regex.IsMatch(relative, @"^\.antiphon/checkpoints/[^/]+/report\.json$"))
+            .Where(relative => Regex.IsMatch(relative,
+                @"^\.antiphon/(?:reports/[^/]+\.md|task-[0-9a-f]+\.md|checkpoints/[^/]+/report\.(?:md|json))\z",
+                RegexOptions.CultureInvariant))
             .Order(StringComparer.Ordinal);
         foreach (var relative in files)
         {
             var length = new FileInfo(slot.Path + "/" + relative).Length;
-            if (used + length > Settings.EvidenceCapBytes)
+            if (length > Settings.EvidenceFileCapBytes || used + length > Settings.EvidenceCapBytes)
             {
                 truncated = true;
                 continue;
             }
 
-            _fileSystem.CopyVerified(slot.Path + "/" + relative, destination + "/" + relative);
+            var target = destination + "/" + relative;
+            for (var parent = Path.GetDirectoryName(target); parent is not null && parent != taskRoot;
+                 parent = Path.GetDirectoryName(parent))
+                if (Path.Exists(parent) && IsLink(parent))
+                    throw new IOException("evidence_link: " + Path.GetFileName(parent));
+            if (Path.Exists(target) && IsLink(target))
+                throw new IOException("evidence_link: " + Path.GetFileName(target));
+            _fileSystem.CopyVerified(slot.Path + "/" + relative, target);
             used += length;
         }
 
         if (truncated)
             MutateSync(state => Attention(state, WorkspaceSlotCodes.EvidenceTruncated, slot.Id, destination,
-                "retention cap " + Settings.EvidenceCapBytes + " bytes reached"));
-    }
-
-    private void PruneRetained()
-    {
-        if (!Directory.Exists(RetainedRoot))
-            return;
-        var cutoff = _clock.GetUtcNow().UtcDateTime - TimeSpan.FromDays(Settings.EvidenceRetentionDays);
-        foreach (var directory in Directory.EnumerateDirectories(RetainedRoot))
-        {
-            if (Path.GetFileName(directory) == "quarantine")
-                continue;
-            try
-            {
-                if (Directory.GetLastWriteTimeUtc(directory) < cutoff)
-                    Directory.Delete(directory, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+                "evidence_budget_exceeded: per-file or per-task retention cap reached"));
     }
 
     // ---------------------------------------------------------------- quarantine and re-home
@@ -1443,7 +1440,6 @@ public sealed class RunnerWorkspaceSlotPool
             await SettleAsync(slot.Id, allowDefer: true, ct);
         await RecheckSettledQuarantinesAsync(ct);
         await RetireIdleAsync(ct);
-        PruneRetained();
     }
 
     private Task MarkScheduleAsync() => MutateAsync(state =>
