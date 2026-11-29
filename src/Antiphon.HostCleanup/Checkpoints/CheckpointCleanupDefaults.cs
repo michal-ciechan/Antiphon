@@ -3,10 +3,26 @@ using Antiphon.HostCleanup.Checkpoints;
 
 namespace Antiphon.Checkpoints;
 
-// One immutable composition per process. A fresh explicit context has its own registry.
+// The CLI normally uses one context per process. In-process fixtures that model
+// separate invocations can bind each asynchronous flow to its own registry.
 public static class CheckpointCleanupDefaults
 {
-    public static CheckpointCleanupContext Context { get; } = new(new CheckpointNativeIo(), new CheckpointNativeGitRunner());
+    private static readonly CheckpointCleanupContext ProcessContext = new(new CheckpointNativeIo(), new CheckpointNativeGitRunner());
+    private static readonly AsyncLocal<CheckpointCleanupContext?> ScopedContext = new();
+
+    public static CheckpointCleanupContext Context => ScopedContext.Value ?? ProcessContext;
+
+    internal static IDisposable UseContext(CheckpointCleanupContext context)
+    {
+        var previous = ScopedContext.Value;
+        ScopedContext.Value = context;
+        return new ContextScope(previous);
+    }
+
+    private sealed class ContextScope(CheckpointCleanupContext? previous) : IDisposable
+    {
+        public void Dispose() => ScopedContext.Value = previous;
+    }
 }
 
 public sealed class CheckpointNativeGitRunner : ICheckpointGitRunner

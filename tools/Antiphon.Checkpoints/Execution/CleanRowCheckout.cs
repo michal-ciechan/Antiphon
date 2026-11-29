@@ -14,7 +14,7 @@ internal sealed class CleanRowCheckout
     private const string DeletingName = "cleanup-authorized";
     private const string RetainedName = "retained";
     private static readonly Regex DirectoryName = new("^" + Prefix + "[a-f0-9]{32}$", RegexOptions.CultureInvariant);
-    private static readonly CheckpointCleanupContext Context = CheckpointCleanupDefaults.Context;
+    private static CheckpointCleanupContext Context => CheckpointCleanupDefaults.Context;
     private static ICheckpointCleanupIo Io => Context.Io;
 
     // The marker is published before Git can register the worktree. The pre-created
