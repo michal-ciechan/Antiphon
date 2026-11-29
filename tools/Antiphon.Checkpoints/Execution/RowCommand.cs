@@ -89,12 +89,31 @@ internal static class RowCommand
         if (!input.CleanSource)
             return row.Complete(await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false));
 
+        var outcome = await ExecuteCleanSourceAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
+        return row.CleanupRefusal is null
+            ? row.Complete(outcome, printReceipt: true)
+            : row.Fail(ExitCodes.Invalid, "clean_source_cleanup_failed");
+    }
+
+    private static async Task<Outcome> ExecuteCleanSourceAsync(Program.ArgSet options, string repo, string project,
+        string outputPath, Inputs input, Receipt row, CheckpointApp.Runtime runtime)
+    {
+        var console = row.Console;
+        var cancellationToken = runtime.CancellationToken;
+        await using var checkoutLease = await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false);
+        if (LeaseRefusal(checkoutLease, input, row) is { } noCheckout)
+            return noCheckout;
+
         CleanRowCheckout checkout;
-        try { checkout = new CleanRowCheckout(repo, runtime.GitExecutable); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        try
+        {
+            checkout = CleanRowCheckout.Create(repo, runtime.GitExecutable, project, outputPath, checkoutLease,
+                console, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             console.WriteLine("refused: clean_source_checkout_failed: " + ex.Message);
-            return row.Fail(ExitCodes.Invalid, "clean_source_checkout_failed");
+            return new Outcome(ExitCodes.Invalid, "clean_source_checkout_failed");
         }
 
         var outcome = new Outcome(ExitCodes.Invalid, "clean_source_checkout_failed");
@@ -116,7 +135,8 @@ internal static class RowCommand
                 {
                     if (input.Repeat > 1)
                         input = input with { CanonicalProject = RepeatRequest.CanonicalProject(checkout.Path, project) };
-                    outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime).ConfigureAwait(false);
+                    outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime,
+                        checkoutLease).ConfigureAwait(false);
                 }
             }
         }
@@ -125,26 +145,65 @@ internal static class RowCommand
             console.WriteLine("refused: clean_source_project_invalid: " + ex.Message);
             outcome = new Outcome(ExitCodes.Invalid, "clean_source_project_invalid");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            outcome = new Outcome(ExitCodes.Canceled, "caller_canceled");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            console.WriteLine("refused: clean_source_checkout_failed: " + ex.Message);
+        }
         finally
         {
-            var output = BuildConfinement.LayoutFor(checkout.Path, project, outputPath).Owned;
-            var custody = outcome.Run?.OutputCustodyRefusal
-                ?? (OwnedOutputLedger.HasSeal(output) ? OwnedOutputLedger.CheckForReceipt(output) : null);
-            row.CleanupRefusal = custody is null ? checkout.Remove()
-                : "refused: clean_source_cleanup_failed; " + custody;
+            row.CleanupRefusal = checkout.Remove(console, outcome.Run?.OutputCustodyRefusal);
             if (row.CleanupRefusal is { } refusal)
                 console.WriteLine(refusal);
         }
 
-        return row.CleanupRefusal is null
-            ? row.Complete(outcome, printReceipt: true)
-            : row.Fail(ExitCodes.Invalid, "clean_source_cleanup_failed");
+        return outcome;
     }
 
     private sealed record Outcome(int ExitCode, string? Reason = null, RowRunResult? Run = null);
 
+    private static async Task<SlotLease> AcquireLeaseAsync(string project, Inputs input, Receipt row, CheckpointApp.Runtime runtime)
+    {
+        SlotLease lease;
+        if (input.NoSlot)
+        {
+            row.Console.WriteLine(NoSlotLine);
+            lease = new SlotLease { State = "skipped", MaxCpuCount = 0 };
+        }
+        else
+        {
+            var slots = runtime.Slots ?? new BuildSlotClient(
+                runtime.SlotHandler ?? new HttpClientHandler(),
+                BuildSlotClient.DefaultEndpoint((runtime.Platform ?? new RuntimePlatform()).IsWindows),
+                wait: TimeSpan.FromMinutes(input.SlotWaitMinutes),
+                clock: runtime.SlotClock,
+                delay: runtime.SlotDelay,
+                log: SlotLine(row.Console),
+                holders: runtime.SlotHolders ?? new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
+                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"));
+            var session = input.SlotsOff ? new SlotSession("off", 4)
+                : await slots.ProbeAsync(runtime.CancellationToken).ConfigureAwait(false);
+            lease = await slots.AcquireAsync(session, row.Name + "@" + project, runtime.CancellationToken).ConfigureAwait(false);
+        }
+        row.Slot = lease.State;
+        row.SlotReason = lease.SlotReason;
+        row.WaitedSeconds = lease.WaitedSeconds;
+        return lease;
+    }
+
+    private static Outcome? LeaseRefusal(SlotLease lease, Inputs input, Receipt row)
+    {
+        if (lease.ExitCode == ExitCodes.SlotTimeout)
+            row.Console.WriteLine($"CHECKPOINT {row.Name} slot=timeout waited={lease.WaitedSeconds}s: no build slot within "
+                + input.SlotWaitMinutes.ToString(CultureInfo.InvariantCulture) + " minutes; nothing was built or run");
+        return lease.ExitCode == ExitCodes.Green ? null : new Outcome(lease.ExitCode);
+    }
+
     private static async Task<Outcome> ExecuteAsync(Program.ArgSet options, string repo, string project, string outputPath,
-        Inputs input, Receipt row, CheckpointApp.Runtime runtime)
+        Inputs input, Receipt row, CheckpointApp.Runtime runtime, SlotLease? checkoutLease = null)
     {
         var console = row.Console;
         var cancellationToken = runtime.CancellationToken;
@@ -199,46 +258,16 @@ internal static class RowCommand
         }
 
         // (4) The host build slot (CARD-0589), after every input check so an invalid row never waits.
-        SlotLease lease;
-        if (input.NoSlot)
-        {
-            console.WriteLine(NoSlotLine);
-            lease = new SlotLease { State = "skipped", MaxCpuCount = 0 };
-        }
-        else
-        {
-            var slots = runtime.Slots ?? new BuildSlotClient(
-                runtime.SlotHandler ?? new HttpClientHandler(),
-                BuildSlotClient.DefaultEndpoint(platform.IsWindows),
-                wait: TimeSpan.FromMinutes(input.SlotWaitMinutes),
-                clock: runtime.SlotClock,
-                delay: runtime.SlotDelay,
-                log: SlotLine(console),
-                holders: runtime.SlotHolders ?? new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
-                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"));
-            var session = input.SlotsOff
-                ? new SlotSession("off", 4)
-                : await slots.ProbeAsync(cancellationToken).ConfigureAwait(false);
-            lease = await slots.AcquireAsync(session, name + "@" + project, cancellationToken).ConfigureAwait(false);
-        }
-
+        await using var localLease = checkoutLease is null
+            ? await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false) : null;
+        var lease = checkoutLease ?? localLease!;
         if (observed is not null)
             observed.RecordLease(lease);
-        row.Slot = lease.State;
-        row.SlotReason = lease.SlotReason;
-        row.WaitedSeconds = lease.WaitedSeconds;
-        var held = true;
         RowRunResult? observedResult = null;
         try
         {
-            if (lease.ExitCode == ExitCodes.SlotTimeout)
-            {
-                console.WriteLine($"CHECKPOINT {name} slot=timeout waited={lease.WaitedSeconds}s: no build slot within "
-                    + input.SlotWaitMinutes.ToString(CultureInfo.InvariantCulture) + " minutes; nothing was built or run");
-                return new Outcome(ExitCodes.SlotTimeout);
-            }
-            if (lease.ExitCode != ExitCodes.Green)
-                return new Outcome(lease.ExitCode);
+            if (LeaseRefusal(lease, input, row) is { } denied)
+                return denied;
 
             // (5) Build and run under the slot.
             var request = new RowRequest
@@ -289,14 +318,10 @@ internal static class RowCommand
                 return new Outcome(ExitCodes.Invalid, "source_unknown");
             }
 
-            held = false;
-            await lease.DisposeAsync().ConfigureAwait(false);
             return new Outcome(result.ExitCode, Run: result);
         }
         finally
         {
-            if (held)
-                await lease.DisposeAsync().ConfigureAwait(false);
             if (observed is not null)
             {
                 observation!.Complete(observed, observedResult?.BuildState ?? "interrupted", source.BuildSource,

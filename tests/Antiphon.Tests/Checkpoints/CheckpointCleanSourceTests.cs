@@ -130,15 +130,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var result = await RealRow(repo, sha, null, "--clean-source",
             "--msbuild-property", "FixtureOutside=" + outside);
 
-        result.Exit.ShouldBe(2, result.Output);
-        result.Output.ShouldContain("output_custody_unverified");
-        result.Output.ShouldContain("linked-payload");
-        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
-        var alias = Path.Combine(result.Report.Worktree!, "App/bin-clean-source/linked-payload");
-        File.ReadAllText(alias).ShouldBe("external bytes");
-        File.ReadAllText(outside).ShouldBe("external bytes");
-        CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", result.Report.Worktree!);
-        Directory.Delete(Path.GetDirectoryName(result.Report.Worktree!)!);
+        try
+        {
+            result.Exit.ShouldBe(2, result.Output);
+            result.Output.ShouldContain("output_custody_unverified");
+            result.Output.ShouldContain("linked-payload");
+            ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+            var alias = Path.Combine(result.Report.Worktree, "App/bin-clean-source/linked-payload");
+            File.ReadAllText(alias).ShouldBe("external bytes");
+            File.ReadAllText(outside).ShouldBe("external bytes");
+        }
+        finally
+        {
+            if (result.Report.Worktree != repo && Directory.Exists(result.Report.Worktree))
+                RemoveFixtureCheckout(repo, result.Report.Worktree);
+        }
     }
 
     [Test]
@@ -241,10 +247,13 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         var broker = new CheckoutSlot(repo);
         using var cancellation = new CancellationTokenSource();
+        string? ownerMarker = null;
         using var output = new CheckoutLog(line =>
         {
-            if (mode == "cancellation" && line.StartsWith("CLEAN SOURCE checkout=", StringComparison.Ordinal))
-                cancellation.Cancel();
+            if (CheckoutPath(line) is not { } checkout) return;
+            var markerPath = Path.Combine(Path.GetDirectoryName(checkout)!, "owner.json");
+            if (File.Exists(markerPath)) ownerMarker = File.ReadAllText(markerPath);
+            if (mode == "cancellation") cancellation.Cancel();
         });
 
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
@@ -256,6 +265,12 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         output.Checkout.ShouldNotBeNull();
         Directory.Exists(output.Checkout).ShouldBeFalse(output.ToString());
         (broker.CountAtGrant, broker.CountAtRelease).ShouldBe((1, 1), output.ToString());
+        if (mode == "failure") output.ToString().ShouldContain("intentional fixture build failure");
+        using var marker = JsonDocument.Parse(ownerMarker.ShouldNotBeNull());
+        marker.RootElement.GetProperty("LeaseId").GetString().ShouldBe(CheckoutSlot.LeaseId);
+        var owner = marker.RootElement.GetProperty("Owner");
+        owner.GetProperty("Pid").GetInt32().ShouldBe(Environment.ProcessId);
+        owner.GetProperty("StartUtcTicks").GetInt64().ShouldBeGreaterThan(0);
     }
 
     [Test]
@@ -273,6 +288,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            WorkingDirectory = repo,
         };
         var assembly = typeof(CheckpointCleanSourceTests).Assembly.Location;
         foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(assembly, ".runtimeconfig.json"),
@@ -312,15 +328,26 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 await owner.WaitForExitAsync();
             }
             if (checkout is not null && Directory.Exists(checkout))
-                CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", checkout);
+                RemoveFixtureCheckout(repo, checkout);
         }
     }
 
     private static int Worktrees(string repo) => CheckpointFixtureProcess.Git(repo, "worktree", "list", "--porcelain")
         .Split('\n').Count(line => line.StartsWith("worktree ", StringComparison.Ordinal));
 
+    private static void RemoveFixtureCheckout(string repo, string checkout)
+    {
+        var parent = Path.GetDirectoryName(checkout)!;
+        Path.GetFileName(parent).ShouldStartWith("antiphon-clean-source-");
+        CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", checkout);
+        foreach (var marker in new[] { "owner.json", "cleanup.lock", "retained" })
+            File.Delete(Path.Combine(parent, marker));
+        Directory.Delete(parent);
+    }
+
     private sealed class CheckoutSlot(string repo) : IBuildSlotClient
     {
+        public const string LeaseId = "c2122000-0000-4000-8000-000000000001";
         public int CountAtGrant { get; private set; }
         public int CountAtRelease { get; private set; }
 
@@ -333,7 +360,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             return Task.FromResult(new SlotLease
             {
                 State = "granted",
-                LeaseId = "c2122000-0000-4000-8000-000000000001",
+                LeaseId = CheckoutSlot.LeaseId,
                 ReleaseAsync = _ =>
                 {
                     CountAtRelease = Worktrees(repo);
