@@ -176,6 +176,73 @@ public partial class StandingResumeReceiptReadinessTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Phone_home_legacy_size_and_inflight_close_raise_attention_and_hold_the_queue(bool disconnect)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        await using var peer = await host.ConnectPeerAsync();
+        var connection = await host.WaitLiveAsync();
+        host.Directory.MarkRecovered(connection);
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            TimeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow)
+        });
+        var generation = await OwnAsync(h);
+        var client = new RunnerScopedSessionRunnerClient(host.Directory, host.AllowedRunnerId);
+        h.Runner.ReceiptTranscriptPull = client.GetReceiptTranscriptAsync;
+        var id = await EnqueueNoteAsync(h, generation);
+        peer.Reply = frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.Transcript)
+                return null;
+            if (disconnect)
+            {
+                peer.Socket.Abort();
+                return null;
+            }
+            var legacy = new RunnerTranscriptDto(h.SessionId,
+                [new(h.SessionId, 1, TranscriptKinds.AssistantText, "legacy-row", null,
+                    new DateTimeOffset(generation), "assistant", new string('x', 5 * 1024 * 1024),
+                    null, null, null, null, null)], 1, AcceptedStartedAt: generation);
+            return new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                JsonSerializer.SerializeToElement(legacy, PhoneHomeFraming.Json));
+        };
+
+        using var decode = RunnerReadJson.Watch();
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+
+        await using (var db = h.CreateObserverContext())
+        {
+            (await db.AgentIncidents.Where(i => i.SessionId == h.SessionId
+                && i.FailureReason == "resume-receipt-unavailable").ToListAsync())
+                .ShouldHaveSingleItem("version skew must raise Attention").Message.ShouldContain(TranscriptPage.TooLarge);
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "legacy-row"))
+                .ShouldBeFalse();
+        }
+        decode.Count.ShouldBe(0, "a refused legacy body must never reach the typed transcript decoder");
+        (await RowAsync(h, id)).DeliveryAttempts.ShouldBe(0);
+        h.Adapter.Inputs.ShouldBeEmpty();
+        peer.RequestCount(PhoneHomeOperation.Transcript).ShouldBe(1);
+
+        if (disconnect)
+        {
+            await using var replacement = await host.ConnectPeerAsync();
+            await h.Queue.FlushSessionAsync(h.SessionId, default);
+            replacement.RequestCount(PhoneHomeOperation.Transcript).ShouldBe(0);
+        }
+        else
+        {
+            (await connection.RequestAsync(PhoneHomeOperation.Health, null, default))
+                .Kind.ShouldBe(PhoneHomeFrameKind.Result, "an over-cap reply must not close the shared socket");
+            await h.Queue.FlushSessionAsync(h.SessionId, default);
+            peer.RequestCount(PhoneHomeOperation.Transcript).ShouldBe(1);
+        }
+    }
+
+    [Test]
     public async Task Large_history_receipt_check_reads_only_the_committed_cursor_page()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
