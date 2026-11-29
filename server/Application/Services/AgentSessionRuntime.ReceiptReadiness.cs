@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -22,6 +23,19 @@ internal sealed record ReceiptTranscriptCursor(ReceiptLaunchStamp Launch, string
 
 public sealed partial class AgentSessionRuntime
 {
+    private readonly ConcurrentDictionary<Guid, FailedReceiptPages> _failedReceiptPages = new();
+
+    private readonly record struct ReceiptRowIdentity(string? Uuid, string Kind, long Sequence)
+    {
+        public static ReceiptRowIdentity From(string? uuid, string kind, long sequence) =>
+            new(uuid, kind, uuid is null ? sequence : 0);
+    }
+
+    // The state lease serializes changes. Retain identities through cache reconciliation
+    // and stream replacement so a re-numbered replay can still repair an uncertain commit.
+    private sealed record FailedReceiptPages(ReceiptLaunchStamp Launch,
+        HashSet<ReceiptRowIdentity> Rows, TranscriptPersistFailure? Failure);
+
     /// <summary>
     /// Persists gap-free live-reader pages before qualifying absence. This is an observation,
     /// never a delivery receipt or authority to write input/stop a process. Remote and local
@@ -60,6 +74,8 @@ public sealed partial class AgentSessionRuntime
                         return Result(ReceiptReadinessStatus.Unknown, "ownership_unavailable");
                     stamp = lease.Snapshot;
                     previousCursor = lease.ReceiptCursor;
+                    if (_failedReceiptPages.TryGetValue(sessionId, out var failed) && failed.Launch != before)
+                        ClearReceiptFailure(sessionId, failed);
                 }
 
                 var cursor = previousCursor?.Launch == before ? previousCursor : null;
@@ -108,15 +124,25 @@ public sealed partial class AgentSessionRuntime
                     {
                         // A cancellation can obscure a completed commit. Reconcile before releasing
                         // the lease; the caller still gets Unknown (or its own cancellation), not Ready.
+                        if (snapshot.PageStart is not null)
+                            RememberFailedPage(sessionId, before, snapshot.Entries, null);
                         await lease.ReconcileAsync(false, CancellationToken.None);
                         throw;
+                    }
+                    if (snapshot.PageStart is not null && (persisted.NeedsReload || persisted.HasUnverifiedRows))
+                    {
+                        TryGetTranscriptPersistFailure(sessionId, out var failure);
+                        RememberFailedPage(sessionId, before, snapshot.Entries, failure);
                     }
                     await PublishCommittedAsync(lease, persisted);
                     token.ThrowIfCancellationRequested();
                     if (persisted.RecoveryFenceRejection is { } rejection)
                         return Result(ReceiptReadinessStatus.Unknown, rejection);
-                    if (persisted.NeedsReload || TryGetTranscriptPersistFailure(sessionId, out _))
+                    if (persisted.NeedsReload || persisted.HasUnverifiedRows)
                         return Result(ReceiptReadinessStatus.Unknown, "persist_uncertain");
+                    // A valid duplicate prefix may advance the replay. Only the full tail
+                    // can qualify absence, after the outstanding page rows are proved durable.
+                    var persistUncertain = !more && await ReceiptPersistenceUncertainAsync(sessionId, token);
                     if (await ReadReceiptLaunchStampAsync(sessionId, standingAgentId, token) != before)
                         return Result(ReceiptReadinessStatus.Unknown, "ownership_changed_after_persist");
                     token.ThrowIfCancellationRequested();
@@ -124,6 +150,8 @@ public sealed partial class AgentSessionRuntime
                         ? new(before, stream, previous) : null;
                     if (more)
                         continue;
+                    if (persistUncertain)
+                        return Result(ReceiptReadinessStatus.Unknown, "persist_uncertain");
                     // Behind/legacy snapshots still ingest their available positive receipt evidence.
                     // Only a current complete binding qualifies the negative (absence) observation.
                     if (progress is null || string.IsNullOrWhiteSpace(progress.BindingId)
@@ -146,6 +174,46 @@ public sealed partial class AgentSessionRuntime
             _logger.LogDebug(ex, "Receipt readiness unavailable for session {SessionId}", sessionId);
             return Result(ReceiptReadinessStatus.Unknown, "observation_failed");
         }
+    }
+
+    private void RememberFailedPage(Guid sessionId, ReceiptLaunchStamp launch,
+        IReadOnlyList<SessionRunnerTranscriptEvent> entries, TranscriptPersistFailure? failure)
+    {
+        var rows = _failedReceiptPages.TryGetValue(sessionId, out var previous) && previous.Launch == launch
+            ? previous.Rows : [];
+        foreach (var entry in SanitizeEntries(entries))
+            rows.Add(ReceiptRowIdentity.From(entry.Uuid, entry.Kind, entry.Sequence));
+        _failedReceiptPages[sessionId] = new(launch, rows, failure ?? previous?.Failure);
+    }
+
+    private async Task<bool> ReceiptPersistenceUncertainAsync(Guid sessionId, CancellationToken ct)
+    {
+        if (_failedReceiptPages.TryGetValue(sessionId, out var failed))
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var batch in failed.Rows.Chunk(512))
+            {
+                var uuids = batch.Where(r => r.Uuid is not null).Select(r => r.Uuid!).Distinct().ToArray();
+                var sequences = batch.Where(r => r.Uuid is null).Select(r => r.Sequence).Distinct().ToArray();
+                var stored = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
+                    && (t.Uuid != null ? uuids.Contains(t.Uuid) : sequences.Contains(t.Sequence))
+                    && (t.Text == null || !t.Text.StartsWith(TranscriptStubPrefix)))
+                    .Select(t => new { t.Uuid, t.Kind, t.Sequence }).ToListAsync(ct);
+                var identities = stored.Select(t => ReceiptRowIdentity.From(t.Uuid, t.Kind, t.Sequence)).ToHashSet();
+                if (batch.Any(r => !identities.Contains(r)))
+                    return true;
+            }
+            ClearReceiptFailure(sessionId, failed);
+        }
+        return TryGetTranscriptPersistFailure(sessionId, out _);
+    }
+
+    private void ClearReceiptFailure(Guid sessionId, FailedReceiptPages failed)
+    {
+        _failedReceiptPages.TryRemove(new KeyValuePair<Guid, FailedReceiptPages>(sessionId, failed));
+        if (failed.Failure is { } failure)
+            _persistFailures.TryRemove(new KeyValuePair<Guid, TranscriptPersistFailure>(sessionId, failure));
     }
 
     private async Task<ReceiptLaunchStamp?> ReadReceiptLaunchStampAsync(
