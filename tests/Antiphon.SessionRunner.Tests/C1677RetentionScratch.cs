@@ -84,6 +84,9 @@ internal sealed class C1677RetentionScratch : IDisposable
         while (pending.Count > 0)
             foreach (var entry in new DirectoryInfo(pending.Pop()).EnumerateFileSystemInfos())
             {
+                // Enumeration hands out the parent directory's copy of the size and write time, which NTFS updates
+                // lazily; the entry's own record is the stable one.
+                entry.Refresh();
                 lines.Add(Path.GetRelativePath(root, entry.FullName) + "|" + (entry is FileInfo { Exists: true } file ? file.Length : -1)
                     + "|" + entry.LastWriteTimeUtc.Ticks + "|" + entry.LinkTarget);
                 if (entry is DirectoryInfo && entry.LinkTarget is null) pending.Push(entry.FullName);

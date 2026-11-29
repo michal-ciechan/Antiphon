@@ -111,11 +111,61 @@ public sealed class RunnerInProcessGitTests
         counting.Answered.ShouldBe(before);
     }
 
-    private sealed class Counting : RunnerWorkspaceService.IInProcessGitStarter
+    // A test starter isolating its children with an empty global file of its own (no system level): ls-remote is
+    // answered in process unless the repository's own config rewrites the endpoint, and the empty file counts as the
+    // null device, so every such child shares one config view.
+    [Test]
+    public async Task Isolated_test_children_reads_and_ls_remote_match_git()
     {
+        using var scratch = new Root();
+        var origin = Path.Combine(scratch.Path, "origin.git");
+        C0824SlotScratch.Git(scratch.Path, "init", "--bare", "-b", "master", origin);
+        File.WriteAllText(Path.Combine(scratch.Repo, "a.txt"), "a\n");
+        C0824SlotScratch.Git(scratch.Repo, "add", ".");
+        C0824SlotScratch.Git(scratch.Repo, "commit", "-m", "base");
+        C0824SlotScratch.Git(scratch.Repo, "remote", "add", "origin", origin);
+        C0824SlotScratch.Git(scratch.Repo, "push", "origin", "master");
+        File.WriteAllText(Path.Combine(scratch.Repo, "new.txt"), "n\n");
+        var empty = Path.Combine(scratch.Path, "empty.gitconfig");
+        File.WriteAllText(empty, "");
+        var isolating = new Counting(empty);
+        Process? Spawn(ProcessStartInfo psi) { isolating.Isolate(psi); return Process.Start(psi); }
+
+        string[][] reads =
+        [
+            ["ls-remote", "--refs", "--exit-code", "--", origin, "refs/heads/master"],
+            ["ls-remote", "--refs", "--", origin, "refs/heads/absent"],
+            ["remote", "get-url", "--push", "--all", "origin"],
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"],
+        ];
+        foreach (var read in reads)
+        {
+            var before = isolating.Answered;
+            var fast = await RunnerWorkspaceService.RunGitAsync(scratch.Repo, isolating.Start, Budget, default, read);
+            var spawned = await RunnerWorkspaceService.RunGitAsync(scratch.Repo, Spawn, Budget, default, read);
+            (fast.ExitCode, fast.Stdout).ShouldBe((spawned.ExitCode, spawned.Stdout), string.Join(' ', read));
+            isolating.Answered.ShouldBe(before + 1, "answered in process: " + string.Join(' ', read));
+        }
+
+        // A rewrite in the repository's own config: ls-remote is git's.
+        C0824SlotScratch.Git(scratch.Repo, "config", "url." + origin + ".insteadOf", "elsewhere:");
+        var rewritten = isolating.Answered;
+        await RunnerWorkspaceService.RunGitAsync(scratch.Repo, isolating.Start, Budget, default, reads[0]);
+        isolating.Answered.ShouldBe(rewritten, "the repository rewrites URLs: git's to list");
+    }
+
+    private sealed class Counting(string? emptyGlobal = null) : RunnerWorkspaceService.IInProcessGitStarter
+    {
+        public void Isolate(ProcessStartInfo psi)
+        {
+            if (emptyGlobal is null) return;
+            psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            psi.Environment["GIT_CONFIG_GLOBAL"] = emptyGlobal;
+        }
+
         public int Answered;
-        public Process? Start(ProcessStartInfo psi) => Process.Start(psi);
-        public bool MayAnswerInProcess(ProcessStartInfo psi) => true;
+        public Process? Start(ProcessStartInfo psi) { Isolate(psi); return Process.Start(psi); }
+        public bool MayAnswerInProcess(ProcessStartInfo psi) { Isolate(psi); return true; }
         public void AnsweredInProcess(ProcessStartInfo psi) => Answered++;
     }
 

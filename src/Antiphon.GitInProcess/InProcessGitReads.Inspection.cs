@@ -65,7 +65,9 @@ internal static partial class InProcessGitReads
         static (int, string)? Bool(string? value)
         {
             if (value is null) return (0, "true\n");
-            return value.Trim().ToLowerInvariant() switch
+            // A padded value (a quoted " false ") is not a boolean to git, which dies: git's to answer.
+            if (value != value.Trim()) return null;
+            return value.ToLowerInvariant() switch
             {
                 "true" or "yes" or "on" => (0, "true\n"),
                 "false" or "no" or "off" or "" => (0, "false\n"),

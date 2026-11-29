@@ -159,8 +159,12 @@ internal static partial class InProcessGitReads
     /// system or global config runs it (the runner's inspection child): no config of its own can rewrite the endpoint,
     /// so the path is listed as given. Null to run git.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="repository"/> (a child run in that repository, not with a null git dir), its own config
+    /// must not rewrite the endpoint either (<see cref="EndpointTakenLiterally"/>).
+    /// </remarks>
     internal static (int ExitCode, string Output)? TryAnswerIsolatedLsRemote(IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> childEnvironment)
+        IReadOnlyDictionary<string, string?> childEnvironment, string? repository = null)
     {
         if (!Enabled || arguments.Count == 0 || arguments[0] != "ls-remote") return null;
         string? Env(string name) => childEnvironment.TryGetValue(name, out var v) ? v : null;
@@ -171,6 +175,7 @@ internal static partial class InProcessGitReads
         if (InjectedKeys(childEnvironment) is not { } injected
             || injected.Any(key => key.StartsWith("url.", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("include", StringComparison.OrdinalIgnoreCase))) return null;
+        if (repository is not null && !EndpointTakenLiterally(repository, arguments)) return null;
         return LsRemote(arguments) is { ExitCode: 0 or 2 } listed ? (listed.ExitCode, listed.Output) : null;
     }
 

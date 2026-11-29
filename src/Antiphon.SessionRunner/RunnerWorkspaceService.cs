@@ -1051,12 +1051,14 @@ public sealed partial class RunnerWorkspaceService
         // rewrites are then git's to read, and the status config is judged against that child's environment. The
         // inspection child's config is isolated the same way.
         // The inspection child's ls-remote runs with a null git dir and no system or global config: nothing rewrites
-        // its endpoint, so a local path is listed as given.
+        // its endpoint, so a local path is listed as given. A test starter's isolated child runs it in the repository,
+        // whose own config must then not rewrite it either.
         (int ExitCode, string Stdout, string Stderr)? result;
-        if (inspection && args[0] == "ls-remote")
-            result = Antiphon.GitInProcess.InProcessGitReads.TryAnswerIsolatedLsRemote(args, ChildEnvironmentOf(psi)) is { } listed
+        if (args[0] == "ls-remote" && (inspection || observer is not null))
+            result = Antiphon.GitInProcess.InProcessGitReads.TryAnswerIsolatedLsRemote(args, ChildEnvironmentOf(psi),
+                    repository: inspection ? null : workingDirectory) is { } listed
                 ? (listed.ExitCode, listed.Output, "") : null;
-        else if (observer is not null && args[0] == "ls-remote" || inspection && args.Contains("update-ref"))
+        else if (inspection && args.Contains("update-ref"))
             return null;
         else
             result = InProcessRead(workingDirectory, psi, args, childEnvironment: observer is not null || inspection);
@@ -1064,8 +1066,30 @@ public sealed partial class RunnerWorkspaceService
         return result;
     }
 
-    private static Dictionary<string, string?> ChildEnvironmentOf(ProcessStartInfo psi) =>
-        new(psi.Environment, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    /// <summary>
+    /// The child's environment as the in-process readers judge it. A GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM naming an
+    /// existing empty file is the same config as the null device; naming it so lets every child isolated that way (a
+    /// test's per-scratch empty file) share one cached config view instead of asking git once per file.
+    /// </summary>
+    private static Dictionary<string, string?> ChildEnvironmentOf(ProcessStartInfo psi)
+    {
+        var environment = new Dictionary<string, string?>(psi.Environment,
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var name in new[] { "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM" })
+        {
+            if (!environment.TryGetValue(name, out var file) || string.IsNullOrEmpty(file) || !Path.IsPathFullyQualified(file)) continue;
+            try
+            {
+                var info = new FileInfo(file);
+                if (!info.Exists || info.Length != 0 || info.LinkTarget is not null) continue;
+                // Readable too: git warns about a config file it cannot open.
+                using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1)) { }
+                environment[name] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
+        return environment;
+    }
 
     private static (int ExitCode, string Stdout, string Stderr)? InProcessRead(string workingDirectory,
         ProcessStartInfo psi, string[] args, bool childEnvironment)
