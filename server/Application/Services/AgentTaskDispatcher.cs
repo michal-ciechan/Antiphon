@@ -8821,9 +8821,21 @@ public sealed partial class AgentTaskDispatcher
             using var recoveryDeadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
             using var recovery = CancellationTokenSource.CreateLinkedTokenSource(ct, recoveryDeadline.Token);
             var token = recovery.Token;
-            await AbandonClaimAsync(claimed, token);
-            var stored = await _db.AgentTasks.AsNoTracking()
-                .FirstAsync(t => t.Id == claimed.Id, token);
+            AgentTask? stored;
+            try
+            {
+                await AbandonClaimAsync(claimed, token);
+                stored = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == claimed.Id, token);
+            }
+            catch (Exception recoveryFailure) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    "Could not reconcile commit acknowledgement for task {ShortId} ({ErrorType})",
+                    DelegationReportFormatter.Short(claimed.Id), recoveryFailure.GetType().Name);
+                throw new TimeoutException("The launch commit could not be reconciled.");
+            }
+            if (stored is null)
+                throw;
             // An exact committed session owns recovery even when the original COMMIT lost its ack.
             if (stored.Status == AgentTaskStatus.Dispatched && stored.AgentSessionId == sessionId)
                 return LaunchCommit.LostAck;

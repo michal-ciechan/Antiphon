@@ -65,6 +65,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             var now = clock.GetUtcNow().UtcDateTime;
             seed.AddRange(NewTask(oldest, now.AddSeconds(-2)), NewTask(next, now.AddSeconds(-1)), NewTask(tail, now));
             await seed.SaveChangesAsync();
+            await seed.AgentTasks.Where(t => t.Id == oldest || t.Id == next || t.Id == tail)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.AgentKind, AgentKind.Raw));
         }
         await using var holder = harness.CreateObserverContext();
         await using var transaction = await holder.Database.BeginTransactionAsync();
