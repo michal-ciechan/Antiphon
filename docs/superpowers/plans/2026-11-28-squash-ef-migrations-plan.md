@@ -75,7 +75,7 @@ before any change is made.
 | contains the baseline ID, with any or none of the legacy IDs | already cut over or created after the squash: nothing. Recording the baseline means the legacy chain was accepted once; from then on only the baseline and what follows it count, and the legacy rows are never read again |
 | contains exactly the 243 legacy IDs, ending with the expected tip, no baseline | insert the baseline row (same `ProductVersion` format) in one transaction, log `legacy-chain-cutover: baseline recorded`, then `Migrate` applies only what follows the baseline |
 | contains some legacy IDs but not all (including every ID except the tip) | refuse startup: name the missing IDs and say "start `<minimum version>` once to finish the legacy migrations, then start this build" |
-| contains IDs that are neither legacy, baseline nor in the assembly | unchanged EF behaviour (a newer build has run) |
+| no baseline, and IDs that are not in the legacy chain (with or without the chain) | refuse startup: name the unknown IDs; only no history, the exact legacy chain, or the baseline may start |
 
 The refusal is an exception with a fixed `legacy-chain-incomplete:` prefix, raised before
 `Migrate()` and before seeding, so the history and schema are untouched.

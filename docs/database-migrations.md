@@ -41,9 +41,11 @@ step to developer and worktree databases and to restored pre-squash backups.
 
 A fresh database starts at the baseline. If an existing database has the full legacy history,
 startup records the baseline in one transaction, retains the old entries for rollback, and logs
-`legacy-chain-cutover: baseline recorded`. A partial legacy history or application tables with no
-history stop startup with `legacy-chain-incomplete:` before migration or seeding. The message names
-the missing IDs and the build to start first.
+`legacy-chain-cutover: baseline recorded`. Without the baseline, the history must be all or
+nothing: no history at all, or exactly the legacy chain ending at its tip. A partial legacy history,
+migrations the legacy chain does not contain (for example from a branch build), or application tables
+with no history stop startup with `legacy-chain-incomplete:` before migration or seeding. The message
+names the missing or unknown IDs and the build to start first.
 
 Once the baseline is recorded, startup trusts it and applies only later pending migrations.
 The legacy entries can then be absent. Keep them during the rollback window so a pre-squash build

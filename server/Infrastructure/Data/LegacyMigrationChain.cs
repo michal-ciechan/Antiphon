@@ -51,13 +51,15 @@ internal static class LegacyMigrationChain
             return;
         }
 
+        // All or nothing: without the baseline, the history must be exactly the frozen legacy chain.
         var missing = LegacyIds.Where(id => !applied.Contains(id)).ToArray();
+        var unknown = applied.Where(id => !LegacyIds.Contains(id, StringComparer.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         if (missing.Length == LegacyIds.Count)
-            return; // EF retains its existing behavior for histories from an unknown build.
+            throw Unknown("the history has neither the legacy chain nor the baseline", unknown);
         if (missing.Length != 0)
             throw Incomplete("the legacy history is partial", missing);
-        if (applied.Count != LegacyIds.Count)
-            return; // A complete legacy ledger with additional IDs is not the frozen chain.
+        if (unknown.Length != 0)
+            throw Unknown("the legacy history has migrations after the expected tip " + LegacyTip, unknown);
 
         var productVersion = ProductInfo.GetVersion();
         db.Database.ExecuteSqlInterpolated($"""
@@ -67,6 +69,11 @@ internal static class LegacyMigrationChain
         transaction.Commit();
         logger.LogInformation("legacy-chain-cutover: baseline recorded {MigrationId}", baseline);
     }
+
+    private static InvalidOperationException Unknown(string reason, IReadOnlyList<string> unknown) =>
+        new($"legacy-chain-incomplete: {reason}. Unknown IDs: {string.Join(", ", unknown)}. "
+            + $"This build starts only a database with no history, the whole legacy chain ending at {LegacyTip} "
+            + $"(start {MinimumVersion} once to get there), or the baseline.");
 
     private static InvalidOperationException Incomplete(string reason, IReadOnlyList<string> missing) =>
         new($"legacy-chain-incomplete: {reason}. Missing IDs: {string.Join(", ", missing)}. "

@@ -100,7 +100,7 @@ public sealed class LegacyMigrationChainTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Unrecognized_history_is_left_to_EF(bool keepLegacyRows, CancellationToken ct)
+    public async Task Unrecognized_history_refuses_before_changing_schema_ledger_or_data(bool keepLegacyRows, CancellationToken ct)
     {
         await using var schema = await LegacyAsync(ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
@@ -113,8 +113,12 @@ public sealed class LegacyMigrationChainTests
         var ledger = await LedgerAsync(db, ct);
         var before = await CaptureAsync(schema, ct);
 
-        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
-
+        var error = Should.Throw<InvalidOperationException>(() =>
+            LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance));
+        error.Message.ShouldStartWith("legacy-chain-incomplete:");
+        error.Message.ShouldContain("Unknown IDs: 20990101000000_UnknownMigration.");
+        error.Message.ShouldContain(keepLegacyRows ? "after the expected tip " + LegacyMigrationChain.LegacyTip : "neither the legacy chain nor the baseline");
+        error.Message.ShouldContain($"start {LegacyMigrationChain.MinimumVersion} once");
         (await LedgerAsync(db, ct)).ShouldBe(ledger);
         Differences(before, await CaptureAsync(schema, ct)).ShouldBeEmpty();
     }
