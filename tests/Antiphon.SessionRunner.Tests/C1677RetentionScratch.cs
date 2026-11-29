@@ -77,11 +77,18 @@ internal sealed class C1677RetentionScratch : IDisposable
 
     private static string Fingerprint(string root)
     {
-        var lines = Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
-            .Select(entry => (Entry: entry, Info: new FileInfo(entry)))
-            .Select(e => Path.GetRelativePath(root, e.Entry) + "|" + (e.Info.Exists ? e.Info.Length : -1) + "|"
-                + File.GetLastWriteTimeUtc(e.Entry).Ticks)
-            .Order(StringComparer.Ordinal);
+        // A link is one entry (its own target text): a test's link to a shared directory is never walked.
+        var lines = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+            foreach (var entry in new DirectoryInfo(pending.Pop()).EnumerateFileSystemInfos())
+            {
+                lines.Add(Path.GetRelativePath(root, entry.FullName) + "|" + (entry is FileInfo { Exists: true } file ? file.Length : -1)
+                    + "|" + entry.LastWriteTimeUtc.Ticks + "|" + entry.LinkTarget);
+                if (entry is DirectoryInfo && entry.LinkTarget is null) pending.Push(entry.FullName);
+            }
+        lines.Sort(StringComparer.Ordinal);
         return string.Join('\n', lines);
     }
 
@@ -173,20 +180,55 @@ internal sealed class C1677RetentionScratch : IDisposable
         var emptyConfig = Root + "/empty.gitconfig";
         if (!File.Exists(emptyConfig))
             File.WriteAllText(emptyConfig, "");
-        _service = new RunnerWorkspaceService(Repository, Work, OriginGit, psi =>
+        _service = new RunnerWorkspaceService(Repository, Work, OriginGit, new Starter(this, emptyConfig).Start,
+            publishedBranch: "main");
+        return _service;
+    }
+
+    /// <summary>
+    /// The service's git starter: every command is recorded in <see cref="Argv"/> and may meet a scripted
+    /// <see cref="Faults"/> entry. A read with no fault waiting for it may be answered in process, as in production
+    /// (inspection reads included), and is still recorded.
+    /// </summary>
+    private sealed class Starter(C1677RetentionScratch scratch, string emptyConfig) : RunnerWorkspaceService.IInProcessGitStarter
+    {
+        private void Isolate(ProcessStartInfo psi)
         {
             psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-            if (!psi.Environment.ContainsKey("GIT_CONFIG_GLOBAL"))
+            if (!psi.Environment.TryGetValue("GIT_CONFIG_GLOBAL", out var global) || global is not ("NUL" or "/dev/null"))
                 psi.Environment["GIT_CONFIG_GLOBAL"] = emptyConfig;
             psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        }
+
+        private void Record(ProcessStartInfo psi)
+        {
+            lock (scratch.Argv)
+                scratch.Argv.Add((psi.WorkingDirectory.Replace('\\', '/'), psi.ArgumentList.ToArray()));
+        }
+
+        public bool MayAnswerInProcess(ProcessStartInfo psi)
+        {
+            var cwd = psi.WorkingDirectory.Replace('\\', '/');
+            var args = Strip(psi.ArgumentList.ToArray());
+            lock (scratch.Faults)
+                if (scratch.Faults.Any(item => item.Remaining > 0 && item.Match(cwd, args)))
+                    return false;
+            Isolate(psi);
+            return true;
+        }
+
+        public void AnsweredInProcess(ProcessStartInfo psi) => Record(psi);
+
+        public Process? Start(ProcessStartInfo psi)
+        {
+            Isolate(psi);
+            Record(psi);
             var cwd = psi.WorkingDirectory.Replace('\\', '/');
             var args = psi.ArgumentList.ToArray();
-            lock (Argv)
-                Argv.Add((cwd, args));
             RetentionFault? fault;
-            lock (Faults)
+            lock (scratch.Faults)
             {
-                fault = Faults.FirstOrDefault(item => item.Remaining > 0 && item.Match(cwd, Strip(args)));
+                fault = scratch.Faults.FirstOrDefault(item => item.Remaining > 0 && item.Match(cwd, Strip(args)));
                 if (fault is not null)
                     fault.Remaining--;
             }
@@ -196,7 +238,7 @@ internal sealed class C1677RetentionScratch : IDisposable
             fault.Hits++;
             var shell = new ProcessStartInfo
             {
-                FileName = "/bin/sh", WorkingDirectory = Root, UseShellExecute = false,
+                FileName = "/bin/sh", WorkingDirectory = scratch.Root, UseShellExecute = false,
                 RedirectStandardOutput = true, RedirectStandardError = true,
             };
             shell.ArgumentList.Add("-c");
@@ -206,8 +248,7 @@ internal sealed class C1677RetentionScratch : IDisposable
             shell.ArgumentList.Add(fault.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
             shell.ArgumentList.Add(fault.SleepSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
             return Process.Start(shell);
-        }, publishedBranch: "main");
-        return _service;
+        }
     }
 
     public RunnerWorkspaceRetention Engine(string? retiringRoot = null) =>

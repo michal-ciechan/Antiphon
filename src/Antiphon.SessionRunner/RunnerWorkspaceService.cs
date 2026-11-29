@@ -1001,6 +1001,12 @@ public sealed partial class RunnerWorkspaceService
         CancellationToken ct, params string[] args) =>
         RunGitCoreAsync(workingDirectory, startProcess, budget, ct, args, inspection: false);
 
+    /// <summary><see cref="InspectionGitAsync"/> without a service: the isolated inspection child, or its in-process answer.</summary>
+    internal static Task<(int ExitCode, string Stdout, string Stderr)> RunInspectionGitAsync(
+        string workingDirectory, Func<ProcessStartInfo, Process?> startProcess, TimeSpan budget,
+        CancellationToken ct, params string[] args) =>
+        RunGitCoreAsync(workingDirectory, startProcess, budget, ct, args, inspection: true);
+
     /// <summary>
     /// A test process starter (pass its start method as the delegate) that still lets reads be answered in process:
     /// it says per command whether one may be (not when it scripts a fault for it), and is told about each one that
@@ -1026,11 +1032,15 @@ public sealed partial class RunnerWorkspaceService
     /// to start git. Only for the real process starter (a test
     /// that injects one to fault, hold or count git still sees every command, unless the starter is an
     /// <see cref="IInProcessGitStarter"/> that allows the read and is told about it) and only where the child would read
-    /// the repository libgit2 opens. Inspection runs (isolated config, no replace objects) always start git.
+    /// the repository libgit2 opens. An inspection run (isolated config, no replace objects, no lazy fetch) may be
+    /// answered too: libgit2 runs no configured command, hook, filter or fetch, applies no replace ref (an
+    /// <c>Unusual</c> repository, one with replace refs or grafts, goes to git), and every config-dependent answer
+    /// (status, ls-files, remote get-url) is judged against the inspection child's own isolated environment.
+    /// Its ls-remote (a null git dir) and its writes always start git.
     /// <c>ANTIPHON_GIT_INPROCESS=off</c> turns it off.
     /// </summary>
     private static (int ExitCode, string Stdout, string Stderr)? InProcessAnswer(string workingDirectory,
-        Func<ProcessStartInfo, Process?> startProcess, ProcessStartInfo psi, string[] args)
+        Func<ProcessStartInfo, Process?> startProcess, ProcessStartInfo psi, string[] args, bool inspection)
     {
         if (!Antiphon.GitInProcess.InProcessGitReads.Enabled || args.Length == 0) return null;
         var observer = startProcess.Target as IInProcessGitStarter;
@@ -1038,12 +1048,24 @@ public sealed partial class RunnerWorkspaceService
         if (observer is not null && !observer.MayAnswerInProcess(psi)) return null;
         if (!Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
         // A test starter may isolate its children's config (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL): ls-remote's URL
-        // rewrites are then git's to read, and the status config is judged against that child's environment.
-        if (observer is not null && args[0] == "ls-remote") return null;
-        var result = InProcessRead(workingDirectory, psi, args, childEnvironment: observer is not null);
+        // rewrites are then git's to read, and the status config is judged against that child's environment. The
+        // inspection child's config is isolated the same way.
+        // The inspection child's ls-remote runs with a null git dir and no system or global config: nothing rewrites
+        // its endpoint, so a local path is listed as given.
+        (int ExitCode, string Stdout, string Stderr)? result;
+        if (inspection && args[0] == "ls-remote")
+            result = Antiphon.GitInProcess.InProcessGitReads.TryAnswerIsolatedLsRemote(args, ChildEnvironmentOf(psi)) is { } listed
+                ? (listed.ExitCode, listed.Output, "") : null;
+        else if (observer is not null && args[0] == "ls-remote" || inspection && args.Contains("update-ref"))
+            return null;
+        else
+            result = InProcessRead(workingDirectory, psi, args, childEnvironment: observer is not null || inspection);
         if (result is not null) observer?.AnsweredInProcess(psi);
         return result;
     }
+
+    private static Dictionary<string, string?> ChildEnvironmentOf(ProcessStartInfo psi) =>
+        new(psi.Environment, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     private static (int ExitCode, string Stdout, string Stderr)? InProcessRead(string workingDirectory,
         ProcessStartInfo psi, string[] args, bool childEnvironment)
@@ -1059,10 +1081,7 @@ public sealed partial class RunnerWorkspaceService
                 ? (deleted.ExitCode, deleted.Output, "") : null;
         // remote get-url <name> reads config: judged against this child's own environment (only the auto-maintenance
         // keys are appended after this point, and they decide no URL).
-        var child = childEnvironment || Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args)
-            ? new Dictionary<string, string?>(psi.Environment,
-                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
-            : null;
+        var child = childEnvironment || Antiphon.GitInProcess.InProcessGitReads.IsRemoteGetUrl(args) ? ChildEnvironmentOf(psi) : null;
         return Antiphon.GitInProcess.InProcessGitReads.TryAnswerSilently(workingDirectory, args, child) is { } answer
             ? (answer.ExitCode, answer.Output, "") : null;
     }
@@ -1139,7 +1158,7 @@ public sealed partial class RunnerWorkspaceService
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
-        if (!inspection && InProcessAnswer(workingDirectory, startProcess, psi, args) is { } answered)
+        if (InProcessAnswer(workingDirectory, startProcess, psi, args, inspection) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
             span?.SetTag("git.spawned", false);

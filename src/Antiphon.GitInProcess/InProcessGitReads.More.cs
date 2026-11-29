@@ -26,9 +26,12 @@ internal static partial class InProcessGitReads
 
     private static LandingGitResult? LsRemote(IReadOnlyList<string> a)
     {
-        if (a.Count < 5 || a[1] != "--refs" || a[2] != "--exit-code") return null;
+        if (a.Count < 4 || a[1] != "--refs") return null;
+        // Without --exit-code, no match is exit 0 and no output.
+        var exitCode = a[2] == "--exit-code";
+        var at = exitCode ? 3 : 2;
         // An optional "--" only ends the options: ls-remote --refs --exit-code -- <endpoint> <ref>... is the same read.
-        var at = a[3] == "--" ? 4 : 3;
+        if (a[at] == "--") at++;
         if (a.Count < at + 2) return null;
         var endpoint = a[at];
         var patterns = a.Skip(at + 1).ToList();
@@ -50,7 +53,7 @@ internal static partial class InProcessGitReads
                 if (reference.ResolveToDirectReference()?.TargetIdentifier is not { } sha || !GitText.IsOid(sha)) return null;
                 lines.Add((name, sha));
             }
-            if (lines.Count == 0) return Exit(2);
+            if (lines.Count == 0) return exitCode ? Exit(2) : Ok("");
             var output = new StringBuilder();
             foreach (var (name, sha) in lines.OrderBy(l => l.Name, StringComparer.Ordinal))
                 output.Append(sha).Append('\t').Append(name).Append('\n');
@@ -355,9 +358,10 @@ internal static partial class InProcessGitReads
     /// differ on ties or clock skew. Callers ask only whether one exists. A ref there that is not a readable commit is
     /// git's.
     /// </summary>
-    private static LandingGitResult? RevListNotRemotes(Repository repo, IReadOnlyList<string> a)
+    private static LandingGitResult? RevListNotRemotes(Repository repo, string repository, IReadOnlyList<string> a)
     {
-        if (a.Count < 5 || a[0] != "rev-list" || a[1] != "--max-count=1" || a[^2] != "--not") return null;
+        if (a.Count < 5 || a[0] != "rev-list" || a[1] is not ("--max-count=1" or "--count") || a[^2] != "--not") return null;
+        var count = a[1] == "--count";
         if (!a[^1].StartsWith("--remotes=", StringComparison.Ordinal)) return null;
         var remote = a[^1]["--remotes=".Length..];
         if (remote.Length == 0 || remote.IndexOfAny(GlobCharacters) >= 0 || remote.StartsWith('/') || remote.EndsWith('/')) return null;
@@ -365,7 +369,15 @@ internal static partial class InProcessGitReads
         foreach (var arg in a.Skip(2).Take(a.Count - 4))
         {
             var id = arg.EndsWith("^{commit}", StringComparison.Ordinal) ? arg[..^"^{commit}".Length] : arg;
-            if (!GitText.IsOid(id) || ById(repo, id) is not LibGit2Sharp.Commit commit) return null;
+            LibGit2Sharp.Commit? commit;
+            if (GitText.IsOid(id)) commit = ById(repo, id) as LibGit2Sharp.Commit;
+            // --count <rev> --not --remotes=<remote> (the retention inspection's unpushed count): a rev read as
+            // rev-parse --verify <rev>^{commit} reads it. Without "--" git also reads it as a path: a file or directory
+            // of that name is its fatal ambiguity.
+            else if (count && !id.StartsWith('-') && !File.Exists(Path.Combine(repository, id)) && !Directory.Exists(Path.Combine(repository, id))
+                && RangeEnd(repo, id) is { } sha) commit = ById(repo, sha) as LibGit2Sharp.Commit;
+            else return null;
+            if (commit is null) return null;
             include.Add(commit);
         }
         // --remotes=<name> is refs/remotes/<name>/* with no glob characters: every ref below that prefix.
@@ -383,6 +395,11 @@ internal static partial class InProcessGitReads
             ExcludeReachableFrom = exclude,
             SortBy = CommitSortStrategies.Time,
         };
+        if (count)
+        {
+            filter.SortBy = CommitSortStrategies.None;
+            return Ok(repo.Commits.QueryBy(filter).Count() + "\n");
+        }
         return repo.Commits.QueryBy(filter).FirstOrDefault() is { } first ? Ok(first.Sha + "\n") : Ok("");
     }
 

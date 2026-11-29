@@ -34,20 +34,24 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
     public CompletedCardRunnerFixture(string runnerId = "fixture-runner")
     {
         RunnerId = runnerId;
+        // The origin and its clone are built with git once per test process, then cloned with file copies
+        // (ANTIPHON_TEST_GIT_TEMPLATE=off builds each with git again). The mirror below is the code under test.
+        if (GitTreeTemplate.Enabled)
+        {
+            var template = GitTreeTemplate.BuildOnceAsync("c1032-fence-repositories", [],
+                (built, _) => Task.FromResult(new Dictionary<string, string> { ["sha"] = BuildRepositories(built) }))
+                .GetAwaiter().GetResult();
+            template.CloneTo(Root);
+            Sha = template.Values["sha"];
+        }
+        else
+        {
+            Sha = BuildRepositories(Root);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(Checkout)!);
-        Directory.CreateDirectory(Origin);
         Directory.CreateDirectory(Path.Combine(Root, "outside"));
         Directory.CreateDirectory(Path.Combine(Root, "reports"));
         File.WriteAllText(Path.Combine(Root, "outside", "sentinel"), "preserve");
-        Git(Origin, "init", "--initial-branch=main");
-        Git(Origin, "config", "user.name", "c1032");
-        Git(Origin, "config", "user.email", "c1032@localhost");
-        File.WriteAllText(Path.Combine(Origin, "source"), "source");
-        Git(Origin, "add", "source");
-        Git(Origin, "commit", "-m", "fixture");
-        Sha = Git(Origin, "rev-parse", "HEAD").Trim();
-        Git(Origin, "branch", "feat/card-task-deadbeef");
-        Git(Root, "clone", Origin, Repository);
         MirrorRequest = new("feat/card-task-deadbeef", Sha, "task-deadbeef", Binding:
             new(Guid.Parse("deadbeef-0000-4000-8000-000000000001"), 1, Guid.NewGuid(), runnerId, StoreId));
         var creator = Workspace(gated: false);
@@ -56,6 +60,22 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
         creator.OpenBindingStore().Read(Binding.PreparationId).Kind.ShouldBe(BindingReadKind.Complete);
         Settings = new() { SessionLogPath = Path.Combine(Root, "logs") };
         Runtime = NewRuntime();
+    }
+
+    private static string BuildRepositories(string root)
+    {
+        var origin = Path.Combine(root, "origin");
+        Directory.CreateDirectory(origin);
+        Git(origin, "init", "--initial-branch=main");
+        Git(origin, "config", "user.name", "c1032");
+        Git(origin, "config", "user.email", "c1032@localhost");
+        File.WriteAllText(Path.Combine(origin, "source"), "source");
+        Git(origin, "add", "source");
+        Git(origin, "commit", "-m", "fixture");
+        var sha = Git(origin, "rev-parse", "HEAD").Trim();
+        Git(origin, "branch", "feat/card-task-deadbeef");
+        Git(root, "clone", origin, Path.Combine(root, "repository"));
+        return sha;
     }
 
     internal static void OverwriteGitFile(string path, byte[] bytes)
@@ -141,17 +161,42 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
     {
         var config = Path.Combine(Root, "empty.gitconfig");
         File.WriteAllText(config, "");
-        var service = new RunnerWorkspaceService(Repository, Path.Combine(Root, "work"), Origin, psi =>
-        {
-            GitStarts++;
-            BeforeGitStart?.Invoke(psi);
-            psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-            psi.Environment["GIT_CONFIG_GLOBAL"] = config;
-            return Process.Start(psi);
-        }, publishedBranch: publishedBranch);
+        var service = new RunnerWorkspaceService(Repository, Path.Combine(Root, "work"), Origin,
+            new Starter(this, config).Start, publishedBranch: publishedBranch);
         service.BindRecipient(RunnerId, Guid.Parse(StoreId));
         if (gated) Bind(service);
         return service;
+    }
+
+    // GitStarts counts every git command the service issues, whether a child or libgit2 answered it. A test that
+    // sets BeforeGitStart observes or alters each command, so every command then starts git.
+    private sealed class Starter(CompletedCardRunnerFixture fixture, string emptyConfig) : RunnerWorkspaceService.IInProcessGitStarter
+    {
+        private void Isolate(ProcessStartInfo psi)
+        {
+            psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            // An inspection child already names the null device (an empty file is the same config); any other value,
+            // such as a runner container's exported identity file, is replaced.
+            if (!psi.Environment.TryGetValue("GIT_CONFIG_GLOBAL", out var global) || global is not ("NUL" or "/dev/null"))
+                psi.Environment["GIT_CONFIG_GLOBAL"] = emptyConfig;
+        }
+
+        public bool MayAnswerInProcess(ProcessStartInfo psi)
+        {
+            if (fixture.BeforeGitStart is not null) return false;
+            Isolate(psi);
+            return true;
+        }
+
+        public void AnsweredInProcess(ProcessStartInfo psi) => fixture.GitStarts++;
+
+        public Process? Start(ProcessStartInfo psi)
+        {
+            fixture.GitStarts++;
+            fixture.BeforeGitStart?.Invoke(psi);
+            Isolate(psi);
+            return Process.Start(psi);
+        }
     }
 
     public static string Git(string cwd, params string[] args)

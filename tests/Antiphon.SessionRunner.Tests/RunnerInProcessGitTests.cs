@@ -47,6 +47,78 @@ public sealed class RunnerInProcessGitTests
         answer.ExitCode.ShouldBe(2, "the rewritten endpoint is empty");
     }
 
+    [Test]
+    public async Task Inspection_reads_answered_in_process_match_the_isolated_git_child()
+    {
+        using var scratch = new Root();
+        var origin = Path.Combine(scratch.Path, "origin.git");
+        C0824SlotScratch.Git(scratch.Path, "init", "--bare", "-b", "master", origin);
+        File.WriteAllText(Path.Combine(scratch.Repo, ".gitignore"), "*.log\n");
+        File.WriteAllText(Path.Combine(scratch.Repo, "a.txt"), "a\n");
+        C0824SlotScratch.Git(scratch.Repo, "add", ".");
+        C0824SlotScratch.Git(scratch.Repo, "commit", "-m", "base");
+        C0824SlotScratch.Git(scratch.Repo, "remote", "add", "origin", origin);
+        C0824SlotScratch.Git(scratch.Repo, "push", "origin", "master");
+        C0824SlotScratch.Git(scratch.Repo, "fetch", "origin");
+        File.WriteAllText(Path.Combine(scratch.Repo, "a.txt"), "b\n");
+        C0824SlotScratch.Git(scratch.Repo, "commit", "-am", "ahead");
+        File.WriteAllText(Path.Combine(scratch.Repo, "new.txt"), "n\n");
+        File.WriteAllText(Path.Combine(scratch.Repo, "x.log"), "l\n");
+        var head = C0824SlotScratch.Git(scratch.Repo, "rev-parse", "HEAD").Trim();
+        var published = C0824SlotScratch.Git(scratch.Repo, "rev-parse", "origin/master").Trim();
+
+        string[][] reads =
+        [
+            ["symbolic-ref", "-q", "HEAD"],
+            ["rev-parse", "HEAD"],
+            ["rev-parse", "--show-toplevel"],
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            ["remote", "get-url", "origin"],
+            ["ls-files", "-v", "-z"],
+            ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
+            ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+            ["cat-file", "-e", published + "^{commit}"],
+            ["merge-base", "--is-ancestor", head, published],
+            ["merge-base", "--is-ancestor", published, head],
+            ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"],
+            ["rev-list", "--count", published, "--not", "--remotes=origin"],
+            ["ls-remote", "--refs", "--", origin, "refs/heads/master"],
+            ["ls-remote", "--refs", "--", origin, "refs/heads/absent"],
+        ];
+        var counting = new Counting();
+        var declined = new List<string>();
+        foreach (var read in reads)
+        {
+            var answeredBefore = counting.Answered;
+            await RunnerWorkspaceService.RunInspectionGitAsync(scratch.Repo, counting.Start, Budget, default, read);
+            if (counting.Answered == answeredBefore) declined.Add(string.Join(' ', read));
+            counting.Answered = answeredBefore;
+            var spawned = await RunnerWorkspaceService.RunInspectionGitAsync(scratch.Repo, psi => Process.Start(psi), Budget, default, read);
+            var fast = await RunnerWorkspaceService.RunInspectionGitAsync(scratch.Repo, counting.Start, Budget, default, read);
+            // Exit code and output: the isolated child's GIT_GRAFT_FILE makes git add a deprecation hint on stderr, which
+            // no inspection caller reads on success.
+            (fast.ExitCode, fast.Stdout).ShouldBe((spawned.ExitCode, spawned.Stdout), string.Join(' ', read));
+        }
+        declined.ShouldBeEmpty("every inspection read here is libgit2's");
+
+        // A replace ref: the inspection child reads with --no-replace-objects, and libgit2 leaves the repository to git.
+        C0824SlotScratch.Git(scratch.Repo, "replace", head, published);
+        var before = counting.Answered;
+        string[] replaced = ["rev-parse", "HEAD^{tree}"];
+        var viaGit = await RunnerWorkspaceService.RunInspectionGitAsync(scratch.Repo, psi => Process.Start(psi), Budget, default, replaced);
+        var viaFast = await RunnerWorkspaceService.RunInspectionGitAsync(scratch.Repo, counting.Start, Budget, default, replaced);
+        (viaFast.ExitCode, viaFast.Stdout).ShouldBe((viaGit.ExitCode, viaGit.Stdout));
+        counting.Answered.ShouldBe(before);
+    }
+
+    private sealed class Counting : RunnerWorkspaceService.IInProcessGitStarter
+    {
+        public int Answered;
+        public Process? Start(ProcessStartInfo psi) => Process.Start(psi);
+        public bool MayAnswerInProcess(ProcessStartInfo psi) => true;
+        public void AnsweredInProcess(ProcessStartInfo psi) => Answered++;
+    }
+
     private sealed class Root : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("runner-inproc-").FullName;

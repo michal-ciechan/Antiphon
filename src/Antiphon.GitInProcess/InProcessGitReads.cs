@@ -84,7 +84,7 @@ internal static partial class InProcessGitReads
     private static bool Handled(IReadOnlyList<string> a) => a[0] is "rev-parse" or "show-ref" or "symbolic-ref" or "merge-base"
             or "for-each-ref" or "diff-tree" or "ls-tree"
         || a is ["cat-file", "-e", _] or ["cat-file", "-s", _] or ["show", _] or ["rev-list", "--count", _]
-            or ["rev-list", "--max-count=1", ..] or ["reflog", "show", "--format=%H", _]
+            or ["rev-list", "--max-count=1", ..] or ["rev-list", "--count", _, "--not", _] or ["reflog", "show", "--format=%H", _]
         || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"];
 
     /// <summary>
@@ -96,8 +96,17 @@ internal static partial class InProcessGitReads
     internal static bool ChildReadsSameRepository(System.Diagnostics.ProcessStartInfo probe)
     {
         return probe.FileName == "git" && !RepositoryRedirects.Any(name =>
-            !string.IsNullOrEmpty(probe.Environment.TryGetValue(name, out var v) ? v : Environment.GetEnvironmentVariable(name)));
+            Redirects(name, probe.Environment.TryGetValue(name, out var v) ? v : Environment.GetEnvironmentVariable(name)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> set to <paramref name="value"/> makes git read something else than libgit2 opens.
+    /// The inspection child's GIT_NO_REPLACE_OBJECTS=1 and GIT_GRAFT_FILE on the null device do not: libgit2 never
+    /// applies replace refs or grafts, and a repository that has either is <see cref="Unusual"/> (git's to read).
+    /// </summary>
+    internal static bool Redirects(string name, string? value) =>
+        !string.IsNullOrEmpty(value) && !(name == "GIT_NO_REPLACE_OBJECTS" && value == "1")
+        && !(name == "GIT_GRAFT_FILE" && value == (OperatingSystem.IsWindows() ? "NUL" : "/dev/null"));
 
     /// <summary>
     /// Whether a git child in <paramref name="repository"/> would list the endpoint exactly as given. git rewrites a
@@ -144,6 +153,26 @@ internal static partial class InProcessGitReads
     /// <c>remote get-url [--push] [--all] &lt;name&gt;</c> only with <paramref name="childEnvironment"/>, the git child's whole environment:
     /// its answer reads config, so it is judged against what that child would read (<see cref="TryAnswerRemoteUrl"/>).
     /// </summary>
+    /// <summary>
+    /// <c>ls-remote --refs [--exit-code] [--] &lt;local path&gt; &lt;ref&gt;...</c> as a child with a null git dir and no
+    /// system or global config runs it (the runner's inspection child): no config of its own can rewrite the endpoint,
+    /// so the path is listed as given. Null to run git.
+    /// </summary>
+    internal static (int ExitCode, string Output)? TryAnswerIsolatedLsRemote(IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string?> childEnvironment)
+    {
+        if (!Enabled || arguments.Count == 0 || arguments[0] != "ls-remote") return null;
+        string? Env(string name) => childEnvironment.TryGetValue(name, out var v) ? v : null;
+        var nullFile = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        if (Env("GIT_CONFIG_NOSYSTEM") != "1" || Env("GIT_CONFIG_GLOBAL") != nullFile
+            || !string.IsNullOrEmpty(Env("GIT_CONFIG_PARAMETERS")) || !string.IsNullOrEmpty(Env("GIT_CONFIG"))) return null;
+        // Injected keys: a url.* rewrite or an include would change the endpoint; protocol.* and the origin defaults are inert.
+        if (InjectedKeys(childEnvironment) is not { } injected
+            || injected.Any(key => key.StartsWith("url.", StringComparison.OrdinalIgnoreCase)
+                || key.StartsWith("include", StringComparison.OrdinalIgnoreCase))) return null;
+        return LsRemote(arguments) is { ExitCode: 0 or 2 } listed ? (listed.ExitCode, listed.Output) : null;
+    }
+
     internal static (int ExitCode, string Output)? TryAnswerSilently(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?>? childEnvironment = null)
     {
@@ -399,7 +428,7 @@ internal static partial class InProcessGitReads
             }
 
             case "rev-list":
-                return RevListCount(repo, repository, a) ?? RevListNotRemotes(repo, a);
+                return RevListCount(repo, repository, a) ?? RevListNotRemotes(repo, repository, a);
             case "reflog":
                 return ReflogIds(repo, a);
             case "for-each-ref" or "diff-tree" or "ls-tree" or "cat-file" or "show":

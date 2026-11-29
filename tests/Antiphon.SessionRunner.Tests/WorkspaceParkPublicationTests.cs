@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -472,7 +473,10 @@ public sealed class WorkspaceParkPublicationTests
     {
         public const string Branch = "feat/card-task-deadbeef";
         public const string FullRef = "refs/heads/" + Branch;
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "c1065-" + Guid.NewGuid().ToString("N"));
+        public string Root { get; }
+
+        private World(string? root = null) =>
+            Root = root ?? Path.Combine(Path.GetTempPath(), "c1065-" + Guid.NewGuid().ToString("N"));
         public string Origin => Path.Combine(Root, "origin.git");
         public string Repo => Path.Combine(Root, "repo");
         public string Work => Path.Combine(Root, "work").Replace('\\', '/');
@@ -487,22 +491,19 @@ public sealed class WorkspaceParkPublicationTests
             var w = new World();
             try
             {
-                Directory.CreateDirectory(w.Root);
-                Directory.CreateDirectory(w.Repo);
-                Directory.CreateDirectory(Path.GetDirectoryName(w.Mirror)!);
-                await File.WriteAllTextAsync(Path.Combine(w.Root, "empty.gitconfig"), "");
-                await w.GitAsync(w.Root, "init", "--bare", "--initial-branch=main", w.Origin);
-                await w.GitAsync(w.Repo, "init", "--initial-branch=main");
-                await w.GitAsync(w.Repo, "config", "user.name", "c1065");
-                await w.GitAsync(w.Repo, "config", "user.email", "c1065@localhost");
-                await File.WriteAllTextAsync(Path.Combine(w.Repo, "source.txt"), "base");
-                await File.WriteAllTextAsync(Path.Combine(w.Repo, ".gitignore"), "*.generated\n");
-                await w.GitAsync(w.Repo, "add", ".");
-                await w.GitAsync(w.Repo, "commit", "-m", "base");
-                w.BaseSha = (await w.GitAsync(w.Repo, "rev-parse", "HEAD")).Trim();
-                await w.GitAsync(w.Repo, "remote", "add", "origin", w.Origin);
-                await w.GitAsync(w.Repo, "push", "origin", "main", "main:" + FullRef);
-                await w.GitAsync(w.Repo, "worktree", "add", "-b", Branch, w.Mirror, w.BaseSha);
+                // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
+                // builds each with git again). Publication itself is the code under test and runs on every clone.
+                if (GitTreeTemplate.Enabled)
+                {
+                    var template = await GitTreeTemplate.BuildOnceAsync("c1065-park-world", [],
+                        async (built, _) => new Dictionary<string, string> { ["sha"] = await new World(built).BuildAsync() });
+                    template.CloneTo(w.Root);
+                    w.BaseSha = template.Values["sha"];
+                }
+                else
+                {
+                    w.BaseSha = await w.BuildAsync();
+                }
                 w.Request = new(w.Mirror, new(Guid.NewGuid(), Guid.NewGuid(),
                     Guid.Parse("deadbeef-0000-4000-8000-000000000001"), 1, Guid.NewGuid(), Guid.NewGuid(),
                     "isolated-runner", Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, Guid.NewGuid(),
@@ -513,15 +514,30 @@ public sealed class WorkspaceParkPublicationTests
             catch { w.Dispose(); throw; }
         }
 
+        private async Task<string> BuildAsync()
+        {
+            Directory.CreateDirectory(Root);
+            Directory.CreateDirectory(Repo);
+            Directory.CreateDirectory(Path.GetDirectoryName(Mirror)!);
+            await File.WriteAllTextAsync(Path.Combine(Root, "empty.gitconfig"), "");
+            await GitAsync(Root, "init", "--bare", "--initial-branch=main", Origin);
+            await GitAsync(Repo, "init", "--initial-branch=main");
+            await GitAsync(Repo, "config", "user.name", "c1065");
+            await GitAsync(Repo, "config", "user.email", "c1065@localhost");
+            await File.WriteAllTextAsync(Path.Combine(Repo, "source.txt"), "base");
+            await File.WriteAllTextAsync(Path.Combine(Repo, ".gitignore"), "*.generated\n");
+            await GitAsync(Repo, "add", ".");
+            await GitAsync(Repo, "commit", "-m", "base");
+            var baseSha = (await GitAsync(Repo, "rev-parse", "HEAD")).Trim();
+            await GitAsync(Repo, "remote", "add", "origin", Origin);
+            await GitAsync(Repo, "push", "origin", "main", "main:" + FullRef);
+            await GitAsync(Repo, "worktree", "add", "-b", Branch, Mirror, baseSha);
+            return baseSha;
+        }
+
         public RunnerWorkspaceParkService Publisher(Func<WorkspaceParkBoundary, CancellationToken, Task>? barrier = null,
             Func<string, string?>? resolveFinal = null) =>
-            new(new RunnerWorkspaceService(Repo, Work, Origin, psi =>
-            {
-                Isolate(psi);
-                Commands.Add(psi.ArgumentList.ToArray());
-                BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }, TimeSpan.FromSeconds(15)))
+            new(new RunnerWorkspaceService(Repo, Work, Origin, new Starter(this).Start, TimeSpan.FromSeconds(15)))
             { BoundaryAsync = barrier, ResolveFinal = resolveFinal ?? RunnerWorkspaceService.TryResolveFinal };
 
         public async Task<string> CommitAsync(string file, string content)
@@ -551,6 +567,28 @@ public sealed class WorkspaceParkPublicationTests
             foreach (var arg in args) psi.ArgumentList.Add(arg);
             Isolate(psi);
             return RunAsync(psi);
+        }
+
+        // Commands records every git command the service issues, whether a child or libgit2 answered it. A test that
+        // sets BeforeStart observes or alters each command, so every command then starts git.
+        private sealed class Starter(World world) : RunnerWorkspaceService.IInProcessGitStarter
+        {
+            public bool MayAnswerInProcess(ProcessStartInfo psi)
+            {
+                if (world.BeforeStart is not null) return false;
+                world.Isolate(psi);
+                return true;
+            }
+
+            public void AnsweredInProcess(ProcessStartInfo psi) => world.Commands.Add(psi.ArgumentList.ToArray());
+
+            public Process? Start(ProcessStartInfo psi)
+            {
+                world.Isolate(psi);
+                world.Commands.Add(psi.ArgumentList.ToArray());
+                world.BeforeStart?.Invoke(psi);
+                return Process.Start(psi);
+            }
         }
 
         private void Isolate(ProcessStartInfo psi)

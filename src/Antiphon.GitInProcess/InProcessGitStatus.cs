@@ -257,8 +257,48 @@ internal static class InProcessGitStatus
                 }
                 entries[path] = entries.TryGetValue(path, out var seen) ? seen | entry.State : entry.State;
             }
+            if (untracked && NestedRepositoryMisread(repo, (path, isIgnored) =>
+                    isIgnored && !ignored ? !entries.ContainsKey(path)
+                    : entries.TryGetValue(path, out var state) && state == (isIgnored ? FileStatus.Ignored : FileStatus.NewInWorkdir)))
+                return null;
             return entries.Select(e => (e.Key, e.Value)).ToList();
         });
+
+    /// <summary>
+    /// Whether libgit2's listing may misread a nested repository (a directory below the work tree holding a
+    /// <c>.git</c>, not a gitlink in the index): git lists one as a "dir/" row, untracked or ignored, even when its own
+    /// work tree is empty, where libgit2 skips it as an empty directory or calls it ignored. <paramref name="listedRight"/>
+    /// says, for a nested repository's "dir/" path and whether it is ignored, whether the listing shows it as git
+    /// would. An ignored directory is not entered (git lists it, or leaves it out, as one row); a link is never followed.
+    /// </summary>
+    private static bool NestedRepositoryMisread(Repository repo, Func<string, bool, bool> listedRight)
+    {
+        var root = repo.Info.WorkingDirectory;
+        if (root is null) return true;
+        var pending = new Stack<(string Full, string Relative)>();
+        pending.Push((root, ""));
+        while (pending.Count > 0)
+        {
+            var (full, relative) = pending.Pop();
+            // An unreadable directory is one git cannot list either: nothing inside it is reported.
+            foreach (var child in new DirectoryInfo(full).EnumerateDirectories("*",
+                         new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
+            {
+                if (relative.Length == 0 && child.Name == ".git") continue;
+                if (child.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                var path = relative + child.Name + "/";
+                var isIgnored = repo.Ignore.IsPathIgnored(path);
+                var dotGit = Path.Combine(child.FullName, ".git");
+                if (File.Exists(dotGit) || Directory.Exists(dotGit))
+                {
+                    if (repo.Index[path.TrimEnd('/')] is null && !listedRight(path, isIgnored)) return true;
+                    continue;
+                }
+                if (!isIgnored) pending.Push((child.FullName, path));
+            }
+        }
+        return false;
+    }
 
     /// <summary>Every directory ("a/", "a/b/") that holds a path in the index.</summary>
     private static HashSet<string> TrackedDirectories(Repository repo)
@@ -311,6 +351,8 @@ internal static class InProcessGitStatus
             var paths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in repo.RetrieveStatus(options))
                 if (entry.State == want) paths.Add(Slashes(entry.FilePath));
+            // A nested repository is one "dir/" row, in the untracked listing or (ignored) in the --ignored one.
+            if (NestedRepositoryMisread(repo, (path, isIgnored) => paths.Contains(path) == (isIgnored == ignored))) return null;
             return (IReadOnlySet<string>)paths;
         });
 

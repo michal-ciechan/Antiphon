@@ -1150,6 +1150,37 @@ public sealed class LibGit2VsGitDifferentialTests
         failures.ShouldBeEmpty();
     }
 
+    // The inspection child's isolation (no system level, the null device as its global file) reads no file outside the
+    // repository: its view is its GIT_CONFIG_COUNT pairs, judged without starting git, and still agrees with git.
+    [Test]
+    public async Task Remote_get_url_with_only_command_level_config_matches_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var repo = fixture.Repository;
+        var failures = new List<string>();
+        var nul = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        (string, string?)[] Isolated(params (string, string?)[] pairs) =>
+            [("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", pairs.Length == 0 ? null : pairs.Length.ToString()),
+                .. pairs.SelectMany((p, i) => new[] { ("GIT_CONFIG_KEY_" + i, p.Item1), ("GIT_CONFIG_VALUE_" + i, p.Item2) })];
+        await CaseAsync(failures, "no command keys", () =>
+            CompareRemoteUrlAsync(repo, Expect.Answered, RemoteChild(fixture, Isolated()), "origin"));
+        await CaseAsync(failures, "harmless and uploadpack keys", () => CompareRemoteUrlAsync(repo, Expect.Answered,
+            RemoteChild(fixture, Isolated(("core.fsmonitor", "false"), ("Remote.origin.UploadPack", "git-upload-pack"))), "origin"));
+        // Any injected branch.* key is refused before the view is read, even one git ignores here.
+        await CaseAsync(failures, "branch key injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("branch.sort", "-committerdate"))), "origin"));
+        await CaseAsync(failures, "remote url injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("remote.origin.url", "https://command.invalid/origin.git"))), "origin"));
+        await CaseAsync(failures, "url rewrite injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("url.https://mirror.invalid/.insteadOf", "/"))), "origin"));
+        await CaseAsync(failures, "uploadpack without a value", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("remote.origin.uploadpack", ""))), "origin"));
+        await CaseAsync(failures, "count without its key", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", "1")), "origin"));
+        failures.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task A_land_scope_answers_reads_in_process_and_counts_them()
     {

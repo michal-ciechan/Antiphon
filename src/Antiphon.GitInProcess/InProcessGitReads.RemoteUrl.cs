@@ -73,11 +73,13 @@ internal static partial class InProcessGitReads
         var name = arguments[^1];
         if (!RemoteName.IsMatch(name)) return null;
         foreach (var redirect in RepositoryRedirects)
-            if (childEnvironment.TryGetValue(redirect, out var value) && !string.IsNullOrEmpty(value)) return null;
+            if (childEnvironment.TryGetValue(redirect, out var value) && Redirects(redirect, value)) return null;
         // Injected command-level keys are listed by the probe too; one naming a remote, a branch, a rewrite, an include
         // or a safe.* setting is refused here as well, before any git or libgit2 work.
         if (InjectedKeys(childEnvironment) is not { } injected
             || injected.Any(key => key.StartsWith("remote.", StringComparison.OrdinalIgnoreCase)
+                    // Its value is judged by the probe's listing of the same command-level key (GitRemoteConfigView).
+                    && !key.EndsWith(".uploadpack", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("branch.", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("safe.", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("url.", StringComparison.OrdinalIgnoreCase)

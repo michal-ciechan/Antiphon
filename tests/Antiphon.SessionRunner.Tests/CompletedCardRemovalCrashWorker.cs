@@ -38,7 +38,8 @@ internal sealed class CompletedCardRemovalCrashWorker
                 || !IsOwnedFixturePath(root, Path.GetFullPath(inputPath), Path.DirectorySeparatorChar))
                 throw new IOException("worker requires its parent-owned fixture root");
             var workspace = new RunnerWorkspaceService(input.Repository, Path.Combine(root, "work"), input.Origin,
-                psi => Process.Start(psi), publishedBranch: "main");
+                // The production starter: the worker's git reads are answered exactly as the runner's would be.
+                Process.Start, publishedBranch: "main");
             workspace.BindRecipient(input.Command.Binding.RunnerId, Guid.Parse(input.StoreId));
             var journal = new RunnerWorkspaceRemovalJournal(input.State, input.StoreId);
             var gate = new RunnerWorkspaceUseGate(journal); workspace.WorkspaceUseGate = gate;
