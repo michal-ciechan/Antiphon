@@ -315,7 +315,7 @@ public sealed class ChannelOutboundRetryPolicyTests
             await using var w = await World.CreateAsync();
             var id = await w.ReadyAsync();
             if (local) w.Messaging.MaxMessageBytes = 1;
-            else w.Producer.OnSend = (_, _) => throw new ProduceException<string, string>(new Error(ErrorCode.MsgSizeTooLarge), new());
+            else w.Producer.OnSend = (_, _) => throw new MessagingMessageTooLargeException("Message size limit exceeded");
             await w.TickAsync();
             var row = await w.LoadAsync(id);
             row.State.ShouldBe(ChannelOutboundDeliveryState.Failed); row.PublishedAt.ShouldBeNull();
@@ -499,7 +499,7 @@ public sealed class ChannelOutboundRetryPolicyTests
     }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private static ProduceException<string, string> QueueFull() => new(new Error(ErrorCode.Local_QueueFull, "definite refusal"), new());
+    private static MessagingQueueFullException QueueFull() => new("definite refusal");
     private static Task AcceptThenFault(World w, ChannelReply reply) { w.Producer.Receipts.Add(reply); return Task.FromException(new IOException("accepted before fault")); }
 
     private sealed class Producer : IAntiphonMessagingProducer

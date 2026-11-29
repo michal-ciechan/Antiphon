@@ -1703,8 +1703,7 @@ public sealed class ChannelOutboundRecoveryTests
             var attempt = Attempts.TryGetValue(body, out var previous) ? previous + 1 : 1;
             Attempts[body] = attempt;
             if (body == "retry-exhaust" || body == "retry-success" && attempt < 3)
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "synthetic pre-acceptance queue refusal"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("synthetic pre-acceptance queue refusal");
             if (body == "ambiguous")
                 throw new IOException("synthetic ambiguous broker result");
             Accepted.Add(reply);

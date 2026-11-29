@@ -751,7 +751,7 @@ public sealed class ChannelOutboundUnifiedTransportTests
             if (RefuseNext)
             {
                 RefuseNext = false; Refusals++;
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("Queue full");
             }
             return Inner.SendAsync(reply, cancellationToken);
         }

@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.IO.Compression;
-using Confluent.Kafka;
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Interfaces;
@@ -499,8 +498,7 @@ public sealed class ChannelOutboundDeliveryPump
                 await _producer.SendAsync(reply, ct);
                 break;
             }
-            catch (ProduceException<string, string> ex)
-                when (ex.Error.Code == ErrorCode.Local_QueueFull)
+            catch (MessagingQueueFullException ex)
             {
                 if (attempt == 3)
                 {
@@ -586,7 +584,7 @@ public sealed class ChannelOutboundDeliveryPump
             if (ProbeBarrierAsync is { } acceptedBarrier)
                 await acceptedBarrier("producer-accepted", delivery.Id, ct);
         }
-        catch (ProduceException<string, string> ex) when (ex.Error.Code == ErrorCode.Local_QueueFull)
+        catch (MessagingQueueFullException ex)
         {
             var exhausted = delivery.PublicationAttempts - delivery.PublicationAttemptBudgetBase >= _outboundSettings.PublicationAttemptLimit;
             await FinishAttemptAsync(delivery, exhausted ? ChannelOutboundDeliveryState.Failed : ChannelOutboundDeliveryState.Ready,
@@ -594,7 +592,7 @@ public sealed class ChannelOutboundDeliveryPump
                 exhausted ? null : UtcNow().AddSeconds(_outboundSettings.RetryDelaySeconds), CancellationToken.None);
             return;
         }
-        catch (ProduceException<string, string> ex) when (ex.Error.Code == ErrorCode.MsgSizeTooLarge)
+        catch (MessagingMessageTooLargeException ex)
         {
             await FinishAttemptAsync(delivery, ChannelOutboundDeliveryState.Failed,
                 "Broker size limit definitely refused the frozen reply: " + Bound(ex.Message), null, CancellationToken.None);

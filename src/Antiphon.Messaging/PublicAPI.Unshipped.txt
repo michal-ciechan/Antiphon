@@ -28,3 +28,17 @@ Antiphon.Messaging.Attachment.InlineLimitBytes.init -> void
 Antiphon.Messaging.AttachmentSize
 static Antiphon.Messaging.AttachmentSize.Format(long bytes) -> string!
 static Antiphon.Messaging.AttachmentSize.FormatOver(long bytes, long limit) -> string!
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer.ConsumeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.ChannelMessage!>!
+Antiphon.Messaging.Client.IAntiphonMessagingProducer
+Antiphon.Messaging.Client.IAntiphonMessagingProducer.SendAsync(Antiphon.Messaging.ChannelReply! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Antiphon.Messaging.Client.InboundDelivery
+Antiphon.Messaging.Client.InboundDelivery.InboundDelivery(Antiphon.Messaging.ChannelMessage? message, string? diagnostic, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! acknowledge) -> void
+Antiphon.Messaging.Client.InboundDelivery.Message.get -> Antiphon.Messaging.ChannelMessage?
+Antiphon.Messaging.Client.InboundDelivery.Diagnostic.get -> string?
+Antiphon.Messaging.Client.InboundDelivery.AcknowledgeAsync(string! disposition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Antiphon.Messaging.Client.IAntiphonMessagingConsumer.ConsumeDeliveriesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.Client.InboundDelivery!>!
+Antiphon.Messaging.MessagingQueueFullException
+Antiphon.Messaging.MessagingQueueFullException.MessagingQueueFullException(string! message, System.Exception? innerException = null) -> void
+Antiphon.Messaging.MessagingMessageTooLargeException
+Antiphon.Messaging.MessagingMessageTooLargeException.MessagingMessageTooLargeException(string! message, System.Exception? innerException = null) -> void

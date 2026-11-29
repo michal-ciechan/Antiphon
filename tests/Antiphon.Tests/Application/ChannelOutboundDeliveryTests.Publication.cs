@@ -159,8 +159,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var conversation = reply.ConversationId;
             Calls[conversation] = Calls.GetValueOrDefault(conversation) + 1;
             if (conversation == refusedConversation)
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "target B refused before acceptance"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("target B refused before acceptance");
             Accepted.Add(reply);
             return Task.CompletedTask;
         }
@@ -471,8 +470,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 await Release.Task.WaitAsync(cancellationToken);
             if ((outcome is "three-refusals" or "two-refusals-then-accepted") &&
                 (outcome == "three-refusals" || Attempts <= 2))
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "fixture queue refused before acceptance"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("fixture queue refused before acceptance");
             if (outcome == "ambiguous")
                 throw new IOException("fixture producer gave no acceptance verdict");
             Accepted.Add(JsonSerializer.SerializeToUtf8Bytes(reply, Antiphon.Messaging.MessagingJson.Options));
