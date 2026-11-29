@@ -30,6 +30,7 @@ public sealed class ScriptedCodeHost : ICodeHost
     public ConcurrentQueue<CodeHostTarget> ReviewPostAttempts { get; } = new();
 
     public Func<CodeHostTarget, CodeHostRepositoryIdentity?>? RepositoryIdentity { get; set; }
+    public Func<CodeHostTarget, int, bool>? ContainsPullRequest { get; set; }
 
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(RepositoryIdentity?.Invoke(target));
@@ -190,6 +191,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (BeforeListOpen is { } before)
             await before(target, ct);
         return _prs.Values
+            .Where(pr => ContainsPullRequest?.Invoke(target, pr.Number) != false)
             .Select(pr => pr.Read(p => p.State == CodeHostPullRequestState.Open
                 ? new CodeHostOpenPullRequest(p.Number, p.Title, p.Author, p.IsDraft, "main", p.HeadSha, p.Labels.ToList(), DateTime.UtcNow)
                 : null))
@@ -204,7 +206,9 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (_comments)
         {
             CommentListings.Add(since);
-            return Task.FromResult<IReadOnlyList<CodeHostConversationComment>>(_comments.Where(c => c.CreatedAt >= since).OrderBy(c => c.CreatedAt).ToList());
+            return Task.FromResult<IReadOnlyList<CodeHostConversationComment>>(_comments
+                .Where(c => c.CreatedAt >= since && ContainsPullRequest?.Invoke(target, c.PrNumber) != false)
+                .OrderBy(c => c.CreatedAt).ToList());
         }
     }
 
