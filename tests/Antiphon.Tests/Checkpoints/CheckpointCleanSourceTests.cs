@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.Checkpoints;
-using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -101,6 +101,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         settlement.Paths.ShouldBe([relative]);
         settlement.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
         settlement.Detail.ShouldContain("selected file is not regular");
+
+        var later = Path.Combine(repo, "client/node_modules/.cache/z-after-stall");
+        File.WriteAllText(later, "another generated cache entry");
+        var readAfterStall = false;
+        var stalled = BuildConfinement.CaptureLedger(repo, BuildArgs, stamp: path =>
+        {
+            if (path == cache) return "unreadable|read-stalled: 0 of 65 bytes; no progress within 3s";
+            if (path == later) readAfterStall = true;
+            return BuildConfinement.Stamp(path);
+        }).Value!;
+        readAfterStall.ShouldBeFalse("the scanner must not spend another read deadline on a generated cache entry");
+        var stalledAdmission = BuildConfinement.AdmitLedger(stalled).Settlement;
+        stalledAdmission.Kind.ShouldBe("unreadable");
+        stalledAdmission.Paths.ShouldBe([relative]);
+        stalledAdmission.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
     }
 
     private (string Root, string Sha) CreateRepository()
