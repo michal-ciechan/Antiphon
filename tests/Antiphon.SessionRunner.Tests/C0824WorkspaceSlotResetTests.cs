@@ -302,8 +302,11 @@ public sealed class C0824WorkspaceSlotResetTests
             after.GetValueOrDefault(path).ShouldBe(before[path], path);
         lock (scratch.Argv)
         {
-            scratch.Argv.ShouldContain(argv => argv.Skip(1).SequenceEqual(
-                new[] { "-c", "core.longpaths=true", "--literal-pathspecs", "clean", "-ffdx", "--", "tests/X/bin-row/" }));
+            if (OperatingSystem.IsLinux())
+                scratch.Argv.ShouldNotContain(argv => argv.Contains("clean") && argv.Contains("-ffdx"));
+            else
+                scratch.Argv.ShouldContain(argv => argv.Skip(1).SequenceEqual(
+                    new[] { "-c", "core.longpaths=true", "--literal-pathspecs", "clean", "-ffdx", "--", "tests/X/bin-row/" }));
         }
 
         WorkspaceSlotResetPolicy.KeepList.ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/" });

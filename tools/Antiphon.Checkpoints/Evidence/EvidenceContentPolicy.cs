@@ -88,6 +88,8 @@ internal static class EvidenceContentPolicy
                     pending.Push(path);
                     continue;
                 }
+                if (relative == ".terminal-publication.lock" && entry.Kind == "file" && entry.Size == 0)
+                    continue;
                 if (entry.Kind != "file" || !EvidenceExtensions.Contains(Path.GetExtension(entry.Name))
                     && !entry.Name.EndsWith("-report.html", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("evidence_file_type: " + relative);

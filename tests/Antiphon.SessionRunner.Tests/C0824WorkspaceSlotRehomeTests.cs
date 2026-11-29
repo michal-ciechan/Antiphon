@@ -19,6 +19,9 @@ public sealed class C0824WorkspaceSlotRehomeTests
 {
     private const string Eacces = "warning: failed to remove src/a: Permission denied";
 
+    private static GitFault CleanupInventoryFailure(string path, string detail) =>
+        new((cwd, args) => cwd == path && args.Contains("status") && args.Contains("--ignored=matching"), detail);
+
     [Test]
     [Arguments("EACCES")]
     [Arguments("ENAMETOOLONG")]
@@ -35,7 +38,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scratch.Faults.Add(GitFault.In(a.Path, "clean", stderr));
+        scratch.Faults.Add(CleanupInventoryFailure(a.Path, stderr));
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
 
         Directory.Exists(a.Path).ShouldBeTrue("old directory exists");
@@ -100,7 +103,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         using var scratch = Create();
         var pool = scratch.Pool(Settings(settings => settings.Headroom = 0), capacity: 1);
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scratch.Faults.Add(GitFault.In(a.Path, "clean", Eacces));
+        scratch.Faults.Add(CleanupInventoryFailure(a.Path, Eacces));
         foreach (var leaf in new[] { "ws-01-d2", "ws-01-d3" })
         {
             var target = scratch.Slot(leaf);
@@ -129,7 +132,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         {
             var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
             lease.SlotId.ShouldBe("ws-01");
-            scratch.Faults.Add(GitFault.In(lease.Path, "clean", Eacces));
+            scratch.Faults.Add(CleanupInventoryFailure(lease.Path, Eacces));
             (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
             scratch.Clock.Advance(TimeSpan.FromHours(1));
         }
@@ -150,7 +153,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         for (var i = 0; i < 5; i++)
         {
             var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
-            scratch.Faults.Add(GitFault.In(lease.Path, "clean", Eacces));
+            scratch.Faults.Add(CleanupInventoryFailure(lease.Path, Eacces));
             (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
         }
 
@@ -435,7 +438,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
                 Plant(a.Path, "untracked.txt", "new");
                 break;
             default:
-                scratch.Faults.Add(GitFault.In(a.Path, "clean", Eacces));
+                scratch.Faults.Add(CleanupInventoryFailure(a.Path, Eacces));
                 break;
         }
 

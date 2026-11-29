@@ -126,7 +126,7 @@ public sealed class HostStatsPollService : BackgroundService
             return;
         foreach (var id in ids)
         {
-            if (_diskPressure.Read(id) is not { } reading)
+            if (_diskPressure.Read(id, retainStaleHold: true) is not { } reading)
                 continue;
             if (!reading.Warn && !reading.Emergency && !reading.Hold)
             {
