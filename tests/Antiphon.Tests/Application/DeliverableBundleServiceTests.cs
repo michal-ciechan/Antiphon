@@ -601,6 +601,7 @@ public class DeliverableBundleServiceTests
             var path = Directory.CreateTempSubdirectory("antiphon-bundle-git").FullName;
             var repo = new GitRepo(path);
             await repo.RunAsync("init");
+            await File.AppendAllTextAsync(System.IO.Path.Combine(path, ".git", "info", "exclude"), "\n/.antiphon/\n");
             await repo.RunAsync("config", "user.email", "test@antiphon.dev");
             await repo.RunAsync("config", "user.name", "Antiphon Test");
             await File.WriteAllTextAsync(System.IO.Path.Combine(path, "README.md"), "# repo");

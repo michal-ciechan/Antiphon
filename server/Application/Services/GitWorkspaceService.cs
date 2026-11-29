@@ -148,6 +148,52 @@ public class GitWorkspaceService
             : (RepositoryInspection.Unavailable, null);
     }
 
+    /// <summary>Proves custody for the named report or bundle files before opening any of them.</summary>
+    internal async Task<bool> HasArtifactCustodyAsync(string directory, IReadOnlyList<string> names, CancellationToken ct)
+    {
+        if (!Path.IsPathFullyQualified(directory)
+            || names.Any(name => name is "" or "." or ".." || Path.GetFileName(name) != name))
+            return false;
+
+        directory = Path.GetFullPath(directory);
+        string? existing = null;
+        for (var current = directory; current is not null; current = Path.GetDirectoryName(current))
+        {
+            var attributes = new FileInfo(current).Attributes;
+            if (attributes == (FileAttributes)(-1)) continue;
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                return false;
+            existing ??= current;
+        }
+        if (existing is null) return false;
+
+        var files = names.Select(name => Path.Combine(directory, name)).ToArray();
+        foreach (var file in files)
+        {
+            var attributes = new FileInfo(file).Attributes;
+            if (attributes != (FileAttributes)(-1)
+                && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                return false;
+        }
+
+        var (inspection, top) = await InspectRepositoryRootAsync(existing, ct);
+        if (inspection == RepositoryInspection.Unavailable) return false;
+        if (top is null) return true;
+
+        var paths = files.Select(file => Path.GetRelativePath(top, file).Replace('\\', '/')).ToArray();
+        if (paths.Any(path => path == ".." || path.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(path)))
+            return false;
+        var (trackedCode, tracked, _) = await RunReadOnlyAsync(top, ct, ["--literal-pathspecs", "ls-files", "-z", "--", .. paths]);
+        if (trackedCode != 0 || tracked.Length != 0) return false;
+
+        foreach (var path in paths)
+        {
+            var (ignored, _, _) = await RunReadOnlyAsync(top, ct, "check-ignore", "--no-index", "-q", "--", path);
+            if (ignored != 0) return false;
+        }
+        return true;
+    }
+
     private async Task<(int Code, string Stdout, string Stderr)> ProbeRepositoryAsync(
         string directory, bool refresh, CancellationToken ct, params string[] args)
     {

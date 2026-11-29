@@ -166,12 +166,19 @@ public sealed class DeliverableBundleService
 
         var shortId = DelegationReportFormatter.Short(task.Id);
         var bundleDir = refOnly ? Path.Combine(root, task.Id.ToString("N")) : Path.Combine(root, ".antiphon", "deliverables", shortId);
-        Directory.CreateDirectory(bundleDir);
-
         var identifier = db is null ? null : await CardIdentifierAsync(db, task, ct);
         var firstPath = documents.Count > 0 ? documents[0].RepoRelativePath : omitted[0].OriginalRelativePath;
         var stem = $"{CoverStem(identifier, shortId)}-{Slug(firstPath)}";
-        var sources = await WriteSourcesAsync(documents, bundleDir, stem, ct);
+        var zipName = documents.Count > _settings.MaxSourceFilesInline || documents.Any(d => d.Bytes.LongLength > MaxInlineSourceBytes)
+            ? stem + "-sources.zip" : null;
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var inlineNames = zipName is null ? documents.Select(doc => UniqueFileName(doc.RepoRelativePath, usedNames)).ToArray() : [];
+        if (!refOnly && !await _git.HasArtifactCustodyAsync(bundleDir,
+                zipName is null ? [.. inlineNames, SourceManifestName] : [zipName, SourceManifestName], ct))
+            return;
+
+        Directory.CreateDirectory(bundleDir);
+        var sources = await WriteSourcesAsync(documents, bundleDir, inlineNames, zipName, ct);
         var manifest = new SourceManifest(1, omitted.Count == 0, sources, omitted);
         var manifestJson = JsonSerializer.Serialize(manifest,
             new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
@@ -405,18 +412,17 @@ public sealed class DeliverableBundleService
     private async Task<IReadOnlyList<SourceMember>> WriteSourcesAsync(
         List<BundledDocument> documents,
         string bundleDir,
-        string stem,
+        IReadOnlyList<string> inlineNames,
+        string? zipName,
         CancellationToken ct)
     {
         var members = new List<SourceMember>(documents.Count);
-        var anyOversize = documents.Any(d => d.Bytes.LongLength > MaxInlineSourceBytes);
-        var zip = documents.Count > _settings.MaxSourceFilesInline || anyOversize;
-        if (!zip)
+        if (zipName is null)
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var doc in documents)
+            for (var i = 0; i < documents.Count; i++)
             {
-                var fileName = UniqueFileName(doc.RepoRelativePath, names);
+                var doc = documents[i];
+                var fileName = inlineNames[i];
                 var dest = Path.Combine(bundleDir, fileName);
                 await File.WriteAllBytesAsync(dest, doc.Bytes, ct);
                 members.Add(new SourceMember(doc.RepoRelativePath, fileName, null,
@@ -426,7 +432,7 @@ public sealed class DeliverableBundleService
             return members;
         }
 
-        var zipPath = Path.Combine(bundleDir, stem + "-sources.zip");
+        var zipPath = Path.Combine(bundleDir, zipName);
         await using (var stream = File.Create(zipPath))
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
