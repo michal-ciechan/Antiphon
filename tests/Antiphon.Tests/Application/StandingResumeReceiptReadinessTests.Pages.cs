@@ -1,0 +1,226 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+public partial class StandingResumeReceiptReadinessTests
+{
+    [Test]
+    public async Task Large_history_receipt_check_reads_only_the_committed_cursor_page()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var peer = new LargeReceiptPeer();
+        using var http = new HttpClient(peer);
+        var client = new SessionRunnerHttpClient(http, new HttpFactory(peer),
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.invalid" }));
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client)
+        });
+        peer.Session = h.SessionId;
+        peer.Generation = await OwnAsync(h);
+        Task<ReceiptReadinessObservation> Observe() =>
+            h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default);
+
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        peer.Queries.Clear();
+        peer.Bulk = true;
+
+        var second = await Observe();
+
+        peer.Queries.ShouldBe(["?since=1&stream=bound-stream&page=1"]);
+        peer.BytesRead.ShouldBeInRange(1, 1024);
+        second.Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        second.BaselineSequence.ShouldBe(1L);
+    }
+
+    [Test]
+    public async Task Invalid_cursor_and_oversized_legacy_reply_hold_the_attempt_with_attention()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var peer = new LargeReceiptPeer();
+        using var http = new HttpClient(peer);
+        var client = new SessionRunnerHttpClient(http, new HttpFactory(peer),
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.invalid" }));
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client),
+            ConfigureDeliveryVerification = settings => settings.PostFailureConfirmGraceSeconds = 0
+        });
+        peer.Session = h.SessionId;
+        peer.Generation = await OwnAsync(h);
+        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default))
+            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        var id = await EnqueueNoteAsync(h, peer.Generation);
+        await using (var db = h.CreateObserverContext())
+        {
+            var note = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+            note.Status = QueuedMessageStatus.Sent;
+            note.SentAt = note.LastDeliveryStartedAt = h.Now;
+            note.LastDeliveryGeneration = peer.Generation;
+            note.LastDeliveryBaselineSequence = 1;
+            note.DeliveryAttempts = 1;
+            await db.SaveChangesAsync();
+        }
+        peer.Queries.Clear();
+        peer.Bulk = peer.CursorInvalid = true;
+
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord,
+            default, peer.Generation);
+
+        peer.Queries.ShouldBe(["?since=1&stream=bound-stream&page=1"]);
+        peer.BytesRead.ShouldBeLessThan(5 * 1024 * 1024);
+        var after = await RowAsync(h, id);
+        after.DeliveryAttempts.ShouldBe(1);
+        after.DeliveryVerdictAt.ShouldBeNull();
+        after.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        await using var verify = h.CreateObserverContext();
+        (await verify.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
+            && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1);
+    }
+
+    private sealed class LargeReceiptPeer : HttpMessageHandler
+    {
+        public Guid Session { get; set; }
+        public DateTime Generation { get; set; }
+        public bool Bulk { get; set; }
+        public bool CursorInvalid { get; set; }
+        public int BytesRead { get; private set; }
+        public List<string> Queries { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var query = request.RequestUri!.Query;
+            Queries.Add(query);
+            var cursor = query.Contains("since=1&stream=bound-stream", StringComparison.Ordinal);
+            var paged = query.Contains("page=1", StringComparison.Ordinal);
+            Stream body;
+            if (Bulk && (CursorInvalid || !cursor || !paged))
+            {
+                // An old runner ignores page=1 and answers a refused cursor with the whole body.
+                // The text alone would weigh 128 MiB in the hold. Generate it on demand.
+                body = new SyntheticTranscript(
+                    Encoding.UTF8.GetBytes(
+                        $"{{\"sessionId\":\"{Session}\",\"entries\":[{{\"sessionId\":\"{Session}\",\"sequence\":1,\"kind\":\"AssistantText\",\"text\":\""),
+                    Encoding.UTF8.GetBytes(
+                        $"\"}}],\"lastSequence\":1,\"stream\":\"new-stream\",\"acceptedStartedAt\":\"{Generation:O}\"}}"),
+                    64 * 1024 * 1024);
+            }
+            else
+            {
+                RunnerTranscriptEvent[] entries = cursor ? [] :
+                    [new(Session, 1, TranscriptKinds.AssistantText, "history", null,
+                        new DateTimeOffset(Generation), "assistant", "history", null, null, null, null, null)];
+                body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    sessionId = Session, entries, lastSequence = 1, acceptedStartedAt = Generation,
+                    stream = paged ? "bound-stream" : null,
+                    pageStart = cursor ? 1 : 0,
+                    readiness = new RunnerTranscriptReadiness("Ready", "binding", 100, 100)
+                }, RunnerContractMapper.Json));
+            }
+
+            BytesRead = 0;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new ReceiptCountingStream(body, bytes => BytesRead += bytes))
+            });
+        }
+    }
+
+    private sealed class SyntheticTranscript(byte[] prefix, byte[] suffix, int textLength) : Stream
+    {
+        private int _position;
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int count;
+            if (_position < prefix.Length)
+            {
+                count = Math.Min(buffer.Length, prefix.Length - _position);
+                prefix.AsSpan(_position, count).CopyTo(buffer);
+            }
+            else if (_position < prefix.Length + textLength)
+            {
+                count = Math.Min(buffer.Length, prefix.Length + textLength - _position);
+                buffer[..count].Fill((byte)'x');
+            }
+            else
+            {
+                var offset = _position - prefix.Length - textLength;
+                count = Math.Min(buffer.Length, suffix.Length - offset);
+                suffix.AsSpan(offset, count).CopyTo(buffer);
+            }
+            _position += count;
+            return count;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(Read(buffer.Span));
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class ReceiptCountingStream(Stream inner, Action<int> count) : Stream
+    {
+        public override int Read(byte[] buffer, int offset, int length)
+        {
+            var read = inner.Read(buffer, offset, length);
+            count(read);
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            count(read);
+            return read;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

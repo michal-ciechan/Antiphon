@@ -89,6 +89,26 @@ public class TranscriptSinceReadTests
     }
 
     [Test]
+    public async Task Paged_transcript_bounds_reads_and_keeps_legacy_responses_whole()
+    {
+        const int count = 1_025;
+        await using var world = World.Arm(rows: count);
+        await using var host = await Host.StartAsync(world.Runtime);
+
+        var first = await host.Transcript(world.Id, "?page=1");
+        first.Entries.Count.ShouldBe(512);
+        first.LastSequence.ShouldBe(count);
+        var second = await host.Transcript(world.Id, TranscriptSince.Query(512, first.Stream!) + "&page=1");
+        second.Entries.Select(e => e.Sequence).ShouldBe(Enumerable.Range(513, 512).Select(i => (long)i));
+        var final = await host.Transcript(world.Id, TranscriptSince.Query(1024, first.Stream!) + "&page=1");
+        final.Entries.Select(e => e.Sequence).ShouldBe([1025L]);
+
+        var replaced = await host.Transcript(world.Id, TranscriptSince.Query(512, "other") + "&page=1");
+        replaced.Entries.Select(e => e.Sequence).ShouldBe(first.Entries.Select(e => e.Sequence));
+        (await host.Transcript(world.Id)).Entries.Count.ShouldBe(count);
+    }
+
+    [Test]
     public async Task Phone_home_transcript_since_returns_only_the_later_rows()
     {
         await using var world = World.Arm(rows: 3);
