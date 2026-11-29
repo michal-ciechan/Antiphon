@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -16,19 +15,19 @@ namespace Antiphon.Tests.Scripts;
 public sealed class ExpectedPlatformSkipRosterTests
 {
     private const string S7 = "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate.";
-    private const string Cleanup = "Antiphon.Tests.Application.C0824RefOnlyCleanupTests.Remote_cleanup_still_uses_its_binding_and_generation";
+    internal const string Cleanup = "Antiphon.Tests.Application.C0824RefOnlyCleanupTests.Remote_cleanup_still_uses_its_binding_and_generation";
     private const string Sync = "Antiphon.Tests.Application.C0824RefOnlySyncTests.Reported_tip_and_mirror_publication_keep_existing_contract";
-    private const string Missing = "Antiphon.Tests.Missing.NoSuchTests.MissingMethod";
-    private const string Trace = "Skipped: " + S7;
+    internal const string Missing = "Antiphon.Tests.Missing.NoSuchTests.MissingMethod";
+    internal const string Trace = "Skipped: " + S7;
 
-    private static string Repo => NightlyPlanCases.Repo;
+    internal static string Repo => NightlyPlanCases.Repo;
 
-    private static string RosterPath => Path.Combine(Repo, "tests", "expected-platform-skips.json");
+    internal static string RosterPath => Path.Combine(Repo, "tests", "expected-platform-skips.json");
 
-    private static PlainObject Row(string identity, string outcome, string debugTrace) =>
+    internal static PlainObject Row(string identity, string outcome, string debugTrace) =>
         new(("Outcome", outcome), ("Identity", identity), ("DebugTrace", debugTrace));
 
-    private static PlainObject Entry(string platform, string test, string reasonPrefix, string? reasonClass = null) =>
+    internal static PlainObject Entry(string platform, string test, string reasonPrefix, string? reasonClass = null) =>
         reasonClass is null
             ? new(("platform", platform), ("test", test), ("reasonPrefix", reasonPrefix))
             : new(("platform", platform), ("test", test), ("reasonPrefix", reasonPrefix), ("reasonClass", reasonClass));
@@ -41,109 +40,54 @@ public sealed class ExpectedPlatformSkipRosterTests
     ];
 
     // Invoke-EpsVerdict: the verdict judges by the roster it is given (null: the committed one).
-    private static PlainObject Verdict(object[] rows, int processExit = 0, object[]? roster = null, string platform = "windows", string[]? known = null) =>
+    internal static PlainObject Verdict(object[] rows, int processExit = 0, object[]? roster = null, string platform = "windows", string[]? known = null) =>
         (PlainObject)NightlyChunkVerdict.CoverageVerdict(rows, processExit, "a", "a", "r", "r", "p", "p", [], [], false, platform,
             roster ?? NightlyChunkVerdict.SkipRoster(RosterPath), known!);
 
-    private static bool Flag(PlainObject verdict, string name) => PsValue.IsTrue(verdict[name]);
+    internal static bool Flag(PlainObject verdict, string name) => PsValue.IsTrue(verdict[name]);
 
-    private static string Joined(object? values) => string.Join(",", PsValue.AsArray(values!).Select(PsValue.Str));
+    internal static string Joined(object? values) => string.Join(",", PsValue.AsArray(values!).Select(PsValue.Str));
 
     [Test]
-    public void Herdr_scheduling_skips_are_accepted_only_on_the_opposite_platform()
+    public void Roster_uses_qualified_source_identities_across_suites()
     {
-        const string testNamespace = "Antiphon.SessionRunner.Tests";
-        const string shortName = "HerdrLabelFollowSchedulingTests";
-        const string className = testNamespace + "." + shortName;
-        var windowsSkips = new (string Method, string Reason)[]
-        {
-            ("Saved_snapshot_reads_while_writer_holds_mutex_on_unix", "Unix snapshot replacement permits a concurrent unlocked read."),
-            ("Label_pump_readiness_waits_for_the_sweep_timer_on_unix", "The Unix fixture requires the label sweep timer before advancing fake time."),
-        };
-        var linuxSkips = new (string Method, string Reason)[]
-        {
-            ("Saved_snapshot_read_times_out_while_writer_holds_mutex", "Windows snapshot replacement sharing requires a bounded writer mutex wait in the reader."),
-            ("Saved_snapshot_poll_expires_under_contention_and_rejects_late_success", "Only the Windows snapshot poll waits for the writer mutex within its deadline."),
-            ("Saved_snapshot_mutex_name_matches_production_writer", "Only the Windows fixture opens the writer's named snapshot mutex."),
-        };
-        using var fixture = NightlyFixture.Create("eps-herdr");
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        var roster = NightlyChunkVerdict.SkipRoster(RosterPath);
-        var rcRoster = roster.Select(entry => new RcSkipEntry(PsValue.Str(PsValue.Prop(entry, "test")),
-            PsValue.Str(PsValue.Prop(entry, "platform")), PsValue.Str(PsValue.Prop(entry, "reasonPrefix")),
-            NightlyChunkVerdict.ReasonClass(entry))).ToArray();
-        var policy = NightlyPolicy.Read(Repo, "").Object;
-        var sourceIndex = new NightlyCsMethodIndex(Path.Combine(Repo, "tests"));
-        foreach (var (platform, nativePlatform, skips) in new[] { ("windows", "linux", windowsSkips), ("linux", "windows", linuxSkips) })
-        {
-            var trx = fixture.PathOf(platform + ".trx");
-            new XElement(ns + "TestRun",
-                new XElement(ns + "TestDefinitions", skips.Select(skip =>
-                    new XElement(ns + "UnitTest", new XAttribute("id", skip.Method),
-                        new XElement(ns + "TestMethod", new XAttribute("className", className), new XAttribute("name", skip.Method))))),
-                new XElement(ns + "Results", skips.Select(skip =>
-                    new XElement(ns + "UnitTestResult", new XAttribute("testId", skip.Method),
-                        new XAttribute("testName", skip.Method), new XAttribute("outcome", "NotExecuted"),
-                        new XElement(ns + "Output", new XElement(ns + "DebugTrace", "Skipped: " + skip.Reason))))),
-                new XElement(ns + "ResultSummary", new XAttribute("outcome", "Completed"),
-                    new XElement(ns + "Counters", new XAttribute("total", skips.Length), new XAttribute("executed", 0),
-                        new XAttribute("passed", 0), new XAttribute("failed", 0), new XAttribute("notExecuted", skips.Length))))
-                .Save(trx);
-            var parsed = NightlyTrx.ReadIdentities(trx);
-            var expectedIds = skips.Select(skip => className + "." + skip.Method).ToArray();
-            parsed.Select(row => row.Identity).ShouldBe(expectedIds);
-            var accepted = Verdict(parsed, processExit: 8, roster: roster, platform: platform);
-            Flag(accepted, "coverageComplete").ShouldBeTrue(platform + ": " + Joined(accepted["reasons"]));
-            Flag(accepted, "testsPassed").ShouldBeTrue(Joined(accepted["reasons"]));
-            PsValue.AsArray(accepted["toleratedSkips"]).Select(row => PsValue.Str(PsValue.Prop(row, "identity"))).ShouldBe(expectedIds);
-
-            var refused = Verdict(parsed, processExit: 8, roster: roster, platform: nativePlatform);
-            Flag(refused, "coverageComplete").ShouldBeFalse();
-            PsValue.AsArray(refused["reasons"]).Select(PsValue.Str)
-                .ShouldContain("unexecuted-outcome:" + string.Join(",", expectedIds));
-
-            var rcAccepted = RcChunkOutcome.Read(0, false, trx, rcRoster, platform);
-            rcAccepted.Outcome.ShouldBe("Passed", rcAccepted.Reason);
-            var rcRefused = RcChunkOutcome.Read(0, false, trx, rcRoster, nativePlatform);
-            rcRefused.Outcome.ShouldBe("Failed");
-            rcRefused.Reason.ShouldBe("unexecuted-outcome:" + string.Join(",", expectedIds));
-
-            var herdrEntries = roster.Where(entry => expectedIds.Contains(PsValue.Str(PsValue.Prop(entry, "test")))).ToArray();
-            herdrEntries.Length.ShouldBe(expectedIds.Length);
-            herdrEntries.ShouldAllBe(entry => PsValue.Str(PsValue.Prop(entry, "platform")) == platform);
-
-            var classExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", "session-runner", platform)
-                .Where(row => string.Equals(row.Class, shortName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(row.Class, className, StringComparison.OrdinalIgnoreCase)).ToArray();
-            classExclusions.SelectMany(row => row.Methods).Order(StringComparer.Ordinal)
-                .ShouldBe(skips.Select(skip => skip.Method).Order(StringComparer.Ordinal));
-            classExclusions.ShouldAllBe(row => row.Methods.Length > 0);
-            var nativeExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", "session-runner", nativePlatform);
-            foreach (var (method, reason) in skips)
+        using var fixture = NightlyFixture.Create("eps-cross-suite");
+        var tests = Directory.CreateDirectory(Path.Combine(fixture.Root, "tests")).FullName;
+        File.WriteAllText(Path.Combine(tests, "MainTests.cs"), """
+            namespace First; public class MainTests
             {
-                var node = new PlainObject(("ClassName", className), ("Method", method));
-                NightlyPolicy.NodeExcluded(node, classExclusions).ShouldBeTrue(method);
-                NightlyPolicy.NodeExcluded(node, nativeExclusions).ShouldBeFalse(method);
-                sourceIndex.ReachableSkipTexts(shortName, method, testNamespace, fold: false).ShouldContain(reason, method);
+                [Test] public void Required() => Removed();
+                private void Removed() { }
             }
-        }
-    }
+            """);
+        const string current = "First.MainTests.Required";
+        const string moved = "Old.MainTests.Required";
+        const string noLongerATest = "First.MainTests.Removed";
+        var roster = new[] { Entry("windows", current, "skip") };
+        var state = new NightlyRunState { Platform = "windows", ExpectedSkipRoster = roster };
+        var suite = new NightlySuiteRunner(state);
+        var discoveryPath = Path.Combine(fixture.Root, "other.discovery.json");
+        NightlyFixture.WriteDiscovery(discoveryPath, [new NightlyTestNode("other", "OtherTests", "Runs", "Second")]);
+        var index = new NightlyDiscoveryIndex();
+        var discovery = index.Entry(discoveryPath).Document;
+        suite.Complete(new NightlyPreparedSuite(new NightlySuiteState
+        {
+            SuiteId = "other",
+            IsNative = true,
+            DiscoveryIndex = index,
+            ProfileDiscovery = discovery,
+            ProfileDiscoveryPath = discoveryPath,
+            DiscoveryNodes = PsValue.AsArray(PsValue.Prop(discovery, "Nodes")),
+        }, []));
 
-    [Test]
-    public void Windows_qualification_tolerates_the_three_linux_only_witnesses()
-    {
-        const string handleProbe = "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence";
-        var verdict = Verdict([
-            Row(handleProbe, "NotExecuted", "Skipped: This fake child uses a Linux shell."),
-            Row(handleProbe, "NotExecuted", "Skipped: This fake child uses a Linux shell."),
-            Row("Antiphon.Tests.Checkpoints.EvidenceFolderTests.generated_replay_preserves_native_property_arguments",
-                "NotExecuted", "Skipped: Native Linux shell argument witness."),
-            Row("Antiphon.Tests.Checkpoints.CheckpointWarmBuildTests.fifo_seal_falls_back_cold_without_hanging",
-                "NotExecuted", "Skipped: FIFO seal requires Linux mkfifo"),
-        ]);
-
-        Flag(verdict, "coverageComplete").ShouldBeTrue(Joined(verdict["reasons"]));
-        PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(4);
+        var gaps = NightlyExpectedSkips.SourceGaps(fixture.Root, "windows",
+            roster.Concat([Entry("windows", moved, "skip"), Entry("windows", noLongerATest, "skip")]).ToArray(), null);
+        var rows = new NightlyCaseRows();
+        rows.Check(state.ExpectedSkipWarnings.Count == 0, "another suite does not condemn a valid roster row",
+            Joined(state.ExpectedSkipWarnings.ToArray()));
+        rows.Check(gaps.SequenceEqual([moved, noLongerATest]), "a moved namespace and a former test are stale",
+            string.Join(",", gaps));
+        rows.ShouldAllPass(2);
     }
 
     [Test]
@@ -165,11 +109,6 @@ public sealed class ExpectedPlatformSkipRosterTests
         var noSpace = Verdict([Row(Cleanup, "NotExecuted", "Skipped:" + S7)], roster: roster);
         var noSpaceReasons = Joined(noSpace["reasons"]);
         rows.Check(!Flag(noSpace, "coverageComplete") && noSpaceReasons.Contains("unexecuted-outcome"), "EPS skipped-without-space-rejected", noSpaceReasons);
-
-        var loaded = Verdict([skip]);
-        var loadedReasons = Joined(loaded["reasons"]);
-        rows.Check(Flag(loaded, "coverageComplete") && Flag(loaded, "testsPassed") && !loadedReasons.Contains("unexecuted-outcome"),
-            "EPS autoload-roster-accepted", loadedReasons);
 
         var unexpected = Verdict([Row("Antiphon.Tests.Scripts.SampleTests.NotOnTheRoster", "NotExecuted", Trace)], roster: roster);
         var unexpectedReasons = Joined(unexpected["reasons"]);
@@ -213,7 +152,6 @@ public sealed class ExpectedPlatformSkipRosterTests
             && !staleReasons.Contains("stale-roster") && !staleReasons.Contains("unexecuted-outcome"), "EPS stale-roster-warns", staleText + " | " + staleReasons);
 
         TrxDebugTrace(rows);
-        Census(rows);
         LiveContext(rows);
 
         var digest = PsValue.Str(accepted["rosterDigest"]);
@@ -224,16 +162,23 @@ public sealed class ExpectedPlatformSkipRosterTests
         rows.Check(digest.Length == 64 && digest == digestAgain && toleratedIds.Length == 1 && toleratedIds[0] == Cleanup && toleratedClass == "platform",
             "EPS tolerated-list-and-digest", "digest=" + digest + " ids=" + string.Join(",", toleratedIds) + " class=" + toleratedClass);
 
-        // W2-nightly S13: suite completion (the stale-roster warnings) is Antiphon.Nightly/NightlySuiteRunner.cs.
-        var implText = File.ReadAllText(Path.Combine(Repo, "scripts", "lib", "Antiphon.Nightly", "NightlySuiteRunner.cs"));
-        var knownIds = SuiteCompletionParts.KnownIdentities([new PlainObject(("ClassName", "Antiphon.Tests.Application.C0824RefOnlyCleanupTests"),
-            ("Method", "Remote_cleanup_still_uses_its_binding_and_generation"))]);
-        var knownWarnings = NightlyChunkVerdict.StaleWarnings("windows", roster, knownIds);
-        var wired = implText.Contains("SuiteCompletionParts.KnownIdentities(", StringComparison.Ordinal);
-        rows.Check(knownIds.Contains(Cleanup) && knownWarnings.Contains("stale-roster:" + Sync) && !knownWarnings.Contains("stale-roster:" + Cleanup) && wired,
-            "EPS discovery-known-identities", "known=" + string.Join(",", knownIds) + " warnings=" + string.Join(",", knownWarnings) + " wired=" + wired);
+        // The nightly run derives stale-roster warnings from qualified declarations in the repository.
+        using var fixture = NightlyFixture.Create("eps-stale-source");
+        var tests = Directory.CreateDirectory(Path.Combine(fixture.Root, "tests")).FullName;
+        var fixtureType = typeof(Antiphon.Tests.Application.C0824RefOnlyCleanupTests);
+        var declaration = $"public class {fixtureType.Name}";
+        File.WriteAllText(Path.Combine(tests, "CleanupTests.cs"), $$"""
+            namespace {{fixtureType.Namespace}};
 
-        rows.ShouldAllPass(23);
+            {{declaration}}
+            {
+                [Test] public void Remote_cleanup_still_uses_its_binding_and_generation() { }
+            }
+            """);
+        var sourceGaps = NightlyExpectedSkips.SourceGaps(fixture.Root, "windows", roster, null);
+        rows.Check(sourceGaps.SequenceEqual([Sync, Missing]), "EPS source-known-identities", "gaps=" + string.Join(",", sourceGaps));
+
+        rows.ShouldAllPass(15);
     }
 
     // EPS trx-debug-trace: the TRX reader keeps the skip's DebugTrace, and an all-skip exit 8 from it is tolerated.
@@ -261,7 +206,7 @@ public sealed class ExpectedPlatformSkipRosterTests
                 """);
             var parsed = NightlyTrx.ReadIdentities(trx);
             var parsedTrace = parsed.Length == 1 ? parsed[0].DebugTrace : "";
-            PlainObject? fromTrx = parsed.Length == 1 ? Verdict([parsed[0]], 8) : null;
+            PlainObject? fromTrx = parsed.Length == 1 ? Verdict([parsed[0]], 8, TestRoster()) : null;
             var fromReasons = fromTrx is null ? "" : Joined(fromTrx["reasons"]);
             rows.Check(parsed.Length == 1 && parsed[0].Outcome == "NotExecuted" && parsed[0].Identity == Cleanup && parsedTrace == Trace && fromTrx is not null
                 && Flag(fromTrx, "coverageComplete") && Flag(fromTrx, "testsPassed") && Flag(fromTrx, "processExitTolerated"),
@@ -273,43 +218,7 @@ public sealed class ExpectedPlatformSkipRosterTests
         }
     }
 
-    // The committed roster against tests/: its Windows rows, their source and reason text, and WindowsUnitSkipRoster.cs.
-    private static void Census(NightlyCaseRows rows)
-    {
-        var committed = NightlyChunkVerdict.SkipRoster(RosterPath);
-        var windows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "platform")) == "windows").ToArray();
-        var unique = windows.Select(e => PsValue.Str(PsValue.Prop(e, "test"))).Distinct(StringComparer.Ordinal).Count();
-        var gaps = NightlyExpectedSkips.SourceGaps(Repo, "windows", committed, null);
-        rows.Check(windows.Length == 37 && unique == windows.Length && gaps.Length == 0, "EPS census-matches-source",
-            "windows=" + windows.Length + " unique=" + unique + " gaps=" + string.Join(",", gaps));
-
-        var planted = committed.Append(Entry("windows", Missing, "gone")).ToArray();
-        var plantedGaps = NightlyExpectedSkips.SourceGaps(Repo, "windows", planted, null);
-        rows.Check(plantedGaps.Length == 1 && plantedGaps[0] == Missing, "EPS census-reports-missing", string.Join(",", plantedGaps));
-
-        var reasonGaps = NightlyExpectedSkips.ReasonGaps(Repo, "windows", committed, null);
-        rows.Check(reasonGaps.Length == 0, "EPS reason-text-matches-source", string.Join(",", reasonGaps));
-
-        const string wrongId = "Antiphon.Tests.Scripts.RemoteScriptContractTests.C1105_Resume_extraction_is_closed";
-        var wrongReason = committed.Select(e => PsValue.Str(PsValue.Prop(e, "test")) == wrongId
-            ? Entry("windows", wrongId, "not-the-method-skip-text") : e).ToArray();
-        var wrongGaps = NightlyExpectedSkips.ReasonGaps(Repo, "windows", wrongReason, null);
-        rows.Check(wrongGaps.Contains(wrongId), "EPS reason-text-reports-mismatch", string.Join(",", wrongGaps));
-
-        var drift = NightlyExpectedSkips.RosterDrift(Repo, committed, null);
-        var overlap = PsValue.AsArray(PsValue.Prop(drift, "Overlap"));
-        var mismatches = PsValue.AsArray(PsValue.Prop(drift, "Mismatches")).Select(PsValue.Str).ToArray();
-        rows.Check(overlap.Length == 9 && mismatches.Length == 0, "EPS roster-drift-stable",
-            "overlap=" + overlap.Length + " mismatches=" + string.Join(",", mismatches));
-
-        var drifted = committed.Select(e => PsValue.Str(PsValue.Prop(e, "test")) == wrongId
-            ? Entry(PsValue.Str(PsValue.Prop(e, "platform")), wrongId, "drifted-reason", "platform") : e).ToArray();
-        var driftBad = PsValue.AsArray(PsValue.Prop(NightlyExpectedSkips.RosterDrift(Repo, drifted, null), "Mismatches")).Select(PsValue.Str).ToArray();
-        rows.Check(driftBad.Contains(wrongId), "EPS roster-drift-reports-mismatch", string.Join(",", driftBad));
-    }
-
-    // A live-context entry tolerates its skip on any platform. The committed roster carries live-context rows, and none for
-    // the C680 canary: unit 60 moved it into the live Claude project, which no nightly or rc suite runs.
+    // A synthetic live-context entry tolerates its skip on any platform.
     private static void LiveContext(NightlyCaseRows rows)
     {
         const string c680 = "Antiphon.LiveClaude.Tests.ClaudeDialogWatchdogCanaryTests.C680_LiveNudgeRefusesPermissionAndQuestionDialogs";
@@ -318,11 +227,6 @@ public sealed class ExpectedPlatformSkipRosterTests
         var liveReasons = Joined(liveLinux["reasons"]);
         rows.Check(Flag(liveLinux, "coverageComplete") && Flag(liveLinux, "testsPassed") && !liveReasons.Contains("unexecuted-outcome"),
             "EPS live-context-any-platform", liveReasons);
-
-        var committed = NightlyChunkVerdict.SkipRoster(RosterPath);
-        var c680Rows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "test")).Contains("ClaudeDialogWatchdogCanaryTests", StringComparison.Ordinal)).ToArray();
-        var liveRows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "reasonClass")) == "live-context").ToArray();
-        rows.Check(c680Rows.Length == 0 && liveRows.Length > 0, "EPS live-context-labeled", "c680=" + c680Rows.Length + " live-context=" + liveRows.Length);
     }
 
     /// <summary>

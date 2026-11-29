@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain;
@@ -45,13 +46,11 @@ internal sealed record RefOnlyCommittedSource(TaskWorkspaceContext Workspace, st
             }
             else return null;
             var repo = context.GitWorkingDirectory;
-            var (commonCode, common, _) = await git.RunReadOnlyAsync(repo, ct, "rev-parse", "--path-format=absolute", "--git-common-dir");
-            if (commonCode != 0) return null;
-            TaskWorkspaceContextResolver.RequireRepositoryIdentity(context, common.Trim());
+            var repository = new GitCommandRepository(new ReadOnlyRunner(git), repo);
+            TaskWorkspaceContextResolver.RequireRepositoryIdentity(context, await repository.CommonDirectoryAsync(ct));
             var (present, _, _) = await git.RunReadOnlyAsync(repo, ct, "cat-file", "-e", sha + "^{commit}");
             if (present != 0) return null;
-            var (descends, _, _) = await git.RunReadOnlyAsync(repo, ct, "merge-base", "--is-ancestor", baseline!.Primary.LocalSha, sha);
-            if (descends != 0) return null;
+            if (!await repository.IsAncestorAsync(baseline!.Primary.LocalSha, sha, ct)) return null;
             // Settlement's retained pin is durable read custody. A moving task ref is not a
             // replacement for an admitted Pending pin, and a missing pin never becomes disk.
             var pin = evidence.ObservationRef;
@@ -63,5 +62,15 @@ internal sealed record RefOnlyCommittedSource(TaskWorkspaceContext Workspace, st
         }
         catch (ConflictException) { return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The workspace service's lock-free read path as an <see cref="IGitCommandRunner"/>.</summary>
+    internal sealed class ReadOnlyRunner(GitWorkspaceService git) : IGitCommandRunner
+    {
+        public async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var (code, stdout, stderr) = await git.RunReadOnlyAsync(repository, ct, [.. arguments]);
+            return new LandingGitResult(code, stdout, stderr);
+        }
     }
 }

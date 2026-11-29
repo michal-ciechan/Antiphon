@@ -17,6 +17,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -25,6 +27,314 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class WorktreeRetirementRaceTests
 {
+    [Test]
+    public async Task BusyAdmissionLeavesDispatchQueuedAndRetriesAfterRelease()
+    {
+        var refusal = new WorkspaceAdmissionWaitProbe { Refuse = true };
+        await using var world = await RaceWorld.CreateAsync(interceptor: refusal);
+        var queued = await world.SeedQueuedTaskAsync(WorkspaceMode.ReadOnly);
+        world.Adapter.RegisterOnStart = world.Provider.GetRequiredService<AgentSessionRuntime>();
+
+        {
+            var tick = await world.Dispatcher.TickAsync(CancellationToken.None);
+            refusal.Refuse = false;
+
+            await using var db = world.CreateDb();
+            var deferred = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == queued.Id);
+            deferred.Status.ShouldBe(AgentTaskStatus.Queued);
+            deferred.AgentSessionId.ShouldBeNull();
+            deferred.FailureReason.ShouldBeNull();
+            tick.Failures.ShouldBe(0);
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == queued.Id
+                && e.Type == AgentTaskEventType.Held && e.Detail == "workspace_admission_busy")).ShouldBeTrue();
+        }
+
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            await using var scope = world.Provider.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+            if ((await dispatcher.TickAsync(budget.Token)).Dispatched == 1)
+                break;
+            await Task.Delay(250, budget.Token);
+        }
+        await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
+        world.Adapter.Started.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task BusyAdmissionRetriesTheSameBackgroundLaunchGeneration()
+    {
+        var refusal = new WorkspaceAdmissionWaitProbe { Refuse = true };
+        await using var world = await RaceWorld.CreateAsync(interceptor: refusal);
+        world.Adapter.RegisterOnStart = world.Provider.GetRequiredService<AgentSessionRuntime>();
+        var session = await world.SeedInteractiveSessionAsync();
+        var generation = await world.OwnStandingLaunchAsync(session.Id);
+
+        world.LaunchQueue.EnqueueInteractiveSession(session.Id, world.AgentId, generation, world.LaunchSpec(session.Id), null);
+        await refusal.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        refusal.Refuse = false;
+        world.Adapter.Started.ShouldBeFalse();
+
+        await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
+        await using var db = world.CreateDb();
+        var stored = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+        stored.Status.ShouldBe(SessionStatus.Running);
+        stored.StartedAt.ShouldBe(generation);
+        stored.FailureReason.ShouldBeNull();
+        world.Adapter.Started.ShouldBeTrue();
+        (await world.ActiveSessionLaunchIdsAsync(session.Id)).ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task ContendedLaunchKeepsItsExactGenerationPastTheReconciliationGrace()
+    {
+        var waiter = new WorkspaceAdmissionWaitProbe();
+        await using var world = await RaceWorld.CreateAsync(interceptor: waiter, configure: services =>
+        {
+            services.AddSingleton(Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
+            services.AddScoped<IAlertService, AlertService>();
+            services.AddSingleton<IAlertRouter, NullAlertRouter>();
+        });
+        world.Adapter.RegisterOnStart = world.Provider.GetRequiredService<AgentSessionRuntime>();
+        var session = await world.SeedInteractiveSessionAsync();
+        var generation = await world.OwnStandingLaunchAsync(session.Id);
+        var ct = CancellationToken.None;
+
+        await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using (var transaction = await HoldAdmissionAsync(holder))
+        {
+            world.LaunchQueue.EnqueueInteractiveSession(session.Id, world.AgentId, generation, world.LaunchSpec(session.Id), null);
+            await waiter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var settings = new SessionReconciliationSettings { CensusAlertEnabled = false };
+            var clock = new FakeTimeProvider(new DateTimeOffset(generation.AddMilliseconds(settings.StartingGraceMs + 1)));
+            await using var scope = world.Provider.CreateAsyncScope();
+            await using var db = world.CreateDb();
+            var reconciliation = new SessionReconciliationService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+                world.Provider.GetRequiredService<IEventBus>(), scope.ServiceProvider.GetRequiredService<IAlertService>(),
+                new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
+                new HerdrPendingAlertState(), new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
+                Options.Create(settings), clock, NullLogger<SessionReconciliationService>.Instance, world.LaunchQueue);
+            await reconciliation.ScanAsync(ct);
+            var pending = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id, ct);
+            pending.Status.ShouldBe(SessionStatus.Starting);
+            pending.StartedAt.ShouldBe(generation);
+            pending.FailureReason.ShouldBeNull();
+            world.Adapter.Started.ShouldBeFalse();
+        }
+
+        await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, ct);
+        await using var verify = world.CreateDb();
+        var stored = await verify.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id, ct);
+        stored.Status.ShouldBe(SessionStatus.Running, stored.FailureReason);
+        stored.StartedAt.ShouldBe(generation);
+        (await world.ActiveSessionLaunchIdsAsync(session.Id)).ShouldHaveSingleItem();
+    }
+
+    private static async Task<NpgsqlTransaction> HoldAdmissionAsync(NpgsqlConnection connection)
+    {
+        var transaction = await connection.BeginTransactionAsync();
+        await using var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock(1017, 459)", connection, transaction);
+        await command.ExecuteNonQueryAsync();
+        return transaction;
+    }
+
+    [Test]
+    public Task ContendedCreateAndReplyReachTheRecipientDespiteAnEnqueueFailure() =>
+        ExerciseReplyRecoveryAsync(crashAfterCommit: false);
+
+    [Test]
+    public Task CommittedReplyRecoversThroughABusyRecipientToItsTranscript() =>
+        ExerciseReplyRecoveryAsync(crashAfterCommit: true);
+
+    private static async Task ExerciseReplyRecoveryAsync(bool crashAfterCommit)
+    {
+        const string goal = "Produce the admission contention report";
+        const string answer = "Use the second option.\nKeep the complete reply.";
+        var ct = CancellationToken.None;
+        var fault = new ReplyQueueInsertFault(answer);
+        await using var world = await RaceWorld.CreateAsync(
+            services => services.AddSingleton(Options.Create(new SupervisionSettings { DeliveryVerification = new() { StrandedAgeSeconds = 0 } })),
+            interceptor: fault);
+        world.Adapter.WithClaudeDialogObservation();
+        world.Adapter.RegisterOnStart = world.Provider.GetRequiredService<AgentSessionRuntime>();
+        world.Adapter.OnSubmitted = body => AppendAsync(world.Adapter.StartedSessionId!.Value, TranscriptKinds.UserPrompt, body);
+        var request = new CreateAgentTaskRequest(Goal: goal, Workspace: WorkspaceMode.ReadOnly,
+            WorkingDirectory: world.Path);
+
+        async Task<AgentTaskCreatedDto> CreateAsync()
+        {
+            await using var scope = world.Provider.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
+                .CreateAsync(request, world.ManualCaller(), ct, WorkspaceAdmissionWaitPolicy.Interactive);
+        }
+
+        async Task AppendAsync(Guid sessionId, string kind, string? text)
+        {
+            await using var db = world.CreateDb();
+            var sequence = await db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId)
+                .MaxAsync(e => (long?)e.Sequence, ct) ?? 0;
+            var now = DateTime.UtcNow;
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = sessionId, Sequence = sequence + 1,
+                Kind = kind, Text = text, CreatedAt = now, Timestamp = now,
+                StopReason = kind == TranscriptKinds.TurnEnd ? TranscriptKinds.StopReasons.EndTurn : null,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using (var busy = await HoldAdmissionAsync(holder))
+        {
+            (await Should.ThrowAsync<ServiceUnavailableException>(CreateAsync)).Code.ShouldBe("workspace_admission_busy");
+            await using var db = world.CreateDb();
+            (await db.AgentTasks.AnyAsync(t => t.Goal == goal, ct)).ShouldBeFalse();
+        }
+
+        var created = await CreateAsync();
+        (await world.Dispatcher.TickAsync(ct)).Dispatched.ShouldBe(1);
+        await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, ct);
+        var queue = world.Provider.GetRequiredService<SessionMessageQueueService>();
+        Guid recipient;
+        await using (var db = world.CreateDb())
+            recipient = (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id, ct)).AgentSessionId!.Value;
+        await queue.FlushSessionAsync(recipient, ct);
+        await using (var db = world.CreateDb())
+        {
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == recipient, ct);
+            session.Status.ShouldBe(SessionStatus.Running, session.FailureReason);
+            var brief = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == recipient && m.Body.Contains(goal), ct);
+            brief.Status.ShouldBe(QueuedMessageStatus.Sent, brief.DeliveryVerdict?.ToString());
+            var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == recipient
+                && t.Kind == TranscriptKinds.UserPrompt && t.Text!.Contains(goal), ct);
+            PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt.Text).ShouldBeTrue();
+        }
+
+        await AppendAsync(recipient, TranscriptKinds.AssistantText, "Which option should I use?\n\n"
+            + DelegationReportFormatter.ReportToken(DelegationReportFormatter.Short(created.Id), "blocked"));
+        await AppendAsync(recipient, TranscriptKinds.TurnEnd, null);
+        await world.Replies.OnTurnEndAsync(recipient, ct);
+        await AssertBlockedAndUnqueuedAsync();
+
+        await using (var busy = await HoldAdmissionAsync(holder))
+        {
+            (await Should.ThrowAsync<ServiceUnavailableException>(() => world.Replies.AnswerAsync(created.Id, answer, AnswerOrigin.Web, null, ct,
+                    admissionWait: WorkspaceAdmissionWaitPolicy.Interactive)))
+                .Code.ShouldBe("workspace_admission_busy");
+            await AssertBlockedAndUnqueuedAsync();
+        }
+
+        fault.Armed = true;
+        (await Should.ThrowAsync<InvalidOperationException>(() => world.Replies.AnswerAsync(created.Id, answer, ct)))
+            .Message.ShouldBe(ReplyQueueInsertFault.Message);
+        fault.Armed.ShouldBeFalse("the real queue insert was interrupted");
+        await AssertBlockedAndUnqueuedAsync();
+
+        if (crashAfterCommit)
+        {
+            fault.CrashAfterCommit = true;
+            (await Should.ThrowAsync<IOException>(() => world.Replies.AnswerAsync(created.Id, answer, ct)))
+                .Message.ShouldBe(ReplyQueueInsertFault.Crash);
+            fault.CrashAfterCommit.ShouldBeFalse();
+
+            Guid acceptedRowId;
+            await using (var verify = world.CreateDb())
+            {
+                var task = await verify.AgentTasks.SingleAsync(t => t.Id == created.Id, ct);
+                task.Status.ShouldBe(AgentTaskStatus.Working);
+                var reply = await verify.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == created.Id
+                    && e.Type == AgentTaskEventType.Replied, ct);
+                var pending = await verify.SessionQueuedMessages.SingleAsync(m =>
+                    m.ConversationKey == AgentTaskInputService.ConversationKey(created.Id, reply.Id), ct);
+                pending.AgentSessionId.ShouldBe(recipient);
+                pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+                pending.DeliveryAttempts.ShouldBe(0);
+                acceptedRowId = pending.Id;
+                (await verify.TranscriptEntries.AnyAsync(t =>
+                    t.Kind == TranscriptKinds.UserPrompt && t.Text!.Contains(answer), ct)).ShouldBeFalse();
+            }
+
+            // Rehydrate the queue worker without the producer's per-instance state. The runner
+            // stays live, first serving a different turn and then returning to the idle prompt.
+            await using var recoveryScope = world.Provider.CreateAsyncScope();
+            var recovered = ActivatorUtilities.CreateInstance<SessionMessageQueueService>(recoveryScope.ServiceProvider);
+            await AppendAsync(recipient, TranscriptKinds.UserPrompt, "Separate recipient work in progress");
+            (await recovered.FlushStrandedQueuesAsync(ct)).ShouldBe(0);
+            await using (var verify = world.CreateDb())
+            {
+                var pending = await verify.SessionQueuedMessages.SingleAsync(m => m.Id == acceptedRowId, ct);
+                pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+                pending.DeliveryAttempts.ShouldBe(0);
+                (await verify.TranscriptEntries.AnyAsync(t =>
+                    t.Kind == TranscriptKinds.UserPrompt && t.Text!.Contains(answer), ct)).ShouldBeFalse();
+            }
+            await AppendAsync(recipient, TranscriptKinds.TurnEnd, null);
+            (await recovered.FlushStrandedQueuesAsync(ct)).ShouldBe(1);
+            (await recovered.FlushStrandedQueuesAsync(ct)).ShouldBe(0);
+        }
+        else
+            await world.Replies.AnswerAsync(created.Id, answer, ct);
+        await using (var db = world.CreateDb())
+        {
+            var replied = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == created.Id
+                && e.Type == AgentTaskEventType.Replied, ct);
+            replied.AgentSessionId.ShouldBe(recipient);
+            var row = await db.SessionQueuedMessages.SingleAsync(m =>
+                m.ConversationKey == AgentTaskInputService.ConversationKey(created.Id, replied.Id), ct);
+            row.AgentSessionId.ShouldBe(recipient);
+            row.Status.ShouldBe(QueuedMessageStatus.Sent);
+            row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            var transcript = await db.TranscriptEntries.SingleAsync(t =>
+                t.Kind == TranscriptKinds.UserPrompt && t.Text!.Contains(answer), ct);
+            transcript.AgentSessionId.ShouldBe(recipient);
+            PromptSubmissionMatch.IsCompleteIn(replied.InputBody!, transcript.Text).ShouldBeTrue();
+        }
+
+        async Task AssertBlockedAndUnqueuedAsync()
+        {
+            await using var db = world.CreateDb();
+            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id, ct);
+            task.Status.ShouldBe(AgentTaskStatus.Blocked);
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == created.Id && e.Type == AgentTaskEventType.Replied, ct)).ShouldBeFalse();
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == recipient && m.Body.Contains(answer), ct)).ShouldBeFalse();
+        }
+    }
+
+    private sealed class ReplyQueueInsertFault(string reply) : SaveChangesInterceptor
+    {
+        public const string Message = "fixture lost the reply queue insert";
+        public const string Crash = "fixture lost the producer immediately after Reply committed";
+        public bool Armed { get; set; }
+        public bool CrashAfterCommit { get; set; }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData,
+            int result, CancellationToken cancellationToken = default)
+        {
+            if (CrashAfterCommit && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Any(e => e.Entity.Body.Contains(reply, StringComparison.Ordinal)))
+            {
+                CrashAfterCommit = false;
+                throw new IOException(Crash);
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Body.Contains(reply, StringComparison.Ordinal)))
+            {
+                Armed = false;
+                throw new InvalidOperationException(Message);
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Test]
     public void C694_DeleteDirectory_RemovesReadOnlyFile()
     {

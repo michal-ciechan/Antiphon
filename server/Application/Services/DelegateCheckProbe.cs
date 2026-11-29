@@ -526,10 +526,14 @@ public sealed class DelegateCheckProbe
             var baseline = Antiphon.Server.Application.Dtos.TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
             if (!RefOnlyCommittedSource.BaselineMatches(task, context, baseline))
                 return Unknown("ref_only_baseline_invalid");
-            var (commonCode, common, _) = await _git.RunReadOnlyAsync(context.GitWorkingDirectory, ct,
-                "rev-parse", "--path-format=absolute", "--git-common-dir");
-            if (commonCode != 0) return Unknown("repository identity unavailable");
-            TaskWorkspaceContextResolver.RequireRepositoryIdentity(context, common.Trim());
+            string common;
+            try
+            {
+                common = await new Antiphon.GitApi.GitCommandRepository(new RefOnlyCommittedSource.ReadOnlyRunner(_git),
+                    context.GitWorkingDirectory).CommonDirectoryAsync(ct);
+            }
+            catch (Antiphon.GitApi.GitCommandException) { return Unknown("repository identity unavailable"); }
+            TaskWorkspaceContextResolver.RequireRepositoryIdentity(context, common);
             var observed = await _git.ObserveRefReadOnlyAsync(context.GitWorkingDirectory, context.FullRef,
                 baseline!.Primary.Remote.EndpointFingerprint, ct);
             var sha = observed ?? baseline.Primary.LocalSha;

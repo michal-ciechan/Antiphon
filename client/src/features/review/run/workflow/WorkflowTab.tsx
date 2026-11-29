@@ -13,6 +13,7 @@ import { NODE_STATUS_META } from '../../reviewMeta'
 import { shaRange, triggerLabel } from '../../reviewFormat'
 import { useReviewWorkflow, useValidateWorkflow } from '../../useReview'
 import { useReviewUiStore } from '../../useReviewUiStore'
+import { graphExecution } from './executionOutput'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
@@ -181,11 +182,12 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
         data: {
           def: n.def,
           status: rollupStatus(mine),
-          execs: mine,
-          items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null),
+          execs: mine.map(graphExecution),
+          items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null)
+            .map(({ itemKey, execs, status }) => ({ itemKey, model: execs[0].model, status })),
           iterationsRun: new Set(run.nodes.filter((x) => x.nodeId === n.stepId && (!n.item || x.itemKey === n.item)).map((x) => x.iteration)).size,
           dir: n.dir,
-          selected: selectedId === n.id,
+          selected: false,
           item: n.item,
           expandable: agents.length > 0,
           expanded: expandedSteps.has(n.stepId),
@@ -196,7 +198,11 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
       out.push(step)
     }
     return out
-  }, [layout, execs, run.nodes, selectedId, graph.name, setCollapsed, agentsByStep, expandedSteps])
+  }, [layout, execs, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps])
+
+  const selectedNodes = useMemo(() => selectedId === null ? flowNodes : flowNodes.map((node) =>
+    node.id === selectedId ? { ...node, data: { ...node.data, selected: true } } : node
+  ), [flowNodes, selectedId])
 
   const flowEdges = useMemo(() => {
     // an edge animates while its visible target runs; for an agent node, only that agent's executions count
@@ -260,7 +266,7 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
   const canvas = (variant: 'inline' | 'fullscreen') => (
     <ReactFlow
       key={`${variant}:${collapseKey}|${expandKey}`}
-      nodes={flowNodes}
+      nodes={selectedNodes}
       edges={flowEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}

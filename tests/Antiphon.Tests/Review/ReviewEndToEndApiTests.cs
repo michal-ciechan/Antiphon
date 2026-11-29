@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,7 +23,7 @@ namespace Antiphon.Tests.Review;
 [Category("Integration")]
 [NotInParallel("ReviewEndToEnd")]
 [ClassDataSource<ReviewEndToEndApiTests.Factory>(Shared = SharedType.PerClass)]
-public class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory factory)
+public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory factory)
 {
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(60);
 
@@ -83,6 +84,7 @@ public class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory factory)
         factory.Decisions.Reset();
         factory.Reviewer.Reset();
         factory.Host.RefuseStatuses = false;
+        factory.Host.ReviewPostAttempts.Clear();
     }
 
     [Test]
@@ -448,9 +450,11 @@ public class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory factory)
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();
+        internal VerifyCommitCut VerifyCut { get; } = new();
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
             services.RemoveAll<IDecisionModel>();

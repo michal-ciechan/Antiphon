@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -1023,9 +1024,33 @@ public sealed class RunnerWorkspaceServiceTests
             var origin = Path.Combine(root, "origin");
             var clone = Path.Combine(root, "repo");
             var work = Path.Combine(root, "work");
-            Directory.CreateDirectory(origin);
             Directory.CreateDirectory(work);
+            // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
+            // builds each one with git again).
+            IReadOnlyDictionary<string, string> values = GitTreeTemplate.Enabled
+                ? CloneTemplate(root)
+                : BuildRepositories(root);
 
+            return new Scratch
+            {
+                Root = root, Origin = origin, Clone = clone, Work = work.Replace('\\', '/'),
+                Sha = values["sha"], PublishedSha = values["published"],
+            };
+        }
+
+        private static IReadOnlyDictionary<string, string> CloneTemplate(string root)
+        {
+            var template = GitTreeTemplate.BuildOnceAsync("c604-workspace-scratch", [],
+                (built, _) => Task.FromResult(BuildRepositories(built))).GetAwaiter().GetResult();
+            template.CloneTo(root);
+            return template.Values;
+        }
+
+        private static Dictionary<string, string> BuildRepositories(string root)
+        {
+            var origin = Path.Combine(root, "origin");
+            var clone = Path.Combine(root, "repo");
+            Directory.CreateDirectory(origin);
             Git(origin, "init", "--initial-branch=main");
             Git(origin, "config", "user.email", "c604@localhost");
             Git(origin, "config", "user.name", "c604");
@@ -1046,12 +1071,7 @@ public sealed class RunnerWorkspaceServiceTests
             Git(root, "clone", origin, clone);
             Git(clone, "config", "user.email", "c604@localhost");
             Git(clone, "config", "user.name", "c604");
-
-            return new Scratch
-            {
-                Root = root, Origin = origin, Clone = clone, Work = work.Replace('\\', '/'),
-                Sha = sha, PublishedSha = publishedSha,
-            };
+            return new Dictionary<string, string>(StringComparer.Ordinal) { ["sha"] = sha, ["published"] = publishedSha };
         }
 
         /// <summary>

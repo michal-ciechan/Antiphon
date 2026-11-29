@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
@@ -18,9 +19,14 @@ namespace Antiphon.Tests.Infrastructure;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class LibGit2VsGitInspectionTests
 {
-    private static async Task<string> GitAsync(string cwd, params string[] args) => (await GitRunAsync(cwd, args)).Output;
+    private static async Task<string> GitAsync(string cwd, params string[] args)
+    {
+        var (output, exit, error) = await GitRunAsync(cwd, args);
+        exit.ShouldBe(0, $"git {string.Join(' ', args)}{Environment.NewLine}{error}");
+        return output;
+    }
 
-    private static async Task<(string Output, int Exit)> GitRunAsync(string cwd, params string[] args)
+    private static async Task<(string Output, int Exit, string Error)> GitRunAsync(string cwd, params string[] args)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -36,8 +42,7 @@ public sealed class LibGit2VsGitInspectionTests
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
-        _ = await error;
-        return (await output, p.ExitCode);
+        return (await output, p.ExitCode, await error);
     }
 
     private sealed class Repo : IDisposable
@@ -79,8 +84,8 @@ public sealed class LibGit2VsGitInspectionTests
     private static async Task<PatchContainment> GitContainmentAsync(string repo, string target, string source) =>
         await GitAnswers(repo).ContainsUnmergedAsync(target, source, CancellationToken.None) switch
         {
-            DelegationWorktreeService.CommitContainment.Contained => PatchContainment.Contained,
-            DelegationWorktreeService.CommitContainment.NotContained => PatchContainment.NotContained,
+            GitContainment.Contained => PatchContainment.Contained,
+            GitContainment.NotContained => PatchContainment.NotContained,
             _ => PatchContainment.HasMerge,
         };
 
@@ -173,6 +178,8 @@ public sealed class LibGit2VsGitInspectionTests
         await GitAsync(repo.Path, "commit", "-q", "-m", "rename");
         var renamed = await repo.Sha("HEAD");
         await GitAsync(repo.Path, "update-index", "--chmod=+x", "moved.txt");
+        // Match the staged mode so the next branch checkout can remove moved.txt.
+        await GitAsync(repo.Path, "checkout-index", "--force", "--", "moved.txt");
         await GitAsync(repo.Path, "commit", "-q", "-m", "mode");
         var moded = await repo.Sha("HEAD");
         await GitAsync(repo.Path, "commit", "-q", "--allow-empty", "-m", "empty");
@@ -207,7 +214,7 @@ public sealed class LibGit2VsGitInspectionTests
         var hits = 0;
         var answer = await new GitRepository(new LandingGit(), repo.Path, () => hits++)
             .ContainsUnmergedAsync(master, topic, CancellationToken.None);
-        answer.ShouldBe(DelegationWorktreeService.CommitContainment.NotContained);
+        answer.ShouldBe(GitContainment.NotContained);
         hits.ShouldBe(0, "libgit2 handed the binary change to git");
     }
 

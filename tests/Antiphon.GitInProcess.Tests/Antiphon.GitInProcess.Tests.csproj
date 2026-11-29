@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+    <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.21" />
   </ItemGroup>
@@ -31,6 +33,7 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProductionRunnerGuard.cs" Link="TestHelpers\ProductionRunnerGuard.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="TestHelpers\PtyBackendEnvGuard.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ScratchGitRepo.cs" Link="TestHelpers\ScratchGitRepo.cs" />
+    <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestHelpers\ReadOnlyDirectory.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestHelpers\TestTiming.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestHelpers\TestTrace.cs" />
   </ItemGroup>

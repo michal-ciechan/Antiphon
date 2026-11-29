@@ -47,23 +47,42 @@ internal sealed class C1677RetentionScratch : IDisposable
         return scratch;
     }
 
+    /// <summary>
+    /// The origin, seed and clone are the same for every test, so they are built with git once per test process
+    /// and cloned with <see cref="GitTreeTemplate"/> (file copies, no git processes).
+    /// <c>ANTIPHON_TEST_GIT_TEMPLATE=off</c> builds each one with git again.
+    /// </summary>
     private void Build()
     {
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Worktrees);
-        Git(Root, "init", "--bare", "--initial-branch=main", OriginGit);
-        Git(Root, "init", "--initial-branch=main", Seed);
-        Identity(Seed);
-        File.WriteAllText(Seed + "/README.md", "c1677");
-        File.WriteAllText(Seed + "/.gitignore", Ignore);
-        File.WriteAllText(Seed + "/a", "a");
-        Git(Seed, "add", "-A");
-        Git(Seed, "commit", "-m", "base");
-        Git(Seed, "remote", "add", "origin", OriginGit);
-        Git(Seed, "push", "origin", "main");
-        Directory.CreateDirectory(Root + "/repos");
-        Git(Root, "clone", OriginGit, Repository);
-        Identity(Repository);
+        if (GitTreeTemplate.Enabled)
+            GitTreeTemplate.BuildOnceAsync("c1677-retention-scratch", [], (root, _) =>
+            {
+                BuildRepositories(root.Replace('\\', '/'));
+                return Task.FromResult(new Dictionary<string, string>());
+            }).GetAwaiter().GetResult().CloneTo(Root);
+        else
+            BuildRepositories(Root);
+    }
+
+    private static void BuildRepositories(string root)
+    {
+        var origin = root + "/origin.git";
+        var seed = root + "/seed";
+        Git(root, "init", "--bare", "--initial-branch=main", origin);
+        Git(root, "init", "--initial-branch=main", seed);
+        Identity(seed);
+        File.WriteAllText(seed + "/README.md", "c1677");
+        File.WriteAllText(seed + "/.gitignore", Ignore);
+        File.WriteAllText(seed + "/a", "a");
+        Git(seed, "add", "-A");
+        Git(seed, "commit", "-m", "base");
+        Git(seed, "remote", "add", "origin", origin);
+        Git(seed, "push", "origin", "main");
+        Directory.CreateDirectory(root + "/repos");
+        Git(root, "clone", origin, root + "/repos/antiphon");
+        Identity(root + "/repos/antiphon");
     }
 
     public static Guid TaskOf(string id8) => Guid.Parse(id8 + "-0000-4000-8000-000000001677");

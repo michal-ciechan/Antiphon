@@ -63,7 +63,7 @@ public sealed class ReviewWorkflowExecutor(
         ["BuildPacks"] = ReviewSelectionSteps.BuildPacksAsync,
         ["CollateFindings"] = ReviewReviewSteps.CollateAsync,
         ["VerifyFindings"] = ReviewReviewSteps.VerifyAsync,
-        ["Publish"] = ReviewReviewSteps.PublishAsync,
+        [ReviewPublishConfiguration.Step] = ReviewReviewSteps.PublishAsync,
         ["RouteAfterRound"] = ReviewDecideSteps.RouteAsync,
         ["NeedsHumanApproval"] = ReviewDecideSteps.NeedsHumanApprovalAsync,
         ["BotApprove"] = ReviewDecideSteps.BotApproveAsync,
@@ -266,6 +266,7 @@ public sealed class ReviewWorkflowExecutor(
             execution.CompletedAt = null;
             execution.Outcome = null;
             execution.Summary = null;
+            execution.Warnings = null;
         }
 
         execution.Status = ReviewNodeStatus.Running;
@@ -309,8 +310,10 @@ public sealed class ReviewWorkflowExecutor(
         execution.Summary = result.Degraded is { } degraded
             ? $"Failed, continued (onFailure: continue): {degraded}\n{result.Summary}"
             : result.Summary;
-        if (walk.Warnings.Count > 0)
-            execution.Summary = $"{execution.Summary}\n{string.Join("\n", walk.Warnings)}";
+        execution.Warnings = walk.Warnings.Count > 0 ? walk.Warnings.ToArray() : null;
+        // Already-open browser bundles read refused statuses from the summary.
+        if (execution.Warnings is { } warnings)
+            execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
         if (result.Output is not null)
             execution.OutputJson = ReviewWalk.ToJson(result.Output);
         if (result.Usage is { } usage)
@@ -382,6 +385,7 @@ public sealed class ReviewWorkflowExecutor(
     private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct) =>
         node.Kind switch
         {
+            _ when ReviewPublishConfiguration.HasInvalidKind(node) => Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError)),
             ReviewNodeKind.Gate => ReviewDecideSteps.GateAsync(walk, node, execution, ct),
             ReviewNodeKind.Wait => ReviewDecideSteps.WaitAsync(walk, node, execution, ct),
             ReviewNodeKind.FanOut => ReviewReviewSteps.FanOutAsync(walk, node, execution, ct),

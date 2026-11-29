@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -318,9 +319,7 @@ public sealed class AgentTaskLandSourceResolver(
                 if (witness.Reason is not null)
                     return await RefuseAsync(task, request, baseline, witness.Reason,
                         expected, ownerObserved.Sha, expected, ct);
-                var ancestry = await git.RunAsync(repository,
-                    ["merge-base", "--is-ancestor", witness.LocalBeforeSha, expected], ct);
-                if (!ancestry.Succeeded)
+                if (await AncestryAsync(repository, witness.LocalBeforeSha, expected, ct) is not true)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
                         expected, ownerObserved.Sha, expected, ct, detail: "recovery_checkout_unproven");
                 request.RecoveryLocalBeforeSha = witness.LocalBeforeSha;
@@ -401,10 +400,9 @@ public sealed class AgentTaskLandSourceResolver(
             foreach (var candidate in candidates.Distinct(StringComparer.Ordinal))
             {
                 if (candidate == source.WorktreeBaseSha) { lineage = true; break; }
-                var ancestor = await git.RunAsync(repository,
-                    ["merge-base", "--is-ancestor", candidate, source.WorktreeBaseSha!], ct);
-                if (ancestor.ExitCode == 0) { lineage = true; break; }
-                if (ancestor.ExitCode != 1)
+                var ancestor = await AncestryAsync(repository, candidate, source.WorktreeBaseSha!, ct);
+                if (ancestor is true) { lineage = true; break; }
+                if (ancestor is null)
                     return await RefuseAsync(task, request, baseline, "adopt_source_lineage_unreadable",
                         local, ownerObserved.Sha, expected, ct);
             }
@@ -565,12 +563,11 @@ public sealed class AgentTaskLandSourceResolver(
             request.RecoveryRelationship = "NewOwnerRef";
         else
         {
-            var ancestry = await git.RunAsync(repository,
-                ["merge-base", "--is-ancestor", beforeRemote, expected], ct);
-            if (ancestry.ExitCode is not (0 or 1))
+            var ancestry = await AncestryAsync(repository, beforeRemote, expected, ct);
+            if (ancestry is null)
                 return await RefuseAsync(task, request, baseline, "adopt_source_ancestry_unreadable",
                     local, finalRemote.Sha, expected, ct);
-            request.RecoveryRelationship = ancestry.ExitCode == 0 ? "Descendant" : "Rewritten";
+            request.RecoveryRelationship = ancestry.Value ? "Descendant" : "Rewritten";
         }
         request.RecoveryOwnerRemoteAfterSha = expected;
         request.RecoveryAdoptedAt = clock.GetUtcNow().UtcDateTime;
@@ -626,15 +623,20 @@ public sealed class AgentTaskLandSourceResolver(
     private async Task<LandingSourceGraph> ClassifyAsync(string repository, string local, string remote, CancellationToken ct)
     {
         if (local == remote) return new(LandSourceRelationship.Equal, null);
-        var localIsAncestor = await git.RunAsync(repository, ["merge-base", "--is-ancestor", local, remote], ct);
-        if (localIsAncestor.ExitCode is not 0 and not 1)
+        if (await AncestryAsync(repository, local, remote, ct) is not { } localIsAncestor)
             return new(LandSourceRelationship.Unavailable, "source_remote_ancestry_error");
-        var remoteIsAncestor = await git.RunAsync(repository, ["merge-base", "--is-ancestor", remote, local], ct);
-        if (remoteIsAncestor.ExitCode is not 0 and not 1)
+        if (await AncestryAsync(repository, remote, local, ct) is not { } remoteIsAncestor)
             return new(LandSourceRelationship.Unavailable, "source_remote_ancestry_error");
-        if (localIsAncestor.ExitCode == 0) return new(LandSourceRelationship.Behind, null);
-        if (remoteIsAncestor.ExitCode == 0) return new(LandSourceRelationship.LocalAhead, null);
+        if (localIsAncestor) return new(LandSourceRelationship.Behind, null);
+        if (remoteIsAncestor) return new(LandSourceRelationship.LocalAhead, null);
         return new(LandSourceRelationship.Diverged, "source_remote_diverged");
+    }
+
+    /// <summary>Whether <paramref name="ancestor"/> is an ancestor of <paramref name="descendant"/>; null when git cannot say.</summary>
+    private async Task<bool?> AncestryAsync(string repository, string ancestor, string descendant, CancellationToken ct)
+    {
+        try { return await git.Open(repository).IsAncestorAsync(ancestor, descendant, ct); }
+        catch (GitCommandException) { return null; }
     }
 
     private async Task<Result> RefuseObservedAsync(AgentTask task, AgentTaskLandRequest request,

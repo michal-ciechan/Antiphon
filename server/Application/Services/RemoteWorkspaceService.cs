@@ -1,3 +1,4 @@
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -606,7 +607,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// A mismatched episode refuses <c>settlement_sync_source_changed</c> and touches no Git.
     /// </summary>
     public Task<RemoteSettlementSyncResult> SyncSettledAsync(
-        AgentTask task, AgentTaskSyncDebt debt, CancellationToken ct)
+        AgentTask task, AgentTaskSyncDebt debt, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
         var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary;
         if (debt.TaskId != task.Id || debt.Attempt != task.Attempt
@@ -622,7 +624,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             || !GitObjectId.IsFull(debt.SourceSha))
             return Task.FromResult(Outcome(RemoteSettlementSyncState.Refused,
                 RemoteSettlementSyncReasons.SettlementSyncSourceChanged));
-        return SyncCoreAsync(task, [debt.SourceSha!], inspectMirror: false, ct, singleAttempt: true);
+        return SyncCoreAsync(task, [debt.SourceSha!], inspectMirror: false, ct, singleAttempt: true, beginAttempt);
     }
 
     public Task<RemoteSettlementSyncResult> SyncForReviewEvidenceAsync(
@@ -639,10 +641,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncCoreAsync(
         AgentTask task, IReadOnlyCollection<string>? reportedTips, bool inspectMirror, CancellationToken ct,
-        bool singleAttempt = false)
+        bool singleAttempt = false, Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
         if (singleAttempt || _leaseWaiters is null)
-            return WithWorkspace(task, await SyncEligibleAsync(task, reportedTips, inspectMirror, ct, singleAttempt));
+            return WithWorkspace(task, await SyncEligibleAsync(task, reportedTips, inspectMirror, ct, singleAttempt, beginAttempt));
         var waiting = false;
         try
         {
@@ -659,7 +661,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
     private async Task<RemoteSettlementSyncResult> SyncEligibleAsync(
         AgentTask task, IReadOnlyCollection<string>? reportedTips, bool inspectMirror, CancellationToken ct,
-        bool singleAttempt)
+        bool singleAttempt, Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
         if (!IsEligible(task))
             return RemoteSettlementSyncResult.NotApplicable;
@@ -700,7 +702,12 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         RemoteSettlementSyncResult result;
         try
         {
-            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, deadline.Token, ct, singleAttempt);
+            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, deadline.Token, ct, singleAttempt, beginAttempt);
+        }
+        catch (WorkspaceAdmissionBusyException)
+        {
+            result = Outcome(RemoteSettlementSyncState.Unavailable, WorkspaceAdmissionBusyException.ProblemCode,
+                fullRef, baseline.LocalSha);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
         {
@@ -718,9 +725,9 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 fullRef, baseline.LocalSha);
         }
 
-        // Only an attempt still waiting for the lease carries its wait into the next sweep. The
-        // caller's own cancellation propagates above and leaves the wait running for the re-hand.
-        if (!singleAttempt && result.Reason != RemoteSettlementSyncReasons.LeaseWaiting)
+        // A pre-sync admission deferral keeps the lease window started by an earlier sweep.
+        // The caller's own cancellation also leaves the wait running for a later sweep.
+        if (!singleAttempt && !SettlementSyncDebtPolicy.IsWaiting(result))
             LeaseWaits.End(task.Id);
         return result;
     }
@@ -733,10 +740,19 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncAdmittedAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, CancellationToken ct, CancellationToken caller, bool singleAttempt)
+        bool inspectMirror, CancellationToken ct, CancellationToken caller, bool singleAttempt,
+        Func<CancellationToken, Task<bool>>? beginAttempt)
     {
-        if (_reservations is null)
+        async Task<RemoteSettlementSyncResult> SyncAsync()
+        {
+            if (beginAttempt is not null && !await beginAttempt(ct))
+                return Outcome(RemoteSettlementSyncState.Refused,
+                    RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, fullRef, baseline.LocalSha);
             return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror, ct, caller, singleAttempt);
+        }
+
+        if (_reservations is null)
+            return await SyncAsync();
 
         var admitted = await _reservations.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
             WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
@@ -746,7 +762,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 fullRef, baseline.LocalSha);
         try
         {
-            return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror, ct, caller, singleAttempt);
+            return await SyncAsync();
         }
         finally
         {
@@ -1237,8 +1253,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
             if (!Directory.Exists(path))
             {
-                var tip = await _git.RunAsync(repo, ["rev-parse", "--verify", fullRef + "^{commit}"], ct);
-                if (!tip.Succeeded || !string.Equals(tip.Output.Trim(), sha, StringComparison.Ordinal))
+                var tip = await ResolveCommitOrNullAsync(_git.Open(repo), fullRef, ct);
+                if (!string.Equals(tip, sha, StringComparison.Ordinal))
                     return "park_source_missing";
                 const string heads = "refs/heads/";
                 if (!fullRef.StartsWith(heads, StringComparison.Ordinal) || fullRef.Length == heads.Length)
@@ -1268,8 +1284,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             if (!status.Succeeded) return "park_source_missing";
             if (status.Output.Length != 0) return "park_dirty";
 
-            var head = await _git.RunAsync(path, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            if (!head.Succeeded || !string.Equals(head.Output.Trim(), sha, StringComparison.Ordinal))
+            var head = await ResolveCommitOrNullAsync(_git.Open(path), "HEAD", ct);
+            if (!string.Equals(head, sha, StringComparison.Ordinal))
                 return "park_source_changed";
 
             if (!string.IsNullOrEmpty(park.EndpointFingerprint))
@@ -1294,6 +1310,14 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         }
     }
 
+    /// <summary>The commit <paramref name="reference"/> names, or null when it names none or git cannot say.</summary>
+    private static async Task<string?> ResolveCommitOrNullAsync(IGitRepository repository, string reference,
+        CancellationToken ct)
+    {
+        try { return await repository.ResolveCommitAsync(reference, ct); }
+        catch (GitCommandException) { return null; }
+    }
+
     /// <summary>
     /// CARD-1459. True when <paramref name="worktree"/> <c>HEAD</c> is the full
     /// <paramref name="sourceSha"/>. A missing path or a Git failure is not a match.
@@ -1305,11 +1329,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             return false;
         try
         {
-            var head = await _git.RunAsync(worktree, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-            // TryNormalize rejects a newline anywhere, and rev-parse writes a trailing one.
-            var observed = head.Output.Trim();
-            return head.Succeeded
-                && GitObjectId.TryNormalize(observed, out var actual)
+            var observed = await ResolveCommitOrNullAsync(_git.Open(worktree), "HEAD", ct);
+            return GitObjectId.TryNormalize(observed, out var actual)
                 && string.Equals(actual, expected, StringComparison.Ordinal);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

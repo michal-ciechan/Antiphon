@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -368,7 +369,17 @@ public sealed class DesktopLegacyReleasePolicyService
                 RecordCheck(taskCursors, fresh, "passed", settled: false, settings);
 
             stage = "retire_failed";
-            var removed = await _retirement.TryRetireAsync(release, run.Id, ct);
+            WorktreeRemoval removed;
+            try
+            {
+                removed = await _retirement.TryRetireAsync(release, run.Id, ct);
+            }
+            catch (WorkspaceAdmissionBusyException)
+            {
+                await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, WorkspaceAdmissionBusyException.ProblemCode,
+                    fresh, release.Id, ct);
+                return new(filedNow, filedNow, false);
+            }
             if (removed.Residue == "repository_lease_required")
             {
                 // G-59: a busy repository is a deferral; no attempt is counted.
@@ -474,13 +485,12 @@ public sealed class DesktopLegacyReleasePolicyService
                 return new("source_dirty");
             if (status.WroteStandardError)
                 return new("status_untrusted");
-            var head = await _git.RunAsync(path, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
+            var headSha = await ResolveOrNullAsync(_git.Open(path), "HEAD", ct);
             var source = FullRef(task.WorktreeBranch);
-            var branch = await _git.RunAsync(task.RepoPath!, ["rev-parse", "--verify", source + "^{commit}"], ct);
-            var headSha = head.Output.Trim();
-            if (!head.Succeeded || !branch.Succeeded || !GitObjectId.IsFull(headSha)
-                || !string.Equals(headSha, branch.Output.Trim(), StringComparison.Ordinal))
-                return new("source_changed", head.Succeeded ? headSha : null);
+            var repository = _git.Open(task.RepoPath!);
+            var branchSha = await ResolveOrNullAsync(repository, source, ct);
+            if (headSha is null || branchSha is null || !string.Equals(headSha, branchSha, StringComparison.Ordinal))
+                return new("source_changed", headSha);
 
             // G-27/G-28/G-32: the own origin branch when origin names it, else the merge target; an absent branch is
             // never "pushed", and any read failure fails closed.
@@ -499,14 +509,13 @@ public sealed class DesktopLegacyReleasePolicyService
             if (!tips.TryGetValue(originRef, out var tip) || !GitObjectId.IsFull(tip))
                 return new(tips.ContainsKey(target) || tips.ContainsKey(source) ? "remote_unverified" : "unpushed", headSha, originRef);
             // Only an origin object already present locally is compared; nothing is fetched (G-6).
-            var local = await _git.RunAsync(task.RepoPath!, ["rev-parse", "--verify", "--quiet", tip + "^{commit}"], ct);
-            if (!local.Succeeded)
+            if (await ResolveOrNullAsync(repository, tip, ct) is null)
                 return new("remote_unverified", headSha, originRef, tip);
-            var contained = await _git.RunAsync(task.RepoPath!, ["merge-base", "--is-ancestor", headSha, tip], ct);
-            if (contained.ExitCode == 1)
+            bool contained;
+            try { contained = await repository.IsAncestorAsync(headSha, tip, ct); }
+            catch (GitCommandException) { return new("remote_unverified", headSha, originRef, tip); }
+            if (!contained)
                 return new("unpushed", headSha, originRef, tip);
-            if (!contained.Succeeded)
-                return new("remote_unverified", headSha, originRef, tip);
             return new(null, headSha, originRef, tip);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
@@ -844,6 +853,13 @@ public sealed class DesktopLegacyReleasePolicyService
         {
             return false;
         }
+    }
+
+    /// <summary>A read that cannot name the commit is the same refusal as an absent one.</summary>
+    private static async Task<string?> ResolveOrNullAsync(IGitRepository repository, string reference, CancellationToken ct)
+    {
+        try { return await repository.ResolveCommitAsync(reference, ct); }
+        catch (GitCommandException) { return null; }
     }
 
     private static string FullRef(string? value) => string.IsNullOrWhiteSpace(value) ? "refs/heads/master"
