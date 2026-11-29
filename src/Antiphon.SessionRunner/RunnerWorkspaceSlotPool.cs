@@ -290,9 +290,8 @@ public sealed class RunnerWorkspaceSlotPool
         var checkout = await SlotGitAsync(path, ct, "checkout", "--force", "-B", request.Branch, request.Sha);
         if (checkout.ExitCode != 0)
             return "checkout: " + Bound(checkout.Stderr);
-        var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold)]);
-        if (clean.ExitCode != 0)
-            return "clean: " + Bound(clean.Stderr);
+        if (await CleanSlotAsync(path, cold, ct) is { } clean)
+            return clean;
         await ClearWorktreeStateAsync(owned, ct);
         return null;
     }
@@ -551,11 +550,10 @@ public sealed class RunnerWorkspaceSlotPool
         var checkout = await SlotGitAsync(path, ct, "checkout", "--force", "--detach", published);
         if (checkout.ExitCode != 0)
             return "checkout: " + Bound(checkout.Stderr);
-        var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold)]);
-        if (clean.ExitCode != 0)
-            return "clean: " + Bound(clean.Stderr);
+        if (await CleanSlotAsync(path, cold, ct) is { } clean)
+            return clean;
         // Warm only. A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
-        if (!cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
+        if (!OperatingSystem.IsLinux() && !cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
             return scoped;
         await ClearWorktreeStateAsync(owned, ct);
         if (branch is not null && branch != _service.PublishedBranch)
@@ -767,6 +765,80 @@ public sealed class RunnerWorkspaceSlotPool
         StatusEntries(porcelainZ)
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
+
+    private async Task<string?> CleanSlotAsync(string path, bool cold, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold)]);
+            return clean.ExitCode == 0 ? null : "clean: " + Bound(clean.Stderr);
+        }
+
+        var status = await SlotGitAsync(path, ct, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
+        if (status.ExitCode != 0 || status.Stdout.Length > 0 && status.Stdout[^1] != '\0')
+            return "clean: " + Bound(status.Stderr);
+
+        static bool Protected(string entry) =>
+            Path.GetFileName(entry).Equals(".git", StringComparison.OrdinalIgnoreCase);
+
+        var inventory = new List<(string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf,
+            RunnerWorkspaceNoFollowDelete.Entry[] Entries)>();
+        try
+        {
+            foreach (var item in StatusEntries(status.Stdout))
+            {
+                if (item.Code != "??" && (item.Code != "!!" || !cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path)))
+                    continue;
+                var relative = item.Path.TrimEnd('/');
+                if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/').Any(segment =>
+                        segment is "" or "." or ".." || Protected(segment)))
+                    return "clean: unsafe status path";
+                var candidate = Path.Combine(path, relative);
+                var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(candidate);
+                if (leaf.Kind is not (0x4000 or 0x8000 or 0xa000))
+                    return "clean: unsupported entry type";
+                // Check every intermediate component between the slot and the candidate.
+                for (var parent = Path.GetDirectoryName(candidate); parent != path; parent = Path.GetDirectoryName(parent!))
+                    if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(parent!).Kind != 0x4000)
+                        return "clean: invalid parent";
+                var entries = leaf.Kind == 0x4000
+                    ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
+                        allowLinks: true, metadataOnly: true, refuseEntry: Protected)
+                    : [];
+                inventory.Add((candidate, leaf, entries));
+            }
+
+            void RequireNoHolder()
+            {
+                var scan = ScanHolders(path, ct);
+                if (!scan.Complete || scan.Holders.Count != 0)
+                    throw new IOException("lingering: " + HolderDetail(scan));
+            }
+
+            foreach (var candidate in inventory)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (candidate.Leaf.Kind == 0x4000)
+                    await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(candidate.Path, candidate.Leaf.Identity,
+                        candidate.Entries, null, null, ct, allowLinks: true, metadataOnly: true,
+                        beforeDisposition: _ =>
+                        {
+                            RequireNoHolder();
+                            return Task.CompletedTask;
+                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected);
+                else
+                {
+                    RequireNoHolder();
+                    RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return "clean: " + Bound(ex.Message);
+        }
+        return null;
+    }
 
     /// <summary>
     /// After a warm clean, delete each ignored parent the keep-list rejected. <c>--literal-pathspecs</c>
@@ -1403,10 +1475,10 @@ public sealed class RunnerWorkspaceSlotPool
             {
                 var owned = ProveOwnership(slot);
                 var clean = owned.Owned is { } proven
-                    ? await SlotGitAsync(proven.Path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold: true)])
-                    : (ExitCode: 1, Stdout: "", Stderr: owned.Failure!.Detail);
-                failure = clean.ExitCode != 0
-                    ? new Failure("filesystem", "cold-reset", "clean: " + Bound(clean.Stderr))
+                    ? await CleanSlotAsync(proven.Path, cold: true, ct)
+                    : "clean: " + owned.Failure!.Detail;
+                failure = clean is not null
+                    ? new Failure("filesystem", "cold-reset", clean)
                     : await CheckFreeAsync(slot, ct);
             }
             if (failure is not null)
