@@ -31,7 +31,8 @@ internal sealed class RunnerEvidenceRetention(
     private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null, int IpcKind = 0);
 
     public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated)> SweepAsync(
-        PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, CancellationToken ct)
+        PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, Func<string, HolderScan> inspectHolders,
+        CancellationToken ct)
     {
         var settings = request.Evidence!;
         var rows = new List<TempSweepCandidate>();
@@ -149,17 +150,23 @@ internal sealed class RunnerEvidenceRetention(
                 if (size > byteBudget - bytes)
                     return Keep(TempSweepCodes.TickBound, size, newest);
 
-                async Task ConfirmDispositionAsync(CancellationToken token)
+                void RequireNoHolder(HolderScan scan)
                 {
-                    if (candidate.Owner is { } owner && !await terminal(owner, token))
-                        throw new Refusal("owner_not_terminal", candidate.Path);
-                    var scan = holders.Scan(candidate.Path);
                     if (!scan.Complete)
                         throw new Refusal(TempSweepCodes.HolderScanUnknown, candidate.Path);
                     if (scan.Holders.Count > 0 || candidate.Pid is { } currentPid && !PidDead(currentPid))
                         throw new Refusal(TempSweepCodes.LiveProcess, candidate.Path);
                 }
 
+                async Task ConfirmDispositionAsync(CancellationToken token)
+                {
+                    if (candidate.Owner is { } owner && !await terminal(owner, token))
+                        throw new Refusal("owner_not_terminal", candidate.Path);
+                    if (execute)
+                        RequireNoHolder(holders.Scan(candidate.Path, token));
+                }
+
+                RequireNoHolder(inspectHolders(candidate.Path));
                 if (execute)
                 {
                     if (ReadLinuxLeaf(candidate.Path) != leaf)

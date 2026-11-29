@@ -122,7 +122,7 @@ public sealed class C1677TempSweepTests
             candidate.Verdict.ShouldBe(TempSweepCodes.WouldRemove);
             Directory.EnumerateFiles(path).Count().ShouldBe(3);
         }
-        s.Holders.Calls.ShouldBe(1);
+        s.Holders.Calls.ShouldBe(execute ? 2 : 1);
     }
 
     [Test]

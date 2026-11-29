@@ -429,7 +429,7 @@ public sealed class RunnerWorkspaceSlotPool
             return quarantined;
         }
 
-        var scan = ScanHolders(slot.Path);
+        var scan = ScanHolders(slot.Path, ct);
         if (!scan.Complete || scan.Holders.Count > 0)
         {
             var attempts = slot.LingerAttempts + 1;
@@ -543,7 +543,7 @@ public sealed class RunnerWorkspaceSlotPool
         if (owned is null)
             return "identity: " + broken!.Detail;
         var path = owned.Path;
-        var holders = ScanHolders(path);
+        var holders = ScanHolders(path, ct);
         if (!holders.Complete || holders.Holders.Count != 0)
             return "lingering: " + HolderDetail(holders);
         var branch = slot.Branch;
@@ -719,9 +719,9 @@ public sealed class RunnerWorkspaceSlotPool
     /// CARD-0824 S3. A probe that can say its scan finished is lingering when it did not. A holders-only
     /// probe (the slot tests' fake) stays fail-open: an empty list is still "no holder".
     /// </summary>
-    private HolderScan ScanHolders(string path) =>
+    private HolderScan ScanHolders(string path, CancellationToken ct) =>
         _processes is IWorkspaceHolderScan scan
-            ? scan.Scan(path)
+            ? scan.Scan(path, ct)
             : new HolderScan(true, _processes.Holders(path));
 
     private static string HolderDetail(HolderScan scan)
@@ -756,7 +756,7 @@ public sealed class RunnerWorkspaceSlotPool
             return new Failure("filesystem", "marker", marker);
         if (File.Exists(gitDir + "/config.worktree"))
             return new Failure("filesystem", "marker", "config.worktree");
-        var scan = ScanHolders(path);
+        var scan = ScanHolders(path, ct);
         if (!scan.Complete || scan.Holders.Count > 0)
             return new Failure("custody", "lingering", HolderDetail(scan));
         return null;
@@ -1257,7 +1257,7 @@ public sealed class RunnerWorkspaceSlotPool
         };
         if (ProveOwnership(lease, requireLease: true).Owned is not { } owned)
             return "identity";
-        var scan = ScanHolders(entry.Path);
+        var scan = ScanHolders(entry.Path, ct);
         if (!scan.Complete || scan.Holders.Count > 0)
             return scan.Complete ? "holders" : "holder_scan_incomplete";
 
@@ -1290,7 +1290,7 @@ public sealed class RunnerWorkspaceSlotPool
         try { RetainEvidence(lease, entry.TaskId!.Value); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
-        scan = ScanHolders(entry.Path);
+        scan = ScanHolders(entry.Path, ct);
         if (!scan.Complete || scan.Holders.Count > 0)
             return scan.Complete ? "holders" : "holder_scan_incomplete";
         await MutateAsync(state => state.QuarantinedDirectories.First(item => item.DirId == entry.DirId).AutoRemovalStarted = true);

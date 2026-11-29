@@ -245,9 +245,10 @@ public sealed class RunnerTempSweep
                 || evidence.Exemptions.Any(path => !ValidExemption(path))))
             return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Reason: TempSweepCodes.RequestInvalid,
                 Detail: "invalid or unsupported evidence policy", Root: _tempRoot);
+        var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
         var evidenceResult = evidence is null
             ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false)
-            : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, ct);
+            : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, path => holderSnapshot.Value(path), ct);
         maxEntries -= evidenceResult.Count;
         maxBytes -= evidenceResult.Bytes;
         var kept = new List<TempSweepCandidate>();
@@ -459,7 +460,7 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var scan = _holders.Scan(facts.Path);
+            var scan = holderSnapshot.Value(facts.Path);
             if (!scan.Complete)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.HolderScanUnknown));
@@ -724,6 +725,14 @@ public sealed class RunnerTempSweep
 
     private async Task<(string Reason, string? Detail)?> DeleteAsync(Facts facts, EvidenceRetentionRequest? evidence, CancellationToken ct)
     {
+        void ConfirmHolders()
+        {
+            var scan = _holders.Scan(facts.Path, ct);
+            if (!scan.Complete || scan.Holders.Count != 0)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal(
+                    scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, facts.Path);
+        }
+
         try
         {
             if (facts.IsFile)
@@ -733,6 +742,7 @@ public sealed class RunnerTempSweep
                 (string Reason, string? Detail)? fileFailure = null;
                 void DeleteFile()
                 {
+                    ConfirmHolders();
                     if (facts.LinuxLeaf is { } leaf)
                     {
                         if (leaf.Kind != 0x8000 || leaf.Size != facts.Bytes || leaf.ModifiedUtc != facts.Newest)
@@ -776,19 +786,21 @@ public sealed class RunnerTempSweep
                     var latest = Walk(facts.Path, protectedContent: true, reviewClone: facts.Family.Id == ReviewClone);
                     if (latest.Reason is not null || latest.Newest != facts.Newest || latest.Bytes != facts.Bytes)
                         return (TempSweepCodes.ChangedSinceInventory, null);
-                    var scan = _holders.Scan(facts.Path);
-                    if (!scan.Complete || scan.Holders.Count != 0)
-                        return (scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, null);
                 }
                 await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(facts.Path, identity, entries, null, null, ct,
-                    allowLinks: true, metadataOnly, expectedLeaf: facts.LinuxLeaf, readMount: ReadMountId, refuseEntry: RefuseEntry);
+                    allowLinks: true, metadataOnly, beforeDisposition: _ =>
+                    {
+                        ConfirmHolders();
+                        return Task.CompletedTask;
+                    }, expectedLeaf: facts.LinuxLeaf, readMount: ReadMountId, refuseEntry: RefuseEntry);
             }
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal refusal)
         {
             var reason = refusal.Message.Contains("(inventory limit)", StringComparison.Ordinal)
                 ? TempSweepCodes.InventoryLimit
-                : refusal.Reason == TempSweepCodes.ChangedSinceInventory ? TempSweepCodes.ChangedSinceInventory : TempSweepCodes.UnprovenContent;
+                : refusal.Reason is TempSweepCodes.ChangedSinceInventory or TempSweepCodes.LiveProcess or TempSweepCodes.HolderScanUnknown
+                    ? refusal.Reason : TempSweepCodes.UnprovenContent;
             return (reason, Tail(refusal.Message));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)

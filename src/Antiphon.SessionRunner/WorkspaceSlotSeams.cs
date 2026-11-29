@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
 namespace Antiphon.SessionRunner;
 
 /// <summary>CARD-0824 S1. Non-git filesystem work of the slot pool, so a test can inject a failure.</summary>
@@ -19,8 +22,7 @@ public interface IWorkspaceSlotProcessProbe
 }
 
 /// <summary>
-/// CARD-1677 D-7. A holder scan that says whether it saw every process it could read. <see cref="Complete"/>
-/// is false when the process table could not be enumerated (or off Linux): retention keeps the tree then.
+/// Complete means every visible process was readable or proven gone.
 /// </summary>
 public sealed record HolderScan(bool Complete, IReadOnlyList<WorkspaceSlotHolder> Holders);
 
@@ -32,6 +34,14 @@ public sealed record HolderScan(bool Complete, IReadOnlyList<WorkspaceSlotHolder
 public interface IWorkspaceHolderScan
 {
     HolderScan Scan(string path);
+
+    HolderScan Scan(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Scan(path);
+    }
+
+    Func<string, HolderScan> Capture(CancellationToken ct) => path => Scan(path, ct);
 }
 
 /// <summary>CARD-0824 S1 §3.2a. Volume free space and bounded pool measurement.</summary>
@@ -58,82 +68,160 @@ public sealed class PhysicalWorkspaceSlotFileSystem : IWorkspaceSlotFileSystem
 }
 
 /// <summary>
-/// Linux <c>/proc/*/cwd</c> and <c>/proc/*/fd/*</c> scan. A process of another uid is unreadable and
-/// skipped, which scopes the scan to the runner's own uid. Other hosts report no holders (S3 owns
-/// Windows Restart Manager attribution).
+/// Linux process custody scan. A process with unreadable cwd or descriptors keeps the scan incomplete.
 /// </summary>
 public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
 {
     private readonly string _procRoot;
     private readonly bool _isLinux;
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _budget;
 
     public ProcWorkspaceSlotProcessProbe() : this("/proc")
     {
     }
 
     /// <summary>CARD-1677 S-3 test seam: an unreadable proc root makes <see cref="Scan"/> incomplete.</summary>
-    internal ProcWorkspaceSlotProcessProbe(string procRoot = "/proc", bool? isLinux = null)
+    internal ProcWorkspaceSlotProcessProbe(string procRoot = "/proc", bool? isLinux = null,
+        TimeProvider? time = null, TimeSpan? budget = null)
     {
         _procRoot = procRoot;
         _isLinux = isLinux ?? OperatingSystem.IsLinux();
+        _time = time ?? TimeProvider.System;
+        _budget = budget ?? TimeSpan.FromSeconds(5);
     }
 
     /// <summary>CARD-0824 S1 slot path: unchanged fail-open result (an unreadable table reports no holders).</summary>
-    public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Probe(path).Holders;
+    public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
 
     /// <summary>CARD-1677 D-7: the same scan, but an unreadable table or a non-Linux host is incomplete.</summary>
-    public HolderScan Scan(string path) => Probe(path);
+    public HolderScan Scan(string path) => Scan(path, CancellationToken.None);
 
-    private HolderScan Probe(string path)
+    public HolderScan Scan(string path, CancellationToken ct)
     {
-        if (!_isLinux || !Directory.Exists(_procRoot))
-            return new HolderScan(false, []);
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var self = Environment.ProcessId;
-        var holders = new List<WorkspaceSlotHolder>();
-        List<string> entries;
-        try { entries = Directory.EnumerateDirectories(_procRoot).ToList(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new HolderScan(false, []); }
-        // A table that does not list this process is not a process table: the scan proves nothing.
-        var sawSelf = entries.Any(entry => Path.GetFileName(entry) == self.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        foreach (var entry in entries)
-        {
-            if (!int.TryParse(Path.GetFileName(entry), out var pid) || pid == self)
-                continue;
-            string? kind = null;
-            if (Under(ReadLink(entry + "/cwd"), root))
-                kind = "cwd";
-            else
-            {
-                try
-                {
-                    foreach (var fd in Directory.EnumerateFileSystemEntries(entry + "/fd"))
-                    {
-                        if (Under(ReadLink(fd), root))
-                        {
-                            kind = "fd";
-                            break;
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+        var root = Normalize(path);
+        return ReadTable(root, ct).For(root);
+    }
 
-            if (kind is not null)
-                holders.Add(new WorkspaceSlotHolder(pid, Argv0(entry), kind));
+    public Func<string, HolderScan> Capture(CancellationToken ct)
+    {
+        var snapshot = ReadTable(null, ct);
+        return path => snapshot.For(Normalize(path));
+    }
+
+    private sealed record OpenPath(int Pid, string Process, string Kind, string Path);
+
+    private sealed record Snapshot(bool Complete, List<OpenPath> Paths)
+    {
+        internal HolderScan For(string root) => new(Complete, Paths
+            .Where(item => Under(item.Path, root))
+            .DistinctBy(item => item.Pid)
+            .Select(item => new WorkspaceSlotHolder(item.Pid, Argv0(item.Process), item.Kind)).ToArray());
+    }
+
+    private Snapshot ReadTable(string? target, CancellationToken ct)
+    {
+        var paths = new List<OpenPath>();
+        if (!_isLinux)
+            return new(false, paths);
+        var start = _time.GetTimestamp();
+        var self = Environment.ProcessId;
+        var sawSelf = false;
+        var complete = true;
+        var buffer = new byte[4096];
+
+        bool Expired()
+        {
+            ct.ThrowIfCancellationRequested();
+            return _time.GetElapsedTime(start) >= _budget;
         }
 
-        return new HolderScan(sawSelf, holders);
+        void Observe(int pid, string process, string kind, string? path)
+        {
+            if (path?.StartsWith('/') != true)
+                return;
+            const string deleted = " (deleted)";
+            if (path.EndsWith(deleted, StringComparison.Ordinal))
+                path = path[..^deleted.Length];
+            if (target is null || Under(path, target))
+                paths.Add(new(pid, process, kind, path));
+        }
+
+        try
+        {
+            foreach (var entry in Directory.EnumerateDirectories(_procRoot))
+            {
+                if (Expired())
+                    return new(false, paths);
+                if (!int.TryParse(Path.GetFileName(entry), out var pid))
+                    continue;
+                if (pid == self)
+                {
+                    sawSelf = true;
+                    continue;
+                }
+                var (cwd, cwdError) = ReadLink(Path.Combine(entry, "cwd"), buffer);
+                if (cwdError != 0)
+                {
+                    if (!Exited(entry))
+                        complete = false;
+                    continue;
+                }
+                Observe(pid, entry, "cwd", cwd);
+                try
+                {
+                    foreach (var fd in Directory.EnumerateFileSystemEntries(Path.Combine(entry, "fd")))
+                    {
+                        if (Expired())
+                            return new(false, paths);
+                        var (path, error) = ReadLink(fd, buffer);
+                        // A descriptor closed after readdir has ceased to hold anything.
+                        if (error != 0 && error is not (2 or 3))
+                            complete = false;
+                        Observe(pid, entry, "fd", path);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (!Exited(entry))
+                        complete = false;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            complete = false;
+        }
+        return new(sawSelf && complete && !Expired(), paths);
     }
 
-    private static string? ReadLink(string path)
+    private static bool Exited(string entry)
     {
-        try { return new FileInfo(path).LinkTarget; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        try
+        {
+            var stat = File.ReadAllText(Path.Combine(entry, "stat"));
+            var end = stat.LastIndexOf(')');
+            return end >= 0 && end + 2 < stat.Length && stat[end + 2] is 'Z' or 'X' or 'x';
+        }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static bool Under(string? target, string root) =>
-        target is not null && (target == root || target.StartsWith(root + "/", StringComparison.Ordinal));
+    private static (string? Path, int Error) ReadLink(string path, byte[] buffer)
+    {
+        var count = ReadLinkNative(path, buffer, (nuint)buffer.Length);
+        if (count < 0)
+            return (null, Marshal.GetLastPInvokeError());
+        return count == buffer.Length ? (null, 36) : (Encoding.UTF8.GetString(buffer, 0, (int)count), 0);
+    }
+
+    [DllImport("libc", EntryPoint = "readlink", SetLastError = true)]
+    private static extern nint ReadLinkNative(string path, [Out] byte[] buffer, nuint capacity);
+
+    private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static bool Under(string target, string root) =>
+        target == root || target.StartsWith(root + "/", StringComparison.Ordinal);
 
     private static string Argv0(string entry)
     {
