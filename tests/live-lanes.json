@@ -2291,7 +2291,7 @@
       "arguments": []
     },
     {
-      "project": "Antiphon.Tests",
+      "project": "Antiphon.Tests.Checkpoints",
       "namespace": "Antiphon.Tests.Checkpoints",
       "class": "PlanCoverageBindingTests",
       "method": "linked_shared_sources_are_literal_compile_items",
