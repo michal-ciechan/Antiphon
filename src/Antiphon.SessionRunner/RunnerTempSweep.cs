@@ -218,7 +218,10 @@ public sealed class RunnerTempSweep
     /// <summary>Test seam (review 12ba9a25 A-2): runs between the delete-time inventory and the validated delete.</summary>
     internal Action<string>? AfterDeleteInventory { get; set; }
 
-    private sealed record Facts(string Name, string Path, TempFamily Family, bool IsFile, long Bytes, DateTime Newest, string? Root);
+    internal Func<int, string, ulong?> ReadMountId { get; set; } = TempSweepNative.MountId;
+
+    private sealed record Facts(string Name, string Path, TempFamily Family, bool IsFile, long Bytes, DateTime Newest,
+        string? Root, RunnerWorkspaceNoFollowDelete.LinuxLeaf? LinuxLeaf);
 
     public async Task<PhoneHomeTempSweepResponse> SweepAsync(PhoneHomeTempSweepRequest request, CancellationToken ct)
     {
@@ -383,7 +386,24 @@ public sealed class RunnerTempSweep
                 return;
             }
 
-            var walk = Walk(path, evidence is not null, family.Id == ReviewClone);
+            var reviewClone = family.Id == ReviewClone;
+            RunnerWorkspaceNoFollowDelete.LinuxLeaf? leaf = null;
+            if (OperatingSystem.IsLinux())
+            {
+                try { leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId); }
+                catch (RunnerWorkspaceNoFollowDelete.Refusal denied)
+                {
+                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, denied.Reason, Root: root));
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
+                        Detail: ex.GetType().Name, Root: root));
+                    return;
+                }
+            }
+            var walk = Walk(path, evidence is not null, reviewClone);
             if (walk.Reason is not null)
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, walk.Reason, walk.Bytes, walk.Newest, Detail: walk.Detail, Root: root));
@@ -414,7 +434,7 @@ public sealed class RunnerTempSweep
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.TooYoung, walk.Bytes, newest, Root: root));
                 return;
             }
-            eligible.Add(new Facts(name, path, family, walk.IsFile, walk.Bytes, newest, root));
+            eligible.Add(new Facts(name, path, family, walk.IsFile, walk.Bytes, newest, root, leaf));
         }
 
         // Each family gets one turn per round. Large entries lead each round and each
@@ -600,6 +620,7 @@ public sealed class RunnerTempSweep
     /// </summary>
     private WalkResult Walk(string path, bool protectedContent = false, bool reviewClone = false)
     {
+        var cloneGitDepth = reviewClone && Directory.Exists(Path.Combine(path, ".git")) ? 1 : 2;
         FileSystemInfo root;
         try
         {
@@ -625,7 +646,9 @@ public sealed class RunnerTempSweep
             var (info, depth) = stack.Pop();
             if (++entries > _limits.InventoryEntries)
                 return new WalkResult(TempSweepCodes.InventoryLimit, bytes, null, false, "entries");
-            if (depth > 0 && protectedContent && RunnerEvidenceRetention.IsProtectedName(info.Name)
+            if (depth > 0 && (info.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                    || protectedContent && RunnerEvidenceRetention.IsProtectedName(info.Name))
+                && !(reviewClone && info.Name == ".git" && depth == cloneGitDepth))
                 && !(reviewClone && info.Name == ".git" && depth <= 2))
                 return new WalkResult("protected_content", bytes, null, false, Relative(path, info.FullName));
             var owner = _ownerUid(info.FullName);
@@ -635,6 +658,8 @@ public sealed class RunnerTempSweep
                 return new WalkResult(TempSweepCodes.ForeignOwner, bytes, null, false, Relative(path, info.FullName));
             try
             {
+                if (OperatingSystem.IsLinux() && depth > 0)
+                    RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(info.FullName, ReadMountId);
                 if (IsLink(info))
                     continue;
                 if (info is DirectoryInfo directory)
@@ -653,6 +678,10 @@ public sealed class RunnerTempSweep
                 if (bytes > (protectedContent && reviewClone ? Math.Max(_limits.InventoryBytes, 20L << 30) : _limits.InventoryBytes))
                     return new WalkResult(TempSweepCodes.InventoryLimit, bytes, null, false, "bytes");
                 newestFile = Max(newestFile, file.LastWriteTimeUtc);
+            }
+            catch (RunnerWorkspaceNoFollowDelete.Refusal refused)
+            {
+                return new WalkResult(refused.Reason, bytes, null, false, Relative(path, info.FullName));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -704,8 +733,14 @@ public sealed class RunnerTempSweep
                 (string Reason, string? Detail)? fileFailure = null;
                 void DeleteFile()
                 {
-                    // Re-read without following a link, then unlink while a session
-                    // log's identity is still protected against concurrent creation.
+                    if (facts.LinuxLeaf is { } leaf)
+                    {
+                        if (leaf.Kind != 0x8000 || leaf.Size != facts.Bytes || leaf.ModifiedUtc != facts.Newest)
+                            throw new RunnerWorkspaceNoFollowDelete.Refusal(TempSweepCodes.ChangedSinceInventory, facts.Path);
+                        RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(facts.Path, leaf, ReadMountId);
+                        return;
+                    }
+                    // Portable sweep fixtures use the existing Windows branch.
                     var file = new FileInfo(facts.Path);
                     if (IsLink(file) || !IsRegular(file) || file.Length != facts.Bytes || file.LastWriteTimeUtc != facts.Newest)
                         fileFailure = (TempSweepCodes.ChangedSinceInventory, null);
@@ -722,9 +757,13 @@ public sealed class RunnerTempSweep
             }
             else
             {
-                var identity = RunnerWorkspaceNoFollowDelete.Identity(facts.Path);
+                var identity = facts.LinuxLeaf?.Identity ?? RunnerWorkspaceNoFollowDelete.Identity(facts.Path);
                 var metadataOnly = evidence is not null && facts.Family.Id == ReviewClone;
-                var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(facts.Path, identity, ct, allowLinks: true, metadataOnly);
+                var cloneGitDepth = Directory.Exists(Path.Combine(facts.Path, ".git")) ? 0 : 1;
+                bool RefuseEntry(string path) => Path.GetFileName(path).Equals(".git", StringComparison.OrdinalIgnoreCase)
+                    && !(facts.Family.Id == ReviewClone && path.Count(ch => ch == '/') == cloneGitDepth);
+                var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(facts.Path, identity, ct,
+                    allowLinks: true, metadataOnly, readMount: ReadMountId, refuseEntry: RefuseEntry);
                 // Bind the publication/ownership audit to the exact inventory the delete
                 // revalidates; an edit during that audit cannot be silently deleted.
                 if (await SpecialRefusalAsync(facts, evidence, ct) is { } refusal)
@@ -742,7 +781,7 @@ public sealed class RunnerTempSweep
                         return (scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, null);
                 }
                 await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(facts.Path, identity, entries, null, null, ct,
-                    allowLinks: true, metadataOnly);
+                    allowLinks: true, metadataOnly, expectedLeaf: facts.LinuxLeaf, readMount: ReadMountId, refuseEntry: RefuseEntry);
             }
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal refusal)
@@ -879,14 +918,6 @@ internal static class TempSweepNative
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return null;
-    }
-
-    internal static ulong RequireSameMount(string path, int fd)
-    {
-        var mount = MountId(fd, "");
-        if (mount is null || MountId(AtFdCwd, Path.GetDirectoryName(path)!) != mount)
-            throw new RunnerWorkspaceNoFollowDelete.Refusal("mount_boundary", path);
-        return mount.Value;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]

@@ -137,9 +137,8 @@ internal sealed class RunnerEvidenceRetention(
                     return Keep(TempSweepCodes.TooYoung, leaf.Size, leaf.ModifiedUtc);
 
                 var entries = directory
-                    ? await InventoryAsync(candidate.Path, leaf.Identity, ct, allowLinks: true, metadataOnly: true) : [];
-                if (entries.Any(entry => IsProtectedName(Path.GetFileName(entry.Path))))
-                    return Keep("protected_content");
+                    ? await InventoryAsync(candidate.Path, leaf.Identity, ct, allowLinks: true, metadataOnly: true,
+                        refuseEntry: path => IsProtectedName(Path.GetFileName(path))) : [];
                 if (entries.Any(entry => ownerUid(Path.Combine(candidate.Path, entry.Path)) != runnerUid))
                     return Keep(TempSweepCodes.ForeignOwner);
                 var newest = entries.Where(entry => !entry.Directory).Select(entry => entry.ModifiedUtc)
@@ -167,7 +166,8 @@ internal sealed class RunnerEvidenceRetention(
                         return Keep(TempSweepCodes.ChangedSinceInventory, size, newest);
                     if (directory)
                         await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct,
-                            allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync);
+                            allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync,
+                            expectedLeaf: leaf, refuseEntry: path => IsProtectedName(Path.GetFileName(path)));
                     else
                     {
                         await ConfirmDispositionAsync(ct);
