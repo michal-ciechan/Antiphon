@@ -200,7 +200,7 @@ public sealed partial class ReleaseGatePlatformTests
             "C1323 c1686-consistent-census-passes", string.Join("; ", good.Problems.Concat(good.MarkerKeys)));
 
         var r = Census("class-marker", With(Files, "tests/Antiphon.Tests/Checkpoints/GammaTests.cs", Gamma));
-        rows.Check(SameSet(r.Problems, ["marker-without-row:antiphon|GammaTests|"]), "C1323 c1686-class-marker-without-row-fails", Problems(r));
+        rows.Check(SameSet(r.Problems, ["marker-without-row:checkpoints|GammaTests|"]), "C1323 c1686-class-marker-without-row-fails", Problems(r));
 
         r = Census("method-marker", With(Files, "tests/Antiphon.SessionRunner.Tests/BetaTests.cs", BetaThird));
         rows.Check(SameSet(r.Problems, ["marker-without-row:session-runner|BetaTests|First,Second,Third", "row-without-marker:session-runner|BetaTests|First,Second"]),

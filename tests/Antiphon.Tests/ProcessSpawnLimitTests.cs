@@ -297,7 +297,7 @@ public class ProcessSpawnLimitTests
     [Test]
     public void Checkpoint_tool_classes_carry_their_own_limiter()
     {
-        var misses = CheckpointLimiterMisses(LoadableTypes(typeof(ProcessSpawnLimitTests).Assembly), out var limited);
+        var misses = CheckpointLimiterMisses(LoadableTypes(CheckpointCensusAssembly.Value), out var limited);
         limited.ShouldBeGreaterThan(0, "the Checkpoints namespace has process-limited classes");
         SharedCheckoutCheckpointClasses().ShouldNotBeEmpty("Checkpoints classes that start a child in the shared checkout carry [SharedCheckoutChild]");
         misses.ShouldBeEmpty(string.Join(Environment.NewLine, misses));
