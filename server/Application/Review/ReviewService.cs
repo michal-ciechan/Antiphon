@@ -122,7 +122,11 @@ public sealed class ReviewService(
     /// <c>opened</c> when polling found the PR, or <c>comment:&lt;id&gt;</c> for a PR comment command,
     /// which also dedupes the command) and an optional steer prompt for round 1.
     /// </summary>
-    public async Task<ReviewRunDetailDto> CreateRunAsync(CreateReviewRunRequest request, string trigger, string? steerPrompt, CancellationToken ct)
+    public Task<ReviewRunDetailDto> CreateRunAsync(CreateReviewRunRequest request, string trigger, string? steerPrompt, CancellationToken ct) =>
+        CreateRunAsync(request, trigger, steerPrompt, repositoryKey: null, ct);
+
+    internal async Task<ReviewRunDetailDto> CreateRunAsync(
+        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -136,15 +140,13 @@ public sealed class ReviewService(
 
         var repo = request.Repo.Trim();
         var restricted = !reads.HasInstanceScope(viewer);
-        var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : null;
+        var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
 
         var snapshot = await ReadIntakeAsync(
-            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), ct));
+            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct));
         var pr = snapshot.PullRequest;
-        if (restricted && pr.Repository?.Key != grantedKey)
-            throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;

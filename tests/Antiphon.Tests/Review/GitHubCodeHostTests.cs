@@ -310,6 +310,28 @@ public class GitHubCodeHostTests
         (await host.GetRepoPermissionAsync(firstRepo, firstAccount with { Id = 99 }, default)).ShouldBeNull();
     }
 
+    [Test]
+    public async Task A_stored_repository_identity_pins_the_provider_target_after_a_rename()
+    {
+        var repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501);
+        var target = Target with { Repo = "acme/old-widgets", Repository = repository };
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repositories/501/pulls/42" => Json(HttpStatusCode.OK,
+                PullRequest.Replace("\"base\": {", "\"base\": { \"repo\": { \"id\": 501 }, ", StringComparison.Ordinal)),
+            "/api/v3/repositories/501/statuses/fixture-head" => Json(HttpStatusCode.Created, "{}"),
+            _ => throw new InvalidOperationException("The request was not pinned to its repository."),
+        });
+        var host = Host(handler);
+
+        (await host.GetPullRequestAsync(target, default)).Repository.ShouldBe(repository);
+        await host.SetCommitStatusAsync(target, "fixture-head",
+            new CodeHostCommitStatus("fixture", CodeHostStatusState.Success, "Reviewed", TargetUrl: null), default);
+        var otherIssuer = repository with { Issuer = new Uri("https://other.example/api/v3/") };
+        await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(target with { Repository = otherIssuer }, default));
+        handler.Requests.Count.ShouldBe(2);
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();

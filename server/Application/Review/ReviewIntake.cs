@@ -26,15 +26,23 @@ public sealed class ReviewIntake(CodeHostRouter router)
     public const int SummaryFileLimit = 200;
 
     public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef, CancellationToken ct) =>
-        ReadAsync(router.Resolve(host, repo, prNumber, baseRef, headRef), ct);
+        ReadAsync(host, repo, prNumber, baseRef, headRef, expectedRepositoryKey: null, ct);
+
+    public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef,
+        string? expectedRepositoryKey, CancellationToken ct)
+    {
+        var binding = router.Resolve(host, repo, prNumber, baseRef, headRef);
+        binding = binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(expectedRepositoryKey) } };
+        return ReadAsync(binding, ct);
+    }
 
     public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct) =>
-        ReadAsync(router.Resolve(subject), ct, subject.ProviderRepositoryKey);
+        ReadAsync(router.Resolve(subject), ct);
 
-    private static async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, string? expectedRepositoryKey = null)
+    private static async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct)
     {
         var pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
-        if (expectedRepositoryKey is not null && !string.Equals(pr.Repository?.Key, expectedRepositoryKey, StringComparison.Ordinal))
+        if (binding.Target.Repository is { } expected && pr.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
         return new IntakeSnapshot(pr, files);

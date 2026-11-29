@@ -142,10 +142,12 @@ public sealed class ReviewPoller(
             if (!binding.Host.Capabilities.CanListPullRequests)
                 throw new CodeHostException(CodeHostFailureKind.Unsupported, $"The {repo.Host} code host cannot list pull requests, so {name} cannot be polled.");
 
-            repositoryKey = (await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct))?.Key;
+            var repository = await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct);
+            repositoryKey = repository?.Key;
             if (grantedKey is not null && repositoryKey != grantedKey)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "The configured repository identity changed.");
             state.Identify(repositoryKey);
+            binding = binding with { Target = binding.Target with { Repository = repository } };
 
             var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
             tally.Open = open.Count;
@@ -156,7 +158,8 @@ public sealed class ReviewPoller(
             {
                 await ActAsync(tally, $"#{pr.Number}", async () =>
                 {
-                    await WithServiceAsync(PollerActor, s => s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, ct));
+                    await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
+                        new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
                     tally.Started++;
                 }, ct);
             }
@@ -275,7 +278,7 @@ public sealed class ReviewPoller(
                 if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
                 {
                     var run = await WithServiceAsync(comment.AuthorLogin, s =>
-                        s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, ct));
+                        s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct));
                     tally.Started++;
                     reply = $"Review started, round {run.Round} queued{SteerText(command.Steer)}.";
                 }

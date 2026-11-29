@@ -73,6 +73,19 @@ public sealed class GitHubCodeHost(
         }
         """;
 
+    private const string ReviewThreadsByPullRequestQuery = """
+        query($id: ID!, $after: String) {
+          node(id: $id) {
+            ... on PullRequest {
+              reviewThreads(first: 100, after: $after) {
+                pageInfo { hasNextPage endCursor }
+                nodes { id isResolved comments(first: 1) { nodes { databaseId } } }
+              }
+            }
+          }
+        }
+        """;
+
     /// <summary>GitHub lists at most this many threads per page; a PR is read up to <see cref="MaxThreadPages"/> pages.</summary>
     private const int MaxThreadPages = 10;
 
@@ -92,7 +105,8 @@ public sealed class GitHubCodeHost(
     {
         var issuer = ApiRoot(Host(target));
         using var doc = Parse(await GetAsync(target, RepoPath(target), JsonMediaType, ct, issuer), "repository metadata");
-        return ReadId(doc.RootElement) is long id ? new CodeHostRepositoryIdentity(issuer, id) : null;
+        return ReadId(doc.RootElement) is long id ? new CodeHostRepositoryIdentity(issuer, id)
+            : throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub returned repository metadata without an identity.");
     }
 
     /// <summary>
@@ -283,22 +297,44 @@ public sealed class GitHubCodeHost(
     /// <summary>The PR's review threads by the database id of their first comment (paged GraphQL <c>reviewThreads</c>).</summary>
     public async Task<IReadOnlyDictionary<string, string>> ThreadIdsByCommentAsync(CodeHostTarget target, CancellationToken ct)
     {
-        var parts = RepoPath(target).Split('/');
         var number = RequirePr(target);
+        string? pullNode = null;
+        string[]? namedRepository = null;
+        if (target.Repository is not null)
+        {
+            using var pull = Parse(await GetAsync(target, $"{RepoPath(target)}/pulls/{number}", JsonMediaType, ct), "pull request");
+            pullNode = Text(pull.RootElement, "node_id")
+                ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub did not identify the pull request node.");
+        }
+        else
+        {
+            namedRepository = RepoPath(target).Split('/');
+        }
+
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         string? after = null;
         for (var page = 0; page < MaxThreadPages; page++)
         {
-            using var doc = await GraphQlAsync(target, ReviewThreadsQuery, new Dictionary<string, object?>
+            var variables = new Dictionary<string, object?> { ["after"] = after };
+            if (namedRepository is not null)
             {
-                ["owner"] = Uri.UnescapeDataString(parts[1]),
-                ["name"] = Uri.UnescapeDataString(parts[2]),
-                ["number"] = number,
-                ["after"] = after,
-            }, ct);
+                variables["owner"] = Uri.UnescapeDataString(namedRepository[1]);
+                variables["name"] = Uri.UnescapeDataString(namedRepository[2]);
+                variables["number"] = number;
+            }
+            else
+            {
+                variables["id"] = pullNode;
+            }
+
+            using var doc = await GraphQlAsync(target, namedRepository is null ? ReviewThreadsByPullRequestQuery : ReviewThreadsQuery, variables, ct);
             var data = doc.RootElement.GetProperty("data");
-            if (!data.TryGetProperty("repository", out var repo) || repo.ValueKind != JsonValueKind.Object
-                || !repo.TryGetProperty("pullRequest", out var pr) || pr.ValueKind != JsonValueKind.Object)
+            var pr = default(JsonElement);
+            if (namedRepository is null)
+                data.TryGetProperty("node", out pr);
+            else if (data.TryGetProperty("repository", out var repo) && repo.ValueKind == JsonValueKind.Object)
+                repo.TryGetProperty("pullRequest", out pr);
+            if (pr.ValueKind != JsonValueKind.Object)
                 throw new CodeHostException(CodeHostFailureKind.NotFound, $"GitHub GraphQL found no pull request {target.Repo}#{number}.");
             var threads = pr.GetProperty("reviewThreads");
             foreach (var node in threads.GetProperty("nodes").EnumerateArray())
@@ -338,7 +374,11 @@ public sealed class GitHubCodeHost(
     private async Task<JsonDocument> GraphQlAsync(CodeHostTarget target, string query, IReadOnlyDictionary<string, object?> variables, CancellationToken ct)
     {
         var host = Host(target);
-        using var request = new HttpRequestMessage(HttpMethod.Post, GraphQlEndpoint(host));
+        var endpoint = GraphQlEndpoint(host);
+        if (target.Repository is { } repository
+            && endpoint.GetLeftPart(UriPartial.Authority) != repository.Issuer.GetLeftPart(UriPartial.Authority))
+            throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL is outside the repository issuer.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         await AuthorizeAsync(request, target, host, ct);
@@ -351,6 +391,8 @@ public sealed class GitHubCodeHost(
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if (target.Repository is not null && response.RequestMessage?.RequestUri != endpoint)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL redirected away from the repository issuer.");
             body = await response.Content.ReadAsStringAsync(budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, "POST", "graphql");
@@ -702,6 +744,8 @@ public sealed class GitHubCodeHost(
         Uri? issuer = null, bool requireExactEndpoint = false)
     {
         var host = Host(target);
+        issuer ??= target.Repository?.Issuer;
+        requireExactEndpoint |= target.Repository is not null;
         var uri = new Uri(ApiRoot(host.BaseUrl), path);
         var key = $"{target.HostId}|{accept}|{uri}";
         var cached = cache.Get(key);
@@ -746,7 +790,7 @@ public sealed class GitHubCodeHost(
     private async Task<string> SendAsync(CodeHostTarget target, HttpMethod method, string path, object payload, CancellationToken ct)
     {
         var host = Host(target);
-        var uri = new Uri(new Uri((string.IsNullOrWhiteSpace(host.BaseUrl) ? DefaultApiRoot : host.BaseUrl).TrimEnd('/') + "/"), path);
+        var uri = new Uri(ApiRoot(host), path);
         using var request = new HttpRequestMessage(method, uri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(JsonMediaType));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
@@ -760,6 +804,8 @@ public sealed class GitHubCodeHost(
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub redirected a repository-bound write.");
             var body = await response.Content.ReadAsStringAsync(budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, method.Method, path);
@@ -820,10 +866,14 @@ public sealed class GitHubCodeHost(
 
     private static Uri ApiRoot(ReviewCodeHost host) => ApiRoot(host.BaseUrl);
 
-    private ReviewCodeHost Host(CodeHostTarget target) =>
-        settings.Value.Hosts.TryGetValue(target.HostId, out var host) && host.Kind == ReviewHost.GitHub
-            ? host
-            : throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"GitHub host '{target.HostId}' is not configured (Review:CodeHosts:Hosts).");
+    private ReviewCodeHost Host(CodeHostTarget target)
+    {
+        if (!settings.Value.Hosts.TryGetValue(target.HostId, out var host) || host.Kind != ReviewHost.GitHub)
+            throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"GitHub host '{target.HostId}' is not configured.");
+        if (target.Repository is { } repository && ApiRoot(host) != repository.Issuer)
+            throw new CodeHostException(CodeHostFailureKind.NotFound, "The configured code host differs from the stored repository issuer.");
+        return host;
+    }
 
     private static int RequirePr(CodeHostTarget target) =>
         target.PrNumber ?? throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"A GitHub review of {target.Repo} needs a PR number.");
@@ -831,6 +881,9 @@ public sealed class GitHubCodeHost(
     /// <summary><c>repos/{owner}/{name}</c>, each segment escaped.</summary>
     private static string RepoPath(CodeHostTarget target)
     {
+        if (target.Repository is { } repository)
+            return FormattableString.Invariant($"repositories/{repository.Id}");
+
         var parts = target.Repo.Split('/');
         if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p is "." or ".."))
             throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"'{target.Repo}' is not an owner/name repo.");
