@@ -66,7 +66,7 @@ public sealed class ReleaseGateActivationTests
         defaults.MaxFileBytes.ShouldBe(65536, "type default max file bytes");
 
         // The server must actually bind it, or the shipped value would be decoration.
-        var program = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "server", "Program.cs"));
+        var program = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "server", "Composition", "AntiphonComposition.cs"));
         program.ShouldContain("InterimVerificationSettings", Case.Sensitive, "Program.cs binds the settings");
         program.ShouldContain("InterimVerificationSettings.SectionName", Case.Sensitive, "Program.cs binds by section name");
     }

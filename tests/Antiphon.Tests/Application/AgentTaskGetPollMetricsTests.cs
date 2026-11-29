@@ -202,7 +202,7 @@ public class AgentTaskGetPollMetricsTests
         diagnostics.ShouldContain("polls.Read()");
         CountOf(diagnostics, "polls.Read()").ShouldBe(1);
 
-        var program = await File.ReadAllTextAsync(Path.Combine(root, "server", "Program.cs"));
+        var program = await File.ReadAllTextAsync(Path.Combine(root, "server", "Composition", "AntiphonComposition.cs"));
         program.ShouldContain("AddSingleton<AgentTaskGetPollMetrics>()");
     }
 

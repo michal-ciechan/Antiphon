@@ -162,7 +162,7 @@ public sealed class PostgresJitPolicyTestsSetup
     [Test]
     public void server_calls_the_helper_before_use_npgsql_and_hangfire_does_not()
     {
-        var program = DockerStackDocuments.Read("server/Program.cs");
+        var program = DockerStackDocuments.Read("server/Composition/AntiphonComposition.cs");
         var call = program.IndexOf("ApplicationPostgresConnection.ApplyPolicy", StringComparison.Ordinal);
         var use = program.IndexOf(".UseNpgsql(", StringComparison.Ordinal);
         (call >= 0 && use > call).ShouldBeTrue("helper must run before UseNpgsql");
