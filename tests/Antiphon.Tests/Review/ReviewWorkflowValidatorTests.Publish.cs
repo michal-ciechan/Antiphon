@@ -10,7 +10,6 @@ public partial class ReviewWorkflowValidatorTests
     public void C2110_S1_unit_Declared_publish_roles_and_input_shape_are_validated()
     {
         var graph = ReviewWorkflowYaml.LoadDefault();
-        graph = graph with { Nodes = [.. graph.Nodes, graph.Node("verify")! with { Id = "verify-alternate" }] };
         var invalid = new (string Label, object? Inputs)[]
         {
             ("scalar", "collate"),
@@ -25,7 +24,6 @@ public partial class ReviewWorkflowValidatorTests
             ("wrong contract", new[] { "collate", "verify", "group" }),
             ("too many", Enumerable.Repeat("verify", 9).ToArray()),
             ("missing verify", new[] { "collate", "categorise" }),
-            ("ambiguous verify", new[] { "collate", "verify", "verify-alternate" }),
         };
 
         ReviewWorkflowValidator.Validate(WithParams(graph, "inputs", new[] { "select", "verify", "categorise", "collate" }))
@@ -34,6 +32,10 @@ public partial class ReviewWorkflowValidatorTests
             Validation: ReviewWorkflowValidator.Validate(WithParams(graph, "inputs", arm.Inputs)))).ToList();
         foreach (var (label, validation) in observations)
             AssertField(validation, "invalid-input", "inputs", label);
+
+        var alternate = graph with { Nodes = [.. graph.Nodes, graph.Node("verify")! with { Id = "verify-alternate" }] };
+        var ambiguous = WithParams(alternate, "inputs", new[] { "collate", "verify", "verify-alternate" });
+        AssertField(ReviewWorkflowValidator.Validate(ambiguous), "invalid-input", "inputs", "ambiguous verify");
     }
 
     [Test]
@@ -69,10 +71,17 @@ public partial class ReviewWorkflowValidatorTests
         var cases = new[] { defaultBypass, labelledBypass, overflowBypass, cycleOnly, anotherCollate };
         foreach (var (definition, index) in cases.Select((value, index) => (value, index)))
         {
-            var validation = ReviewWorkflowValidator.Validate(definition);
-            validation.Diagnostics.Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Code)
-                .ShouldBe(["unavailable-input"], $"path case {index}");
-            AssertField(validation, "unavailable-input", "inputs", $"path case {index}");
+            var label = $"path case {index}";
+            var structure = ReviewWorkflowValidator.ValidateStructure(definition);
+            structure.Diagnostics.Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Code)
+                .ShouldBe(["unavailable-input"], label);
+            AssertField(structure, "unavailable-input", "inputs", label);
+
+            var admission = ReviewWorkflowValidator.Validate(definition);
+            admission.Valid.ShouldBeFalse(label);
+            admission.Diagnostics.Count(d => d.Code == "unavailable-input" && d.Field == "inputs"
+                && d.Severity == WorkflowDiagnosticSeverity.Error && d.NodeIds.SequenceEqual(["publish"]))
+                .ShouldBe(1, label);
         }
     }
 
