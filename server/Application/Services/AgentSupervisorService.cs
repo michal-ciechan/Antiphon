@@ -979,6 +979,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         prunable = prunable.Where(i => i.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
             || i.FailureReason == null
             || !i.FailureReason.StartsWith(RunnerSlotService.PendingIntentPrefix));
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
+        prunable = prunable.Where(i => i.FailureReason != StandingResumeNote.RefusalReason
+            || !resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.CreatedAt <= i.CreatedAt));
         var cutoff = UtcNow().AddDays(-_settings.IncidentRetentionDays);
         var removed = await prunable.Where(i => i.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
 

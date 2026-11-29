@@ -146,6 +146,13 @@ public partial class StandingResumeReceiptReadinessTests
         (await RowAsync(h, noteId)).Status.ShouldBe(QueuedMessageStatus.Sent,
             "a healthy reader without the complete UserPrompt does not resolve a hard refusal");
         h.Adapter.Inputs.ShouldBeEmpty();
+        time.Advance(TimeSpan.FromDays(45));
+        await using (var scope = h.Provider.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().PruneIncidentsAsync(default);
+        await using (var db = h.CreateObserverContext())
+            (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
+                && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1,
+                "incident retention cannot expire an unresolved queue hold");
         await h.Queue.AbandonAsync(h.SessionId, noteId, "Reviewed the blocked receipt", "test operator", default);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         note = await RowAsync(h, noteId);

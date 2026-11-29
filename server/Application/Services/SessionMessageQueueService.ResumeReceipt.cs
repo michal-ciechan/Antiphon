@@ -17,6 +17,15 @@ internal static class StandingResumeNote
         + SessionGeneration.Normalize(generation).Ticks.ToString(CultureInfo.InvariantCulture);
     internal static bool IsNote(SessionQueuedMessage row) => row.Origin == QueuedMessageOrigin.System
         && row.RuntimeActionKey?.StartsWith(KeyPrefix, StringComparison.Ordinal) == true;
+
+    internal static IQueryable<SessionQueuedMessage> Unresolved(AppDbContext db) =>
+        db.SessionQueuedMessages.Where(m => m.Origin == QueuedMessageOrigin.System
+            && m.RuntimeActionKey != null && m.RuntimeActionKey.StartsWith(KeyPrefix)
+            && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
+            && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed);
+
+    internal static IQueryable<SessionQueuedMessage> CurrentUnresolved(AppDbContext db) =>
+        Unresolved(db).Where(m => db.AgentSessions.Any(s => s.Id == m.AgentSessionId && s.StartedAt <= m.CreatedAt));
 }
 
 public sealed partial class SessionMessageQueueService
@@ -38,10 +47,8 @@ public sealed partial class SessionMessageQueueService
             if (session is not { AgentKind: AgentKind.ClaudeCode, StandingAgentId: { } owner })
                 return new(null, true);
             var key = StandingResumeNote.Key(session.StartedAt);
-            var obligation = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId
-                && m.RuntimeActionKey == key && m.Origin == QueuedMessageOrigin.System
-                && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-                && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed)
+            var obligation = await StandingResumeNote.Unresolved(db)
+                .Where(m => m.AgentSessionId == sessionId && m.RuntimeActionKey == key)
                 .Select(m => new
                 {
                     Note = m,
@@ -118,10 +125,8 @@ public sealed partial class SessionMessageQueueService
         var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
         if (session is not { AgentKind: AgentKind.ClaudeCode, StandingAgentId: not null }) return false;
         var key = StandingResumeNote.Key(session.StartedAt);
-        return await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
-            && m.RuntimeActionKey == key && m.Origin == QueuedMessageOrigin.System
-            && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-            && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed, ct);
+        return await StandingResumeNote.Unresolved(db)
+            .AnyAsync(m => m.AgentSessionId == sessionId && m.RuntimeActionKey == key, ct);
     }
 
     private async Task<(bool Deferred, bool Confirmed)> ReadReceiptAttemptDispositionAsync(

@@ -2229,9 +2229,11 @@ public sealed partial class AttentionService
         DateTime since, HashSet<Guid> attachedIncidents, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
 
         var recent = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Severity >= AlertSeverity.Error && i.CreatedAt >= since
+            .Where(i => i.Severity >= AlertSeverity.Error
+                && (i.CreatedAt >= since || i.FailureReason == StandingResumeNote.RefusalReason)
                 && i.Kind != AgentIncidentKind.HerdrSupervisionHeld
                 && i.Kind != AgentIncidentKind.StandingSpecialistHealth
                 && i.Kind != AgentIncidentKind.StandingContinuityHeld)
@@ -2243,6 +2245,8 @@ public sealed partial class AttentionService
                     && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
                     && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
                     && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
+            .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
+                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.CreatedAt <= i.CreatedAt))
             .Select(i => new
             {
                 i.Id, i.AgentId, i.SessionId, i.Kind, i.Severity, i.Message, i.CreatedAt, i.FailureReason,
