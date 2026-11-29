@@ -105,7 +105,7 @@ public sealed class C0824WorkspaceSlotColdResetTests
     {
         // V-29. A cold reset on a leased slot only pends; it runs inside the release, before Free.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         await pool.MaintainAsync(ct);
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         PlantNative(a.Path);
@@ -174,7 +174,7 @@ public sealed class C0824WorkspaceSlotColdResetTests
     {
         // V-30a. Crossing Sunday 02:00 UTC marks every slot pending exactly once over three ticks.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         await Release(pool, a, TaskA);
         await pool.LeaseAsync(scratch.RequestB(), ct);
@@ -194,7 +194,7 @@ public sealed class C0824WorkspaceSlotColdResetTests
     {
         // V-30b.
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.ColdResetSchedule = "Off"));
+        var pool = scratch.Pool(Settings(settings => { settings.ColdResetSchedule = "Off"; settings.ScheduledExecute = true; }));
         await pool.LeaseAsync(scratch.RequestA(), ct);
         await pool.MaintainAsync(ct);
         scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
@@ -208,11 +208,11 @@ public sealed class C0824WorkspaceSlotColdResetTests
     {
         // V-30c. A runner down across the boundary marks once at its next start, then not again.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         await pool.LeaseAsync(scratch.RequestA(), ct);
         await pool.MaintainAsync(ct);
         scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 9, 9, 0, 0, TimeSpan.Zero));
-        var restarted = scratch.Pool();
+        var restarted = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         await restarted.StartAsync(ct);
         restarted.Ledger().ScheduledMarks.ShouldBe(1, "mark count 1");
         await restarted.MaintainAsync(ct);

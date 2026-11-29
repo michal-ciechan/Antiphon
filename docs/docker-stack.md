@@ -1089,6 +1089,12 @@ quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem
 is published passes it. The slot ledger and quarantined directories must be read before a temp-runner
 drain (CARD-0831).
 
+The weekly cold-reset schedule and idle overflow retirement default to dry-run behavior.
+Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true` in the owning runner's stack environment
+and recreate that runner to allow these automatic deletions. A previously queued schedule mark
+also requires the flag when a slot is leased or released. Explicit cold requests still run
+through the slot custody checks.
+
 The server chooses which roles lease with `Delegation:WorkspaceSlotRoles` (CARD-0824 S1c; a single string:
 `*`, `none` or `Plan,Docs`; an array is refused at startup, and `none`, not `[]`, is the soft rollback).
 The Docker server has no reloadable settings file and sets `Delegation__*` through `docker-compose.yml`,

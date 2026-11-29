@@ -24,6 +24,9 @@ public sealed class PhoneHomeWorkspaceSlotSettings
     public int MaxQuarantinedDirectories { get; set; } = 4;
     public int MaxRehomesPerSlotPerDay { get; set; } = 3;
 
+    /// <summary>Allows scheduled cold resets and automatic idle-slot retirement.</summary>
+    public bool ScheduledExecute { get; set; }
+
     /// <summary>Off, Daily or Weekly (D-16).</summary>
     public string ColdResetSchedule { get; set; } = "Weekly";
     public DayOfWeek ColdResetDayOfWeek { get; set; } = DayOfWeek.Sunday;

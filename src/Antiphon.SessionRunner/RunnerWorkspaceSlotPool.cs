@@ -134,7 +134,8 @@ public sealed class RunnerWorkspaceSlotPool
             }
 
             // D-10: a qualification lock keeps this lease warm and leaves the cold request pending.
-            var coldRequested = request.Cold || slot.ColdResetPending is not null;
+            var pendingColdReset = ActiveColdReset(slot);
+            var coldRequested = request.Cold || pendingColdReset is not null;
             var cold = coldRequested && !_fence.Held();
             var reset = await ResetForLeaseAsync(slot, request, cold, ct);
             var verify = reset ?? await VerifyLeaseAsync(slot.Path, request, ct);
@@ -155,14 +156,14 @@ public sealed class RunnerWorkspaceSlotPool
                 record.LastResetKind = cold ? "cold" : "warm";
                 if (cold)
                 {
-                    record.LastColdReset = record.ColdResetPending is { } pending
+                    record.LastColdReset = pendingColdReset is { } pending
                         ? Stamp(pending)
                         : new WorkspaceSlotColdResetRecord { RequestId = "lease:" + request.PreparationId.ToString("D"), Requester = "dispatch", Reason = "cold lease", At = _clock.GetUtcNow() };
                     record.ColdResetPending = null;
                 }
                 else if (coldRequested)
                 {
-                    record.ColdResetPending ??= new WorkspaceSlotColdResetRecord
+                    record.ColdResetPending = ActiveColdReset(record) ?? new WorkspaceSlotColdResetRecord
                     {
                         RequestId = "lease:" + request.PreparationId.ToString("D"),
                         Requester = "dispatch",
@@ -476,7 +477,7 @@ public sealed class RunnerWorkspaceSlotPool
 
         PhaseCut?.Invoke("before-clean");
         // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
-        var cold = slot.ColdResetPending is not null && !_fence.Held();
+        var cold = ActiveColdReset(slot) is not null && !_fence.Held();
         var published = await PublishedShaAsync(ct);
         var error = await ResetForFreeAsync(slot, published, cold, ct);
         if (error is null && await CheckFreeAsync(slot, ct) is not null)
@@ -1432,7 +1433,7 @@ public sealed class RunnerWorkspaceSlotPool
                         outcomes.Add(new(id, "unknown"));
                     else
                     {
-                        held.ColdResetPending ??= record;
+                        held.ColdResetPending = ActiveColdReset(held) ?? record;
                         outcomes.Add(new(id, "pending"));
                     }
                 }
@@ -1457,7 +1458,7 @@ public sealed class RunnerWorkspaceSlotPool
                 else
                 {
                     // Never while leased: it runs inside that slot's release, before the slot is Free.
-                    slot.ColdResetPending ??= record;
+                    slot.ColdResetPending = ActiveColdReset(slot) ?? record;
                     outcomes.Add(new(id, "pending"));
                 }
             }
@@ -1514,8 +1515,14 @@ public sealed class RunnerWorkspaceSlotPool
                      && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
             await SettleAsync(slot.Id, allowDefer: true, ct);
         await RecheckSettledQuarantinesAsync(ct);
-        await RetireIdleAsync(ct);
+        if (Settings.ScheduledExecute)
+            await RetireIdleAsync(ct);
     }
+
+    private WorkspaceSlotColdResetRecord? ActiveColdReset(WorkspaceSlotRecord slot) =>
+        slot.ColdResetPending is { } pending
+        && (Settings.ScheduledExecute || !pending.RequestId.StartsWith("schedule:", StringComparison.Ordinal))
+            ? pending : null;
 
     private Task MarkScheduleAsync() => MutateAsync(state =>
     {
@@ -1538,9 +1545,12 @@ public sealed class RunnerWorkspaceSlotPool
             Reason = Settings.ColdResetSchedule + " cold reset",
             At = _clock.GetUtcNow(),
         };
-        foreach (var slot in state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)))
-            slot.ColdResetPending ??= record;
-        state.ScheduledMarks++;
+        if (Settings.ScheduledExecute)
+        {
+            foreach (var slot in state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)))
+                slot.ColdResetPending ??= record;
+            state.ScheduledMarks++;
+        }
         state.LastScheduledBoundary = boundary;
     });
 

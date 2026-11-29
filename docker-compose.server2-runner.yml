@@ -63,6 +63,7 @@ services:
       PhoneHome__PushCredentialPolicyPath: /run/antiphon/push-allow-list
       PhoneHome__Capacity: "10"
       PhoneHome__WorkspaceSlots__Enabled: ${PhoneHome__WorkspaceSlots__Enabled:-false}
+      PhoneHome__WorkspaceSlots__ScheduledExecute: ${PhoneHome__WorkspaceSlots__ScheduledExecute:-false}
       # CARD-1906: one named Compose default; future default-on is a separate operator change.
       ANTIPHON_LINUX_COMPILER_POLICY: &RunnerLinuxCompilerPolicyDefault ${ANTIPHON_LINUX_COMPILER_POLICY:-0}
       # CARD-0589 D-4: the host build/test driver budget the runner brokers at /build-slots. Ten seats

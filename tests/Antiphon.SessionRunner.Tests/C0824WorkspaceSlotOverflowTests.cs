@@ -127,7 +127,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     {
         // V-33a. Free overflow slots idle past IdleRetireHours are removed by git worktree remove, highest first.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var leases = await scratch.LeaseExtras(pool, 6);
         await Release(pool, leases[4], ExtraTask(5));
         await Release(pool, leases[5], ExtraTask(6));
@@ -153,7 +153,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     {
         // V-33b. A leased slot, a slot idle 71 h, the base pool at target and a quarantined directory survive.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var leases = await scratch.LeaseExtras(pool, 5);
         Plant(leases[0].Path, "dirty.txt", "keep");
         (await Release(pool, leases[0], ExtraTask(1))).Outcome.ShouldBe("quarantined");
@@ -185,7 +185,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
         // writer) is past IdleRetireHours: the retirement preflight quarantines it in place. `worktree remove --force`
         // would delete an untracked file and a detached commit alike, so no removal may run.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var leases = await scratch.LeaseExtras(pool, 5);
         (await Release(pool, leases[4], ExtraTask(5))).Outcome.ShouldBe("released");
         var path = scratch.Slot("ws-05");
