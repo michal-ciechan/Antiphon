@@ -65,7 +65,6 @@ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> AppDbC
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> RemoteSpillCourier @ server/Application/Services/RemoteSpillCourier.cs
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogInputRefusedException @ server/Application/Services/ProviderDialogObservationService.cs
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogObservationService @ server/Application/Services/ProviderDialogObservationService.cs
-server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
 server/Infrastructure/Git/CardFileRepository.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Infrastructure/Git/FileSystemEvidenceRetention.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
@@ -75,9 +74,6 @@ server/Infrastructure/Git/RepositoryVerificationWindows.cs -> DelegationWorkspac
 server/Infrastructure/Git/WorktreeGuardedCleanup.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
 server/Infrastructure/Git/WorktreeIgnoredContentGate.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
 server/Infrastructure/GitHub/GitHubService.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
-server/Infrastructure/GitHub/GitHubService.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
-server/Infrastructure/IssueTrackers/GitHubIssuesTracker.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
-server/Infrastructure/IssueTrackers/JiraTracker.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ChannelReplyAttachmentReader @ server/Infrastructure/Files/ChannelReplyAttachmentReader.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> InterimVerificationPolicy @ server/Application/Services/InterimVerificationPolicy.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ReviewEvidenceCorrectionService @ server/Application/Services/ReviewEvidenceCorrectionService.cs
