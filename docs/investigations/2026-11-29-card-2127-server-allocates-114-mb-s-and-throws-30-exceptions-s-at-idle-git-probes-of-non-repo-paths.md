@@ -1,0 +1,3 @@
+# CARD-2127 server allocates 114 MB/s and throws about 30 exceptions/s at idle
+
+[Desktop server allocation profile](2026-11-29-server-allocation-profile.md) records the measured call chains, exception sources, contended locks and the collection procedure. Two loss-free captures found 89–91 MB/s of HTTP response buffer growth, 53 MB/s of runner transcript deserialization and 25–28 MB/s of phone-home frame buffer allocation. The 55.6/s first-chance exception burst was dominated by missing file and repository probes. The HTTP route responsible for the largest buffer allocations remains unverified.

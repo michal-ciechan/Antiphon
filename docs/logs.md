@@ -16,6 +16,8 @@ This is the authoritative operator inventory for logs and transcript evidence. R
 
 The desktop server was initially unavailable during this verification and later recovered enough to serve Hangfire. Do not restart it from a worktree; use [the AppHost runbook](apphost-runbook.md) from the canonical checkout.
 
+For a short, health-gated desktop server allocation, first-chance exception and lock contention capture, use the [CARD-2127 collection and decoding procedure](investigations/2026-11-29-server-allocation-profile.md#reproduce-the-measurement).
+
 For a `landing_concurrency_conflict`, select the exact task, request and diagnostic ID in
 `desktop-server` during the incident window. The terminal land event and outcome notification
 carry the same bounded diagnostic. `entity`, `row`, `originalToken` and `attemptedToken` identify
