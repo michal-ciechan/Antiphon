@@ -6,10 +6,16 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -648,6 +654,201 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Result!.ShouldContain("Implemented and pushed the repair.");
         world.Evidence()!.RemoteSync!.ConfirmedSha.ShouldBe(tip);
         (await world.Git.HeadAsync()).ShouldBe(tip);
+    }
+
+    [Test]
+    public async Task SustainedAdmissionBlocksSettlementWithTheOriginalReport()
+    {
+        const string body = "Implemented and pushed the complete report.\nThe report must survive admission expiry.";
+        await using var world = await RunnerSettlementWorld.CreateAsync(fenced: true, controlledSyncClock: true);
+        var probe = new WorkspaceAdmissionWaitProbe { CommandTimeoutSeconds = 2 };
+        world.Interceptors.Add(probe);
+        await world.RestartServicesAsync();
+        await world.Git.RunnerPushAsync("work.txt", "work retained on the owned branch");
+        await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
+        var budget = TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds);
+        using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
+        var ct = guard.Token;
+        await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        world.Git.Git.Clear();
+
+        var first = world.SweepDeferredReportsAsync();
+        await probe.WaitForPostgresAsync(holder, transaction, ct);
+        await first.WaitAsync(ct);
+        world.Task.Status.ShouldBe(AgentTaskStatus.Working);
+        world.Task.CompletedAt.ShouldBeNull();
+        await AssertNoDebtAsync(world);
+
+        // Both sweeps really wait on the same holder. The second has only the remainder
+        // of the first sweep's budget, even though it resolves a fresh scoped sync service.
+        var finalSlice = TimeSpan.FromSeconds(5);
+        world.SyncClock!.Advance(budget - finalSlice);
+        probe.Reset();
+        var last = world.SweepDeferredReportsAsync();
+        await probe.WaitForPostgresAsync(holder, transaction, ct);
+        world.SyncClock.Advance(finalSlice);
+        await last.WaitAsync(ct);
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+        world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+        world.Task.Result!.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
+        world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        (await world.EventsAsync()).ShouldContain(e => e.Type == AgentTaskEventType.Blocked);
+        await AssertNoDebtAsync(world);
+        (await world.NoteAsync())!.Body.ShouldContain(body);
+        world.Git.Git.Commands.ShouldNotContain(command => RunnerCompletionProgressTests.IsSyncCommand(command));
+        world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldBeEmpty();
+        await using var db = world.CreateContext();
+        var attention = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+            world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
+            world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
+            NullLogger<AttentionService>.Instance);
+        (await attention.GetAsync(ct, includeProgressProbe: false)).Items.ShouldContain(item =>
+            item.TaskId == world.TaskId && item.Kind == AttentionKind.BlockedQuestion
+            && item.Actions.Contains(AttentionAction.Reply));
+    }
+
+    [Test]
+    public async Task ThrownGitTimeoutAfterAdmissionKeepsTheGitTimeoutClassification()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync(fenced: true);
+        await world.Git.RunnerPushAsync("work.txt", "runner work");
+        var invocations = 0;
+        world.Git.Git.FailCommand = args =>
+        {
+            if (!args.Contains("--ff-only"))
+                return null;
+            invocations++;
+            throw new TimeoutException("Fixture timed out running Git after workspace admission");
+        };
+        await world.SettleAsync(RunnerSettlementWorld.Report("Implemented and pushed."));
+
+        invocations.ShouldBe(1);
+        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+        world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Unavailable);
+        world.Evidence()!.RemoteSync!.Reason.ShouldBe(RemoteSettlementSyncReasons.Timeout);
+        await using var db = world.CreateContext();
+        (await db.WorkspaceUseReservations.SingleAsync(r => r.TaskId == world.TaskId)).Active.ShouldBeFalse();
+        await AssertNoDebtAsync(world);
+    }
+
+    [Test]
+    public Task AdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: true);
+
+    [Test]
+    public Task UnprofiledAdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false);
+
+    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(bool profiled)
+    {
+        const string body = "Workspace changes are pushed.\nThe caller must receive this final line.";
+        await using var world = await RunnerSettlementWorld.CreateAsync(
+            role: profiled ? AgentTaskRole.Code : AgentTaskRole.Custom,
+            fenced: true, profiled: profiled, controlledSyncClock: true);
+        var probe = new WorkspaceAdmissionWaitProbe();
+        var cut = new ThrowBoundary("settlement-saved");
+        var enqueueFault = new CompletionQueueInsertFault(world.TaskId);
+        world.Interceptors.Add(probe);
+        world.Interceptors.Add(enqueueFault);
+        world.ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(cut);
+        await world.RestartServicesAsync();
+        await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
+        using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
+        var ct = guard.Token;
+        await using (var holder = new NpgsqlConnection(world.Schema.ConnectionString))
+        {
+            await holder.OpenAsync(ct);
+            await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+            var settle = world.SweepDeferredReportsAsync();
+            await probe.WaitForPostgresAsync(holder, transaction, ct);
+            world.SyncClock!.Advance(TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds));
+            await settle.WaitAsync(ct);
+            world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+            world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        }
+
+        cut.Hits.ShouldBe(1);
+        var obligation = (await world.ObligationsAsync()).ShouldHaveSingleItem();
+        obligation.QueueMessageId.ShouldBeNull("the settlement producer died before enqueue");
+        var snapshot = TaskCompletionNotification.TryReadSnapshot(obligation.CompletionSnapshotJson)!;
+        snapshot.RawResult.ShouldBe(world.Task.Result);
+        snapshot.RawResult.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
+        obligation.Body.ShouldContain(body);
+
+        world.ConfigureServices = null;
+        await world.RestartServicesAsync();
+        var runtime = world.Services.GetRequiredService<AgentSessionRuntime>();
+        var queue = world.Services.GetRequiredService<SessionMessageQueueService>();
+        var adapter = new FakeAgentProtocolAdapter();
+        await adapter.EnableClaudeDialogObservationAsync(world.Schema.ConnectionString, world.CallerSessionId);
+        adapter.OnSubmitted = text => AppendCallerTranscriptAsync(TranscriptKinds.UserPrompt, text);
+        runtime.Register(world.CallerSessionId, adapter);
+        await AppendCallerTranscriptAsync(TranscriptKinds.UserPrompt, "The caller is busy with a separate turn.");
+        var recoveryClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+
+        await ReconcileAsync();
+        enqueueFault.Hits.ShouldBe(1);
+        (await world.ObligationsAsync()).ShouldHaveSingleItem().State.ShouldBe(LandNotificationState.RetryPending);
+        (await world.NoteAsync()).ShouldBeNull();
+        recoveryClock.Advance(TimeSpan.FromMinutes(1));
+
+        await ReconcileAsync();
+        var queued = (await world.NoteAsync())!;
+        queued.SourceLandNotificationId.ShouldBe(obligation.Id);
+        await queue.FlushSessionAsync(world.CallerSessionId, ct);
+        (await world.NoteAsync())!.Status.ShouldBe(QueuedMessageStatus.Pending);
+        (await world.NoteAsync())!.DeliveryAttempts.ShouldBe(0);
+        adapter.SubmittedBodies.ShouldBeEmpty();
+
+        await AppendCallerTranscriptAsync(TranscriptKinds.TurnEnd, null);
+        await queue.FlushSessionAsync(world.CallerSessionId, ct);
+        await ReconcileAsync();
+        await ReconcileAsync();
+        await queue.FlushSessionAsync(world.CallerSessionId, ct);
+
+        var confirmed = (await world.ObligationsAsync()).ShouldHaveSingleItem();
+        confirmed.Id.ShouldBe(obligation.Id);
+        confirmed.CompletionSnapshotJson.ShouldBe(obligation.CompletionSnapshotJson);
+        confirmed.QueueMessageId.ShouldBe(queued.Id);
+        confirmed.State.ShouldBe(LandNotificationState.Confirmed);
+        var rendered = TaskCompletionNotification.TryReadDelivery(confirmed.CompletionDeliveryJson)!;
+        rendered.LogicalNote.ShouldContain(body);
+        await using var verify = world.CreateContext();
+        var prompts = await verify.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == world.CallerSessionId && t.Kind == TranscriptKinds.UserPrompt)
+            .ToListAsync(ct);
+        var receipt = prompts.Where(p => PromptSubmissionMatch.IsCompleteIn(rendered.WireText, p.Text))
+            .ShouldHaveSingleItem();
+        confirmed.ConfirmingPromptSequence.ShouldBe(receipt.Sequence);
+        adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(receipt.Text);
+        (await verify.SessionQueuedMessages.CountAsync(m => m.SourceLandNotificationId == obligation.Id, ct)).ShouldBe(1);
+
+        async Task ReconcileAsync()
+        {
+            await using var db = world.CreateContext();
+            await new AgentTaskLandNotificationService(db, queue,
+                world.Services.GetRequiredService<CompletionNoteFlushQueue>(), runtime, recoveryClock)
+                .ReconcileAsync(obligation.Id, ct);
+        }
+
+        async Task AppendCallerTranscriptAsync(string kind, string? text)
+        {
+            await using var db = world.CreateContext();
+            var last = await db.TranscriptEntries.Where(t => t.AgentSessionId == world.CallerSessionId)
+                .MaxAsync(t => (long?)t.Sequence, ct) ?? 0;
+            var now = DateTime.UtcNow;
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = world.CallerSessionId, Sequence = last + 1,
+                Kind = kind, Text = text, Timestamp = now, CreatedAt = now,
+                StopReason = kind == TranscriptKinds.TurnEnd ? TranscriptKinds.StopReasons.EndTurn : null,
+            });
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     /// <summary>
@@ -1366,10 +1567,32 @@ public sealed class RunnerTaskSettlementTests
 
     private sealed class ThrowBoundary(string cut) : LandDeliveryBoundary
     {
-        public override System.Threading.Tasks.Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct) =>
-            boundary == cut
-                ? System.Threading.Tasks.Task.FromException(new IOException("C1082 injected precommit failure"))
-                : System.Threading.Tasks.Task.CompletedTask;
+        public int Hits { get; private set; }
+
+        public override Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct)
+        {
+            if (boundary != cut)
+                return Task.CompletedTask;
+            Hits++;
+            return Task.FromException(new IOException("Fixture interrupted settlement at " + boundary));
+        }
+    }
+
+    private sealed class CompletionQueueInsertFault(Guid taskId) : SaveChangesInterceptor
+    {
+        public int Hits { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (Hits == 0 && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>().Any(e =>
+                e.State == EntityState.Added && e.Entity.SourceTaskId == taskId))
+            {
+                Hits++;
+                throw new IOException("Fixture interrupted the caller completion queue insert");
+            }
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class StatementCounter : DbCommandInterceptor

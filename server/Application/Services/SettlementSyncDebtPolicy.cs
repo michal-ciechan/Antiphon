@@ -17,7 +17,11 @@ public static class SettlementSyncDebtPolicy
 {
     /// <summary>Keep the report in the transcript for the next sweep while the sync gate is busy.</summary>
     internal static bool IsWaiting(RemoteSettlementSyncResult? result) =>
-        result?.Reason is RemoteSettlementSyncReasons.LeaseWaiting or WorkspaceAdmissionBusyException.ProblemCode;
+        result?.Reason == RemoteSettlementSyncReasons.LeaseWaiting
+        || IsWaitingForAdmission(result);
+
+    internal static bool IsWaitingForAdmission(RemoteSettlementSyncResult? result) =>
+        result is { State: RemoteSettlementSyncState.Unavailable, Reason: WorkspaceAdmissionBusyException.ProblemCode };
 
     /// <summary>
     /// Returns <paramref name="result"/> with state <see cref="RemoteSettlementSyncState.Pending"/>

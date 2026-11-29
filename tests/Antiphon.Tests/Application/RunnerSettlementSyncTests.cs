@@ -16,6 +16,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -903,7 +904,9 @@ public sealed class RunnerSettlementSyncTests
     }
 
     [Test]
-    public async Task AdmissionDeferralKeepsTheOriginalRepositoryLeaseDeadline()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AdmissionDeferralKeepsTheOriginalRepositoryLeaseDeadline(bool commandTimeout)
     {
         await using var world = await SyncWorld.CreateAsync();
         await world.RunnerPushAsync("lease-admission.txt", "runner");
@@ -917,7 +920,8 @@ public sealed class RunnerSettlementSyncTests
         await using var provider = services.BuildServiceProvider();
         var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
         var clock = new FakeTimeProvider();
-        var ct = CancellationToken.None;
+        using var guard = new CancellationTokenSource(SliceReturnGuard);
+        var ct = guard.Token;
 
         var first = new LeaseBusySignal();
         var initial = world.Service(clock, journal, first.Observe).SyncAsync(world.Task, ct);
@@ -925,25 +929,90 @@ public sealed class RunnerSettlementSyncTests
         clock.Advance(TimeSpan.FromSeconds(10));
         (await initial.WaitAsync(SliceReturnGuard)).Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting);
 
-        // A typed admission refusal is held at the admission boundary to exercise the fallback
-        // after the strict Background policy makes the production path wait behind PostgreSQL.
         clock.Advance(TimeSpan.FromSeconds(105));
-        probe.Refuse = true;
-        var deferred = await world.Service(clock, journal).SyncAsync(world.Task, ct);
-        deferred.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
-        probe.Refuse = false;
+        probe.Reset();
+        probe.CommandTimeoutSeconds = commandTimeout ? 2 : null;
+        world.Git.Clear();
+        await using var holder = new NpgsqlConnection(schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        var service = world.Service(clock, journal);
+        var pending = service.SyncAsync(world.Task, ct);
+        RemoteSettlementSyncResult deferred;
+        try
+        {
+            if (!commandTimeout)
+            {
+                await probe.WaitForPostgresAsync(holder, transaction, ct);
+                clock.Advance(TimeSpan.FromSeconds(5));
+                deferred = await pending.WaitAsync(ct);
+                deferred.State.ShouldBe(RemoteSettlementSyncState.Refused);
+                SettlementSyncDebtPolicy.IsWaiting(deferred).ShouldBeFalse();
+            }
+            else
+            {
+                deferred = await pending;
+                deferred.State.ShouldBe(RemoteSettlementSyncState.Unavailable);
+                SettlementSyncDebtPolicy.IsWaiting(deferred).ShouldBeTrue();
+            }
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            if (!pending.IsCompleted)
+                await pending;
+        }
+        var inspectedGitDuringAdmission = world.Git.Commands.Count != 0;
+        probe.CommandTimeoutSeconds = null;
 
-        var last = new LeaseBusySignal();
-        var resumed = world.Service(clock, journal, last.Observe).SyncAsync(world.Task, ct);
-        await last.First.WaitAsync(SliceReturnGuard);
-        clock.Advance(TimeSpan.FromSeconds(10));
-        // A reset clock would require a full slice. Let that path finish so it fails the
-        // verdict assertion rather than leaving a pending sync.
-        var result = await resumed.WaitAsync(SliceReturnGuard);
-        result.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy);
+        deferred.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        inspectedGitDuringAdmission.ShouldBeFalse();
+        if (commandTimeout)
+        {
+            var last = new LeaseBusySignal();
+            var resumed = world.Service(clock, journal, last.Observe).SyncAsync(world.Task, ct);
+            await last.First.WaitAsync(SliceReturnGuard);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            (await resumed.WaitAsync(SliceReturnGuard)).Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy);
+        }
         (await world.HeadAsync()).ShouldBe(world.Baseline);
         await lease!.DisposeAsync();
         (await world.Service(clock, journal).SyncAsync(world.Task, ct)).Confirmed.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task ExpiredRepositoryLeaseWaitDoesNotStartAnotherBlockingAdmission()
+    {
+        await using var world = await SyncWorld.CreateAsync();
+        await world.RunnerPushAsync("wait-for-lease.txt", "runner");
+        await using var lease = await world.Leases.TryAcquireAsync(world.Desktop, CancellationToken.None);
+        lease.ShouldNotBeNull();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var probe = new WorkspaceAdmissionWaitProbe { CommandTimeoutSeconds = 2 };
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(probe).Options));
+        await using var provider = services.BuildServiceProvider();
+        var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var clock = new FakeTimeProvider();
+        var first = new LeaseBusySignal();
+        using var guard = new CancellationTokenSource(SliceReturnGuard);
+        var ct = guard.Token;
+        var service = world.Service(clock, journal, first.Observe);
+        var initial = service.SyncAsync(world.Task, ct);
+        await first.First.WaitAsync(ct);
+        clock.Advance(RemoteWorkspaceService.DefaultLeaseWaitSlice);
+        (await initial.WaitAsync(ct)).Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting);
+        clock.Advance(service.SyncBudget - RemoteWorkspaceService.DefaultLeaseWaitSlice);
+
+        await using var holder = new NpgsqlConnection(schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        probe.Reset();
+        var terminal = await service.SyncAsync(world.Task, ct);
+        terminal.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        terminal.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        probe.Entered.Task.IsCompleted.ShouldBeFalse("the original deadline has no time left for a blocking PostgreSQL call");
     }
 
     [Test]

@@ -47,7 +47,7 @@ public partial class AgentTaskReplyIntegrationTests
         var notification = (await verify.AgentTaskLandNotifications.AsNoTracking()
             .Where(n => n.TaskId == seeded.Task.Id).ToListAsync()).ShouldHaveSingleItem();
         notification.Kind.ShouldBe(LandNotificationKind.TaskCompletion);
-        TaskCompletionNotification.IsProfiled(notification).ShouldBe(profiled);
+        TaskCompletionNotification.HasSnapshot(notification).ShouldBe(profiled);
         var settlementEvent = await verify.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.Id == notification.SourceEventId);
         settlementEvent.AgentTaskId.ShouldBe(seeded.Task.Id);
         settlementEvent.Type.ShouldBe(AgentTaskEventType.Completed);

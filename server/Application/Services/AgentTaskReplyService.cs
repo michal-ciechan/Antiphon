@@ -1239,7 +1239,7 @@ public sealed partial class AgentTaskReplyService
         var classified = await ClassifyReportAsync(
             services, db, task, body, verdict, turn, now, remote, ct);
         if (classified is null)
-            return remote.Result?.Reason == WorkspaceAdmissionBusyException.ProblemCode;
+            return SettlementSyncDebtPolicy.IsWaitingForAdmission(remote.Result);
 
         var (status, evidence, settledBody, failureReason) = classified.Value;
         // CARD-1472 D-2: a bare closing line after a retained report adds nothing. The classifier
@@ -1304,8 +1304,11 @@ public sealed partial class AgentTaskReplyService
             {
                 // Nobody dispatches Review against an unknown SHA.
                 task.NextStage = PipelineHandoffKind.Decide;
-                task.NextHandoff = $"Runner sync blocked ({remoteBlock}): repair the desktop checkout or the task branch "
-                    + "on origin, then reply to this task for a fresh completion report.";
+                task.NextHandoff = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+                    ? $"Runner sync blocked ({remoteBlock}): wait for workspace admission to clear, then reply "
+                      + "to this task for a fresh completion report."
+                    : $"Runner sync blocked ({remoteBlock}): repair the desktop checkout or the task branch "
+                      + "on origin, then reply to this task for a fresh completion report.";
             }
             (task.DeliverablePath, task.DeliverableRef) = await ResolveDeliverableAsync(
                 services, task, settledBody, handoff.ArtifactPath, ct, remote.Result);
@@ -1370,8 +1373,11 @@ public sealed partial class AgentTaskReplyService
                         ? $"Review the pushed tip {sync.RemoteSha} (Worktree Review with --start-ref {sync.RemoteSha}), "
                           + $"then scripts/antiphon delegate land <owner> --expected-source-sha {sync.RemoteSha} "
                           + "--review-evidence-id <guid> --recover-reviewed-source."
-                        : "The report is retained and the desktop checkout was left as found; repair it, then reply "
-                          + "to this task for a fresh completion report.");
+                        : sync.Reason == WorkspaceAdmissionBusyException.ProblemCode
+                            ? "The report is retained. Once workspace admission is available, reply to this task "
+                              + "for a fresh completion report."
+                            : "The report is retained and the desktop checkout was left as found; repair it, then reply "
+                              + "to this task for a fresh completion report.");
             db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
         }
 
@@ -1538,10 +1544,13 @@ public sealed partial class AgentTaskReplyService
         // Added before any helper below can flush this tracker (the zero-progress incident saves),
         // so a terminal task/outcome can never commit without it. CARD-0657: a runner-sync block is a
         // decide repair handoff, not a question, and owes the same obligation.
-        var owesCompletion = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
-                && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true
-            ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
-            : TaskCompletionNotification.Applies(task);
+        var runnerSyncBlock = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
+            && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true;
+        var owesCompletion = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+            ? TaskCompletionNotification.AppliesToAdmissionExpiry(task)
+            : runnerSyncBlock
+                ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
+                : TaskCompletionNotification.Applies(task);
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
         await TaskSuccessorFence.ApplyAsync(db, task, now, ct);
@@ -3148,7 +3157,7 @@ public sealed partial class AgentTaskReplyService
         var snapshot = new TaskCompletionNotification.Snapshot(
             TaskCompletionNotification.SnapshotVersion, task.Id, task.RootTaskId, settlementEvent.Id, outcome?.Id,
             task.ParentSessionId!.Value, task.Status, report, TaskCompletionNotification.Sha256(report),
-            DelegationNoteDigest.Compute(report), task.VerificationProfileVersion!.Value, task.VerificationRound!.Value,
+            DelegationNoteDigest.Compute(report), task.VerificationProfileVersion, task.VerificationRound,
             outcome?.OrdinaryScopeCompleted, task.VerificationSubjectTaskId, task.VerificationBaselineOutcomeId,
             admission?.Selection, task.VerificationRound == VerificationRound.Interim,
             handoff.Kind is { } kind ? PipelineHandoff.Token(kind) : null, handoff.Handoff,

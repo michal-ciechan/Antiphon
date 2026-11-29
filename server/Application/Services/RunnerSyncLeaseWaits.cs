@@ -3,10 +3,8 @@ using System.Collections.Concurrent;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-0657 R4. When each runner-bound task's settlement sync first found its repository lease
-/// busy, keyed by task id. A settlement attempt runs inside one dispatcher sweep and waits only a
-/// slice; this is what lets the next sweep's attempt continue the SAME wait, so the task blocks
-/// lease-busy when the cumulative wait reaches <c>Delegation:RunnerSyncBudgetSeconds</c>.
+/// CARD-0657 R4. The start of a runner-bound task attempt's settlement sync, shared by its
+/// workspace admission and repository lease waits across dispatcher sweeps.
 ///
 /// In memory by design: no task column or settlement evidence records an unsettled attempt, and a
 /// server restart only restarts the wait (one more budget), never skips it. An entry is removed as
@@ -17,11 +15,12 @@ public sealed class RunnerSyncLeaseWaits
     /// <summary>The one map this server process uses; every sweep's scope builds its own sync service.</summary>
     public static RunnerSyncLeaseWaits Process { get; } = new();
 
-    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _firstBusy = new();
+    private readonly ConcurrentDictionary<(Guid TaskId, int Attempt), DateTimeOffset> _started = new();
 
     /// <summary>When the task's current wait began: <paramref name="now"/> if none is running.</summary>
-    public DateTimeOffset FirstBusy(Guid taskId, DateTimeOffset now) => _firstBusy.GetOrAdd(taskId, now);
+    internal DateTimeOffset Start(Guid taskId, int attempt, DateTimeOffset now) =>
+        _started.GetOrAdd((taskId, attempt), now);
 
     /// <summary>The task's wait, if any, is over.</summary>
-    public void End(Guid taskId) => _firstBusy.TryRemove(taskId, out _);
+    public void End(Guid taskId, int attempt) => _started.TryRemove((taskId, attempt), out _);
 }

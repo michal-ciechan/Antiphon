@@ -300,7 +300,17 @@ public sealed class WorkspaceReservationJournal(
             var waitStarted = Stopwatch.GetTimestamp();
             try
             {
-                await db.Database.ExecuteSqlRawAsync(sql, ct);
+                if (admissionWait == WorkspaceAdmissionWaitPolicy.Immediate)
+                {
+                    var acquired = await db.Database.SqlQueryRaw<bool>(
+                        """SELECT pg_try_advisory_xact_lock(1017, 459) AS "Value" """).SingleAsync(ct);
+                    if (!acquired)
+                        throw new WorkspaceAdmissionBusyException(new TimeoutException("The workspace admission lock is held."));
+                }
+                else
+                {
+                    await db.Database.ExecuteSqlRawAsync(sql, ct);
+                }
                 _acquiredAt = Stopwatch.GetTimestamp();
             }
             catch (PostgresException ex) when (interactive && ex.SqlState == PostgresErrorCodes.LockNotAvailable)

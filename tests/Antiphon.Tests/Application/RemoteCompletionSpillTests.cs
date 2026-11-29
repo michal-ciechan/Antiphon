@@ -400,7 +400,7 @@ public sealed class RemoteCompletionSpillTests
                 CreatedAt = now, NextAttemptAt = now, State = LandNotificationState.AwaitingReceipt,
                 // A profiled Completion obligation ALWAYS carries its settlement snapshot, and the
                 // flush's own query is `Kind == TaskCompletion && CompletionSnapshotJson != null`
-                // (TaskCompletionNotification.IsProfiled). A snapshot-less row is CARD-0527's
+                // (TaskCompletionNotification.HasSnapshot). A snapshot-less row is CARD-0527's
                 // legacy note, which never reaches the committedWire branch at all.
                 CompletionSnapshotJson = SnapshotJson(taskId, settlement.Id, sessionId, logical),
             };

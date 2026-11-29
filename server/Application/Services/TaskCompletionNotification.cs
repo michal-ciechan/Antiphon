@@ -8,7 +8,7 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// CARD-0544 D-9. Composes the durable caller-completion obligation for a profile-v1 Code/Review
+/// CARD-0544 D-9. Composes the durable caller-completion obligation for a reported
 /// settlement on the CARD-0481 <see cref="AgentTaskLandNotification"/> outbox. Not a transport and
 /// not a worker: the reply settlement adds the row to its own transaction, and the existing
 /// <see cref="AgentTaskLandNotificationService"/> / hosted scanner deliver and confirm it.
@@ -44,11 +44,16 @@ public static class TaskCompletionNotification
     public static bool AppliesToRunnerSyncBlock(AgentTask task) =>
         Applies(task) || (Profiled(task) && task.Status == AgentTaskStatus.Blocked);
 
+    public static bool AppliesToAdmissionExpiry(AgentTask task) =>
+        task.Status == AgentTaskStatus.Blocked && RepliesToSession(task);
+
     private static bool Profiled(AgentTask task) =>
         task.VerificationProfileVersion is not null
         && task.VerificationRound is not null
-        && task.ReplyTo == AgentTaskReplyTo.Session
-        && task.ParentSessionId is not null;
+        && RepliesToSession(task);
+
+    private static bool RepliesToSession(AgentTask task) =>
+        task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null;
 
     public sealed record Snapshot(
         int Version,
@@ -61,8 +66,8 @@ public static class TaskCompletionNotification
         string RawResult,
         string RawSha256,
         string NoteDigest,
-        int ProfileVersion,
-        VerificationRound Round,
+        int? ProfileVersion,
+        VerificationRound? Round,
         VerificationScope? CompletedScope,
         Guid? SubjectTaskId,
         Guid? BaselineOutcomeId,
@@ -101,7 +106,7 @@ public static class TaskCompletionNotification
     /// TaskCompletion is CARD-0527's legacy commit-outcome note and keeps the immutable-Body rule.
     /// Keep the EF query seams (<c>Kind == TaskCompletion &amp;&amp; CompletionSnapshotJson != null</c>) in step.
     /// </summary>
-    public static bool IsProfiled(AgentTaskLandNotification notification) =>
+    public static bool HasSnapshot(AgentTaskLandNotification notification) =>
         notification.Kind == LandNotificationKind.TaskCompletion && notification.CompletionSnapshotJson is not null;
 
     public static AgentTaskLandNotification Create(AgentTask task, AgentTaskEvent settlementEvent, Snapshot snapshot, DateTime now) => new()

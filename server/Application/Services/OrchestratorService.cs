@@ -14,6 +14,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class OrchestratorService
 {
+
     private readonly AppDbContext _db;
     private readonly AgentRegistry _agentRegistry;
     private readonly AgentTuiLaunchResolver? _launchResolver;
@@ -734,6 +735,11 @@ public sealed class OrchestratorService
                 continue;
             }
 
+            if (DirectResumeCancellation.IsPending(card.OwnerSession)
+                || (card.OwnerSession.Status == SessionStatus.Starting
+                    && _launchQueue.OwnsGeneration(card.OwnerSession.Id, card.OwnerSession.StartedAt)))
+                continue;
+
             if (card.BoardColumn.IsActive
                 && CardLifecycleTransitions.LatestAttemptSucceeded(card)
                 && CardLifecycleTransitions.TryMoveToReview(card, utcNow))
@@ -750,8 +756,8 @@ public sealed class OrchestratorService
                 }
                 else if (!await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
                 {
-                    MarkSuccessfulRuntimeStopped(card, utcNow);
-                    ClearCardClaim(card, utcNow);
+                    await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Stopped,
+                        utcNow, scheduleRetry: false, ct);
                 }
 
                 reconciled++;
@@ -760,34 +766,17 @@ public sealed class OrchestratorService
 
             if (card.BoardColumn.IsTerminal && activeStatuses.Contains(card.OwnerSession.Status))
             {
-                try
-                {
-                    await _sessionService.KillAsync(card.OwnerSession.Id, ct);
-                }
-                catch (NotFoundException ex)
-                {
-                    _logger.LogWarning(ex, "Runtime session missing while reconciling card {CardId}", card.Id);
-                    await MarkMissingRuntimeCanceledAsync(card, utcNow, ct);
-                }
-
-                ClearCardClaim(card, utcNow);
-                card.TerminalReason ??= "Card reached a terminal column while an agent session was active.";
-                reconciled++;
+                if (await _sessionService.TryStopTerminalCardGenerationAsync(card, utcNow, ct))
+                    reconciled++;
                 continue;
             }
 
             if (ShouldProbeMissingRuntime(card.OwnerSession, utcNow)
                 && !await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
             {
-                await MarkMissingRuntimeCanceledAsync(card, utcNow, ct);
-                await _retryScheduler.ScheduleFailureAsync(
-                    _db,
-                    card.Id,
-                    "Runtime session was not found during reconciliation.",
-                    utcNow,
-                    ct);
-                ClearCardClaim(card, utcNow);
-                reconciled++;
+                if (await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Failed,
+                        utcNow, scheduleRetry: true, ct))
+                    reconciled++;
                 continue;
             }
 
@@ -1000,18 +989,6 @@ public sealed class OrchestratorService
         card.UpdatedAt = utcNow;
     }
 
-    private static void MarkSuccessfulRuntimeStopped(Card card, DateTime utcNow)
-    {
-        if (card.OwnerSession is null)
-            return;
-
-        card.OwnerSession.Status = SessionStatus.Stopped;
-        card.OwnerSession.EndedAt ??= utcNow;
-        card.OwnerSession.LastSeenAt = utcNow;
-        card.OwnerSession.FailureReason = null;
-        SessionTermination.Record(card.OwnerSession, SessionTerminationSource.SystemRequest);
-    }
-
     private static string BuildPrompt(DispatchCandidate candidate)
     {
         var prompt = $"""
@@ -1113,25 +1090,45 @@ public sealed class OrchestratorService
 
     private sealed record CardChangedNotification(Guid BoardId, Guid CardId);
 
-    private async Task MarkMissingRuntimeCanceledAsync(Card card, DateTime utcNow, CancellationToken ct)
+    private async Task<bool> TryReconcileMissingRuntimeAsync(
+        Card card, SessionStatus expectedStatus, SessionStatus outcome, DateTime utcNow, bool scheduleRetry, CancellationToken ct)
     {
-        if (card.OwnerSession is not null)
-        {
-            card.OwnerSession.Status = SessionStatus.Failed;
-            card.OwnerSession.EndedAt = utcNow;
-            card.OwnerSession.LastSeenAt = utcNow;
-            card.OwnerSession.FailureReason = "Runtime session was not found during reconciliation.";
-            SessionTermination.Record(card.OwnerSession, SessionTerminationSource.SystemRequest);
-        }
+        var owner = card.OwnerSession!;
+        var failed = outcome == SessionStatus.Failed;
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(ct) : null;
+        // The runner call runs outside the transaction. Its generation and expected status
+        // must still hold before moving the session, canceling its attempt or releasing the card.
+        var changed = await _db.AgentSessions
+            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == expectedStatus
+                && s.FailureReason != DirectResumeCancellation.PendingReason)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, outcome)
+                .SetProperty(s => s.EndedAt, failed ? utcNow : owner.EndedAt ?? utcNow)
+                .SetProperty(s => s.LastSeenAt, utcNow)
+                .SetProperty(s => s.FailureReason, failed ? AgentSessionService.MissingRuntimeReason : null)
+                .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
+                    ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
+        if (changed != 1)
+            return false;
 
-        var attempt = await _db.RunAttempts
-            .Where(a => a.AgentSessionId == card.OwnerSessionId && a.CompletedAt == null)
-            .OrderByDescending(a => a.AttemptNumber)
-            .FirstOrDefaultAsync(ct);
-        if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))
+        if (failed)
         {
-            RunAttemptStateMachine.Transition(attempt, RunPhase.Canceled, utcNow);
-            attempt.ErrorDetails = "Runtime session was not found during reconciliation.";
+            var attempt = await _db.RunAttempts.Where(a => a.AgentSessionId == owner.Id && a.CompletedAt == null)
+                .OrderByDescending(a => a.AttemptNumber)
+                .FirstOrDefaultAsync(ct);
+            if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))
+            {
+                RunAttemptStateMachine.Transition(attempt, RunPhase.Canceled, utcNow);
+                attempt.ErrorDetails = AgentSessionService.MissingRuntimeReason;
+            }
         }
+        if (scheduleRetry)
+            await _retryScheduler.ScheduleFailureAsync(_db, card.Id, AgentSessionService.MissingRuntimeReason, utcNow, ct);
+        ClearCardClaim(card, utcNow);
+        await _db.SaveChangesAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return true;
     }
 }
