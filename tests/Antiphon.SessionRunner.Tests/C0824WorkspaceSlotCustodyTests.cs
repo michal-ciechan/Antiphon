@@ -27,6 +27,77 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotCustodyTests
 {
     [Test]
+    public async Task C2140_Direct_routes_require_credentials_before_custody(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var repository = Path.Combine(scratch.Work, "repos", "antiphon");
+        Directory.CreateDirectory(Path.GetDirectoryName(repository)!);
+        Git(scratch.Clone, "clone", "--no-hardlinks", scratch.Origin, repository);
+        File.WriteAllText(Path.Combine(scratch.Work, "workspace-store-id"), Guid.NewGuid().ToString("D"));
+        var transportSecret = Guid.NewGuid().ToString("N");
+        var secretPath = Path.Combine(scratch.Root, "transport-secret");
+        File.WriteAllText(secretPath, transportSecret);
+        var operatorPath = Path.Combine(scratch.Root, "operator-token");
+        File.WriteAllText(operatorPath, Guid.NewGuid().ToString("N"));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DirectWorkspaceSlots:Enabled"] = "true",
+            ["DirectWorkspaceSlots:Root"] = scratch.Work,
+            ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
+            ["Operator:TokenPath"] = operatorPath,
+        });
+        builder.AddDirectWorkspaceSlots();
+        await using var app = builder.Build();
+        app.MapDirectWorkspaceSlots();
+        await app.StartAsync(ct);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        // Every request carries a foreign store, so even a missing gate cannot touch a checkout.
+        var foreign = Guid.NewGuid();
+        var dispositions = new[] { "Removed", "AcceptLoss" };
+        var requests = new (string Route, object Body)[]
+        {
+            ("lease", new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
+                Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", foreign.ToString("D"), "refs/heads/" + BranchA), Slot: true)),
+            ("publish", new DirectWorkspaceSlotPublish(foreign, "ws-01", 1, TaskA,
+                new(scratch.Work, BranchA, scratch.ShaA, scratch.ShaA, false))),
+            ("release", new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(foreign, new("ws-01", 1, TaskA))),
+            ("cold-reset", new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest>(foreign,
+                new(Guid.NewGuid(), ["ws-01"], false, "fixture", "credential check"))),
+            .. dispositions.Select(disposition => ("quarantine-release", (object)
+                new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(foreign,
+                    new("fixture-only", disposition, "credential check")))),
+        };
+        var before = Tree(scratch.Work);
+        foreach (var (route, body) in requests)
+        {
+            (await SendAsync(route, body, null)).ShouldBe(HttpStatusCode.Unauthorized, route);
+            (await SendAsync(route, body, Guid.NewGuid().ToString("N"))).ShouldBe(HttpStatusCode.Unauthorized, route);
+            if (route == "quarantine-release")
+            {
+                (await SendAsync(route, body, transportSecret)).ShouldBe(HttpStatusCode.Forbidden, route);
+                (await SendAsync(route, body, transportSecret, Guid.NewGuid().ToString("N"))).ShouldBe(HttpStatusCode.Forbidden, route);
+            }
+        }
+        Tree(scratch.Work).ShouldBe(before);
+
+        async Task<HttpStatusCode> SendAsync(string route, object body, string? secret, string? operatorToken = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, DirectWorkspaceSlotWire.Route + "/" + route)
+                { Content = JsonContent.Create(body) };
+            if (secret is not null)
+                request.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+            if (operatorToken is not null)
+                request.Headers.Add("X-Antiphon-Operator-Token", operatorToken);
+            using var reply = await http.SendAsync(request, ct);
+            return reply.StatusCode;
+        }
+    }
+
+    [Test]
     public async Task C2140_Direct_routes_gate_and_replay_bound_lease(CancellationToken ct)
     {
         using var scratch = Create();
