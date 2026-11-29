@@ -3,9 +3,11 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -49,6 +51,73 @@ public sealed class HostStatsPollServiceTests
         var cache = new HostStatsCache(new HostStatsSettings(), time);
         var bus = new RecordingHostStatsEventBus();
         return (host, peer, time, cache, bus, Service(host, time, cache, bus));
+    }
+
+    [Test]
+    public async Task C2126_Pending_disk_escalation_retries_through_partial_recovery()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var alerts = new DiskAlertIntake();
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(alerts).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+                WarnFreeGiB = 60,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            const long giB = 1L << 30;
+            var freeGiB = 50;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB * giB, 200 * giB)] } });
+            };
+            await poll.TickOnceAsync();
+            alerts.Attempts.ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Warning);
+
+            freeGiB = 35;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var escalation = alerts.Attempts[1];
+            escalation.Raise.Severity.ShouldBe(AlertSeverity.Error);
+
+            freeGiB = 50;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts.Count.ShouldBe(3, "an accepted Warning cannot suppress a pending Error");
+            alerts.Attempts[2].ShouldBe(escalation);
+            alerts.AcceptError = true;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts[3].ShouldBe(escalation);
+
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts.Count.ShouldBe(4, "the accepted escalation is no longer pending");
+            pressure.Read(host.AllowedRunnerId).ShouldSatisfyAllConditions(
+                reading => reading!.Warn.ShouldBeTrue(), reading => reading!.Emergency.ShouldBeFalse());
+        }
+    }
+
+    private sealed class DiskAlertIntake : IAlertService
+    {
+        public bool AcceptError { get; set; }
+        public List<(Guid Id, AlertRaise Raise)> Attempts { get; } = [];
+
+        public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => throw new InvalidOperationException();
+
+        public Task<bool> TryRaiseAsync(Guid id, AlertRaise alert, CancellationToken ct)
+        {
+            Attempts.Add((id, alert));
+            return Task.FromResult(alert.Severity != AlertSeverity.Error || AcceptError);
+        }
     }
 
     [Test]
