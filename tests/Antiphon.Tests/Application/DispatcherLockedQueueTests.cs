@@ -109,6 +109,12 @@ public sealed partial class DispatcherLockedQueueTests
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync(race);
         race.Open = fixture.Read;
         await SeedOldestAsync(fixture, oldest);
+        await using (var seed = fixture.Read())
+        {
+            await seed.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session)
+                .SetProperty(t => t.ParentSessionId, fixture.Occupant));
+        }
 
         var result = await RunPassAsync(fixture);
 
@@ -133,6 +139,9 @@ public sealed partial class DispatcherLockedQueueTests
         await SeedOldestAsync(fixture, oldest);
         await using (var seed = fixture.Read())
         {
+            await seed.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session)
+                .SetProperty(t => t.ParentSessionId, fixture.Occupant));
             await seed.AgentTasks.Where(t => t.Id == fixture.Candidate)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Blocked));
         }
@@ -152,6 +161,11 @@ public sealed partial class DispatcherLockedQueueTests
         await using var verify = fixture.Read();
         (await verify.AgentTasks.SingleAsync(t => t.Id == fixture.Candidate)).Title.ShouldBe(newTitle);
         (await verify.AgentTasks.SingleAsync(t => t.Id == oldest)).Status.ShouldBe(AgentTaskStatus.Failed);
+        var failure = await verify.AgentTaskEvents.SingleAsync(e =>
+            e.AgentTaskId == oldest && e.Type == AgentTaskEventType.Failed);
+        var notice = await verify.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == oldest);
+        notice.SourceEventId.ShouldBe(failure.Id);
+        notice.ParentSessionId.ShouldBe(fixture.Occupant);
     }
 
     [Test]

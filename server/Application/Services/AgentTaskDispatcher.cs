@@ -8805,11 +8805,16 @@ public sealed partial class AgentTaskDispatcher
         {
             var redemption = await _capacityRecovery.RedeemOnAsync(
                 _db, wait.Id, wait.ActionKey, wait.ExecutionKind,
-                CapacityRedemptionPath.Dispatch, ct, consume: true, launchSessionId: sessionId);
+                CapacityRedemptionPath.Dispatch, ct, consume: true, launchSessionId: sessionId,
+                expectedGrantVersion: _activeAdmissionCandidate?.Reservation?.GrantVersion);
             if (!redemption.Ok)
             {
                 await AbandonClaimAsync(ct);
-                await WarnCapacityConsumeRefusedAsync(claimed, redemption.Reason ?? "refused", ct);
+                await using var diagnostics = await _db.Database.BeginTransactionAsync(ct);
+                if (await IsQueuedRevisionUnlockedAsync(claimed.Id,
+                        _activeAdmissionCandidate?.ClaimRevision ?? claimed.ConcurrencyToken, ct))
+                    await WarnCapacityConsumeRefusedAsync(claimed, redemption.Reason ?? "refused", ct);
+                await diagnostics.CommitAsync(ct);
                 return LaunchCommit.Refused;
             }
         }
@@ -8840,11 +8845,7 @@ public sealed partial class AgentTaskDispatcher
                 throw;
 
             await using var diagnostics = await _db.Database.BeginTransactionAsync(token);
-            var unlocked = await _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {claimed.Id} FOR UPDATE SKIP LOCKED")
-                .AsNoTracking().AnyAsync(t => t.Status == AgentTaskStatus.Queued
-                    && t.ConcurrencyToken == stored.ConcurrencyToken, token);
-            if (unlocked)
+            if (await IsQueuedRevisionUnlockedAsync(claimed.Id, stored.ConcurrencyToken, token))
             {
                 await RecordNonPostgresCommitFaultAsync(claimed, token);
                 await WarnCapacityConsumeRefusedAsync(claimed, CapacityFailureLabel(ex), token);

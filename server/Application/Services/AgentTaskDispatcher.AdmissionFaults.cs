@@ -96,14 +96,16 @@ public sealed partial class AgentTaskDispatcher
             && postgres.SqlState is "40P01" or "40001")
         {
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
-            var unlocked = await _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
-                .AsNoTracking().AnyAsync(t => t.ConcurrencyToken == revision && t.Status == AgentTaskStatus.Queued, ct);
-            if (unlocked)
+            if (await IsQueuedRevisionUnlockedAsync(task.Id, revision, ct))
                 await WarnCapacityConsumeRefusedAsync(task, postgres.SqlState, ct);
             await tx.CommitAsync(ct);
         }
     }
+
+    private Task<bool> IsQueuedRevisionUnlockedAsync(Guid taskId, Guid revision, CancellationToken ct) =>
+        _db.AgentTasks.FromSqlInterpolated(
+            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE SKIP LOCKED")
+            .AsNoTracking().AnyAsync(t => t.ConcurrencyToken == revision && t.Status == AgentTaskStatus.Queued, ct);
 
     private async Task SettleAdmissionDatabaseFaultAsync(Guid taskId, AgentTaskAdmissionRetry fault, CancellationToken ct)
     {

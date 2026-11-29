@@ -372,7 +372,8 @@ public sealed partial class CapacityRecoveryService
         Guid? launchSessionId = null,
         CapacityConsumeReceipt receipt = CapacityConsumeReceipt.Launch,
         Guid? stampSessionId = null,
-        DateTime? stampSessionStartedAt = null)
+        DateTime? stampSessionStartedAt = null,
+        int? expectedGrantVersion = null)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Capacity redemption requires an ambient transaction.");
@@ -397,7 +398,8 @@ public sealed partial class CapacityRecoveryService
         if (wait.State != CapacityRecoveryWaitState.ActionPending
             && !(wait.State == CapacityRecoveryWaitState.Admitted && wait.NeedsRevalidationGrant))
             return CapacityRedemption.Refused("not-action-pending");
-        if (state.GrantedWaitId != waitId || state.GrantedActionKey != actionKey)
+        if (state.GrantedWaitId != waitId || state.GrantedActionKey != actionKey
+            || (expectedGrantVersion is int version && state.GrantVersion != version))
             return CapacityRedemption.Refused("grant-mismatch");
         if (!IsEnabled)
             return consume
