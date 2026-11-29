@@ -1286,6 +1286,10 @@ The Windows desktop's `C:\Antiphon\worktrees` is outside this sweep.
 The operator can opt into deletion with `RunnerWorktreeRetention:TempSweep:Execute=true`.
 The mirror retention lane has its own `RunnerWorktreeRetention:Execute` switch.
 Claude scratch stays disabled unless the operator turns on `TempSweep:Families:claude-scratch`.
+Execution requires the runner's `tempSweepAuthorityV1` capability. The runner rechecks the batch
+and the terminal owner's task generation before unlink. An unavailable authority endpoint stops
+the sweep. The runner retains a disposition receipt on its state volume and retries reconciliation
+on the next contact.
 
 | Material | Minimum age | Eligibility |
 |---|---:|---|
@@ -1309,9 +1313,9 @@ to exempt it. The first environment entry is `RunnerWorktreeRetention__TempSweep
 protects the path and its descendants. It also keeps any candidate that contains the exempt path.
 
 Emergency mode prioritizes heavy evidence and raises the pass limit from 128 entries and 12 GiB to
-200 entries and 20 GiB. The same age, owner, path and holder checks apply. The dispatch floor reduces
-new pressure on the shared backing disk. A guaranteed Postgres reserve would require a separate disk
-or a sized quota with its own migration and rollback window.
+200 entries and 20 GiB. The same age, owner, path and holder checks apply. The emergency temp request
+can run before residue bookkeeping writes when Postgres shares the pressured volume. The dispatch
+hold remains in effect until each affected volume reports recovery.
 
 The runner (`src/Antiphon.SessionRunner/RunnerTempSweep.cs`) acts on a **registered family**: a top-level `/tmp`
 name matching one of its exact, anchored regexes, each

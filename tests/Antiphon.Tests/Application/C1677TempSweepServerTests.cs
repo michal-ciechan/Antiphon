@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -78,19 +79,20 @@ public sealed class C1677TempSweepServerTests
             };
         }
 
-        private static PhoneHomeFrame Result(PhoneHomeFrame request, object payload) =>
+        public static PhoneHomeFrame Result(PhoneHomeFrame request, object payload) =>
             new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation,
                 JsonSerializer.SerializeToElement(payload, PhoneHomeFraming.Json));
 
-        public async Task TickAsync(string? previewRunner = null)
+        public async Task TickAsync(string? previewRunner = null, CancellationToken ct = default)
         {
-            (await RawTickAsync(previewRunner)).ShouldHaveSingleItem().RunnerId.ShouldBe(Rig.RunnerId);
+            (await RawTickAsync(previewRunner, ct)).ShouldHaveSingleItem().RunnerId.ShouldBe(Rig.RunnerId);
         }
 
-        public async Task<IReadOnlyList<RunnerWorktreeRetentionService.TickResult>> RawTickAsync(string? previewRunner = null)
+        public async Task<IReadOnlyList<RunnerWorktreeRetentionService.TickResult>> RawTickAsync(
+            string? previewRunner = null, CancellationToken ct = default)
         {
             using var scope = Rig.Provider.CreateScope();
-            return await scope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>().RunTickAsync(default, previewRunner);
+            return await scope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>().RunTickAsync(ct, previewRunner);
         }
 
         public int Requests() => Rig.Peer.Incoming.ToArray().Count(f => f.Kind == PhoneHomeFrameKind.Request);
@@ -214,9 +216,13 @@ public sealed class C1677TempSweepServerTests
         }
     }
 
-    private sealed class EmptyHolderScan : IWorkspaceHolderScan
+    private sealed class EmptyHolderScan(Action? onScan = null) : IWorkspaceHolderScan
     {
-        public HolderScan Scan(string path) => new(true, []);
+        public HolderScan Scan(string path)
+        {
+            onScan?.Invoke();
+            return new(true, []);
+        }
     }
 
     [Test]
@@ -280,6 +286,142 @@ public sealed class C1677TempSweepServerTests
             result.Candidates.Count(row => row.Verdict == TempSweepCodes.Removed).ShouldBe(1);
             Directory.EnumerateDirectories(Path.Combine(root, "review-evidence")).ShouldHaveSingleItem();
             File.ReadAllText(ordinary).ShouldBe("keep after outage");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
+    }
+
+    [Test]
+    [Arguments("outage")]
+    [Arguments("reopen")]
+    [Arguments("lost-response")]
+    [NativeLinuxOnly("CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures")]
+    public async Task Real_retention_transport_preserves_authority_and_reconciles_dispositions(string scenario, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync(evidenceRetentionV1: true);
+        world.Settings.TempSweep.Enabled = true;
+        world.Settings.TempSweep.EvidenceEnabled = true;
+        world.Settings.TempSweep.Execute = true;
+        async Task<Guid> SeedOwnerAsync() => await world.Rig.SeedAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = world.Rig.Now.AddDays(-10);
+        });
+        var owner = await SeedOwnerAsync();
+        var owners = scenario == "outage" ? new[] { owner, await SeedOwnerAsync() } : [owner];
+        var ticks = world.Rig.Provider.GetRequiredService<RunnerWorktreeRetentionTicks>();
+        var checks = 0;
+        await using var server = await PhoneHomeTestHost.StartAsync(connectionString: world.Rig.Schema.ConnectionString,
+            configureServices: services =>
+            {
+                services.AddSingleton<ISessionRunnerDirectory>(world.Rig.Host.Directory);
+                services.AddSingleton(ticks);
+                services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(new Monitor(world.Settings));
+                services.AddScoped<RunnerWorktreeRetentionService>();
+            },
+            mapEndpoints: app => app.Use(async (context, next) =>
+            {
+                if (context.Request.Path.Value?.EndsWith("/temp-sweep-authority", StringComparison.Ordinal) == true
+                    && Interlocked.Increment(ref checks) == 4 && scenario == "outage")
+                {
+                    context.Response.StatusCode = 503;
+                    return;
+                }
+                await next(context);
+            }));
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var evidence = Path.Combine(root, "review-evidence");
+            foreach (var id in owners)
+            {
+                var directory = Directory.CreateDirectory(Path.Combine(evidence, "task-" + id.ToString("N")[..8])).FullName;
+                var receipt = Path.Combine(directory, "receipt.log");
+                await File.WriteAllTextAsync(receipt, "fixture", ct);
+                File.SetLastWriteTimeUtc(receipt, DateTime.UtcNow.AddDays(-10));
+            }
+            var temp = Directory.CreateDirectory(Path.Combine(root, "tmp")).FullName;
+            var ordinary = Path.Combine(temp, "c487-reg-" + new string('d', 32) + ".txt");
+            if (scenario == "outage")
+            {
+                await File.WriteAllTextAsync(ordinary, "ordinary", ct);
+                File.SetLastWriteTimeUtc(ordinary, DateTime.UtcNow.AddDays(-10));
+            }
+            var secret = Path.Combine(root, "fixture-secret");
+            await File.WriteAllTextAsync(secret, server.Secret, ct);
+            var probe = new RunnerEvidenceOwnerProbe(server.Http, new PhoneHomeSettings
+            {
+                RunnerId = world.Rig.RunnerId,
+                ServerOrigin = server.Http.BaseAddress!.AbsoluteUri,
+                SecretPath = secret,
+            });
+            var journalPath = Path.Combine(root, "dispositions");
+            PhoneHomeTempSweepRequest? request = null;
+            PhoneHomeTempSweepResponse? response = null;
+            var scans = 0;
+            void ReopenAfterRead()
+            {
+                if (scenario != "reopen" || ++scans != 2)
+                    return;
+                var authority = request!.Execution!;
+                probe.CheckExecutionAsync(new(authority.RunId, request.RequestId, owner, authority.OwnerGenerations[owner]), ct)
+                    .GetAwaiter().GetResult().OwnerCurrent.ShouldBeTrue();
+                using var db = world.Rig.NewDb();
+                db.AgentTasks.Where(task => task.Id == owner).ExecuteUpdate(update => update
+                    .SetProperty(task => task.Status, AgentTaskStatus.Working)
+                    .SetProperty(task => task.ConcurrencyToken, Guid.NewGuid()));
+            }
+            var runner = new RunnerTempSweep(temp, RunnerTempSweep.RegisteredFamilies, new EmptyHolderScan(ReopenAfterRead),
+                TempSweepNative.LstatUid, TempSweepNative.EffectiveUid(), TimeProvider.System,
+                new TempSweepLimits(), _ => false, Path.Combine(root, "retiring"))
+            {
+                CheckExecutionAsync = probe.CheckExecutionAsync,
+                Dispositions = new RunnerTempSweepDispositionJournal(journalPath, probe.ReconcileAsync),
+            };
+            world.Rig.Peer.ReplyAsync = async frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.TempSweep)
+                    return null;
+                request = frame.Payload!.Value.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
+                response = await runner.SweepAsync(request, ct);
+                return scenario == "lost-response" && request.Mode == TempSweepModes.Execute
+                    ? new PhoneHomeFrame(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                        ErrorCode: "fixture_reply_lost", StatusCode: 503)
+                    : World.Result(frame, response);
+            };
+
+            await world.TickAsync(ct: ct);
+            response.ShouldNotBeNull();
+            if (scenario == "outage")
+            {
+                response.Reason.ShouldBe("retention_authority_unavailable");
+                response.Removed.ShouldBe(1);
+                Directory.EnumerateDirectories(evidence).ShouldHaveSingleItem();
+                File.ReadAllText(ordinary).ShouldBe("ordinary");
+                return;
+            }
+
+            var ownerPath = Path.Combine(evidence, "task-" + owner.ToString("N")[..8]);
+            if (scenario == "reopen")
+            {
+                scans.ShouldBe(2);
+                response.Candidates.Single().Reason.ShouldBe("owner_not_terminal");
+                File.ReadAllText(Path.Combine(ownerPath, "receipt.log")).ShouldBe("fixture");
+                return;
+            }
+
+            Directory.Exists(ownerPath).ShouldBeFalse();
+            Directory.EnumerateFiles(journalPath, "*.json").ShouldHaveSingleItem();
+            (await world.TempRowsAsync()).ShouldContain(row => row.ReasonCode == "unknown");
+            world.Settings.TempSweep.Execute = false;
+            await world.TickAsync(ct: ct);
+            var reconciled = (await world.TempRowsAsync()).Single(row => row.Path == ownerPath);
+            reconciled.Outcome.ShouldBe("Removed");
+            reconciled.TargetId.ShouldNotBeNull();
+            reconciled.EndpointIdentity.ShouldNotBeNull();
+            Directory.EnumerateFiles(journalPath, "*.json").ShouldBeEmpty();
         }
         finally
         {

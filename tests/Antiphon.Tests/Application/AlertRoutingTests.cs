@@ -1,6 +1,7 @@
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -8,10 +9,13 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using System.Data.Common;
 
 namespace Antiphon.Tests.Application;
 
@@ -24,6 +28,80 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("AlertRouting")]
 public class AlertRoutingTests
 {
+    [Test]
+    [Arguments("persistence")]
+    [Arguments("routing")]
+    public async Task Durable_alert_acceptance_retries_with_one_identity(string failure)
+    {
+        var (sinkId, marker) = await CreateSinkAsync(AlertSeverity.Warning);
+        try
+        {
+            var id = Guid.NewGuid();
+            var writeFault = new AlertWriteFault { Enabled = failure == "persistence" };
+            var readFault = new AlertSinkReadFault { Enabled = failure == "routing" };
+            var dbOptions = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
+                .AddInterceptors(writeFault, readFault).Options;
+            var producer = new FakeAntiphonMessagingClient();
+            await using var provider = new ServiceCollection()
+                .AddLogging()
+                .AddSingleton(TimeProvider.System)
+                .AddSingleton(Options.Create(new AlertsSettings { MinMinutesBetweenSends = 5, RoutingEnabled = true }))
+                .AddSingleton<IEventBus, MockEventBus>()
+                .AddSingleton<IAntiphonMessagingProducer>(producer)
+                .AddSingleton<AlertThrottle>()
+                .AddScoped(_ => new AppDbContext(dbOptions))
+                .AddScoped<IAlertRouter, ChannelAlertRouter>()
+                .AddScoped<IAlertService, AlertService>()
+                .AddScoped<AlertDigestFlusher>()
+                .BuildServiceProvider();
+            var raise = new AlertRaise(AlertSeverity.Warning, "workspace-disk", "Runner disk space is low", DedupKey: id.ToString("N"));
+            await using (var first = provider.CreateAsyncScope())
+                (await first.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(id, raise, default))
+                    .ShouldBeFalse();
+
+            await using var verify = CreateContext();
+            (await verify.Alerts.CountAsync(row => row.Id == id)).ShouldBe(failure == "routing" ? 1 : 0);
+            writeFault.Enabled = false;
+            readFault.Enabled = false;
+            await using var retry = provider.CreateAsyncScope();
+            (await retry.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(id, raise, default)).ShouldBeTrue();
+            (await retry.ServiceProvider.GetRequiredService<AlertDigestFlusher>().FlushDueAsync(default)).ShouldBe(1);
+            (await verify.Alerts.CountAsync(row => row.DedupKey == raise.DedupKey)).ShouldBe(1);
+            producer.SentReplies.ShouldHaveSingleItem().ConversationId.ShouldBe(marker);
+        }
+        finally
+        {
+            await CleanupSinkAsync(sinkId);
+        }
+    }
+
+    private sealed class AlertWriteFault : SaveChangesInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Enabled && eventData.Context!.ChangeTracker.Entries<Alert>().Any(entry => entry.State == EntityState.Added))
+                throw new IOException("fixture disk write unavailable");
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class AlertSinkReadFault : DbCommandInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Enabled && command.CommandText.Contains("FROM \"ChatChannels\"", StringComparison.Ordinal))
+                throw new IOException("fixture sink lookup unavailable");
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Test]
     public async Task Failed_send_leaves_the_configured_sink_digest_pending()
     {

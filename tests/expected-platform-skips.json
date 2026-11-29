@@ -261,6 +261,11 @@
       "platform": "windows",
       "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
       "reasonPrefix": "CARD-2126 drives Linux fixture retention against a real HTTP owner probe"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+      "reasonPrefix": "CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures"
     }
   ]
 }
