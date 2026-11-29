@@ -81,6 +81,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         cut.Fired.ShouldBeTrue();
         result.AdmissionBudgetExhausted.ShouldBeTrue();
         result.Dispatched.ShouldBe(1, "a committed and accepted launch counts before the pass stops");
+        cut.Interrupted.ShouldBeFalse("the pass deadline must leave the in-flight launch and brief insert active");
         var launches = harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
         await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), watchdog.Token);
         await using var read = harness.CreateObserverContext();
@@ -115,6 +116,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
     {
         private int _fired;
         public bool Fired => Volatile.Read(ref _fired) != 0;
+        public bool Interrupted { get; private set; }
         public DbCommandInterceptor BriefInsert => new BeforeBriefInsert(this, taskId);
 
         public override Task ReachedAsync(string boundary, Guid id, Guid identity, CancellationToken ct)
@@ -128,6 +130,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         {
             if (Interlocked.Exchange(ref _fired, 1) == 0)
                 clock.Advance(TimeSpan.FromMinutes(3));
+            Interrupted = ct.IsCancellationRequested;
             ct.ThrowIfCancellationRequested();
         }
 
