@@ -1305,18 +1305,20 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     using var setupTiming = liveTiming.BeginStartup(StartupOperation.Setup);
     // CARD-1743: the lease outlives this scope and is released when the process stops.
     HangfireWorkerLease? hangfireWorkerLease = null;
+    using (var migrationScope = app.Services.CreateScope())
+    {
+        var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        migrationPostgres.ConfigureMigrations(dbContext.Database);
+        using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
+        {
+            dbContext.Database.Migrate();
+            migrateTiming.Complete();
+        }
+    }
     using (var scope = app.Services.CreateScope())
     {
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
-        using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
-        {
-            using var migrationScope = app.Services.CreateScope();
-            var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            migrationPostgres.ConfigureMigrations(migrationDb.Database);
-            migrationDb.Database.Migrate();
-            migrateTiming.Complete();
-        }
         using (var seedTiming = liveTiming.BeginStartup(StartupOperation.Seed))
         {
             await DatabaseSeeder.SeedAsync(dbContext, llmSettings, CancellationToken.None);
