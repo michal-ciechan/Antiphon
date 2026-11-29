@@ -1903,7 +1903,8 @@ With `Delegation:StallDetection:Enabled`, the server raises a
 `dispatcher-admission` alert after `AdmissionFailurePasses` consecutive
 unsuccessful full passes or when a task has been queued for `QueuedMinutes`
 with capacity on its host. A successful full pass resets the streak. The
-queued alert is deduplicated per task attempt and leaves the task queued.
+queued alert is deduplicated for the current queue entry and leaves the task
+queued.
 
 ## Bounded phone-home observation (CARD-1523 / CARD-1524)
 

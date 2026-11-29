@@ -762,8 +762,16 @@ public sealed partial class AgentTaskDispatcher
             .Select(s => DelegationReportFormatter.Short(s.Id))
             .Take(8)
             .ToList();
-        await EscalateHeldAgeAsync(
-            heldThisTick, lastHeld, holdIndex, queued, active + dispatchedAgainstCap, occupantShorts, ct);
+        try
+        {
+            await EscalateHeldAgeAsync(
+                heldThisTick, lastHeld, holdIndex, queued, active + dispatchedAgainstCap, occupantShorts, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsAdmissionStorageFailure(ex))
+        {
+            _db.ChangeTracker.Clear();
+            _logger.LogWarning("Could not record aged dispatch holds ({ErrorType})", ex.GetBaseException().GetType().Name);
+        }
 
         if (ready is null)
             await DetectQueuedAdmissionStallAsync(queued, localLimit - active - dispatchedAgainstCap, ct);
@@ -2135,7 +2143,7 @@ public sealed partial class AgentTaskDispatcher
                 Type = AgentTaskEventType.Rerouted,
                 ModelLevel = chosen.Level,
                 Detail =
-                    $"capacity returned: requeued on {chosen.Alias} ({ComplexityRoutingService.ListEventLabel(walk)} {index}/{walk.Outcomes.Count})",
+                    $"{ResumedRoutingQueueEventPrefix}{chosen.Alias} ({ComplexityRoutingService.ListEventLabel(walk)} {index}/{walk.Outcomes.Count})",
                 At = UtcNow(),
             });
             await _db.SaveChangesAsync(ct);
@@ -4858,7 +4866,7 @@ public sealed partial class AgentTaskDispatcher
     /// threw before EnqueueAsync).
     /// </summary>
     private async Task FailClaimedGrokRulesDispatchAsync(
-        AgentTask task, ConflictException ex, CancellationToken ct, Func<CancellationToken, Task> commit)
+        AgentTask task, ConflictException ex, CancellationToken ct)
     {
         _logger.LogWarning(ex, "Grok rules argv refused for task {ShortId}",
             DelegationReportFormatter.Short(task.Id));
@@ -4877,7 +4885,7 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        await FailAndNotifyAsync(claimed, ex.Message, "grok-rules", ct, commitBeforeNotify: commit);
+        await FailAndNotifyAsync(claimed, ex.Message, "grok-rules", ct);
     }
 
     private async Task FailAndNotifyAsync(

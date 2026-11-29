@@ -13,6 +13,7 @@ public sealed partial class AgentTaskDispatcher
 {
     internal const string AdmissionAlertSource = "dispatcher-admission";
     private const int AdmissionCommandTimeoutSeconds = 5;
+    private const string ResumedRoutingQueueEventPrefix = "capacity returned: requeued on ";
     private static readonly TimeSpan AdmissionDiagnosticBudget = TimeSpan.FromSeconds(2);
 
     private sealed class AdmissionPass
@@ -94,13 +95,12 @@ public sealed partial class AgentTaskDispatcher
         using var deadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = linked.Token;
-        // A rollback can leave pending inserts and stale revisions in EF. Re-read only this
-        // revision and acquire it without waiting; a concurrent owner gets to finish its work.
+        // Probe the failed revision without waiting for a concurrent owner. Let SaveChanges
+        // own the write transaction so the first Failed save commits the caller obligation.
         var revision = candidate.ClaimCommitted ? task.ConcurrencyToken : candidate.ClaimRevision;
         var status = candidate.ClaimCommitted ? AgentTaskStatus.Dispatched : AgentTaskStatus.Queued;
         try
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(token);
             var current = await _db.AgentTasks.FromSqlInterpolated(
                 $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
                 .FirstOrDefaultAsync(t => t.Status == status && t.ConcurrencyToken == revision, token);
@@ -108,14 +108,12 @@ public sealed partial class AgentTaskDispatcher
                 return;
 
             if (failure is ConflictException conflict && conflict.Code == GrokRulesArgvPolicy.ProblemCode)
-                await FailClaimedGrokRulesDispatchAsync(current, conflict, token, transaction.CommitAsync);
+                await FailClaimedGrokRulesDispatchAsync(current, conflict, token);
             else
                 await FailAndNotifyAsync(current,
                     $"Dispatch failed before a session existed: {DispatchFailureDetail(failure)}",
                     "dispatch", token,
-                    failure is SpecialistIdentityMismatchException ? AgentTaskFailureCode.SpecialistIdentityMismatch : null,
-                    commitBeforeNotify: transaction.CommitAsync);
-            await TerminalTaskResidue.RetireAsync(current, _db, _queue, _leaseWaiters, _logger, token);
+                    failure is SpecialistIdentityMismatchException ? AgentTaskFailureCode.SpecialistIdentityMismatch : null);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -153,15 +151,15 @@ public sealed partial class AgentTaskDispatcher
                 if (!await HasFreeAdmissionCapacityAsync(task.RunnerId, task.Id, localRemaining, token))
                     continue;
 
-                var queuedAt = task.Attempt == 1 ? task.CreatedAt
-                    : await _db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id
-                            && (e.Type == AgentTaskEventType.Retried || e.Type == AgentTaskEventType.Replied
-                                || e.Type == AgentTaskEventType.Escalated))
-                        .MaxAsync(e => (DateTime?)e.At, token) ?? task.CreatedAt;
+                var queuedAt = await _db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id
+                        && (e.Type == AgentTaskEventType.Retried || e.Type == AgentTaskEventType.Replied
+                            || e.Type == AgentTaskEventType.Escalated
+                            || (e.Type == AgentTaskEventType.Rerouted && e.Detail.StartsWith(ResumedRoutingQueueEventPrefix))))
+                    .MaxAsync(e => (DateTime?)e.At, token) ?? task.CreatedAt;
                 if (queuedAt > cutoff)
                     continue;
 
-                var key = $"{AdmissionAlertSource}:queued:{task.Id:D}:{task.Attempt}";
+                var key = $"{AdmissionAlertSource}:queued:{task.Id:D}:{task.Attempt}:{queuedAt.Ticks}";
                 if (await _db.Alerts.AsNoTracking().AnyAsync(a => a.DedupKey == key, token))
                     continue;
 

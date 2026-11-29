@@ -81,16 +81,20 @@ public sealed class DispatcherLockedQueueTests
     {
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
         await fixture.Service.StartAsync(default);
-        await DispatcherAdmissionFixture.WaitUntilAsync(() => Task.FromResult(fixture.Clock.HasPoll), "poll armed");
+        var interval = TimeSpan.FromSeconds(5);
+        await DispatcherAdmissionFixture.WaitUntilAsync(
+            () => Task.FromResult(fixture.Clock.TimersDueIn(interval) == 2), "admission and maintenance polls armed");
 
         async Task PollAsync(Exception? fault)
         {
             var full = fixture.Logger.FullStarts;
             fixture.AdmissionFault = fault;
-            fixture.Clock.Advance(TimeSpan.FromSeconds(5));
+            fixture.Clock.Advance(interval);
+            // The short alert deadline can also arm a timer before the host finishes the pass.
+            // Only the exact poll interval confirms that the admission loop returned.
             await DispatcherAdmissionFixture.WaitUntilAsync(
                 () => Task.FromResult(fixture.Logger.FullStarts > full && fixture.Logger.Active == 0
-                    && fixture.Clock.Polls >= 2), "full pass ended and both polls rearmed");
+                    && fixture.Clock.TimersDueIn(interval) == 2), "full pass ended and both polls rearmed");
         }
 
         var failure = new TimeoutException("admission snapshot fault");

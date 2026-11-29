@@ -304,7 +304,8 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         private readonly ConcurrentQueue<ArmedTimer> _timers = new();
         public int Polls => _timers.Count(t => !t.Disposed && t.Due > GetUtcNow() && t.Due <= GetUtcNow().AddSeconds(5));
         public bool HasPoll => Polls > 0;
-        public bool HasTimer(TimeSpan delay) => _timers.Any(t => !t.Disposed && t.Due == GetUtcNow() + delay);
+        public int TimersDueIn(TimeSpan delay) => _timers.Count(t => !t.Disposed && t.Due == GetUtcNow() + delay);
+        public bool HasTimer(TimeSpan delay) => TimersDueIn(delay) > 0;
         public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
         public override long GetTimestamp() => _inner.GetTimestamp();
         public override long TimestampFrequency => _inner.TimestampFrequency;
