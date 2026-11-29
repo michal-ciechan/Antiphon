@@ -58,6 +58,65 @@ public sealed class DispatcherLockedQueueTests
     }
 
     [Test]
+    public async Task Repeated_real_lock_timeouts_back_off_and_fail_after_the_lock_is_released()
+    {
+        var oldest = Guid.NewGuid();
+        var timeout = new ClaimTimeout(oldest);
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(timeout);
+        await SeedOldestAsync(fixture, oldest);
+        await using var holder = fixture.Read();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await LockAsync(holder, oldest);
+
+        (await RunPassAsync(fixture)).Dispatched.ShouldBe(1);
+        (await RunPassAsync(fixture)).Failures.ShouldBe(0);
+        timeout.Attempts.ShouldBe(1, "an immediate pass must honor the database retry backoff");
+        fixture.Clock.Advance(TimeSpan.FromSeconds(5));
+        (await RunPassAsync(fixture)).Failures.ShouldBe(1);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(10));
+        (await RunPassAsync(fixture)).Failures.ShouldBe(1);
+        timeout.Attempts.ShouldBe(3);
+        timeout.WritesToTarget.ShouldBe(0);
+
+        await transaction.RollbackAsync();
+        await RunPassAsync(fixture);
+        await using var db = fixture.Read();
+        var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == oldest);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        failed.FailureReason.ShouldNotBeNull().ShouldContain("55P03");
+        failed.FailureReason.ShouldContain("3 attempts");
+        (await db.Alerts.AsNoTracking().AnyAsync(a => a.Detail != null && a.Detail.Contains(oldest.ToString())))
+            .ShouldBeTrue("exhausting the retry budget must raise Attention");
+        timeout.Attempts.ShouldBe(3, "terminalizing the original revision must not try to launch it again");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Failure_cannot_overwrite_a_revision_that_wins_before_the_failure_write(bool cancel)
+    {
+        var oldest = Guid.NewGuid();
+        var race = new CompeteWithFailure(oldest, cancel);
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(race);
+        race.Open = fixture.Read;
+        await SeedOldestAsync(fixture, oldest);
+        await SeedSlugCollisionAsync(fixture, oldest);
+
+        var result = await RunPassAsync(fixture);
+
+        race.Updated.ShouldBe(1);
+        result.Dispatched.ShouldBe(1);
+        await using var db = fixture.Read();
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == oldest);
+        task.Status.ShouldBe(cancel ? AgentTaskStatus.Canceled : AgentTaskStatus.Queued);
+        task.ConcurrencyToken.ShouldBe(race.NewRevision);
+        task.FailureReason.ShouldBeNull();
+        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == oldest && e.Type == AgentTaskEventType.Failed))
+            .ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == oldest)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task Old_queued_task_with_free_capacity_raises_one_alert_while_its_row_is_locked()
     {
         await using var fixture = await DispatcherAdmissionFixture.CreateAsync(new ClaimTimeout());
@@ -161,6 +220,19 @@ public sealed class DispatcherLockedQueueTests
     private static Task LockAsync(AppDbContext db, Guid id) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE");
 
+    private static async Task SeedSlugCollisionAsync(DispatcherAdmissionFixture fixture, Guid id)
+    {
+        await using var db = fixture.Read();
+        var now = fixture.Clock.GetUtcNow().UtcDateTime;
+        db.Agents.Add(new Agent
+        {
+            Id = Guid.NewGuid(), Name = "slug witness", Slug = "task-" + DelegationReportFormatter.Short(id),
+            Kind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.Frontier,
+            WorkingDirectory = Path.GetTempPath(), Status = AgentStatus.Idle, CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<AgentTaskStatus> StatusAsync(DispatcherAdmissionFixture fixture, Guid id)
     {
         await using var db = fixture.Read();
@@ -169,7 +241,8 @@ public sealed class DispatcherLockedQueueTests
 
     private sealed class ClaimTimeout(Guid? taskId = null) : DbCommandInterceptor
     {
-        public bool Executed { get; private set; }
+        public bool Executed => Attempts > 0;
+        public int Attempts { get; private set; }
         public int WritesToTarget { get; private set; }
 
         private bool TargetsOldest(DbCommand command) =>
@@ -196,7 +269,9 @@ public sealed class DispatcherLockedQueueTests
         {
             ObserveWrite(command);
             if (taskId is not Guid id || !TargetsOldest(command)
-                || command.Transaction is null || !command.CommandText.Contains("FOR UPDATE"))
+                || command.Transaction is null || !command.CommandText.Contains("FOR UPDATE")
+                || !command.CommandText.Contains("\"ConcurrencyToken\"")
+                || !command.CommandText.Contains("\"Status\""))
                 return result;
 
             await using var competing = command.Connection!.CreateCommand();
@@ -206,8 +281,46 @@ public sealed class DispatcherLockedQueueTests
             key.ParameterName = "id";
             key.Value = id;
             competing.Parameters.Add(key);
-            Executed = true;
+            Attempts++;
             await competing.ExecuteNonQueryAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class CompeteWithFailure(Guid id, bool cancel) : DbCommandInterceptor
+    {
+        public Func<AppDbContext> Open { get; set; } = null!;
+        public Guid NewRevision { get; } = Guid.NewGuid();
+        public int Updated { get; private set; }
+
+        private async Task CancelBeforeFailureAsync(DbCommand command, CancellationToken ct)
+        {
+            if (Updated != 0 || !command.CommandText.Contains("UPDATE \"AgentTasks\"")
+                || !command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, id))
+                || !command.Parameters.Cast<DbParameter>().Any(p =>
+                    p.Value is string reason && reason.StartsWith("Dispatch failed before a session existed")))
+                return;
+
+            await using var competitor = Open();
+            Updated = await competitor.AgentTasks.Where(t => t.Id == id && t.Status == AgentTaskStatus.Queued)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.Status, cancel ? AgentTaskStatus.Canceled : AgentTaskStatus.Queued)
+                    .SetProperty(t => t.ConcurrencyToken, NewRevision), ct);
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            await CancelBeforeFailureAsync(command, cancellationToken);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            await CancelBeforeFailureAsync(command, cancellationToken);
             return result;
         }
     }

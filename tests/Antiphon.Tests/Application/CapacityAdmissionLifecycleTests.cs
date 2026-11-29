@@ -249,6 +249,7 @@ public partial class CapacityAdmissionLifecycleTests
     [Arguments("pre-lock-deadlock-victim")]
     [Arguments("lost-commit-ack")]
     [Arguments("deterministic-consume-failure")]
+    [Arguments("check-constraint-consume-failure")]
     [Arguments("commit-server-error")]
     [Arguments("non-postgres-commit-fault")]
     [Timeout(120_000)]
@@ -284,6 +285,14 @@ public partial class CapacityAdmissionLifecycleTests
         await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
             schema.ConnectionString, interceptor);
         var wait = await GrantAsync(provider, task.Id, ct);
+        if (mode == "check-constraint-consume-failure")
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "CapacityRecoveryWaits"
+                ADD CONSTRAINT "CK_dispatch_witness_reject_start" CHECK ("State" <> 4)
+                """, ct);
+        }
         Exception? tickError = null;
         AgentTaskDispatcher.TickResult? tick = null;
         try
@@ -372,6 +381,12 @@ public partial class CapacityAdmissionLifecycleTests
         }
 
         stored.Status.ShouldBe(AgentTaskStatus.Failed, detail);
+        if (mode == "check-constraint-consume-failure")
+        {
+            var reason = stored.FailureReason.ShouldNotBeNull();
+            reason.ShouldContain("23514");
+            reason.ShouldContain("CK_dispatch_witness_reject_start");
+        }
         (tick?.Failures ?? (tickError is null ? 0 : 1)).ShouldBe(1, detail);
         admitted.State.ShouldBe(CapacityRecoveryWaitState.Canceled);
         admitted.OutcomeReason.ShouldBe("claim-consume-failed");
