@@ -706,7 +706,8 @@ public sealed partial class AgentTaskDispatcher
                 _db.Attach(task);
 
             pass.Examined++;
-            var candidate = new AdmissionCandidate();
+            var candidate = new AdmissionCandidate(_db, task.Id);
+            _activeAdmissionCandidate = candidate;
             var holdCount = heldThisTick.Count;
             var dispatchedBefore = pass.Dispatched;
             try
@@ -723,7 +724,7 @@ public sealed partial class AgentTaskDispatcher
 
                 // A failed insert must not be re-sent by the next candidate or the held-age sweep.
                 heldThisTick.RemoveRange(holdCount, heldThisTick.Count - holdCount);
-                _db.ChangeTracker.Clear();
+                candidate.ResetTracking(_db);
                 if (IsAdmissionStorageFailure(ex))
                 {
                     pass.StorageFailures++;
@@ -743,6 +744,7 @@ public sealed partial class AgentTaskDispatcher
             }
             finally
             {
+                _activeAdmissionCandidate = null;
                 if (pass.Dispatched == dispatchedBefore)
                     pass.Skip(ct.IsCancellationRequested ? "canceled" : candidate.SkipReason
                         ?? (heldThisTick.Count > holdCount ? heldThisTick[^1].Kind.ToString()
@@ -4865,13 +4867,12 @@ public sealed partial class AgentTaskDispatcher
     /// task without the "before a session existed" prefix. No brief is queued (composition
     /// threw before EnqueueAsync).
     /// </summary>
-    private async Task FailClaimedGrokRulesDispatchAsync(
-        AgentTask task, ConflictException ex, CancellationToken ct)
+    private async Task StageGrokRulesSessionFailureAsync(
+        AgentTask claimed, ConflictException ex, CancellationToken ct)
     {
         _logger.LogWarning(ex, "Grok rules argv refused for task {ShortId}",
-            DelegationReportFormatter.Short(task.Id));
+            DelegationReportFormatter.Short(claimed.Id));
 
-        var claimed = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == task.Id, ct) ?? task;
         if (claimed.AgentSessionId is Guid sessionId)
         {
             var session = await _db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
@@ -4885,7 +4886,6 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        await FailAndNotifyAsync(claimed, ex.Message, "grok-rules", ct);
     }
 
     private async Task FailAndNotifyAsync(
@@ -4929,6 +4929,13 @@ public sealed partial class AgentTaskDispatcher
             await ReleaseTaskConsumersAsync(task);
         }
 
+        await NotifyFailedTaskAsync(task, reason, sweep, notification, warning, git, ct);
+    }
+
+    private async Task NotifyFailedTaskAsync(
+        AgentTask task, string reason, string sweep, AgentTaskLandNotification? notification,
+        string? warning, string? git, CancellationToken ct)
+    {
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is Guid parentSession)
         {
             // A pre-dispatch failure already owns its immutable payload. Immediate delivery
@@ -8497,6 +8504,19 @@ public sealed partial class AgentTaskDispatcher
         task.FailureCode = failureCode;
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
+        var notification = await StageFailureAsync(task, reason, now, deliveryFailureNotificationId, warning, git, ct);
+        await _db.SaveChangesAsync(ct);
+        // CARD-0664 D-2: outside a claim transaction the Failed status is committed now; inside
+        // one, the claim path calls ReleaseTaskConsumersAsync after its own commit.
+        if (_db.Database.CurrentTransaction is null)
+            await ReleaseFailedTaskAsync(task);
+        return notification;
+    }
+
+    private async Task<AgentTaskLandNotification?> StageFailureAsync(
+        AgentTask task, string reason, DateTime now, Guid? deliveryFailureNotificationId,
+        string? warning, string? git, CancellationToken ct)
+    {
         var failedEvent = new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
@@ -8527,18 +8547,14 @@ public sealed partial class AgentTaskDispatcher
             if (task.DispatchedAt is null)
                 task.NextCheckAt = null;
         }
-        await _db.SaveChangesAsync(ct);
-        // CARD-0664 D-2: outside a claim transaction the Failed status is committed now; inside
-        // one, the claim path calls ReleaseTaskConsumersAsync after its own commit.
-        if (_db.Database.CurrentTransaction is null)
-        {
-            await ReleaseTaskConsumersAsync(task);
-            // CARD-1488/1497: a Failed task (the dead-session process-exit path among them) leaves
-            // no lease waiter, closing-line nudge or parent wait note. A claim-path failure has not
-            // run this attempt, so it has none to leave.
-            await TerminalTaskResidue.RetireAsync(task, _db, _queue, _leaseWaiters, _logger, CancellationToken.None);
-        }
         return notification;
+    }
+
+    private async Task ReleaseFailedTaskAsync(AgentTask task)
+    {
+        await ReleaseTaskConsumersAsync(task);
+        // CARD-1488/1497: a Failed task leaves no lease waiter, closing-line nudge or parent wait note.
+        await TerminalTaskResidue.RetireAsync(task, _db, _queue, _leaseWaiters, _logger, CancellationToken.None);
     }
 
     /// <summary>CARD-0664 D-2/D-3: best-effort release of a failed task's Launch rows after its commit.</summary>
@@ -8653,16 +8669,17 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task AbandonClaimAsync(CancellationToken ct)
     {
+        var candidate = _activeAdmissionCandidate;
         var tasks = _db.ChangeTracker.Entries<AgentTask>()
-            .Where(e => e.State != EntityState.Added)
+            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
             .Select(e => e.Entity)
             .ToList();
         var agents = _db.ChangeTracker.Entries<Agent>()
-            .Where(e => e.State != EntityState.Added)
+            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
             .Select(e => e.Entity)
             .ToList();
         var sessions = _db.ChangeTracker.Entries<AgentSession>()
-            .Where(e => e.State != EntityState.Added)
+            .Where(e => e.State != EntityState.Added && (candidate?.OwnsTracking(e.Entity) ?? true))
             .Select(e => e.Entity)
             .ToList();
         if (_db.Database.CurrentTransaction is { } transaction)
@@ -8686,7 +8703,10 @@ public sealed partial class AgentTaskDispatcher
             }
         }
 
-        _db.ChangeTracker.Clear();
+        if (candidate is null)
+            _db.ChangeTracker.Clear();
+        else
+            candidate.ResetTracking(_db);
         if (ct.IsCancellationRequested)
             return;
         foreach (var tracked in tasks)

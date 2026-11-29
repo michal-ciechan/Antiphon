@@ -2,8 +2,10 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -28,11 +30,46 @@ public sealed partial class AgentTaskDispatcher
         public void Skip(string reason) => Skipped[reason] = Skipped.GetValueOrDefault(reason) + 1;
     }
 
-    private sealed class AdmissionCandidate
+    private AdmissionCandidate? _activeAdmissionCandidate;
+
+    private sealed class AdmissionCandidate(AppDbContext db, Guid taskId)
     {
+        private readonly Dictionary<object, PendingWrite> _pending = db.ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                && (e.Entity is not AgentTask task || task.Id != taskId))
+            .ToDictionary(e => e.Entity, e => new PendingWrite(e.State, e.OriginalValues.Clone(),
+                e.CurrentValues.Clone(), e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToArray()),
+                ReferenceEqualityComparer.Instance);
+
         public Guid? ClaimRevision { get; set; }
         public bool ClaimCommitted { get; set; }
         public string? SkipReason { get; set; }
+
+        public bool OwnsTracking(object entity) => !_pending.ContainsKey(entity);
+
+        public void ResetTracking(AppDbContext db)
+        {
+            foreach (var entry in db.ChangeTracker.Entries().ToList())
+                if (OwnsTracking(entry.Entity))
+                    entry.State = EntityState.Detached;
+
+            if (ClaimCommitted)
+                return;
+            foreach (var (entity, write) in _pending)
+            {
+                var entry = db.Entry(entity);
+                entry.State = write.State == EntityState.Added ? EntityState.Added : EntityState.Unchanged;
+                entry.CurrentValues.SetValues(write.Current);
+                entry.OriginalValues.SetValues(write.Original);
+                if (write.State == EntityState.Deleted)
+                    entry.State = EntityState.Deleted;
+                foreach (var property in write.Modified)
+                    entry.Property(property).IsModified = true;
+            }
+        }
+
+        private sealed record PendingWrite(EntityState State, PropertyValues Original, PropertyValues Current,
+            string[] Modified);
     }
 
     private async Task<TickResult> RunAdmissionPassAsync(IReadOnlyList<Guid>? ready, CancellationToken ct)
@@ -53,7 +90,6 @@ public sealed partial class AgentTaskDispatcher
         catch (Exception) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             outcome = "budget-exhausted";
-            _db.ChangeTracker.Clear();
             return new TickResult(pass.Eligible, pass.Dispatched, 0, 0, pass.Failures,
                 AdmissionBudgetExhausted: true, AdmissionStorageFailures: pass.StorageFailures);
         }
@@ -95,35 +131,73 @@ public sealed partial class AgentTaskDispatcher
         using var deadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var token = linked.Token;
-        // Probe the failed revision without waiting for a concurrent owner. Let SaveChanges
-        // own the write transaction so the first Failed save commits the caller obligation.
         var revision = candidate.ClaimCommitted ? task.ConcurrencyToken : candidate.ClaimRevision;
+        if (revision is null)
+            return;
         var status = candidate.ClaimCommitted ? AgentTaskStatus.Dispatched : AgentTaskStatus.Queued;
+        var grokRules = failure is ConflictException { Code: GrokRulesArgvPolicy.ProblemCode } conflict
+            ? conflict : null;
+        var reason = grokRules?.Message ?? $"Dispatch failed before a session existed: {DispatchFailureDetail(failure)}";
+        var code = failure is SpecialistIdentityMismatchException ? AgentTaskFailureCode.SpecialistIdentityMismatch
+            : (AgentTaskFailureCode?)null;
         try
         {
-            var current = await _db.AgentTasks.FromSqlInterpolated(
-                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED")
-                .FirstOrDefaultAsync(t => t.Status == status && t.ConcurrencyToken == revision, token);
-            if (current is null)
-                return;
-
-            if (failure is ConflictException conflict && conflict.Code == GrokRulesArgvPolicy.ProblemCode)
-                await FailClaimedGrokRulesDispatchAsync(current, conflict, token);
-            else
-                await FailAndNotifyAsync(current,
-                    $"Dispatch failed before a session existed: {DispatchFailureDetail(failure)}",
-                    "dispatch", token,
-                    failure is SpecialistIdentityMismatchException ? AgentTaskFailureCode.SpecialistIdentityMismatch : null);
+            await using var scope = _scopeFactory?.CreateAsyncScope();
+            var writer = scope?.ServiceProvider.GetRequiredService<AgentTaskDispatcher>() ?? this;
+            await writer.FailAdmissionRevisionAsync(task.Id, revision.Value, status, reason, code, grokRules, token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Could not record dispatch failure for task {ShortId} ({ErrorType})",
                 DelegationReportFormatter.Short(task.Id), ex.GetType().Name);
         }
-        finally
+    }
+
+    private async Task FailAdmissionRevisionAsync(Guid taskId, Guid revision, AgentTaskStatus status,
+        string reason, AgentTaskFailureCode? failureCode, ConflictException? grokRules, CancellationToken ct)
+    {
+        var expected = _db.AgentTasks.Where(t => t.Id == taskId && t.ConcurrencyToken == revision && t.Status == status);
+        var current = await expected.AsNoTracking().SingleOrDefaultAsync(ct);
+        if (current is null)
+            return;
+
+        var now = UtcNow();
+        var newRevision = Guid.NewGuid();
+        var callerDebt = current.DispatchedAt is null && current.ReplyTo == AgentTaskReplyTo.Session
+            && current.ParentSessionId is not null;
+        AgentTaskLandNotification? notification;
+        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
         {
-            _db.ChangeTracker.Clear();
+            // The conditional UPDATE owns the lock through the outbox commit.
+            var unlocked = _db.AgentTasks.FromSqlInterpolated(
+                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE SKIP LOCKED").Select(t => t.Id);
+            var updated = await expected.Where(t => unlocked.Contains(t.Id)).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, AgentTaskStatus.Failed)
+                .SetProperty(t => t.ConcurrencyToken, newRevision)
+                .SetProperty(t => t.FailureReason, reason)
+                .SetProperty(t => t.FailureCode, failureCode)
+                .SetProperty(t => t.CompletedAt, now)
+                .SetProperty(t => t.NextCheckAt, t => callerDebt ? null : t.NextCheckAt), ct);
+            if (updated == 0)
+                return;
+            if (updated != 1)
+                throw new InvalidOperationException($"Dispatch failure matched {updated} task rows for {taskId:D}.");
+
+            current.Status = AgentTaskStatus.Failed;
+            current.ConcurrencyToken = newRevision;
+            current.CompletedAt = now;
+            current.FailureReason = reason;
+            current.FailureCode = failureCode;
+            if (grokRules is not null)
+                await StageGrokRulesSessionFailureAsync(current, grokRules, ct);
+            notification = await StageFailureAsync(current, reason, now, null, null, null, ct);
+            await _tasks.RemoveEphemeralAgentAsync(current, current.AgentId, ct);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
+        await ReleaseFailedTaskAsync(current);
+        await NotifyFailedTaskAsync(current, reason, grokRules is null ? "dispatch" : "grok-rules",
+            notification, null, null, ct);
     }
 
     private async Task DetectQueuedAdmissionStallAsync(IReadOnlyList<AgentTask> queued, int localRemaining, CancellationToken ct)
