@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -323,5 +325,3 @@ public sealed class DesktopCapabilitiesSnapshotTests
         public IServiceScope CreateScope() => throw new NotSupportedException("the desktop descriptor takes no scope");
     }
 }
-using System.Net;
-using System.Net.Http.Json;
