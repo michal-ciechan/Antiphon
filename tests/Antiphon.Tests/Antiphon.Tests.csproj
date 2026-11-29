@@ -69,10 +69,7 @@
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModel.cs" Link="TestHelpers\Probe\ProbeModel.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs"
              Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
-    <Compile Include="..\Shared\TestTiming.cs" Link="TestHelpers\TestTiming.cs" />
-    <Compile Include="..\Shared\TestTrace.cs" Link="TestHelpers\TestTrace.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
-    <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestHelpers\TestTraceOtlp.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />
@@ -224,7 +221,6 @@
     <Compile Include="../Antiphon.Agents.Pty.Tests/EffortTestScreen.cs" Link="Agents/EffortTestScreen.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/KestrelLoopback.cs" Link="TestHelpers/KestrelLoopback.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/FakeSlack/FakeSlackServer.cs" Link="TestHelpers/FakeSlackServer.cs" />
-    <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
     <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
     <Compile Include="..\Shared\TestAppHostPath.cs" Link="TestSupport\TestAppHostPath.cs" />
@@ -302,5 +298,32 @@
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcPort.cs" Link="Scripts/RcPort.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcShadowSample.cs" Link="Scripts/RcShadowSample.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcDirtyOrder.cs" Link="Scripts/RcDirtyOrder.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <Compile Remove="TestHelpers/ControlledTimeProvider.cs" />
+    <Compile Remove="TestHelpers/DirectoryLink.cs" />
+    <Compile Remove="TestHelpers/GitFixtureCleanup.cs" />
+    <Compile Remove="TestHelpers/FixtureFileDiagnostics.cs" />
+    <Compile Remove="TestHelpers/LoadTimeoutBounds.cs" />
+    <Compile Remove="TestHelpers/NativeHardLink.cs" />
+    <Compile Remove="TestHelpers/SharedCheckoutChildAttribute.cs" />
+    <Compile Remove="TestHelpers/ProductionRunnerGuard.cs" />
+    <Compile Remove="TestHelpers/PtyBackendEnvGuard.cs" />
+    <Compile Remove="TestHelpers/AttentionServiceFixture.cs" />
+    <Compile Remove="TestHelpers/LandReceiptFixture.cs" />
+    <Compile Remove="TestHelpers/ReceiptForwardingRunnerClient.cs" />
+    <Compile Remove="TestHelpers/RequestedModelAliasSchema.cs" />
+    <Compile Remove="TestHelpers/SharedStoreWarmup.cs" />
+    <Compile Remove="TestHelpers/TestDbBakedImages.cs" />
+    <Compile Remove="TestHelpers/TestDbClonePool.cs" />
+    <Compile Remove="TestHelpers/TestDbContainerOwnership.cs" />
+    <Compile Remove="TestHelpers/TestDbFailureEvidence.cs" />
+    <Compile Remove="TestHelpers/TestDbFixture.cs" />
+    <Compile Remove="TestHelpers/TestDbFixtureLifecycle.cs" />
+    <Compile Remove="TestHelpers/TestDbServerSettings.cs" />
+    <Compile Remove="TestHelpers/TestMigrationFingerprint.cs" />
+    <Compile Remove="TestHelpers/TestSchemaCache.cs" />
+    <Compile Remove="ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" />
   </ItemGroup>
 </Project>

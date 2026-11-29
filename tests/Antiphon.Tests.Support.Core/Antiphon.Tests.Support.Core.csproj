@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="TUnit.Core" Version="1.44.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/TestTiming.cs" Link="Shared/TestTiming.cs" />
+    <Compile Include="../Shared/TestTrace.cs" Link="Shared/TestTrace.cs" />
+    <Compile Include="../Shared/TestTraceOtlp.cs" Link="Shared/TestTraceOtlp.cs" />
+    <Compile Include="../Shared/TestClassificationMetadata.cs" Link="Shared/TestClassificationMetadata.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs" Link="TestHelpers/ControlledTimeProvider.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DirectoryLink.cs" Link="TestHelpers/DirectoryLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitFixtureCleanup.cs" Link="TestHelpers/GitFixtureCleanup.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FixtureFileDiagnostics.cs" Link="TestHelpers/FixtureFileDiagnostics.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutBounds.cs" Link="TestHelpers/LoadTimeoutBounds.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/NativeHardLink.cs" Link="TestHelpers/NativeHardLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SharedCheckoutChildAttribute.cs" Link="TestHelpers/SharedCheckoutChildAttribute.cs" />
+  </ItemGroup>
+</Project>
