@@ -32,6 +32,21 @@
     <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
     <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <Compile Include="../Shared/TestAppHostPath.cs" Link="Shared/TestAppHostPath.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/BuildOutputNesting.cs" Link="TestHelpers/BuildOutputNesting.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DescendantLeakScope.cs" Link="TestHelpers/DescendantLeakScope.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/EphemeralHttpListener.cs" Link="TestHelpers/EphemeralHttpListener.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FileLink.cs" Link="TestHelpers/FileLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FixtureExecutable.cs" Link="TestHelpers/FixtureExecutable.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitTreeTemplate.cs" Link="TestHelpers/GitTreeTemplate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LiveFixtureText.cs" Link="TestHelpers/LiveFixtureText.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutWait.cs" Link="TestHelpers/LoadTimeoutWait.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" Link="TestHelpers/NativeLinuxGate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PairedOverheadStatistics.cs" Link="TestHelpers/PairedOverheadStatistics.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ScaledTimeProvider.cs" Link="TestHelpers/ScaledTimeProvider.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SingleThreadContinuationPump.cs" Link="TestHelpers/SingleThreadContinuationPump.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SlowTestTripwire.cs" Link="TestHelpers/SlowTestTripwire.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/WindowsFileLockOwners.cs" Link="TestHelpers/WindowsFileLockOwners.cs" />
     <Compile Include="../Shared/ReadOnlyDirectory.cs" Link="Shared/ReadOnlyDirectory.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs" Link="Scripts/WindowsUnitSkipRoster.cs" />
     <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs" Link="Checkpoints/CheckpointTestSupport.cs" />

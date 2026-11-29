@@ -52,7 +52,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs" Link="TestHelpers/CheckpointToolSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" Link="TestHelpers/NativeLinuxGate.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
