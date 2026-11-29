@@ -25,6 +25,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<string, AlertSeverity> _lastDiskAlert = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Guid Id, AlertSeverity Severity)> _pendingDiskAlerts = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -130,20 +131,27 @@ public sealed class HostStatsPollService : BackgroundService
             if (!reading.Warn && !reading.Emergency && !reading.Hold)
             {
                 _lastDiskAlert.Remove(id);
+                _pendingDiskAlerts.Remove(id);
                 continue;
             }
 
             var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
             if (_lastDiskAlert.TryGetValue(id, out var last) && last >= severity)
                 continue;
+            if (!_pendingDiskAlerts.TryGetValue(id, out var pending) || pending.Severity != severity)
+                _pendingDiskAlerts[id] = pending = (Guid.NewGuid(), severity);
             var disk = reading.Disk;
             var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
             await using var scope = _scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IAlertService>().RaiseAsync(new AlertRaise(
+            var accepted = await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(pending.Id, new AlertRaise(
                 severity, "workspace-disk", $"Runner {id} disk space is low",
                 $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
                 $"workspace-disk-low:{id}"), ct);
-            _lastDiskAlert[id] = severity;
+            if (accepted)
+            {
+                _lastDiskAlert[id] = severity;
+                _pendingDiskAlerts.Remove(id);
+            }
         }
     }
 

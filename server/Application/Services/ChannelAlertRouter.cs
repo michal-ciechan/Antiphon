@@ -34,16 +34,19 @@ public sealed class ChannelAlertRouter : IAlertRouter
         _logger = logger;
     }
 
-    public async Task RouteAsync(Guid alertId, CancellationToken ct)
+    public async Task RouteAsync(Guid alertId, CancellationToken ct) =>
+        _ = await TryRouteAsync(alertId, ct);
+
+    public async Task<bool> TryRouteAsync(Guid alertId, CancellationToken ct)
     {
         if (!_settings.RoutingEnabled)
-            return;
+            return true;
 
         try
         {
             var alert = await _db.Alerts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == alertId, ct);
             if (alert is null)
-                return;
+                return false;
 
             var sinks = await _db.ChatChannels
                 .AsNoTracking()
@@ -53,10 +56,12 @@ public sealed class ChannelAlertRouter : IAlertRouter
 
             foreach (var sinkId in sinks)
                 _throttle.Enqueue(sinkId, alert);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Alert routing failed for {AlertId}", alertId);
+            return false;
         }
     }
 }
@@ -105,40 +110,51 @@ public sealed class AlertDigestFlusher
     public async Task<int> FlushDueAsync(CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var due = _throttle.CollectDue(
-            now, TimeSpan.FromMinutes(_settings.MinMinutesBetweenSends), _settings.CriticalBypassWindow);
+        var window = TimeSpan.FromMinutes(_settings.MinMinutesBetweenSends);
+        var due = _throttle.DueSinks(now, window, _settings.CriticalBypassWindow);
         if (due.Count == 0)
             return 0;
 
         var sent = 0;
-        foreach (var (sinkId, groups) in due)
+        foreach (var sinkId in due)
         {
             ct.ThrowIfCancellationRequested();
-            var sink = await _db.ChatChannels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == sinkId, ct);
-            if (sink is null || sink.AlertMinSeverity is null)
-                continue; // sink deleted/disabled while pending — drop silently
-
-            var text = Format(groups);
+            var groups = _throttle.Reserve(sinkId, now, window, _settings.CriticalBypassWindow);
+            if (groups is null)
+                continue;
+            var delivered = false;
+            var disabled = false;
             try
             {
+                var sink = await _db.ChatChannels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == sinkId, ct);
+                if (sink?.AlertMinSeverity is null)
+                {
+                    disabled = true;
+                    continue;
+                }
                 var reply = new ChannelReply
                     {
                         Channel = sink.Provider,
                         ConversationId = sink.ExternalId,
-                        Text = text,
+                        Text = Format(groups),
                     };
                 if (_outbound is null)
                     await _producer.SendAsync(reply, ct);
                 else
                     await _outbound.SendAsync(reply, ChannelOutboundOrigin.Control, source: null, ct);
-                sent++;
+                delivered = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Broker/gateway down: alerts stay recorded in the DB; delivery is best-effort.
                 _logger.LogWarning(ex, "Alert digest delivery to sink {SinkId} failed", sinkId);
                 continue;
             }
+            finally
+            {
+                _throttle.Settle(sinkId, _timeProvider.GetUtcNow().UtcDateTime, delivered, disabled);
+            }
+
+            sent++;
 
             foreach (var group in groups)
             {

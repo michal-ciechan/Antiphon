@@ -5,8 +5,7 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Singleton per-sink accumulator behind the hard send window (Q6): alerts pile up grouped by
-/// dedup key; the flusher drains a sink only when its window has elapsed (or a Critical arrives
-/// with the bypass enabled). Generalises the WatchdogCooldownStore pattern.
+/// dedup key. A sink keeps its reserved digest until the transport accepts it.
 /// </summary>
 public sealed class AlertThrottle
 {
@@ -23,7 +22,9 @@ public sealed class AlertThrottle
 
     private sealed class SinkState
     {
-        public readonly Dictionary<string, PendingGroup> Pending = new(StringComparer.Ordinal);
+        public Dictionary<string, PendingGroup> Pending = new(StringComparer.Ordinal);
+        public IReadOnlyList<PendingGroup>? Reserved;
+        public bool Sending;
         public DateTime LastSentUtc = DateTime.MinValue;
         public bool HasCritical;
     }
@@ -64,35 +65,48 @@ public sealed class AlertThrottle
         }
     }
 
-    /// <summary>
-    /// Drains every sink whose window has elapsed (or that holds a Critical while the bypass is
-    /// on). Draining stamps LastSent, so the hard window restarts from this flush.
-    /// </summary>
-    public IReadOnlyList<(Guid SinkChannelId, IReadOnlyList<PendingGroup> Groups)> CollectDue(
+    public IReadOnlyList<Guid> DueSinks(
         DateTime nowUtc, TimeSpan window, bool criticalBypass)
     {
-        var due = new List<(Guid, IReadOnlyList<PendingGroup>)>();
+        lock (_gate)
+            return _sinks.Where(pair => IsDue(pair.Value, nowUtc, window, criticalBypass))
+                .Select(pair => pair.Key).ToArray();
+    }
+
+    private static bool IsDue(SinkState sink, DateTime nowUtc, TimeSpan window, bool criticalBypass) =>
+        !sink.Sending && (sink.Reserved is not null
+            || sink.Pending.Count > 0 && (nowUtc - sink.LastSentUtc >= window || criticalBypass && sink.HasCritical));
+
+    public IReadOnlyList<PendingGroup>? Reserve(Guid sinkId, DateTime nowUtc, TimeSpan window, bool criticalBypass)
+    {
         lock (_gate)
         {
-            foreach (var (sinkId, sink) in _sinks)
+            if (!_sinks.TryGetValue(sinkId, out var sink) || !IsDue(sink, nowUtc, window, criticalBypass))
+                return null;
+            if (sink.Reserved is null)
             {
-                if (sink.Pending.Count == 0)
-                    continue;
-
-                var windowOpen = nowUtc - sink.LastSentUtc >= window;
-                if (!windowOpen && !(criticalBypass && sink.HasCritical))
-                    continue;
-
-                due.Add((sinkId, sink.Pending.Values
+                sink.Reserved = sink.Pending.Values
                     .OrderByDescending(g => g.Severity)
                     .ThenByDescending(g => g.Count)
-                    .ToList()));
-                sink.Pending.Clear();
+                    .ToArray();
+                sink.Pending = new(StringComparer.Ordinal);
                 sink.HasCritical = false;
-                sink.LastSentUtc = nowUtc;
             }
+            sink.Sending = true;
+            return sink.Reserved;
         }
+    }
 
-        return due;
+    public void Settle(Guid sinkId, DateTime nowUtc, bool sent, bool disabled)
+    {
+        lock (_gate)
+        {
+            var sink = _sinks[sinkId];
+            sink.Sending = false;
+            if (sent || disabled)
+                sink.Reserved = null;
+            if (sent)
+                sink.LastSentUtc = nowUtc;
+        }
     }
 }

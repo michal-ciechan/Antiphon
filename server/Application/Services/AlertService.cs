@@ -32,7 +32,13 @@ public sealed class AlertService : IAlertService
         _logger = logger;
     }
 
-    public async Task RaiseAsync(AlertRaise raise, CancellationToken ct)
+    public async Task RaiseAsync(AlertRaise raise, CancellationToken ct) =>
+        _ = await RaiseCoreAsync(Guid.NewGuid(), raise, retryable: false, ct);
+
+    public Task<bool> TryRaiseAsync(Guid id, AlertRaise raise, CancellationToken ct) =>
+        RaiseCoreAsync(id, raise, retryable: true, ct);
+
+    private async Task<bool> RaiseCoreAsync(Guid id, AlertRaise raise, bool retryable, CancellationToken ct)
     {
         // Clipped BEFORE the write, not caught after it (CARD-0205). A detail too long for its
         // column used to fail the insert outright, and because the catch below only logs, the alert
@@ -41,7 +47,7 @@ public sealed class AlertService : IAlertService
         // report still names the problem; a rejected one names nothing.
         var alert = new Alert
         {
-            Id = Guid.NewGuid(),
+            Id = id,
             Severity = raise.Severity,
             Source = ColumnText.Clip(raise.Source, Alert.SourceMaxLength),
             AgentId = raise.AgentId,
@@ -55,8 +61,11 @@ public sealed class AlertService : IAlertService
 
         try
         {
-            _db.Alerts.Add(alert);
-            await _db.SaveChangesAsync(ct);
+            if (!retryable || !await _db.Alerts.AsNoTracking().AnyAsync(row => row.Id == id, ct))
+            {
+                _db.Alerts.Add(alert);
+                await _db.SaveChangesAsync(ct);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -65,8 +74,8 @@ public sealed class AlertService : IAlertService
         }
         catch (Exception ex)
         {
-            if (!await PersistOutOfBandAsync(alert, ex, ct))
-                return;
+            if (!await PersistOutOfBandAsync(alert, ex, retryable, ct))
+                return false;
         }
 
         try
@@ -85,12 +94,18 @@ public sealed class AlertService : IAlertService
                 },
                 ct);
 
-            await _router.RouteAsync(alert.Id, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The alert pipeline must never take down its caller.
             _logger.LogWarning(ex, "Alert raise failed ({Source}: {Title})", raise.Source, raise.Title);
+        }
+
+        try { return await _router.TryRouteAsync(alert.Id, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Alert routing intake failed for {AlertId}", alert.Id);
+            return false;
         }
     }
 
@@ -108,7 +123,7 @@ public sealed class AlertService : IAlertService
     /// scope), then try once more on a context of our own, where nobody else's pending work can
     /// take us down. Returns whether the alert is now persisted.</para>
     /// </summary>
-    private async Task<bool> PersistOutOfBandAsync(Alert alert, Exception cause, CancellationToken ct)
+    private async Task<bool> PersistOutOfBandAsync(Alert alert, Exception cause, bool retryable, CancellationToken ct)
     {
         Forget(alert);
 
@@ -116,6 +131,8 @@ public sealed class AlertService : IAlertService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (retryable && await db.Alerts.AsNoTracking().AnyAsync(row => row.Id == alert.Id, ct))
+                return true;
             db.Alerts.Add(alert);
             await db.SaveChangesAsync(ct);
             db.Entry(alert).State = EntityState.Detached;

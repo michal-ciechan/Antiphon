@@ -8,12 +8,14 @@ public enum HostStatsFailureKind { Transient, Offline, Unsupported }
 
 /// <summary>CARD-1677 S3: one runner's latest host sample and the server time it was first observed.</summary>
 public sealed record HostStatsSample(RunnerHostStatsDto Snapshot, DateTimeOffset ObservedAt);
+internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt);
 
 public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time)
 {
     private sealed record Entry(RunnerHostStatsDto? Snapshot, DateTimeOffset? ObservedAt, HostStatsFailureKind? Failure);
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, HostDiskStatsSample>> _diskSamples = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _states = new(StringComparer.Ordinal);
     private IReadOnlyList<SessionRunnerCatalogueEntryDto> _catalogue = [];
     private IReadOnlyDictionary<string, HostStatsAntiphonDto> _counters = new Dictionary<string, HostStatsAntiphonDto>();
@@ -33,6 +35,13 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
                 ? previous.ObservedAt
                 : time.GetUtcNow();
             _entries[hostId] = new Entry(dto, observedAt, null);
+            if (previous?.Snapshot?.At != dto.At && observedAt is { } at && dto.Current?.Disks is { } disks)
+            {
+                if (!_diskSamples.TryGetValue(hostId, out var byPath))
+                    _diskSamples[hostId] = byPath = new(StringComparer.Ordinal);
+                foreach (var disk in disks.Where(IsValidDisk))
+                    byPath[disk.Path] = new(disk, at);
+            }
         }
     }
 
@@ -62,6 +71,15 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
                 : null;
         }
     }
+
+    internal IReadOnlyList<HostDiskStatsSample> LatestDisks(string hostId)
+    {
+        lock (_gate)
+            return _diskSamples.TryGetValue(hostId, out var byPath) ? byPath.Values.ToArray() : [];
+    }
+
+    internal static bool IsValidDisk(RunnerHostDiskDto disk) =>
+        !string.IsNullOrEmpty(disk.Path) && disk.TotalBytes > 0 && disk.FreeBytes >= 0 && disk.FreeBytes <= disk.TotalBytes;
 
     public bool Changed { get { lock (_gate) return _changed; } }
     public void Published() { lock (_gate) _changed = false; }

@@ -15,20 +15,20 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
         DateTimeOffset now, bool retainStaleHold = false)
     {
         if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume)
-            || RunnerRequestIntent.IsDesktopAlias(runnerId) || string.IsNullOrWhiteSpace(volume)
-            || cache.Latest(runnerId) is not { } sample)
+            || RunnerRequestIntent.IsDesktopAlias(runnerId) || string.IsNullOrWhiteSpace(volume))
             return null;
-        var fresh = now - sample.ObservedAt <= TimeSpan.FromMinutes(settings.SampleFreshMinutes);
-        if (!fresh && !retainStaleHold)
-            return null;
-        return sample.Snapshot.Current?.Disks?
-            .Where(disk => (disk.Path == volume || settings.IncludeRootAndTemp && disk.Path is "/" or "/tmp")
-                && disk.TotalBytes > 0 && disk.FreeBytes >= 0 && disk.FreeBytes <= disk.TotalBytes)
-            .Select(disk => new Reading(disk, sample.ObservedAt,
-                AttentionService.IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, settings.UsedPercent)
-                    || Below(disk, settings.WarnFreeGiB),
-                Below(disk, settings.MinFreeGiB), Below(disk, settings.HoldFreeGiB)))
-            .Where(reading => fresh || reading.Hold)
+        var sample = cache.Latest(runnerId);
+        var disks = retainStaleHold ? cache.LatestDisks(runnerId)
+            : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
+                .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
+        return disks
+            .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")
+            .Select(item => new Reading(item.Disk, item.ObservedAt,
+                AttentionService.IsWorkspaceDiskLow(item.Disk.FreeBytes, item.Disk.TotalBytes, settings.UsedPercent)
+                    || Below(item.Disk, settings.WarnFreeGiB),
+                Below(item.Disk, settings.MinFreeGiB), Below(item.Disk, settings.HoldFreeGiB)))
+            .Where(reading => now - reading.ObservedAt <= TimeSpan.FromMinutes(settings.SampleFreshMinutes)
+                || retainStaleHold && reading.Hold)
             .OrderByDescending(reading => reading.Hold)
             .ThenByDescending(reading => reading.Emergency)
             .ThenByDescending(reading => reading.Warn)
