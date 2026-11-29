@@ -278,7 +278,8 @@ public sealed class GitWorkspaceRepositoryProbeTests
     public async Task Negative_cache_evicts_at_capacity()
     {
         using var fixture = new ProbeDirectory();
-        var cache = new GitRepositoryProbeCache(new FakeTimeProvider());
+        // This tests the entry bound independently of Windows worker admission and deadlines.
+        var cache = new GitRepositoryProbeCache(new FakeTimeProvider()) { WindowsIdentityResolver = null };
         var stamps = new List<GitRepositoryProbeCache.Stamp?>();
         for (var i = 0; i <= GitRepositoryProbeCache.MaxEntries; i++)
         {
