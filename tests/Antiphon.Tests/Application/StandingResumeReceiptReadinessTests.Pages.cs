@@ -155,6 +155,11 @@ public partial class StandingResumeReceiptReadinessTests
             (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
                 && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1,
                 "incident retention cannot expire an unresolved queue hold");
+            // Channel discovery can already be closed while the input receipt is outstanding.
+            // Exercise queue retention after that independent protection has ended.
+            var discoveryClosedAt = h.Now;
+            await db.SessionQueuedMessages.Where(m => m.Id == noteId).ExecuteUpdateAsync(u =>
+                u.SetProperty(m => m.ChannelReplyDiscoveryClosedAt, discoveryClosedAt));
             var audit = Options.Create(new AuditSettings());
             var retention = new DataRetentionService(db, Options.Create(new RetentionSettings()), audit, time,
                 NullLogger<DataRetentionService>.Instance, new AuditService(db, audit),
