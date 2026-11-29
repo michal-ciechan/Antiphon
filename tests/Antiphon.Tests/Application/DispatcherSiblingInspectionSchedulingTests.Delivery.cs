@@ -45,6 +45,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             ConfigureServices = services =>
             {
                 ConfigureInspectionDelivery(services, repo, new InspectionGit(), clock, slot);
+                services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, clock));
                 services.AddSingleton<LandDeliveryBoundary>(cut);
             },
         });
