@@ -22,18 +22,14 @@ public sealed class PostgresConnectionPolicyGuardTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var faults = new List<string>();
-        foreach (var file in SourceFiles(root, repositoryRoot: true))
+        foreach (var project in SourceFiles(root).GroupBy(file => file.Project))
         {
-            var source = File.ReadAllText(file);
-            // Migrations reference Npgsql model types. Parse only files that mention connection APIs.
-            if (!ProviderTokens.Any(token => source.Contains(token, StringComparison.Ordinal)))
+            var sources = project.ToDictionary(
+                file => Path.GetRelativePath(root, file.Path).Replace('\\', '/'),
+                file => File.ReadAllText(file.Path));
+            if (!sources.Values.Any(MentionsProvider))
                 continue;
-
-            var path = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (path == "src/Antiphon.Postgres/PostgresConnection.cs")
-                continue;
-
-            faults.AddRange(FindFaults(source, path));
+            faults.AddRange(FindProjectFaults(sources));
         }
 
         faults.ShouldBeEmpty("Create PostgreSQL connections through PostgresConnection.\n" + string.Join('\n', faults));
@@ -57,7 +53,7 @@ public sealed class PostgresConnectionPolicyGuardTests
                 }
             }
             """;
-        var faults = FindFaults(source, "samples/Bypass.cs");
+        var faults = FindProjectFaults(new Dictionary<string, string> { ["samples/Bypass.cs"] = source });
         faults.Count.ShouldBe(1, $"Expected the guard to reject {expectedApi}");
         faults[0].ShouldEndWith(" " + expectedApi);
     }
@@ -74,20 +70,38 @@ public sealed class PostgresConnectionPolicyGuardTests
         faults.ShouldHaveSingleItem().ShouldBe("samples/Bypass.cs:1 NpgsqlConnection");
     }
 
-    private static List<string> FindProjectFaults(IReadOnlyDictionary<string, string> sources) =>
-        sources.SelectMany(source => FindFaults(source.Value, source.Key)).ToList();
+    private static List<string> FindProjectFaults(IReadOnlyDictionary<string, string> sources)
+    {
+        var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Value, path: source.Key)).ToArray();
+        var project = Compilation.AddSyntaxTrees(trees);
+        var globalAliases = trees.SelectMany(tree => tree.GetCompilationUnitRoot().Usings)
+            .Where(import => import.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)
+                && import.Alias is not null && import.Name is { } name && MentionsProvider(name.ToString()))
+            .Select(import => import.Alias!.Name.Identifier.ValueText)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return trees
+            .Where(tree => tree.FilePath != "src/Antiphon.Postgres/PostgresConnection.cs")
+            .Where(tree => MentionsProvider(sources[tree.FilePath])
+                || globalAliases.Any(alias => sources[tree.FilePath].Contains(alias, StringComparison.Ordinal)))
+            .SelectMany(tree => FindFaults(project, tree))
+            .ToList();
+    }
+
+    private static bool MentionsProvider(string source) =>
+        ProviderTokens.Any(token => source.Contains(token, StringComparison.Ordinal));
 
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create("PostgresConnectionPolicy",
         references: ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path)),
         options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-    private static List<string> FindFaults(string source, string path)
+    private static List<string> FindFaults(CSharpCompilation project, SyntaxTree tree)
     {
         var faults = new List<string>();
-        var tree = CSharpSyntaxTree.ParseText(source, path: path);
+        var path = tree.FilePath;
         var nodes = tree.GetRoot().DescendantNodes().ToArray();
-        var model = Compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        var model = project.GetSemanticModel(tree);
         foreach (var creation in nodes.OfType<BaseObjectCreationExpressionSyntax>())
         {
             var info = model.GetTypeInfo(creation);
@@ -150,23 +164,25 @@ public sealed class PostgresConnectionPolicyGuardTests
     // tied to the expression so another use in the same file still passes through the guard.
     private static bool IsAllowedBuilder(string path, string? argument) => (path, argument) is
         ("server/Infrastructure/Data/ApplicationPostgresConnection.cs", "connectionString") or
-        ("server/Program.cs", "rawConnectionString" or "connectionString") or
+        ("server/Program.cs", "connectionString") or
         ("server/Api/Endpoints/DiagnosticsEndpoints.cs", "db.Database.GetConnectionString()") or
         ("scripts/lib/Antiphon.Nightly/DevPostgresCheck.cs", "ResolveConnectionString(host, files, root, simpleMode)");
 
-    private static IEnumerable<string> SourceFiles(string directory, bool repositoryRoot = false)
+    private static IEnumerable<(string Project, string Path)> SourceFiles(string directory, string? parentProject = null)
     {
+        var project = parentProject is null || Directory.EnumerateFiles(directory, "*.csproj").Any()
+            ? directory : parentProject;
         foreach (var file in Directory.EnumerateFiles(directory, "*.cs"))
-            yield return file;
+            yield return (project, file);
         foreach (var child in Directory.EnumerateDirectories(directory))
         {
             var name = Path.GetFileName(child);
-            if ((repositoryRoot && name is ("tests" or "docs"))
+            if ((parentProject is null && name is ("tests" or "docs"))
                 || name is "bin" or "obj" or "node_modules" || name.StartsWith('.') || name.StartsWith("bin-", StringComparison.Ordinal))
                 continue;
             if (File.GetAttributes(child).HasFlag(FileAttributes.ReparsePoint))
                 continue;
-            foreach (var file in SourceFiles(child))
+            foreach (var file in SourceFiles(child, project))
                 yield return file;
         }
     }
