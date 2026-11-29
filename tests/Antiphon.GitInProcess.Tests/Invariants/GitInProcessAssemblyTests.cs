@@ -62,7 +62,7 @@ public sealed class GitInProcessAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        CountTestAttributes(mirror).ShouldBe(31 + 3 + 1 + 2 + 7 + 1 + 1 + 11 + 6); // + the eleven LibGit2VsGitInspectionTests (the two Slot_pool_* cases and Ref_delete_matches_git included); + the six GitRepositoryContractTests; + LibGit2VsGitDifferentialTests.Object_presence_and_range_counts_match_git; + LibGit2VsGitDifferentialTests.For_each_ref_formats_match_git, Head_reads_match_git_when_unborn_detached_or_read_otherwise, Symlinked_refs_are_git_s_to_read; + the seven Remote_get_url_* cases (Remote_get_url_options_match_git and Remote_get_url_with_only_command_level_config_matches_git included); + LibGit2VsGitWorkingTreeVerdictTests.The_status_view_stamps_its_files_without_opening_them
+        CountTestAttributes(mirror).ShouldBe(31 + 3 + 1 + 2 + 7 + 1 + 1 + 11 + 6 + 1); // + the eleven LibGit2VsGitInspectionTests (the two Slot_pool_* cases and Ref_delete_matches_git included); + the six GitRepositoryContractTests; + LibGit2VsGitDifferentialTests.Object_presence_and_range_counts_match_git; + LibGit2VsGitDifferentialTests.For_each_ref_formats_match_git, Head_reads_match_git_when_unborn_detached_or_read_otherwise, Symlinked_refs_are_git_s_to_read; + the seven Remote_get_url_* cases (Remote_get_url_options_match_git and Remote_get_url_with_only_command_level_config_matches_git included); + LibGit2VsGitWorkingTreeVerdictTests.The_status_view_stamps_its_files_without_opening_them; + LibGit2VsGitDifferentialTests.Removal_proof_reads_match_git
     }
 
     [Test]

@@ -373,8 +373,9 @@ internal static class GitRemoteConfigView
         {
             using var process = Process.Start(start)!;
             process.StandardInput.Close();
-            var read = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            // Dedicated reader threads, as in GitStatusConfigAgreement.Run: this probe blocks its (often pool) caller.
+            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
+            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
             if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
             return (read.GetAwaiter().GetResult(), process.ExitCode);
         }

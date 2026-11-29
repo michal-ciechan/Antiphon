@@ -85,7 +85,8 @@ internal static partial class InProcessGitReads
             or "for-each-ref" or "diff-tree" or "ls-tree"
         || a is ["cat-file", "-e", _] or ["cat-file", "-s", _] or ["show", _] or ["rev-list", "--count", _]
             or ["rev-list", "--max-count=1", ..] or ["rev-list", "--count", _, "--not", _] or ["reflog", "show", "--format=%H", _]
-        || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"];
+        || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"]
+        || a is ["diff-index", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"];
 
     /// <summary>
     /// Whether a git child started from <paramref name="probe"/> (after the runner's own set-up) reads the repository
@@ -182,6 +183,9 @@ internal static partial class InProcessGitReads
         if (IsRemoteGetUrl(arguments))
             return childEnvironment is not null && TryAnswerRemoteUrl(repository, arguments, childEnvironment) is { } url
                 ? (url.ExitCode, url.Output) : null;
+        // config reads are judged against the child's own environment, and only an isolated one's.
+        if (arguments is ["config", "--bool", "--get", var configKey])
+            return childEnvironment is not null ? TryAnswerConfigBool(repository, configKey, childEnvironment) : null;
         // ls-remote exits 0, or 2 under --exit-code when nothing matches, without a word on stderr.
         if (arguments[0] == "ls-remote")
             return EndpointTakenLiterally(repository, arguments) && LsRemote(arguments) is { ExitCode: 0 or 2 } listed
@@ -299,6 +303,11 @@ internal static partial class InProcessGitReads
                 return Commit(repo, a[3][..^"^{commit}".Length], peel: true);
             case "rev-parse" when a is [_, "--is-inside-work-tree"]:
                 return InsideWorkTree(repo, repository);
+            // Unusual() leaves any repository with a shallow file (or grafts) to git: every one answered here is not.
+            case "rev-parse" when a is [_, "--is-shallow-repository"]:
+                return Ok("false\n");
+            case "diff-index":
+                return StagedNames(repo);
             // rev-parse --show-toplevel | rev-parse --path-format=absolute --git-dir, run at a checkout root: the same
             // checks as --is-inside-work-tree (a root of a non-bare checkout git cannot see moved or bared), then the
             // work tree's or the git dir's real path as git prints it.

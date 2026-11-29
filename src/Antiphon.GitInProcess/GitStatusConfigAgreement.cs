@@ -281,8 +281,10 @@ internal static class GitStatusConfigAgreement
         {
             using var process = Process.Start(start)!;
             process.StandardInput.Close();
-            var read = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            // Read on dedicated threads: this probe blocks its caller (often a pool thread) until git exits, and an async
+            // read's continuation then waits for the pool to grow, which took ~15 s in a busy process.
+            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
+            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
             if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
             return (read.GetAwaiter().GetResult(), process.ExitCode);
         }

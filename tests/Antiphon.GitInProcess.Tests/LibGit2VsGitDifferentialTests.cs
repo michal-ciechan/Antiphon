@@ -1150,6 +1150,75 @@ public sealed class LibGit2VsGitDifferentialTests
         failures.ShouldBeEmpty();
     }
 
+    // The completed-card removal proof's reads under the inspection child's isolation: sparse checkout, shallow, staged.
+    [Test]
+    public async Task Removal_proof_reads_match_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var failures = new List<string>();
+        var nul = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        var env = RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul));
+        var repo = Path.Combine(fixture.Root, "removal-proof");
+        Directory.CreateDirectory(repo);
+        async Task Git(params string[] args) =>
+            (await GitInAsync(repo, env, ["-c", "user.name=t", "-c", "user.email=t@localhost", .. args])).Result.ExitCode.ShouldBe(0, string.Join(' ', args));
+        await Git("init", "--initial-branch=main");
+        await File.WriteAllTextAsync(Path.Combine(repo, "a.txt"), "a");
+        await File.WriteAllTextAsync(Path.Combine(repo, "b.txt"), "b");
+        Directory.CreateDirectory(Path.Combine(repo, "dir"));
+        await File.WriteAllTextAsync(Path.Combine(repo, "dir", "c.txt"), "c");
+        await Git("add", ".");
+        await Git("commit", "-m", "base");
+
+        string[] sparse = ["config", "--bool", "--get", "core.sparseCheckout"];
+        string[] shallow = ["rev-parse", "--is-shallow-repository"];
+        string[] staged = ["diff-index", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"];
+        async Task Same(string name, string[] args, IReadOnlyDictionary<string, string?>? child = null, bool answered = true)
+        {
+            await CaseAsync(failures, name, async () =>
+            {
+                var git = await GitInAsync(repo, child ?? env, args);
+                var mine = InProcessGitReads.TryAnswerSilently(repo, args, child ?? env);
+                if (!answered) { mine.ShouldBeNull("git's to answer"); return; }
+                mine.ShouldNotBeNull("answered in process");
+                mine.Value.ExitCode.ShouldBe(git.Result.ExitCode);
+                mine.Value.Output.ShouldBe(git.Result.Output);
+            });
+        }
+
+        await Same("sparse unset", sparse);
+        await Same("shallow", shallow);
+        await Same("staged clean", staged);
+        await Git("config", "core.sparseCheckout", "yes");
+        await Same("sparse yes", sparse);
+        await Git("config", "core.sparseCheckout", "0");
+        await Same("sparse 0", sparse);
+        await Same("sparse command level", sparse, RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", "2"),
+            ("GIT_CONFIG_KEY_0", "core.fsmonitor"), ("GIT_CONFIG_VALUE_0", "false"),
+            ("GIT_CONFIG_KEY_1", "Core.SparseCheckout"), ("GIT_CONFIG_VALUE_1", "on")));
+        await Git("config", "core.sparseCheckout", "maybe");
+        await Same("sparse not a boolean", sparse, answered: false);
+        await Git("config", "--unset", "core.sparseCheckout");
+        await Same("sparse with a global file", sparse, RemoteChild(fixture), answered: false);
+
+        await File.WriteAllTextAsync(Path.Combine(repo, "a.txt"), "changed");
+        await File.WriteAllTextAsync(Path.Combine(repo, "new.txt"), "new");
+        await Git("add", "a.txt", "new.txt");
+        await Git("rm", "-q", "--cached", "b.txt");
+        await Git("update-index", "--chmod=+x", "dir/c.txt");
+        await Same("staged changes", staged);
+        await File.WriteAllTextAsync(Path.Combine(repo, "unstaged.txt"), "");
+        await Git("add", "-N", "unstaged.txt");
+        await Same("intent to add", staged, answered: false);
+        await Git("rm", "-q", "--cached", "unstaged.txt");
+        await Same("staged after intent removed", staged);
+
+        await File.WriteAllTextAsync(Path.Combine(repo, ".git", "shallow"), (await GitInAsync(repo, env, "rev-parse", "HEAD")).Result.Output);
+        await Same("shallow file", shallow, answered: false);
+        failures.ShouldBeEmpty();
+    }
+
     // The inspection child's isolation (no system level, the null device as its global file) reads no file outside the
     // repository: its view is its GIT_CONFIG_COUNT pairs, judged without starting git, and still agrees with git.
     [Test]
