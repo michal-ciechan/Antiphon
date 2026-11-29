@@ -428,7 +428,7 @@ public sealed class ChannelOutboundService
             return false;
         try
         {
-            var manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+            var manifest = JsonSerializer.Deserialize<SourceManifest>(
                 sourceManifestJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             return manifest is { Version: 1, Sources.Count: > 0 }
                 && manifest.Sources.Any(s => s.ZipEntry is not null

@@ -480,7 +480,7 @@ public sealed class ChannelOutboundDispatchIntegrationTests
             unrelatedZipTaskId = Guid.NewGuid();
             var bundleDir = Path.Combine(root, "stray-bundle");
             Directory.CreateDirectory(bundleDir);
-            var sourceManifest = new DeliverableBundleService.SourceManifest(1, true,
+            var sourceManifest = new SourceManifest(1, true,
                 [new("docs/source.md", "sources.zip", "docs/source.md", sourceBytes.Length,
                     Convert.ToHexString(SHA256.HashData(sourceBytes)).ToLowerInvariant())], []);
             await File.WriteAllTextAsync(Path.Combine(bundleDir, DeliverableBundleService.SourceManifestName),

@@ -701,10 +701,10 @@ public sealed class ChannelOutboundDeliveryPump
         var manifestPath = Path.Combine(dir, DeliverableBundleService.SourceManifestName);
         if (!File.Exists(manifestPath))
             return;
-        DeliverableBundleService.SourceManifest? manifest;
+        SourceManifest? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+            manifest = JsonSerializer.Deserialize<SourceManifest>(
                 await File.ReadAllTextAsync(manifestPath, ct), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
         catch (Exception ex) when (ex is IOException or JsonException)
@@ -718,7 +718,7 @@ public sealed class ChannelOutboundDeliveryPump
     }
 
     internal static bool HasCompleteSourceAttachments(AgentTask task,
-        DeliverableBundleService.SourceManifest manifest,
+        SourceManifest manifest,
         IReadOnlyList<OutboundAttachment> attachments)
     {
         var files = DeliverableBundleService.ListAttachableFiles(task);
@@ -733,7 +733,7 @@ public sealed class ChannelOutboundDeliveryPump
     }
 
     internal static bool HasCompleteFrozenSourceAttachments(string directory,
-        DeliverableBundleService.SourceManifest manifest, IReadOnlyList<OutboundAttachment> attachments)
+        SourceManifest manifest, IReadOnlyList<OutboundAttachment> attachments)
     {
         if (manifest.Version != 1 || !manifest.Complete || manifest.Sources is not { Count: > 0 and <= 256 }
             || manifest.Sources.Any(s => !DeliverableBundleService.IsSafeStoredSourceName(s.StoredFile)))

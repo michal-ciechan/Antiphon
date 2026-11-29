@@ -24,7 +24,7 @@ public static class DispatchConcurrencyPolicy
     public const string PopulationParallel = "parallel";
     public const string AxisAbsolute = "absolute";
     public const string AxisRole = "role";
-    public const string CreateAdvisoryKey = DelegationOpenGate.AdvisoryLockKey;
+    public const string CreateAdvisoryKey = "antiphon.delegation.max-open-tasks";
     public const string ParallelAdvisoryKey = "antiphon.delegation.parallel-tasks";
 
     public static readonly AgentTaskRole[] OrdinaryRoles = Enum.GetValues<AgentTaskRole>()

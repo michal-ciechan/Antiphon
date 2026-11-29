@@ -188,7 +188,7 @@ public sealed class ChannelOutboundFileStore : IChannelOutboundFileStore
     private static async Task<List<StagedSource>> MaterializeSourcesAsync(string manifestJson,
         IReadOnlyList<OutboundAttachment> attachments, string input, CancellationToken ct)
     {
-        var manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(manifestJson,
+        var manifest = JsonSerializer.Deserialize<SourceManifest>(manifestJson,
             new JsonSerializerOptions(JsonSerializerDefaults.Web))
             ?? throw new InvalidDataException("The source manifest is empty.");
         if (manifest.Version != 1 || manifest.Sources is null || manifest.Sources.Count > 256)

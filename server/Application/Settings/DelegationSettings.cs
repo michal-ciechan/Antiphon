@@ -1443,12 +1443,12 @@ public sealed class DelegationSettingsValidator : IValidateOptions<DelegationSet
                     $"Delegation:RolePolicy:{role}:RecommendedInFlight must be a positive integer or null (unbounded).");
             }
 
-            if (entry.Kind is { } kind && !AgentTaskService.DelegatableKinds.Contains(kind))
+            if (entry.Kind is { } kind && !DelegationAgentKinds.DelegatableKinds.Contains(kind))
             {
                 failures.Add(
                     $"Delegation:RolePolicy:{role}:Kind is {kind}, which delegation cannot launch. "
-                    + $"Use {string.Join(", ", AgentTaskService.DelegatableKinds.SkipLast(1))} or "
-                    + $"{AgentTaskService.DelegatableKinds[^1]}, or leave it unset.");
+                    + $"Use {string.Join(", ", DelegationAgentKinds.DelegatableKinds.SkipLast(1))} or "
+                    + $"{DelegationAgentKinds.DelegatableKinds[^1]}, or leave it unset.");
             }
 
             if (!Enum.IsDefined(entry.Level))
@@ -1481,7 +1481,7 @@ public sealed class DelegationSettingsValidator : IValidateOptions<DelegationSet
             var seen = new HashSet<(AgentKind, AgentModelLevel)>();
             foreach (var candidate in candidates)
             {
-                if (!AgentTaskService.DelegatableKinds.Contains(candidate.Kind))
+                if (!DelegationAgentKinds.DelegatableKinds.Contains(candidate.Kind))
                 {
                     failures.Add(
                         $"Delegation:ComplexityChains:{tier} names {candidate.Kind}, which is not a delegate kind.");

@@ -16,7 +16,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class DelegationOpenGate
 {
-    public const string AdvisoryLockKey = "antiphon.delegation.max-open-tasks";
+    public const string AdvisoryLockKey = DispatchConcurrencyPolicy.CreateAdvisoryKey;
 
     private static readonly AgentTaskStatus[] OpenStatuses =
     [

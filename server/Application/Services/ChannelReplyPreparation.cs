@@ -7,38 +7,6 @@ using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>Pure turn description. Paths are retained as descriptors, never opened here.</summary>
-public sealed record ChannelReplyBodyDescriptor(string OriginalResponse, string Text,
-    IReadOnlyList<string> AttachmentPaths)
-{
-    public IReadOnlyList<Guid> BundleTaskIds { get; init; } = [];
-    public bool RequiresAttachment { get; init; }
-    public int? MaxTextChars { get; init; }
-}
-
-public sealed record ChannelReplyTaskDescriptor(Guid TaskId, string? BundleDirectory);
-
-public sealed record ChannelReplyProfileDescriptor(string Name, Guid ProjectId, Guid AgentId,
-    string? PromptWorkspace, string PromptFile, string Trigger, int TimeoutSeconds, int MaxPending);
-
-/// <summary>Versioned, bounded intent. Attachment bytes belong to the later file snapshot.</summary>
-public sealed record ChannelReplyCapture(int Version, ChannelReply Route,
-    ChannelReplyBodyDescriptor Body, IReadOnlyList<Guid> MemberIds,
-    IReadOnlyList<ChannelReplyTaskDescriptor> Tasks, ChannelReplyProfileDescriptor? Profile,
-    long MaxAttachmentBytes)
-{
-    public IReadOnlyList<string> AttachmentRoots { get; init; } = [];
-}
-
-public sealed record ChannelReplyPrepared(ChannelReply Reply, string PromptText,
-    string PromptRevision, string? SourceManifestJson)
-{
-    public IReadOnlyList<ChannelReplyBundleSnapshot> Bundles { get; init; } = [];
-}
-
-public sealed record ChannelReplyBundleSnapshot(Guid TaskId, string Directory,
-    DeliverableBundleService.SourceManifest Manifest);
-
 /// <summary>
 /// Preparation runs only after capture. The materialization pump owns staging and retries.
 /// </summary>
@@ -106,10 +74,10 @@ public sealed class ChannelReplyPreparation(IChannelReplyAttachmentReader reader
             {
                 // Historical invalid manifests authorize neither implied files nor a bundle
                 // delivery stamp. Explicit markers still own their independent attachments.
-                DeliverableBundleService.SourceManifest? frozenManifest;
+                SourceManifest? frozenManifest;
                 try
                 {
-                    frozenManifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(taskManifest, JsonOptions);
+                    frozenManifest = JsonSerializer.Deserialize<SourceManifest>(taskManifest, JsonOptions);
                 }
                 catch (JsonException) { continue; }
                 if (frozenManifest is not { Version: 1, Sources: not null }) continue;

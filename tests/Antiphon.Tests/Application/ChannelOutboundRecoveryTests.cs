@@ -1201,8 +1201,8 @@ public sealed class ChannelOutboundRecoveryTests
         {
             Directory.CreateDirectory(bundleDir);
             await File.WriteAllBytesAsync(sourcePath, sourceBytes);
-            var sourceManifest = new DeliverableBundleService.SourceManifest(1, true,
-                [new DeliverableBundleService.SourceMember("docs/source.md", "source.md", null,
+            var sourceManifest = new SourceManifest(1, true,
+                [new SourceMember("docs/source.md", "source.md", null,
                     sourceBytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sourceBytes))
                         .ToLowerInvariant())], []);
             await File.WriteAllTextAsync(Path.Combine(bundleDir, DeliverableBundleService.SourceManifestName),

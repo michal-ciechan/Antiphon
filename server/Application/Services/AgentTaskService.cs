@@ -4802,7 +4802,7 @@ public sealed class AgentTaskService
     /// until then a kind is on the list because it has been measured, not because it exists.
     /// </summary>
     public static readonly IReadOnlyList<AgentKind> DelegatableKinds =
-        [AgentKind.ClaudeCode, AgentKind.Grok, AgentKind.Codex];
+        DelegationAgentKinds.DelegatableKinds;
 
     /// <summary>422 code: the role policy or <c>DefaultLevel</c> names an undefined model level (CARD-1234).</summary>
     public const string RolePolicyLevelInvalidCode = "role_policy_level_invalid";

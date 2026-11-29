@@ -516,7 +516,7 @@ public sealed class ChannelOutboundStorageTests
             }
             zipBytes = zipStream.ToArray();
         }
-        var manifest = new DeliverableBundleService.SourceManifest(1, true,
+        var manifest = new SourceManifest(1, true,
             [new("docs/source.md", "sources.zip", "docs/source.md", source.Length,
                 Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant())], []);
         var reply = new ChannelReply
@@ -576,7 +576,7 @@ public sealed class ChannelOutboundStorageTests
                     Attachments = [new OutboundAttachment { Kind = AttachmentKind.File,
                         Name = "sources.zip", Mime = "application/zip", Content = zip }],
                 };
-                var manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+                var manifest = JsonSerializer.Serialize(new SourceManifest(1, true,
                     [new("docs/source.md", "sources.zip", "docs/source.md", length, hash)], []),
                     new JsonSerializerOptions(JsonSerializerDefaults.Web));
                 var id = Guid.NewGuid();
@@ -632,7 +632,7 @@ public sealed class ChannelOutboundStorageTests
                             Mime = "application/zip", Content = zipBytes },
                     ],
                 };
-                var manifest = new DeliverableBundleService.SourceManifest(1, true,
+                var manifest = new SourceManifest(1, true,
                 [
                     new("docs/inline.md", "inline.md", null, inline.Length, inlineHash),
                     new("docs/zip.md", "sources.zip", "docs/zip.md", zipLength, zipHash),
@@ -664,7 +664,7 @@ public sealed class ChannelOutboundStorageTests
         const string sourceUrl = "https://source.invalid/unrelated-secret.md";
         var store = new ChannelOutboundFileStore(Path.Combine(root, "outbound"));
         var authorized = "# Authorized\n"u8.ToArray();
-        var manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+        var manifest = JsonSerializer.Serialize(new SourceManifest(1, true,
             [new("docs/source.md", "source.md", null, authorized.Length,
                 Convert.ToHexString(SHA256.HashData(authorized)).ToLowerInvariant())], []),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -737,10 +737,10 @@ public sealed class ChannelOutboundStorageTests
                 Name = "source.zip", Mime = "application/zip", Content = zipBytes }],
         };
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        DeliverableBundleService.SourceMember Member(string original, string? entry = null,
+        SourceMember Member(string original, string? entry = null,
             string stored = "source.zip") => new(original, stored, entry ?? original, bytes.Length, hash);
-        string Json(params DeliverableBundleService.SourceMember[] members) => JsonSerializer.Serialize(
-            new DeliverableBundleService.SourceManifest(1, true, members, []),
+        string Json(params SourceMember[] members) => JsonSerializer.Serialize(
+            new SourceManifest(1, true, members, []),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         try
         {
@@ -760,9 +760,9 @@ public sealed class ChannelOutboundStorageTests
                 "stored_file_traversal" => Json(Member("docs/source.md", stored: "../source.zip")),
                 "case_collision" => Json(Member("docs/A.md"), Member("docs/a.md")),
                 "zip_entry_differs" => Json(Member("docs/source.md", "docs/other.md")),
-                "forged_length" => Json(new DeliverableBundleService.SourceMember(
+                "forged_length" => Json(new SourceMember(
                     "docs/source.md", "source.zip", "docs/source.md", bytes.Length + 1, hash)),
-                "forged_hash" => Json(new DeliverableBundleService.SourceMember(
+                "forged_hash" => Json(new SourceMember(
                     "docs/source.md", "source.zip", "docs/source.md", bytes.Length,
                     new string('0', 64))),
                 "missing_entry" => Json(Member("docs/absent.md")),
@@ -933,7 +933,7 @@ public sealed class ChannelOutboundStorageTests
             await File.WriteAllTextAsync(second, "# Second");
             var firstBytes = "# First"u8.ToArray();
             var secondBytes = "# Second"u8.ToArray();
-            var manifest = new DeliverableBundleService.SourceManifest(1, true,
+            var manifest = new SourceManifest(1, true,
             [
                 new("docs/first.md", "first.md", null, firstBytes.Length,
                     Convert.ToHexString(SHA256.HashData(firstBytes)).ToLowerInvariant()),
@@ -975,7 +975,7 @@ public sealed class ChannelOutboundStorageTests
             var zipPath = Path.Combine(root, "bundle-sources.zip");
             var zipBytes = Pack(firstBytes, secondBytes);
             await File.WriteAllBytesAsync(zipPath, zipBytes);
-            var zipManifest = new DeliverableBundleService.SourceManifest(1, true,
+            var zipManifest = new SourceManifest(1, true,
             [
                 new("docs/first.md", "bundle-sources.zip", "docs/first.md", firstBytes.Length,
                     Convert.ToHexString(SHA256.HashData(firstBytes)).ToLowerInvariant()),

@@ -58,10 +58,10 @@ internal sealed class RefOnlyDeliverableFixture : IAsyncDisposable
             new LibGit2Sharp.PushOptions { OnPushStatusError = e => throw new InvalidOperationException("deliverable push refused: " + e.Message) });
         return commit.Sha;
     }
-    public async Task<DeliverableBundleService.SourceManifest> ManifestAsync()
+    public async Task<SourceManifest> ManifestAsync()
     {
         var dir = World.Task.DeliverableBundleDir.ShouldNotBeNull("source bundle exists");
-        return JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        return JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(dir, DeliverableBundleService.SourceManifestName)),
             new JsonSerializerOptions(JsonSerializerDefaults.Web)).ShouldNotBeNull();
     }

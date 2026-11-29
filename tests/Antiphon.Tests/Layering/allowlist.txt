@@ -5,17 +5,6 @@ strict: false
 # slice P0-A2-residual
 
 # slice P0-B
-server/Application/Settings/DelegationSettings.cs -> AgentTaskService @ server/Application/Services/AgentTaskService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelContracts @ server/Application/Services/ChannelContracts.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelOutboundService @ server/Application/Services/ChannelOutboundService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelPromptCorrelation @ server/Application/Services/ChannelPromptCorrelation.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelReplyDispatcher @ server/Application/Services/ChannelReplyDispatcher.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChatChannelService @ server/Application/Services/ChatChannelService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> DeliverableBundleService @ server/Application/Services/DeliverableBundleService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> SourceManifest @ server/Application/Services/DeliverableBundleService.cs
-server/Application/Core/DispatchConcurrencyPolicy.cs -> DelegationOpenGate @ server/Application/Services/DelegationOpenGate.cs
-server/Application/Core/PipelineStagesJson.cs -> PipelineHandoff @ server/Application/Services/PipelineHandoff.cs
-server/Application/Core/SubscriptionQuotaPolicy.cs -> SubscriptionUsageSnapshot @ server/Application/Services/SubscriptionUsageReader.cs
 
 # slice P0-C1
 

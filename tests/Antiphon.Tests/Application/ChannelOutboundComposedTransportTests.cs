@@ -84,8 +84,8 @@ public sealed class ChannelOutboundComposedTransportTests
                     Mime = "text/markdown", Content = source.Bytes,
                 }).ToArray(),
             };
-            var manifest = new DeliverableBundleService.SourceManifest(1, true,
-                sources.Select(source => new DeliverableBundleService.SourceMember(
+            var manifest = new SourceManifest(1, true,
+                sources.Select(source => new SourceMember(
                     "docs/" + source.Name, source.Name, null, source.Bytes.Length,
                     Convert.ToHexString(SHA256.HashData(source.Bytes)).ToLowerInvariant())).ToArray(), []);
             var store = new ChannelOutboundFileStore(Path.Combine(root, "store"));

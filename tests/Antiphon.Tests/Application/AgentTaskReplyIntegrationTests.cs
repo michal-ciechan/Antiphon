@@ -2222,7 +2222,7 @@ public partial class AgentTaskReplyIntegrationTests
         settled.ProjectId.ShouldBe(projectId);
         Directory.GetFiles(settled.DeliverableBundleDir!, "*.pdf").ShouldBeEmpty();
         File.Exists(Path.Combine(settled.DeliverableBundleDir!, "render.log")).ShouldBeFalse();
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        var manifest = System.Text.Json.JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(settled.DeliverableBundleDir!,
                 DeliverableBundleService.SourceManifestName)),
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
@@ -2397,7 +2397,7 @@ public partial class AgentTaskReplyIntegrationTests
         var settled = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
         settled.DeliverablePdfPath.ShouldBeNull();
         settled.DeliverableRenderError.ShouldBeNull();
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        var manifest = System.Text.Json.JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(settled.DeliverableBundleDir!,
                 DeliverableBundleService.SourceManifestName)),
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
@@ -2521,7 +2521,7 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     private static void AssertPublishedSources(ChannelReply published,
-        DeliverableBundleService.SourceManifest manifest, IReadOnlyDictionary<string, byte[]> expected,
+        SourceManifest manifest, IReadOnlyDictionary<string, byte[]> expected,
         bool converted)
     {
         published.Text.ShouldBe("The four source documents are ready.");
@@ -2645,7 +2645,7 @@ public partial class AgentTaskReplyIntegrationTests
             var settled = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
             settled.DeliverablePdfPath.ShouldBeNull();
             settled.DeliverableRenderError.ShouldBeNull();
-            var manifest = System.Text.Json.JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+            var manifest = System.Text.Json.JsonSerializer.Deserialize<SourceManifest>(
                 await File.ReadAllTextAsync(Path.Combine(settled.DeliverableBundleDir!,
                     DeliverableBundleService.SourceManifestName)),
                 new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;

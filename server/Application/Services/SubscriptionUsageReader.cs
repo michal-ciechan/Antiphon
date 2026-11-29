@@ -59,12 +59,3 @@ public sealed class SubscriptionUsageReader
             s.ObservedAt,
             Age: now - s.ObservedAt);
 }
-
-public sealed record SubscriptionUsageSnapshot(
-    AgentKind Provider,
-    string SubscriptionKey,
-    string? PlanLabel,
-    double RemainingPercent,
-    DateTime? ResetsAt,
-    DateTime ObservedAt,
-    TimeSpan Age);

@@ -108,10 +108,10 @@ public sealed partial class ChannelOutboundDeliveryTests
                         await stream.WriteAsync(source);
                     }
                     if (shape == "manifest-zip") zip = sourceZip;
-                    var member = new DeliverableBundleService.SourceMember("docs/source.md",
+                    var member = new SourceMember("docs/source.md",
                         Path.GetFileName(sourceZip), "docs/source.md", source.Length,
                         Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant());
-                    var manifest = new DeliverableBundleService.SourceManifest(1, true, [member], []);
+                    var manifest = new SourceManifest(1, true, [member], []);
                     await File.WriteAllTextAsync(Path.Combine(bundle,
                         DeliverableBundleService.SourceManifestName), JsonSerializer.Serialize(manifest,
                         new JsonSerializerOptions(JsonSerializerDefaults.Web)));
