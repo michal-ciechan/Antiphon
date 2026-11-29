@@ -10,13 +10,13 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerTests.Rig;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0824 S1 D-A/D-B producer-to-recipient world. The server half is the real
-/// <see cref="RemoteWorkspacePreparerTests.Rig"/> (real dispatcher tick, preparer, phone-home host and
+/// <see cref="RemoteWorkspacePreparerFixture.Rig"/> (real dispatcher tick, preparer, phone-home host and
 /// ClientWebSocket). Its peer hands every <c>WorkspaceMirror</c>, <c>WorkspaceSlotRelease</c> and (CARD-1960)
 /// <c>WorkspaceSlotQuarantineRelease</c> frame to a
 /// real runner <see cref="PhoneHomeCommandDispatcher"/> whose <see cref="RunnerWorkspaceService"/> and

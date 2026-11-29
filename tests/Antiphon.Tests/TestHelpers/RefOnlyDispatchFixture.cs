@@ -19,7 +19,7 @@ namespace Antiphon.Tests.TestHelpers;
 internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
 {
     public RunnerSettlementSyncTests.SyncWorld Git { get; private init; } = null!;
-    public RemoteWorkspacePreparerTests.Rig Rig { get; private init; } = null!;
+    public RemoteWorkspacePreparerFixture.Rig Rig { get; private init; } = null!;
     public MutableMonitor<RefOnlyDesktopSettings> Gate { get; private init; } = null!;
     public PublicationBoundary Boundary { get; private init; } = null!;
     internal sealed class PublicationBoundary
@@ -106,7 +106,7 @@ internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
         {
             // Lost-reply/store/clock recovery is the explicit fresh-transport exception.
             var transport = slots ? null : await Shared.Value;
-            var rig = await RemoteWorkspacePreparerTests.Rig.StartAsync(
+            var rig = await RemoteWorkspacePreparerFixture.Rig.StartAsync(
                 tweak: s => s.WorkspaceSlotsEnabled = slots, capacity: capacity, transport: transport,
                 capabilities: slots ? new("InboxConhost", "inbox", "test", false,
                     Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], VerificationCustodyBackend: null) : null,
@@ -161,7 +161,7 @@ internal sealed class RefOnlyDispatchFixture : IAsyncDisposable
             throw new TimeoutException("Mirror request missing: " + diagnostic, ex);
         }
         var path = "/runner/ref-only/" + id.ToString("N");
-        await Rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, path));
+        await Rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, path));
         await Rig.Preparer.WhenIdleAsync();
         return await Rig.ReadTaskAsync(id);
     }

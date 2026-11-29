@@ -135,7 +135,7 @@ public class PhoneHomeOutageMentionTests
         otherCard.BoardColumnId = otherColumn.Id;
         db.AddRange(otherBoard, otherColumn, otherCard);
         await db.SaveChangesAsync();
-        var sibling = await PhoneHomeStrandedQueueTests.InsertMentionSourceAsync(h.Schema.ConnectionString, otherCard.Id);
+        var sibling = await PhoneHomeStrandedQueueFixture.InsertMentionSourceAsync(h.Schema.ConnectionString, otherCard.Id);
         await db.AgentSessions.Where(s => s.Id == sibling).ExecuteUpdateAsync(u => u
             .SetProperty(s => s.DefinitionName, "fake").SetProperty(s => s.RunnerId, h.Host.AllowedRunnerId)
             .SetProperty(s => s.RunnerStoreId, h.Host.StoreId).SetProperty(s => s.RunnerCwd, h.Bridge.TempRoot));

@@ -52,7 +52,7 @@ public class AgentTaskWorktreeBaseCreateTests
             "task_without_card" => request with { WorktreeBaseTask = shortId },
             _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         var error = await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(request,
@@ -94,7 +94,7 @@ public class AgentTaskWorktreeBaseCreateTests
         if (scenario == "destination_mismatch") source.MergeTargetRef = "release";
         await db.SaveChangesAsync();
         var before = await db.AgentTasks.CountAsync();
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         var request = Request(card.Id) with
@@ -155,7 +155,7 @@ public class AgentTaskWorktreeBaseCreateTests
         }
         await db.SaveChangesAsync();
         var before = await db.AgentTasks.CountAsync();
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         var request = Request(card.Id) with { WorktreeBaseTask = id };
@@ -206,7 +206,7 @@ public class AgentTaskWorktreeBaseCreateTests
         await db.SaveChangesAsync();
         var maxima = new[] { b ?? a, y ?? x };
         var before = await db.AgentTasks.CountAsync();
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         var request = Request(card.Id);
@@ -461,7 +461,7 @@ public class AgentTaskWorktreeBaseCreateTests
         else
             await ScratchGitRepo.GitInAsync(repo.Path, "update-ref", "-d", "refs/remotes/origin/" + branch);
         var before = await db.AgentTasks.CountAsync();
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
             configure: services => services.AddSingleton<StartRefAvailability>());
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();

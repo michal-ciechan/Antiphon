@@ -18,7 +18,7 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public partial class StandingSessionSelectionTests
 {
-    private static string FixtureExecutable => AgentControlServiceIntegrationTests.FixtureExecutable;
+    private static string FixtureExecutable => AgentControlServiceFixture.FixtureExecutable;
 
     private static StandingRecoveryFixture CreateFixture(params FakeAgentProtocolAdapter[] adapters)
         => CreateFixture(null, false, adapters);

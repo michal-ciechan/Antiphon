@@ -17,6 +17,8 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
+using static Antiphon.Tests.Application.DispatchSiblingSeed;
+
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
@@ -413,7 +415,7 @@ public class DispatchSiblingInspectionTests
                 Rewrite = (args, result) => scenario == "Git error" && args[0] == "for-each-ref"
                     ? new LandingGitResult(2, "", "injected batch failure") : result,
             };
-            await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString,
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString,
                 repo.WorktreeRoot, git: git, clock: clock,
                 maxCandidates: scenario == "candidate cap" ? 1 : 16,
                 maxGitCommands: scenario == "command cap" ? 1 : 128);
@@ -551,7 +553,7 @@ public class DispatchSiblingInspectionTests
         db.AgentTasks.Add(request);
         await db.SaveChangesAsync();
 
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString,
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString,
             repo.WorktreeRoot, git: git, clock: clock);
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
@@ -615,7 +617,7 @@ public class DispatchSiblingInspectionTests
         request.WorktreeBaseRequestedRef = master;
         db.AgentTasks.Add(request);
         await db.SaveChangesAsync();
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
         await using var fresh = Context(schema);
@@ -793,58 +795,6 @@ public class DispatchSiblingInspectionTests
 
     private static AppDbContext Context(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-
-    internal static async Task<Card> CardAsync(AppDbContext db)
-    {
-        var now = DateTime.UtcNow;
-        var project = new Project
-        {
-            Id = Guid.NewGuid(), Name = "c442-" + Guid.NewGuid().ToString("N"),
-            GitRepositoryUrl = "https://example.test/c442.git", CreatedAt = now, UpdatedAt = now,
-        };
-        var board = new Board
-        {
-            Id = Guid.NewGuid(), ProjectId = project.Id, Name = "c442",
-            MaxConcurrentSessions = 1, CreatedAt = now, UpdatedAt = now,
-        };
-        var column = new BoardColumn
-        {
-            Id = Guid.NewGuid(), BoardId = board.Id, StateKey = "backlog", Name = "Backlog",
-            ColumnOrder = 0, CardStatus = CardStatus.Backlog, CreatedAt = now, UpdatedAt = now,
-        };
-        var card = new Card
-        {
-            Id = Guid.NewGuid(), BoardId = board.Id, BoardColumnId = column.Id,
-            Identifier = "CARD-0442", Title = "Worktree continuation",
-            Description = "Fixture", CreatedAt = now, UpdatedAt = now,
-        };
-        db.AddRange(project, board, column, card);
-        await db.SaveChangesAsync();
-        return card;
-    }
-
-    internal static async Task<AgentTask> SourceAsync(AppDbContext db, ScratchGitRepo repo,
-        Guid cardId, string label, string startRef, bool commit = true)
-    {
-        var id = Guid.NewGuid();
-        var branch = "feat/card-task-" + id.ToString("N")[..8];
-        await repo.GitAsync("checkout", "-b", branch, startRef);
-        if (commit) await repo.CommitFileAsync(label + ".txt", label + "\n");
-        await repo.GitAsync("checkout", "master");
-        var task = new AgentTask
-        {
-            Id = id, RootTaskId = id, Title = label, Goal = label,
-            Role = AgentTaskRole.Code, AgentKind = AgentKind.ClaudeCode,
-            ModelLevel = AgentModelLevel.Low, Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = repo.Path, RepoPath = repo.Path, CardId = cardId,
-            WorktreeBranch = branch, Status = AgentTaskStatus.Succeeded,
-            ReplyTo = AgentTaskReplyTo.None,
-            CreatedAt = DateTime.UtcNow.AddHours(-1),
-            CompletedAt = DateTime.UtcNow.AddMinutes(-30),
-        };
-        db.AgentTasks.Add(task);
-        return task;
-    }
 
     private static AgentTask NewRequest(ScratchGitRepo repo, Guid? cardId) => new()
     {

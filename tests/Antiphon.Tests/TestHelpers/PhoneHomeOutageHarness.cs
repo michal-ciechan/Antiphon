@@ -67,8 +67,8 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
                 .SetProperty(s => s.RunnerCwd, bridge.TempRoot));
         }
         await bridge.InsertTurnAsync("prior-turn", "prior-answer");
-        (h.CardId, h.AttemptId) = await PhoneHomeStrandedQueueTests.ClaimCardAsync(bridge, schema.ConnectionString);
-        h.SourceId = await PhoneHomeStrandedQueueTests.InsertMentionSourceAsync(schema.ConnectionString, h.CardId);
+        (h.CardId, h.AttemptId) = await PhoneHomeStrandedQueueFixture.ClaimCardAsync(bridge, schema.ConnectionString);
+        h.SourceId = await PhoneHomeStrandedQueueFixture.InsertMentionSourceAsync(schema.ConnectionString, h.CardId);
         return h;
     }
 
@@ -84,7 +84,7 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
             s.AddSingleton(Options.Create(new ScheduleSettings()));
             s.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
             s.AddSingleton<ScheduleFireQueue>();
-            s.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueTests.UnusedScheduledCardActions());
+            s.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueFixture.UnusedScheduledCardActions());
             s.AddScoped<ScheduleService>();
             s.AddScoped<AgentChannelService>();
             s.AddSingleton<MentionScanner>();
@@ -109,14 +109,14 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
         bool claudeDialogObservation = false)
     {
         var peer = await Host.ConnectPeerAsync();
-        if (includeTarget) peer.Sessions.Add(PhoneHomeStrandedQueueTests.RunningOnRunner(SessionId) with
+        if (includeTarget) peer.Sessions.Add(PhoneHomeStrandedQueueFixture.RunningOnRunner(SessionId) with
         {
             AcceptedStartedAt = claudeDialogObservation ? Bridge.Adapter.AcceptedStartedAt : DateTime.UtcNow,
         });
-        if (additionalSession is Guid other) peer.Sessions.Add(PhoneHomeStrandedQueueTests.RunningOnRunner(other));
+        if (additionalSession is Guid other) peer.Sessions.Add(PhoneHomeStrandedQueueFixture.RunningOnRunner(other));
         if (claudeDialogObservation) ConfigureTerminalPeer(peer);
-        else PhoneHomeStrandedQueueTests.EchoSubmittedPromptsToTranscript(peer, Bridge);
-        var pump = PhoneHomeStrandedQueueTests.Pump(Host, Bridge);
+        else PhoneHomeStrandedQueueFixture.EchoSubmittedPromptsToTranscript(peer, Bridge);
+        var pump = PhoneHomeStrandedQueueFixture.Pump(Host, Bridge);
         _pumps.Add(pump);
         (await pump.RunCycleAsync(_stop.Token)).ShouldBeTrue();
         return peer;

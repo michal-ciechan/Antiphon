@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerTests.Rig;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 

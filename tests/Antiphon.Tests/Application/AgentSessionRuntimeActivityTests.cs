@@ -67,7 +67,7 @@ public class AgentSessionRuntimeActivityTests
             TimeProvider = clock,
             ConfigureDbContext = o => o.AddInterceptors(budget, transactions),
         });
-        await PhoneHomeStrandedQueueTests.ClaimCardAsync(h, schema.ConnectionString);
+        await PhoneHomeStrandedQueueFixture.ClaimCardAsync(h, schema.ConnectionString);
         clock.Advance(TimeSpan.FromSeconds(5));
         transactions.Reset();
         using var activity = budget.Begin();
@@ -113,7 +113,7 @@ public class AgentSessionRuntimeActivityTests
     private static async Task<SeededAttempts> SeedAttemptsAsync(
         BridgeQueueHarness harness, string connectionString, DateTime unchanged)
     {
-        var (cardId, olderId) = await PhoneHomeStrandedQueueTests.ClaimCardAsync(harness, connectionString);
+        var (cardId, olderId) = await PhoneHomeStrandedQueueFixture.ClaimCardAsync(harness, connectionString);
         var newestId = Guid.NewGuid();
         var completedId = Guid.NewGuid();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));

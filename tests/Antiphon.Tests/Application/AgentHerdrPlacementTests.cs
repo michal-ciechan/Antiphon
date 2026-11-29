@@ -146,7 +146,7 @@ public class HerdrPlacementSettingsTests
             Directory.CreateDirectory(Path.Combine(tempRoot, "ws"));
             var first = new FakeAgentProtocolAdapter();
             var second = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [first, second], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(
@@ -186,7 +186,7 @@ public class HerdrPlacementSettingsTests
         {
             Directory.CreateDirectory(Path.Combine(tempRoot, "ws"));
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(

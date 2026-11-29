@@ -31,7 +31,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         task.ProjectId = project.Id;
         await db.SaveChangesAsync(ct);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
             clock: clock,
             onLeaseAcquired: async () =>
             {

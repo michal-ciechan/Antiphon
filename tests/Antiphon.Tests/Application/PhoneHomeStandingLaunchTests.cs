@@ -514,7 +514,7 @@ public class PhoneHomeStandingLaunchTests
         }
     }
 
-    private static AgentControlServiceIntegrationTests.Harness BuildLaunchHarness(
+    private static AgentControlServiceFixture.Harness BuildLaunchHarness(
         IsolatedTestSchema schema,
         PhoneHomeTestHost host,
         string workspace,
@@ -535,7 +535,7 @@ public class PhoneHomeStandingLaunchTests
             CallbackOrigin = "http://host.docker.internal:17202",
             SharedSecret = host.Secret,
         });
-        var harness = AgentControlServiceIntegrationTests.BuildHarness(
+        var harness = AgentControlServiceFixture.BuildHarness(
             workspace,
             adapters,
             defaultKind: "Grok",

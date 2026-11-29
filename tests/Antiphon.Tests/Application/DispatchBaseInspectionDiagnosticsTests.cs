@@ -58,7 +58,7 @@ public sealed class DispatchBaseInspectionDiagnosticsTests
                 task.Goal = Sensitive;
                 (await edit.AgentTasks.SingleAsync(t => t.Id == f.Source.Id)).Status = AgentTaskStatus.Succeeded;
                 if (reason == "candidate_limit")
-                    await DispatchSiblingInspectionTests.SourceAsync(edit, f.Repo, f.Card.Id, "second", "master");
+                    await DispatchSiblingSeed.SourceAsync(edit, f.Repo, f.Card.Id, "second", "master");
                 await edit.SaveChangesAsync();
             }
             var faultReached = false;

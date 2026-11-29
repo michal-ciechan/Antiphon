@@ -92,7 +92,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         a.CurrentLandRequestId = request.Id;
         b.CreatedAt = a.CreatedAt.AddMinutes(1); w.Task.Role = AgentTaskRole.TestDesign;
         await w.Db.SaveChangesAsync();
-        await using (var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot))
+        await using (var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot))
         await using (var scope = provider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
         var held = await w.Db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == w.Task.Id);
@@ -224,7 +224,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         await w.Db.SaveChangesAsync();
         var interceptor = new ClaimCommitFailure(w.Task.Id);
         var boundary = new ClaimFailure(w.Task.Id);
-        await using var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot,
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot,
             interceptor: afterSave ? interceptor : null, boundary: afterSave ? null : boundary);
         await using var scope = provider.CreateAsyncScope();
         using var canceled = new CancellationTokenSource();
@@ -270,7 +270,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         await w.Db.SaveChangesAsync();
         var interceptor = new ClaimCommitFailure(w.Task.Id, second.Id);
         var boundary = new ClaimFailure(w.Task.Id, second.Id);
-        await using var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot,
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot,
             interceptor: afterSave ? interceptor : null, boundary: afterSave ? null : boundary);
         await using var scope = provider.CreateAsyncScope();
         var tick = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
@@ -326,7 +326,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         await using var w = await SiblingWorld.CreateAsync();
         var a = await w.AddAsync(); await w.AddAsync(a, alias: true);
         await w.Db.SaveChangesAsync();
-        await using var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot, onLeaseAcquired: async () =>
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot, onLeaseAcquired: async () =>
         {
             await using var edit = w.Fresh();
             await edit.AgentTasks.Where(t => t.Id == w.Task.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()));
@@ -348,7 +348,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         var before = new Dictionary<string, string>();
         foreach (var row in new[] { a, b }) before.Add(row.WorktreeBranch!, (await w.Repo.GitReadAsync("rev-parse", row.WorktreeBranch!)).Trim());
         var git = new MovingSiblingGit(before.Keys.ToHashSet());
-        await using var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot, git: git);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot, git: git);
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
         await using var db = w.Fresh();
@@ -373,7 +373,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         var sibling = await w.AddAsync();
         await w.Db.SaveChangesAsync();
         var git = new UnresolvableSiblingTipGit(sibling.WorktreeBranch!);
-        await using var provider = CreateProvider(w.Connection, w.Repo.WorktreeRoot, git: git);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(w.Connection, w.Repo.WorktreeRoot, git: git);
         await using var scope = provider.CreateAsyncScope();
 
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
@@ -569,7 +569,7 @@ public partial class AgentTaskDispatchBaseGuardTests
                 await File.WriteAllTextAsync(Path.Combine(sentinel, "README.md"), "dirty tracked sentinel");
                 await File.WriteAllTextAsync(Path.Combine(sentinel, "untracked.txt"), "untracked sentinel");
             }
-            await using var provider = CreateProvider(Connection, Repo.WorktreeRoot, onLeaseAcquired: onLease, git: git);
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(Connection, Repo.WorktreeRoot, onLeaseAcquired: onLease, git: git);
             await using var scope = provider.CreateAsyncScope();
             var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
             await dispatcher.TickInspectedAsync(default);

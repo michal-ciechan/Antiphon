@@ -14,7 +14,7 @@ using Antiphon.TestSupport;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
-using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerTests.Rig;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 

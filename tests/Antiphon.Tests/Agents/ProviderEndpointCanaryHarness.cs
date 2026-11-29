@@ -20,10 +20,10 @@ internal static class ProviderEndpointCanaryHarness
 {
     internal const string KeyName = "c0167-canary";
 
-    internal static AgentControlServiceIntegrationTests.Harness Build(
+    internal static AgentControlServiceFixture.Harness Build(
         string root, string connectionString, AgentKind kind, IReadOnlyList<IAgentProtocolAdapter> adapters,
         Action<IServiceCollection>? configure = null) =>
-        AgentControlServiceIntegrationTests.BuildHarness(root, adapters, defaultKind: kind.ToString(),
+        AgentControlServiceFixture.BuildHarness(root, adapters, defaultKind: kind.ToString(),
             connectionString: connectionString, configureServices: services =>
             {
                 services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();

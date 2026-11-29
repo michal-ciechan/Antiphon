@@ -8,7 +8,7 @@ using Shouldly;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-1677 F-4. The server half is the real retention service on the <see cref="RemoteWorkspacePreparerTests.Rig"/>
+/// CARD-1677 F-4. The server half is the real retention service on the <see cref="RemoteWorkspacePreparerFixture.Rig"/>
 /// (phone-home host, ClientWebSocket, real <c>PhoneHomeRunnerClient</c>). Its peer hands every retention frame to a
 /// real runner <see cref="PhoneHomeCommandDispatcher"/> whose runtime surface runs a real
 /// <see cref="RunnerWorkspaceRetention"/> over a scratch bare origin, runner clone and temp worktree root, so the

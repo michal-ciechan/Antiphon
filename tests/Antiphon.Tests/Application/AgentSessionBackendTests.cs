@@ -449,7 +449,7 @@ public class AgentSessionBackendTests
             Directory.CreateDirectory(workspace);
             var firstAdapter = new FakeAgentProtocolAdapter();
             var resumeAdapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [firstAdapter, resumeAdapter], defaultKind: "ClaudeCode");
 
             var agent = await harness.AgentService.CreateAsync(
@@ -518,7 +518,7 @@ public class AgentSessionBackendTests
         {
             var workspace = Path.Combine(tempRoot, "c0167-pool-start");
             Directory.CreateDirectory(workspace);
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [new FakeAgentProtocolAdapter(), new FakeAgentProtocolAdapter()], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(Unique("C0167 Pool Start"), workspace), CancellationToken.None);
@@ -549,7 +549,7 @@ public class AgentSessionBackendTests
             var workspace = Path.Combine(tempRoot, "c1491-pool-start");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode", connectionString: schema.ConnectionString);
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(Unique("C1491 Pool Start"), workspace), CancellationToken.None);

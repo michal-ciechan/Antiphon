@@ -36,14 +36,14 @@ internal sealed class SiblingInspectionFixture : IAsyncDisposable
         f.Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using (var db = f.Read())
         {
-            f.Card = await DispatchSiblingInspectionTests.CardAsync(db);
-            f.Source = await DispatchSiblingInspectionTests.SourceAsync(db, f.Repo, f.Card.Id, "source", "master");
+            f.Card = await DispatchSiblingSeed.CardAsync(db);
+            f.Source = await DispatchSiblingSeed.SourceAsync(db, f.Repo, f.Card.Id, "source", "master");
             f.Source.Status = AgentTaskStatus.Blocked;
             f.Task = f.NewTask();
             db.AgentTasks.Add(f.Task);
             await db.SaveChangesAsync();
         }
-        f.Provider = AgentTaskDispatchBaseGuardTests.CreateProvider(f.Schema.ConnectionString, f.Repo.WorktreeRoot,
+        f.Provider = DispatchBaseGuardFixture.CreateProvider(f.Schema.ConnectionString, f.Repo.WorktreeRoot,
             git: f.Git, clock: f.Clock, onLeaseAcquired: onLease is null ? null : () => onLease(f), configure: configure);
         await new CardSiblingInspectionHostedService(f.Queue).StartAsync(default);
         return f;
@@ -71,7 +71,7 @@ internal sealed class SiblingInspectionFixture : IAsyncDisposable
     public async Task RestartAsync()
     {
         await Provider.DisposeAsync();
-        Provider = AgentTaskDispatchBaseGuardTests.CreateProvider(Schema.ConnectionString, Repo.WorktreeRoot,
+        Provider = DispatchBaseGuardFixture.CreateProvider(Schema.ConnectionString, Repo.WorktreeRoot,
             git: Git, clock: Clock);
         await new CardSiblingInspectionHostedService(Queue).StartAsync(default);
     }

@@ -30,7 +30,7 @@ public sealed class CardSpawnModelArgumentTests
         var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var readyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var adapter = new FakeAgentProtocolAdapter { StartGate = startGate, ReadyHold = readyGate, PromptOutput = "card work answered" };
-        await using var harness = AgentControlServiceIntegrationTests.BuildHarness(root, [adapter],
+        await using var harness = AgentControlServiceFixture.BuildHarness(root, [adapter],
             defaultKind: "Raw", includeLaunchResolver: true, connectionString: schema.ConnectionString,
             configureServices: services => {
                 services.AddSingleton(Options.Create(new GrokRulesSettings()));
@@ -116,7 +116,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true, connectionString: schema.ConnectionString);
+            await using var harness = AgentControlServiceFixture.BuildHarness(tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true, connectionString: schema.ConnectionString);
             await SeedProfileAsync(db, AgentKind.Raw, modelArgumentName: null, isDefault: true);
             var card = await SeedUnassignedCardAsync(db, harness, tempRoot);
             card.Description = "C408_PUBLIC_PROMPT"; card.PrivateNotes = "C408_CURRENT_PRIVATE please include me";
@@ -146,7 +146,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.ClaudeCode, modelArgumentName: "--model");
@@ -195,7 +195,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Codex, modelArgumentName: "--model");
@@ -228,7 +228,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Grok, modelArgumentName: "--model");
@@ -257,7 +257,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Grok, modelArgumentName: "--model");
@@ -304,7 +304,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Grok, modelArgumentName: "--model",
@@ -333,7 +333,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.ClaudeCode, modelArgumentName: "--model");
@@ -362,7 +362,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var card = await SeedUnassignedCardAsync(db, harness, tempRoot);
@@ -395,7 +395,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.ClaudeCode, modelArgumentName: "--model");
@@ -431,7 +431,7 @@ public sealed class CardSpawnModelArgumentTests
             await using var db = NewDb(schema.ConnectionString);
             var cardlessAdapter = new FakeAgentProtocolAdapter();
             var cardAdapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [cardlessAdapter, cardAdapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.ClaudeCode, modelArgumentName: "--model");
@@ -463,7 +463,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Raw, modelArgumentName: null);
@@ -500,7 +500,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.ClaudeCode, modelArgumentName: "--model", models: ["exact-model"]);
@@ -527,7 +527,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Grok", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             var profile = await SeedProfileAsync(db, AgentKind.Grok, modelArgumentName: "--model");
@@ -561,7 +561,7 @@ public sealed class CardSpawnModelArgumentTests
         {
             await using var db = NewDb(schema.ConnectionString);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "Raw", includeLaunchResolver: true,
                 connectionString: schema.ConnectionString);
             await SeedProfileAsync(db, AgentKind.Raw, modelArgumentName: "--model", isDefault: true);
@@ -580,7 +580,7 @@ public sealed class CardSpawnModelArgumentTests
     }
 
     private static async Task<Card> SeedAssignedCardAsync(AppDbContext db,
-        AgentControlServiceIntegrationTests.Harness harness, string tempRoot, Guid profileId,
+        AgentControlServiceFixture.Harness harness, string tempRoot, Guid profileId,
         AgentKind kind, AgentModelLevel level, string? modelId)
     {
         var card = await SeedUnassignedCardAsync(db, harness, tempRoot);
@@ -608,7 +608,7 @@ public sealed class CardSpawnModelArgumentTests
     }
 
     private static async Task<Card> SeedUnassignedCardAsync(AppDbContext db,
-        AgentControlServiceIntegrationTests.Harness harness, string tempRoot)
+        AgentControlServiceFixture.Harness harness, string tempRoot)
     {
         var now = DateTime.UtcNow;
         var project = new Project
@@ -625,7 +625,7 @@ public sealed class CardSpawnModelArgumentTests
         return await db.Cards.SingleAsync(c => c.Id == card.Id);
     }
 
-    private static async Task SpawnOnlyCardAsync(AppDbContext db, AgentControlServiceIntegrationTests.Harness harness)
+    private static async Task SpawnOnlyCardAsync(AppDbContext db, AgentControlServiceFixture.Harness harness)
     {
         var card = await db.Cards.Where(c => c.AssignedAgentId != null).OrderByDescending(c => c.CreatedAt).FirstAsync();
         ClearHarnessTracking(harness);
@@ -633,7 +633,7 @@ public sealed class CardSpawnModelArgumentTests
         await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
     }
 
-    private static void ClearHarnessTracking(AgentControlServiceIntegrationTests.Harness harness) =>
+    private static void ClearHarnessTracking(AgentControlServiceFixture.Harness harness) =>
         harness.Scope.ServiceProvider.GetRequiredService<AppDbContext>().ChangeTracker.Clear();
 
     private static string[] ModelPair(IReadOnlyList<string> args)

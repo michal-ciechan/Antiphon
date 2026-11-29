@@ -29,7 +29,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         await db.SaveChangesAsync(ct);
 
         var created = await CreateCardTaskAsync(schema, repo, card, AgentTaskRole.Review, ct);
-        await using (var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot))
+        await using (var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot))
         await using (var scope = provider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(ct);
 
@@ -56,7 +56,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         await db.SaveChangesAsync(ct);
 
         var created = await CreateCardTaskAsync(schema, repo, card, role, ct);
-        await using (var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot))
+        await using (var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot))
         await using (var scope = provider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(ct);
 
@@ -93,7 +93,7 @@ public partial class AgentTaskDispatchBaseGuardTests
     private static async Task<AgentTaskCreatedDto> CreateCardTaskAsync(IsolatedTestSchema schema,
         ScratchGitRepo repo, Card card, AgentTaskRole role, CancellationToken ct)
     {
-        await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot);
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
             .CreateAsync(new CreateAgentTaskRequest("Continue the card", Title: "CARD-1480 " + role,
