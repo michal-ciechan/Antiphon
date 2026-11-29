@@ -39,6 +39,13 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
     }
     public Task<bool> PollOnceAsync(string runnerId, CancellationToken ct) => ReadHistoryAsync(runnerId, backoff: null, ct);
 
+    internal Task<bool> PollScheduledRunnerAsync(string runnerId, CancellationToken ct)
+    {
+        if (!_polls.TryGetValue(runnerId, out var backoff))
+            _polls.Add(runnerId, backoff = new RunnerHostPollBackoff(time));
+        return ReadHistoryAsync(runnerId, backoff, ct);
+    }
+
     private async Task<bool> ReadHistoryAsync(string runnerId, RunnerHostPollBackoff? backoff, CancellationToken ct)
     {
         var runner = backoff is null ? null : directory.TryResolveForPolling(runnerId);
@@ -104,9 +111,7 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
         {
             foreach (var runner in directory.KnownRunnerIds.Distinct(StringComparer.Ordinal).Take(128))
             {
-                if (!_polls.TryGetValue(runner, out var backoff))
-                    _polls.Add(runner, backoff = new RunnerHostPollBackoff(time));
-                try { await ReadHistoryAsync(runner, backoff, ct); }
+                try { await PollScheduledRunnerAsync(runner, ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception ex)
                 {

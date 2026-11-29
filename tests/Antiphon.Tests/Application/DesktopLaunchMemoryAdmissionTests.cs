@@ -1,15 +1,19 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -25,6 +29,41 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public sealed class DesktopLaunchMemoryAdmissionTests
 {
+    [Test, Arguments(true), Arguments(false)]
+    [Timeout(180_000)]
+    public async Task Cold_dispatch_requires_fresh_memory_after_runner_recovers_during_backoff(
+        bool refreshAnswers, CancellationToken ct)
+    {
+        var transport = new DesktopTransport();
+        await using var world = await World.OpenAsync(floorMb: 6144, transport: transport);
+        world.RecordDesktop(6145);
+        world.Advance(TimeSpan.FromSeconds(16));
+        using var poll = world.CreatePoll();
+        await poll.TickOnceAsync(ct);
+        transport.StatsReads.ShouldBe(1);
+
+        world.Advance(TimeSpan.FromSeconds(1));
+        transport.CapabilitiesAvailable = true;
+        if (refreshAnswers)
+            transport.Sample = World.MemorySample(world.Now, 6145);
+        (await world.RunnerDirectory.DescribeAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        await poll.TickOnceAsync(ct);
+        transport.StatsReads.ShouldBe(1, "the scheduled stats read is still in backoff");
+
+        var task = await world.SeedQueuedAsync(platform: RequiredPlatform.Windows);
+        await world.DispatchQueuedAsync(ct);
+
+        (await world.ReloadAsync(task.Id)).Status.ShouldBe(
+            refreshAnswers ? AgentTaskStatus.Dispatched : AgentTaskStatus.Queued);
+        world.Sink.Count.ShouldBe(refreshAnswers ? 1 : 0);
+        transport.StatsReads.ShouldBe(2, "admission makes one independent memory read");
+        var holds = await world.MemoryHoldsAsync(task.Id);
+        if (refreshAnswers)
+            holds.ShouldBeEmpty();
+        else
+            holds.ShouldHaveSingleItem().ShouldBe(Hold("stale", world.SampleAt, null, 6144));
+    }
+
     [Test]
     [Timeout(180_000)]
     public async Task Low_memory_holds_before_launch(CancellationToken ct)
@@ -244,6 +283,38 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             Count++;
     }
 
+    private sealed class DesktopTransport : IHttpClientFactory
+    {
+        public RunnerHostStatsDto? Sample { get; set; }
+        public bool CapabilitiesAvailable { get; set; }
+        public int StatsReads { get; private set; }
+        public HttpClient CreateClient(string name) => new(new Handler(this));
+
+        private sealed class Handler(DesktopTransport transport) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/host-stats")
+                {
+                    transport.StatsReads++;
+                    if (transport.Sample is { } sample)
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                            { Content = JsonContent.Create(sample) });
+                }
+                else if (path == "/capabilities" && transport.CapabilitiesAvailable)
+                {
+                    var capabilities = new RunnerCapabilitiesDto("ConPty", "ConPty", "", false,
+                        Features: [RunnerPlatformWire.Feature], Platform: RunnerPlatformWire.Windows);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = JsonContent.Create(capabilities) });
+                }
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+        }
+    }
+
     private sealed class World : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
@@ -283,10 +354,23 @@ public sealed class DesktopLaunchMemoryAdmissionTests
         public CountingSink Sink { get; }
         public RecordingSessionStopper Stopper { get; }
         public string Checkout => _directory;
+        public DateTimeOffset Now => _clock.GetUtcNow();
         public DateTimeOffset SampleAt =>
             _cache.Latest(RunnerPlatformWire.DesktopId)!.ObservedAt;
+        public ISessionRunnerDirectory RunnerDirectory => _scope.ServiceProvider.GetRequiredService<ISessionRunnerDirectory>();
 
-        public static async Task<World> OpenAsync(int floorMb, bool remoteRunners = false)
+        public HostStatsPollService CreatePoll() =>
+            new(RunnerDirectory, _cache, new EmptyCounters(), new MockEventBus(),
+                Options.Create(new HostStatsSettings()), _clock, NullLogger<HostStatsPollService>.Instance);
+
+        private sealed class EmptyCounters : IHostStatsAntiphonCounters
+        {
+            public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
+                Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(new Dictionary<string, HostStatsAntiphonDto>());
+        }
+
+        public static async Task<World> OpenAsync(int floorMb, bool remoteRunners = false,
+            DesktopTransport? transport = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider();
@@ -332,7 +416,18 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-mem-admit-wt"),
             });
-            if (remoteRunners)
+            if (transport is not null)
+            {
+                var runnerSettings = Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" });
+                services.AddSingleton(_ => new DesktopRunnerHostPollClient(transport, runnerSettings));
+                services.AddSingleton(_ => transport.CreateClient(nameof(SessionRunnerHttpClient)));
+                services.AddSingleton<ISessionRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
+                    new SessionRunnerHttpClient(sp.GetRequiredService<HttpClient>(), transport, runnerSettings),
+                    Options.Create(new PhoneHomeRunnerSettings { Enabled = false }),
+                    sp.GetRequiredService<IServiceScopeFactory>(), clock,
+                    desktopHostPoll: sp.GetRequiredService<DesktopRunnerHostPollClient>()));
+            }
+            else if (remoteRunners)
             {
                 services.AddSingleton<ISessionRunnerDirectory>(new ConcurrencyRunnerDirectory());
                 services.AddSingleton<RemoteWorkspaceService>();
@@ -362,11 +457,14 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             _waiters.SignalReady();
         }
 
-        public void RecordDesktop(long? availableMb)
+        public void RecordDesktop(long? availableMb) =>
+            _cache.Record(RunnerPlatformWire.DesktopId, MemorySample(Now, availableMb));
+
+        public static RunnerHostStatsDto MemorySample(DateTimeOffset at, long? availableMb)
         {
             var bytes = availableMb is long mb ? mb * 1024L * 1024L : (long?)null;
-            _cache.Record(RunnerPlatformWire.DesktopId, new RunnerHostStatsDto(
-                At: _clock.GetUtcNow(),
+            return new RunnerHostStatsDto(
+                At: at,
                 IntervalSeconds: 5,
                 RetentionMinutes: 30,
                 Cores: 8,
@@ -375,7 +473,7 @@ public sealed class DesktopLaunchMemoryAdmissionTests
                     null, bytes, 32L * 1024 * 1024 * 1024,
                     null, null, [], null, []),
                 Rollups: new Dictionary<string, RunnerHostWindowRollups>(),
-                BuildSlots: null));
+                BuildSlots: null);
         }
 
         public async Task<AgentTask> SeedQueuedAsync(

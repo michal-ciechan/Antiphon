@@ -170,6 +170,8 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
     public Uri Api => Http.BaseAddress!;
     public long LastSequence { get; private set; }
     public int HistoryRequests => _peer?.RequestCount(PhoneHomeOperation.HostLoadHistory) ?? 0;
+    public PhoneHomeHostLoadHistoryRequest? LastScheduledHistoryRequest => _lastScheduledHistoryRequest;
+    private volatile PhoneHomeHostLoadHistoryRequest? _lastScheduledHistoryRequest;
     public HostLoadSource? LastSource { get; private set; }
     public string ProxyUrl => new Uri(Api, "c1514/" + Id.ToString("N") + "/").ToString();
     public static DateTimeOffset T0 => new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
@@ -203,15 +205,7 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
         Progress("capture ready");
         Live = new(Runner, Clock);
         Sampler = new(Probe, Live, new C1514MissingCpu(), () => [], _ => null, Clock, Options.Create(Runner), NullLogger<HostStatsSamplerService>.Instance, Capture);
-        var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), new PhoneHomeSettings(), hostStats: Live, hostLoad: new LimitedHistory(this));
-        var oldDispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), new PhoneHomeSettings(), hostStats: Live);
-        _fixture.Host.Capacity = 8;
-        var capabilities = dispatcher.Capabilities();
-        if (!advertiseHistory) capabilities = capabilities with { Features = capabilities.Features!.Where(f => f != RunnerCapabilityFeatures.HostLoadHistoryV1).ToArray() };
-        _peer = await _fixture.Host.ConnectPeerAsync(bootId: identity.BootId, storeId: Spool.RunnerStoreId, capabilities: capabilities);
-        _peer.Reply = frame => frame.Operation is PhoneHomeOperation.HostStats or PhoneHomeOperation.HostStatsSeries or PhoneHomeOperation.HostLoadHistory
-            ? (OldPeer ? oldDispatcher : dispatcher).DispatchAsync(frame, CancellationToken.None).GetAwaiter().GetResult() : null;
-        _fixture.Host.Directory.MarkRecovered(await _fixture.Host.WaitLiveAsync());
+        await ConnectPeerAsync(advertiseHistory);
         Progress("peer registered");
         _sourceHttp.BaseAddress = await _fixture.RunnerAddressAsync();
         Source = phoneHome ? _fixture.Host.Directory.Resolve("grok-linux")
@@ -229,6 +223,37 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
         _ = await ready.HostLoadIngestCursors.AsNoTracking().Where(c => c.RunnerId == canonical).Select(c => c.Cursor).SingleOrDefaultAsync(Token);
         Progress("database connection and cursor ready");
     }
+    internal async Task<PhoneHomeLiveConnection> ConnectPeerAsync(bool advertiseHistory = true)
+    {
+        var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), new PhoneHomeSettings(), hostStats: Live, hostLoad: new LimitedHistory(this));
+        var oldDispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), new PhoneHomeSettings(), hostStats: Live);
+        _fixture.Host.Capacity = 8;
+        var capabilities = dispatcher.Capabilities();
+        if (!advertiseHistory) capabilities = capabilities with { Features = capabilities.Features!.Where(f => f != RunnerCapabilityFeatures.HostLoadHistoryV1).ToArray() };
+        _peer = await _fixture.Host.ConnectPeerAsync(bootId: _fixture.Identity.BootId,
+            storeId: Spool.RunnerStoreId, capabilities: capabilities);
+        _peer.ReplyAsync = async frame =>
+        {
+            if (frame.Operation == PhoneHomeOperation.HostLoadHistory)
+                _lastScheduledHistoryRequest = frame.Payload?.Deserialize<PhoneHomeHostLoadHistoryRequest>(PhoneHomeFraming.Json);
+            return frame.Operation is PhoneHomeOperation.HostStats or PhoneHomeOperation.HostStatsSeries or PhoneHomeOperation.HostLoadHistory
+                ? await (OldPeer ? oldDispatcher : dispatcher).DispatchAsync(frame, CancellationToken.None) : null;
+        };
+        var live = await _fixture.Host.WaitLiveAsync(epoch: _peer.Epoch);
+        Directory.MarkRecovered(live);
+        return live;
+    }
+    internal async Task DisconnectPeerAsync()
+    {
+        if (_peer is not { } peer) return;
+        _peer = null;
+        var live = Directory.SnapshotLive(Runner.RunnerId);
+        await peer.DisposeAsync();
+        if (live?.Epoch == peer.Epoch) Directory.Disconnect(live, "test_disconnect");
+    }
+    internal HostLoadIngestPump CreateScheduledPump() =>
+        new(Services.GetRequiredService<IServiceScopeFactory>(), Directory, Options.Create(Settings),
+            Clock, NullLogger<HostLoadIngestPump>.Instance);
     public void RecreateServices()
     {
         Services?.Dispose();

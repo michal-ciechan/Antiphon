@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -230,9 +231,37 @@ public sealed class DesktopCapabilitiesSnapshotTests
         factory.Count.ShouldBe(2, "dispatch used its explicit capabilities probe inside the poll delay");
     }
 
+    [Test]
+    public async Task Malformed_periodic_reply_withdraws_eligibility_through_explicit_timeout()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, log) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+
+        (await directory.DescribeForPollingAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        factory.Malformed = true;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        log.Warnings.ShouldHaveSingleItem().ShouldContain("bad-body");
+
+        runner.Hang();
+        var probe = directory.DescribeAsync(null, ct);
+        probe.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(2));
+        AssertStale(await probe.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        factory.Malformed = false;
+        var recovered = await directory.DescribeForPollingAsync(null, ct);
+        recovered!.DispatchEligible.ShouldBeTrue();
+        recovered.PlatformObservedAt.ShouldBe(time.GetUtcNow());
+    }
+
     private sealed class PollFactory : IHttpClientFactory
     {
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public bool Malformed { get; set; }
         public int Count { get; private set; }
         public HttpClient CreateClient(string name) => new(new Handler(this));
 
@@ -242,7 +271,12 @@ public sealed class DesktopCapabilitiesSnapshotTests
             {
                 factory.Count++;
                 request.RequestUri!.AbsolutePath.ShouldBe("/capabilities");
-                return Task.FromResult(new HttpResponseMessage(factory.Status) { Content = JsonContent.Create(Windows) });
+                return Task.FromResult(new HttpResponseMessage(factory.Status)
+                {
+                    Content = factory.Malformed
+                        ? new StringContent("{", Encoding.UTF8, "application/json")
+                        : JsonContent.Create(Windows),
+                });
             }
         }
     }
