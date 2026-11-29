@@ -87,6 +87,7 @@ public sealed class ResilienceDatabaseSettings
         "53300",
         "40001",
         "40P01",
+        "25P03",
     ];
 
     public int MaxConcurrentAttempts { get; set; } = DefaultMaxConcurrentAttempts;

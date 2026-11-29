@@ -1,5 +1,6 @@
 using Antiphon.Server.Composition;
 using Antiphon.Observability;
+using Antiphon.Postgres;
 using Serilog.Extensions.Logging;
 using System.Text.Json.Serialization;
 using Hangfire;
@@ -58,11 +59,8 @@ if (args.Contains(listReviewChains, StringComparer.Ordinal))
 // logger; the gate protects the static bootstrap logger assignment and startup sequence.
 // It is released before app.Run() blocks and is a no-op for a single real server invocation.
 //
-// It covers the whole of startup, not just Build(), because the same overlap breaks the seeder:
-// DatabaseSeeder is check-then-insert against a database both invocations share, so a second one
-// arriving mid-seed inserts a row the first already inserted and Postgres answers 23505 on
-// PK_TemplateGroups. Cross-PROCESS seeding is still unguarded - that wants a pg advisory lock
-// around migrate+seed, which this gate is not.
+// This gate serializes startup inside this process. DatabaseSeeder also takes a PostgreSQL
+// advisory lock to serialize seeding across processes sharing a database.
 Program.StartupGate.Wait();
 var startupGateHeld = true;
 Serilog.ILogger? ownedLogger = null;
@@ -136,17 +134,20 @@ try
             .WriteTo.Sink(Antiphon.Server.Infrastructure.Supervision.AlertingLogSink.Instance);
     }, preserveStaticLogger: false);
 
-    var connectionString = builder.AddAntiphonPersistence();
+    var postgresConnectionSettings = builder.Configuration.GetSection(PostgresSettings.SectionName)
+        .Get<PostgresConnectionSettings>() ?? new PostgresConnectionSettings();
+    var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    var (applicationPostgres, adminPostgres) = builder.AddAntiphonPersistence(rawConnectionString, postgresConnectionSettings);
 
     builder.AddAntiphonCore();
 
     builder.AddAntiphonRunners();
 
-    builder.AddAntiphonHttpHost(connectionString);
+    builder.AddAntiphonHttpHost(applicationPostgres);
 
     builder.AddAntiphonApplication();
 
-    builder.AddAntiphonRuntime(connectionString);
+    builder.AddAntiphonRuntime(applicationPostgres.ConnectionString);
 
     builder.AddAntiphonGit();
 
@@ -154,7 +155,7 @@ try
 
     builder.AddAntiphonIntegrations();
 
-    builder.AddAntiphonHost();
+    var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
 
     configurationTiming.Complete();
     configurationTiming.Dispose();
@@ -169,6 +170,8 @@ try
     // exact instance so this host can close it without touching a later host's static logger.
     ownedLogger = Log.Logger;
     ownedLoggerLifetime = app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Logging.HostLoggerLifetime>();
+    var loggedPostgresTimeoutFallback = PostgresConnection.LogConfiguredSources(
+        app.Services.GetServices<PostgresConnection>(), app.Logger);
 
     if (builder.Configuration["Deliverables:BrowserPath"] is not null
         || builder.Configuration["Deliverables:RenderTimeoutSeconds"] is not null
@@ -209,57 +212,85 @@ try
         context => !context.Request.Path.StartsWithSegments("/hubs"),
         branch => branch.UseResponseCompression());
 
-    // Create database if it doesn't exist, then migrate and seed.
-    // Wrapped in try-catch: in managed environments (k8s, shared postgres) the app user
-    // may not have access to the postgres admin DB or CREATEDB privilege — that's fine if
-    // the database already exists.
-    var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection")!;
-    using var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate);
-    try
-    {
-        var masterConnStr = new NpgsqlConnectionStringBuilder(rawConnectionString) { Database = "postgres" }.ConnectionString;
-        var targetDb = new NpgsqlConnectionStringBuilder(rawConnectionString).Database;
-        await using var adminConn = new NpgsqlConnection(masterConnStr);
-        using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
-        {
-            await adminConn.OpenAsync();
-            connectTiming.Complete();
-        }
-        using var databaseCallTiming = liveTiming.BeginExternal(ExternalOperation.Database);
-        await using var checkCmd = new NpgsqlCommand(
-            $"SELECT 1 FROM pg_database WHERE datname = '{targetDb}'", adminConn);
-        var exists = await checkCmd.ExecuteScalarAsync() is not null;
-        if (!exists)
-        {
-            Log.Information("Creating database {Database}", targetDb);
-            await using var createCmd = new NpgsqlCommand($"CREATE DATABASE \"{targetDb}\"", adminConn);
-            await createCmd.ExecuteNonQueryAsync();
-        }
-        databaseCallTiming.Complete();
-        databaseCreateTiming.Complete();
-    }
-    catch (Exception ex)
-    {
-        Log.Warning(ex, "Could not auto-create database (may already exist or user lacks CREATEDB permission) — continuing");
-    }
-
-    databaseCreateTiming.Dispose();
     using var setupTiming = liveTiming.BeginStartup(StartupOperation.Setup);
+    var startupPostgresSettings = app.Services.GetRequiredService<IOptions<PostgresConnectionSettings>>().Value;
     // CARD-1743: the lease outlives this scope and is released when the process stops.
     HangfireWorkerLease? hangfireWorkerLease = null;
-    using (var scope = app.Services.CreateScope())
+    using (var migrationScope = app.Services.CreateScope())
     {
-        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
+        var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var database = dbContext.Database;
+        var effectiveConnectionString = database.GetConnectionString();
+        using (var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate))
+        {
+            if (!string.IsNullOrWhiteSpace(effectiveConnectionString))
+            {
+                try
+                {
+                    var effectiveConnection = (NpgsqlConnection)database.GetDbConnection();
+                    var targetDb = effectiveConnection.Database;
+                    // The default administrative source preserves the application's raw JIT setting.
+                    // An overridden context needs an administrative connection on its own server.
+                    var usesDefaultSource = string.Equals(
+                        effectiveConnectionString, applicationPostgres.ConnectionString, StringComparison.Ordinal);
+                    var creationSource = usesDefaultSource ? adminPostgres
+                        : PostgresConnection.Create("Server database creation", effectiveConnectionString,
+                            startupPostgresSettings, connection => connection.Database = "postgres");
+                    await using var adminConn = usesDefaultSource ? creationSource.CreateConnection()
+                        : await effectiveConnection.CloneWithAsync(creationSource.ConnectionString!);
+                    using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
+                    {
+                        await adminConn.OpenAsync();
+                        connectTiming.Complete();
+                    }
+                    using var databaseCallTiming = liveTiming.BeginExternal(ExternalOperation.Database);
+                    await using var checkCmd = new NpgsqlCommand(
+                        "SELECT 1 FROM pg_database WHERE datname = @name", adminConn);
+                    checkCmd.Parameters.AddWithValue("name", targetDb);
+                    if (await checkCmd.ExecuteScalarAsync() is null)
+                    {
+                        Log.Information("Creating database {Database}", targetDb);
+                        using var identifiers = new NpgsqlCommandBuilder();
+                        await using var createCmd = new NpgsqlCommand($"CREATE DATABASE {identifiers.QuoteIdentifier(targetDb)}", adminConn);
+                        await createCmd.ExecuteNonQueryAsync();
+                    }
+                    databaseCallTiming.Complete();
+                    databaseCreateTiming.Complete();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Could not auto-create database (may already exist or user lacks CREATEDB permission) — continuing");
+                }
+            }
+        }
+
+        var startupJit = migrationScope.ServiceProvider.GetRequiredService<IOptions<PostgresSettings>>().Value.DisableJit;
+        await PostgresConnection.ConfigureMigrationsAsync(database, "Server startup migrations", startupPostgresSettings,
+            app.Logger, connection => ApplicationPostgresConnection.ConfigureJit(connection, startupJit));
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
             LegacyMigrationChain.EnsureBaselineRecorded(dbContext, app.Logger);
             dbContext.Database.Migrate();
             migrateTiming.Complete();
         }
+    }
+    using (var scope = app.Services.CreateScope())
+    {
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
         using (var seedTiming = liveTiming.BeginStartup(StartupOperation.Seed))
         {
-            await DatabaseSeeder.SeedAsync(dbContext, llmSettings, CancellationToken.None);
+            var database = dbContext.Database;
+            var commandTimeout = database.GetCommandTimeout() ?? ((NpgsqlConnection)database.GetDbConnection()).CommandTimeout;
+            if (commandTimeout == 0)
+            {
+                commandTimeout = PostgresConnection.FallbackCommandTimeoutSeconds;
+                database.SetCommandTimeout(commandTimeout);
+                if (!loggedPostgresTimeoutFallback)
+                    PostgresConnection.LogCommandTimeoutFallback(app.Logger);
+            }
+            var lockBudget = TimeSpan.FromSeconds(Math.Min(startupPostgresSettings.SeedLockTimeoutSeconds, commandTimeout));
+            await DatabaseSeeder.SeedAsync(dbContext, llmSettings, lockBudget, app.Lifetime.ApplicationStopping);
             seedTiming.Complete();
         }
         // CARD-0664 D-8: one-time backfill of the orphaned workspace-use Launch backlog, repeated
@@ -303,10 +334,10 @@ try
         var hangfire = scope.ServiceProvider.GetRequiredService<IOptions<HangfireSettings>>().Value;
         var census = scope.ServiceProvider.GetRequiredService<IOptions<ZombieCensusSettings>>().Value;
         var residue = scope.ServiceProvider.GetRequiredService<IOptions<WorktreeResidueSettings>>().Value;
-        if (hangfire.UsesPostgreSql)
-            HangfireConfiguration.PreparePostgreSqlStorage(hangfire, rawConnectionString);
-        if (hangfire.UsesPostgreSql && hangfire.ServerEnabled)
-            hangfireWorkerLease = HangfireConfiguration.AcquireSingleWorkerLease(rawConnectionString);
+        if (hangfire.UsesPostgreSql && hangfirePostgres is not null)
+            HangfireConfiguration.PreparePostgreSqlStorage(hangfire, hangfirePostgres.SchemaInstaller);
+        if (hangfire.UsesPostgreSql && hangfire.ServerEnabled && hangfirePostgres?.WorkerLease is { } workerLeasePostgres)
+            hangfireWorkerLease = HangfireConfiguration.AcquireSingleWorkerLease(workerLeasePostgres);
         if (hangfire.ServerEnabled)
         {
             var recurringJobManager = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();

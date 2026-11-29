@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Sockets;
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Settings;
 using Hangfire;
 using Hangfire.InMemory;
@@ -195,7 +196,13 @@ internal static class HangfireConfiguration
     /// after the server has created it.
     /// </summary>
     public static void ConfigureStorage(
-        IGlobalConfiguration configuration, HangfireSettings settings, string? connectionString)
+        IGlobalConfiguration configuration, HangfireSettings settings, string? connectionString) =>
+        ConfigureStorage(configuration, settings, settings.UsesPostgreSql
+            ? PostgresConnection.Create("Hangfire storage", connectionString)
+            : null);
+
+    internal static void ConfigureStorage(
+        IGlobalConfiguration configuration, HangfireSettings settings, PostgresConnection? source)
     {
         if (!settings.UsesPostgreSql)
         {
@@ -203,9 +210,24 @@ internal static class HangfireConfiguration
             return;
         }
 
+        ArgumentNullException.ThrowIfNull(source);
         configuration.UsePostgreSqlStorage(
-            bootstrap => bootstrap.UseNpgsqlConnection(connectionString ?? string.Empty),
+            bootstrap => bootstrap.UseNpgsqlConnection(source.ConnectionString ?? string.Empty),
             CreatePostgreSqlOptions(settings));
+    }
+
+    internal static HangfirePostgresConnections? RegisterPostgresConnections(
+        IServiceCollection services, HangfireSettings settings, string? connectionString, PostgresConnectionSettings policy)
+    {
+        if (!settings.UsesPostgreSql)
+            return null;
+
+        return new HangfirePostgresConnections(
+            services.AddPostgresConnection("Hangfire storage", connectionString, policy),
+            services.AddPostgresConnection("Hangfire schema installation", connectionString, policy.ForMigrations(), ConfigureSchemaInstaller),
+            settings.ServerEnabled
+                ? services.AddPostgresConnection("Hangfire worker lease", connectionString, policy, ConfigureLease)
+                : null);
     }
 
     /// <summary>
@@ -230,24 +252,33 @@ internal static class HangfireConfiguration
     /// </summary>
     public static void PreparePostgreSqlStorage(HangfireSettings settings, string? connectionString)
     {
+        if (settings.UsesPostgreSql)
+            PreparePostgreSqlStorage(settings, PostgresConnection.Create(
+                "Hangfire schema installation", connectionString, new PostgresConnectionSettings().ForMigrations(), ConfigureSchemaInstaller));
+    }
+
+    internal static void PreparePostgreSqlStorage(HangfireSettings settings, PostgresConnection source)
+    {
         if (!settings.UsesPostgreSql)
             return;
 
-        using var connection = OpenProbe(connectionString);
+        using var connection = OpenProbe(source);
         try
         {
             PostgreSqlObjectsInstaller.Install(connection, settings.SchemaName);
         }
         catch (Exception ex) when (IsConnectivityFailure(ex))
         {
-            throw StartupFailure(ex);
+            throw StartupFailure(ex, installingSchema: true);
         }
     }
 
-    public static HangfireWorkerLease AcquireSingleWorkerLease(string? connectionString)
+    public static HangfireWorkerLease AcquireSingleWorkerLease(string? connectionString) =>
+        AcquireSingleWorkerLease(PostgresConnection.Create("Hangfire worker lease", connectionString, configure: ConfigureLease));
+
+    internal static HangfireWorkerLease AcquireSingleWorkerLease(PostgresConnection source)
     {
-        var probe = LeaseConnectionString(connectionString);
-        var connection = new NpgsqlConnection(probe);
+        var connection = CreateProbe(source);
         try
         {
             connection.Open();
@@ -259,7 +290,7 @@ internal static class HangfireConfiguration
             }
 
             ApplyCrashExpiry(connection);
-            return new HangfireWorkerLease(connection, probe);
+            return new HangfireWorkerLease(connection, source);
         }
         catch (Exception ex) when (IsConnectivityFailure(ex))
         {
@@ -279,10 +310,9 @@ internal static class HangfireConfiguration
             AllowDegradedModeWithoutStorage = false
         };
 
-    private static NpgsqlConnection OpenProbe(string? connectionString)
+    private static NpgsqlConnection OpenProbe(PostgresConnection source)
     {
-        var probe = ProbeConnectionString(connectionString);
-        var connection = new NpgsqlConnection(probe);
+        var connection = CreateProbe(source);
         try
         {
             connection.Open();
@@ -295,28 +325,33 @@ internal static class HangfireConfiguration
         }
     }
 
-    private static string ProbeConnectionString(string? connectionString)
+    private static NpgsqlConnection CreateProbe(PostgresConnection source)
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(source.ConnectionString))
             throw new InvalidOperationException(
                 "Hangfire PostgreSQL storage refused startup because ConnectionStrings:DefaultConnection is missing.");
 
-        var builder = new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            Timeout = 5,
-            Pooling = false
-        };
-        return builder.ConnectionString;
+        return source.CreateConnection();
     }
 
-    /// <summary>CARD-1774. Every command on the lease connection uses this timeout, including Dispose's unlock. Schema install does not.</summary>
-    private static string LeaseConnectionString(string? connectionString)
+    private static void ConfigureProbe(NpgsqlConnectionStringBuilder connection)
     {
-        var builder = new NpgsqlConnectionStringBuilder(ProbeConnectionString(connectionString))
-        {
-            CommandTimeout = HangfireWorkerLease.UnlockCommandTimeoutSeconds
-        };
-        return builder.ConnectionString;
+        connection.Timeout = 5;
+        connection.Pooling = false;
+    }
+
+    private static void ConfigureSchemaInstaller(NpgsqlConnectionStringBuilder connection)
+    {
+        ConfigureProbe(connection);
+        // The library applies the same timeout to DDL. Set it for the version probe too.
+        connection.CommandTimeout = PostgresConnection.MigrationCommandTimeoutSeconds;
+    }
+
+    private static void ConfigureLease(NpgsqlConnectionStringBuilder connection)
+    {
+        ConfigureProbe(connection);
+        // CARD-1774. This also bounds Dispose's unlock. The schema installer keeps its own command timeout.
+        connection.CommandTimeout = HangfireWorkerLease.UnlockCommandTimeoutSeconds;
     }
 
     internal static bool TryTakeWorkerLock(NpgsqlConnection connection)
@@ -365,15 +400,19 @@ internal static class HangfireConfiguration
         ex is NpgsqlException or TimeoutException or SocketException or ArgumentException
         || (ex is InvalidOperationException && !ex.Message.StartsWith("Hangfire ", StringComparison.Ordinal));
 
-    internal static InvalidOperationException StartupFailure(Exception exception)
+    internal static InvalidOperationException StartupFailure(Exception exception, bool installingSchema = false)
     {
-        var postgres = FindPostgresException(exception);
+        var postgres = FindFailure<PostgresException>(exception);
         var reason = postgres?.SqlState switch
         {
             PostgresErrorCodes.InvalidPassword
                 or PostgresErrorCodes.InvalidAuthorizationSpecification => "authentication failed",
             PostgresErrorCodes.InsufficientPrivilege => "the database role lacks a required privilege",
             PostgresErrorCodes.InvalidCatalogName => "the database does not exist",
+            PostgresErrorCodes.LockNotAvailable when installingSchema => "schema installation could not acquire a database lock",
+            PostgresErrorCodes.QueryCanceled when installingSchema => "a schema installation command was canceled or timed out",
+            _ when installingSchema && FindFailure<TimeoutException>(exception) is not null =>
+                "a schema installation command timed out",
             _ => "the database is not reachable"
         };
         return new InvalidOperationException(
@@ -381,12 +420,12 @@ internal static class HangfireConfiguration
             exception);
     }
 
-    private static PostgresException? FindPostgresException(Exception exception)
+    private static TException? FindFailure<TException>(Exception exception) where TException : Exception
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is PostgresException postgres)
-                return postgres;
+            if (current is TException failure)
+                return failure;
         }
 
         return null;
@@ -432,6 +471,9 @@ internal static class HangfireConfiguration
         lifetime.ApplicationStopped.Register(lease.Dispose);
 }
 
+internal sealed record HangfirePostgresConnections(
+    PostgresConnection Storage, PostgresConnection SchemaInstaller, PostgresConnection? WorkerLease);
+
 /// <summary>CARD-1743. One held session lock is the only Hangfire worker for a database.</summary>
 internal sealed class HangfireWorkerLease : IDisposable
 {
@@ -439,13 +481,13 @@ internal sealed class HangfireWorkerLease : IDisposable
     internal const int LockId = 1;
 
     /// <summary>CARD-1768. Silence before the first TCP keepalive on the lease connection.</summary>
-    internal const int KeepaliveIdleSeconds = 30;
+    internal const int KeepaliveIdleSeconds = PostgresConnection.ServerKeepaliveIdleSeconds;
 
     /// <summary>CARD-1768. Gap between TCP keepalive probes after the idle time.</summary>
-    internal const int KeepaliveIntervalSeconds = 10;
+    internal const int KeepaliveIntervalSeconds = PostgresConnection.ServerKeepaliveIntervalSeconds;
 
     /// <summary>CARD-1768. Unanswered probes before Postgres drops the dead session.</summary>
-    internal const int KeepaliveCount = 3;
+    internal const int KeepaliveCount = PostgresConnection.ServerKeepaliveProbeCount;
 
     /// <summary>CARD-1768. Idle plus interval times count. A crashed host's lock ends within this.
     /// CARD-1774. An unreachable tick retries until this long after the last confirmed hold.</summary>
@@ -459,7 +501,7 @@ internal sealed class HangfireWorkerLease : IDisposable
     internal static readonly TimeSpan ReacquireInterval = TimeSpan.FromSeconds(15);
 
     private readonly object _gate = new();
-    private readonly string _probe;
+    private readonly PostgresConnection _probe;
     private NpgsqlConnection? _connection;
     private Timer? _timer;
     private IHostApplicationLifetime? _lifetime;
@@ -472,7 +514,7 @@ internal sealed class HangfireWorkerLease : IDisposable
     private Action? _tickProbe;
     private int _ticking;
 
-    internal HangfireWorkerLease(NpgsqlConnection connection, string probe)
+    internal HangfireWorkerLease(NpgsqlConnection connection, PostgresConnection probe)
     {
         _connection = connection;
         _probe = probe;
@@ -541,7 +583,7 @@ internal sealed class HangfireWorkerLease : IDisposable
     internal NpgsqlConnection DetachConnection()
     {
         lock (_gate)
-            return Interlocked.Exchange(ref _connection, new NpgsqlConnection(_probe))
+            return Interlocked.Exchange(ref _connection, _probe.CreateConnection())
                 ?? throw new InvalidOperationException("Hangfire worker lease has no connection.");
     }
 
@@ -732,7 +774,7 @@ internal sealed class HangfireWorkerLease : IDisposable
 
     private NpgsqlConnection OpenFresh()
     {
-        var fresh = new NpgsqlConnection(_probe);
+        var fresh = _probe.CreateConnection();
         try
         {
             fresh.Open();

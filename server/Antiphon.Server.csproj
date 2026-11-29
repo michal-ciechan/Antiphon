@@ -106,6 +106,7 @@
     <ProjectReference Include="..\src\Antiphon.Messaging.Client\Antiphon.Messaging.Client.csproj" />
     <ProjectReference Include="..\src\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
     <ProjectReference Include="..\src\Antiphon.Resilience\Antiphon.Resilience.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Postgres\Antiphon.Postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup><ProjectReference Include="../src/Antiphon.Observability/Antiphon.Observability.csproj" /></ItemGroup>

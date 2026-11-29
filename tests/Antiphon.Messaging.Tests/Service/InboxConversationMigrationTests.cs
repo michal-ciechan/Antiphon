@@ -1,7 +1,13 @@
 using Antiphon.Messaging.Service;
+using Antiphon.Postgres;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
 using Testcontainers.PostgreSql;
@@ -14,15 +20,86 @@ namespace Antiphon.Messaging.Tests.Service;
 public sealed class InboxConversationMigrationTests
 {
     [Test]
+    public async Task Startup_migrates_with_multiplexing_enabled_for_runtime()
+    {
+        // A fresh database makes this exercise the startup migration path on an empty schema.
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+        await TestTrace.SpanAsync("messaging.postgres.start", () => postgres.StartAsync());
+        var source = new NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+        {
+            Pooling = true,
+            Multiplexing = true
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Messaging"] = source.ConnectionString
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddMessagingDatabase(configuration);
+        await using var provider = services.BuildServiceProvider();
+
+        await using (var startupScope = provider.CreateAsyncScope())
+        {
+            var database = startupScope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
+            var policy = startupScope.ServiceProvider.GetRequiredService<IOptions<PostgresConnectionSettings>>().Value;
+            await PostgresConnection.ConfigureMigrationsAsync(database, "Messaging startup migrations", policy, NullLogger.Instance);
+            var migration = new NpgsqlConnectionStringBuilder(database.GetDbConnection().ConnectionString);
+            migration.Pooling.ShouldBeFalse();
+            migration.Multiplexing.ShouldBeFalse();
+            await TestTrace.SpanAsync("messaging.postgres.migrate", () => database.MigrateAsync());
+            (await database.GetAppliedMigrationsAsync()).ShouldBe(database.GetMigrations());
+        }
+
+        await using var runtimeScope = provider.CreateAsyncScope();
+        var runtime = runtimeScope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        var connection = new NpgsqlConnectionStringBuilder(runtime.Database.GetDbConnection().ConnectionString);
+        connection.Pooling.ShouldBeTrue();
+        connection.Multiplexing.ShouldBeTrue();
+        (await runtime.Inbox.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task Upgrade_preserves_legacy_data_and_enforces_conversation_scoped_identity()
     {
         await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
         await postgres.StartAsync();
-        var options = new DbContextOptionsBuilder<MessagingDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using var db = new MessagingDbContext(options);
+        await using var db = new MessagingDbContextFactory().CreateDbContext([]);
+        // EF's database update --connection replaces the context's string after factory creation.
+        var target = new NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+        {
+            ApplicationName = "card2118-messaging-override",
+            KeepAlive = 1,
+            TcpKeepAlive = false,
+            Options = "-c lock_timeout=1s -c idle_in_transaction_session_timeout=1s"
+        };
+        db.Database.SetConnectionString(target.ConnectionString);
         var migrator = db.GetService<IMigrator>();
         const string previous = "20260830190000_AddInboxLagMetadata";
-        await migrator.MigrateAsync(previous);
+        migrator.Migrate(previous);
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            var actual = new NpgsqlConnectionStringBuilder(db.Database.GetDbConnection().ConnectionString);
+            actual.KeepAlive.ShouldBe(0);
+            actual.TcpKeepAlive.ShouldBeTrue();
+            actual.TcpKeepAliveTime.ShouldBe(30);
+            actual.TcpKeepAliveInterval.ShouldBe(5);
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = """
+                SELECT current_setting('application_name') = 'card2118-messaging-override',
+                       current_setting('idle_in_transaction_session_timeout')::interval = interval '10 minutes',
+                       current_setting('lock_timeout')::interval = interval '0'
+                """;
+            await using var reader = await command.ExecuteReaderAsync();
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.GetBoolean(0).ShouldBeTrue("the EF override is the migration target");
+            reader.GetBoolean(1).ShouldBeTrue("the override keeps the migration idle timeout");
+            reader.GetBoolean(2).ShouldBeTrue("migration lock wait uses the command budget");
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
         var id = Guid.NewGuid();
         db.Inbox.Add(new InboxMessage
         {

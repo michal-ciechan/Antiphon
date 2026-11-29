@@ -4,8 +4,10 @@ using ServerProgram = server::Program;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
@@ -22,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Infrastructure;
@@ -34,6 +37,132 @@ namespace Antiphon.Tests.Infrastructure;
 [NotInParallel("PostgresJitComposition")]
 public sealed class PostgresJitPolicyTestsComposition
 {
+    [Test]
+    [Timeout(120_000)]
+    public async Task server_startup_waits_for_migration_history_despite_runtime_lock_timeout(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var locker = new NpgsqlConnection(database.ConnectionString);
+        await using var observer = new NpgsqlConnection(database.ConnectionString);
+        await locker.OpenAsync(ct);
+        await observer.OpenAsync(ct);
+        await using var transaction = await locker.BeginTransactionAsync(ct);
+        await using (var takeLock = new NpgsqlCommand("""
+            LOCK TABLE "__EFMigrationsHistory" IN SHARE MODE
+            """, locker, transaction))
+            await takeLock.ExecuteNonQueryAsync(ct);
+
+        var workspace = OwnedTempRoot.CreateOwned();
+        try
+        {
+            await using var factory = new JitCompositionFactory(database.ConnectionString, workspace, "enabled",
+                lockTimeoutSeconds: 2);
+            var startup = Task.Run(() => factory.CreateClient(), ct);
+            try
+            {
+                await using var blocked = new NpgsqlCommand("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database()
+                          AND query LIKE '%"__EFMigrationsHistory"%'
+                          AND $1 = ANY(pg_blocking_pids(pid)))
+                    """, observer);
+                blocked.Parameters.AddWithValue(locker.ProcessID);
+                using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                observation.CancelAfter(TimeSpan.FromSeconds(30));
+                while (!(bool)(await blocked.ExecuteScalarAsync(observation.Token))!)
+                    await Task.Delay(50, observation.Token);
+
+                // The runtime opt-in is two seconds. Startup must still be waiting after it.
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            }
+            finally
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                using var client = await startup;
+            }
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var runtime = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (new NpgsqlConnectionStringBuilder(runtime.Database.GetConnectionString()).Options ?? "")
+                .ShouldContain("-c lock_timeout=2s");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(workspace);
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task registered_connections_have_keepalive_and_session_timeouts(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var workspace = OwnedTempRoot.CreateOwned();
+        try
+        {
+            await using var factory = new JitCompositionFactory(database.ConnectionString, workspace, "enabled");
+            using var client = factory.CreateClient();
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var sources = factory.Services.GetServices<PostgresConnection>().ToArray();
+            sources.ShouldNotBeEmpty();
+            sources.Select(source => source.Name).Distinct(StringComparer.Ordinal).Count().ShouldBe(sources.Length);
+            foreach (var source in sources)
+                await AssertProtectionAsync(source.Name, source.ConnectionString, ct);
+
+            // Check the actual provider wiring as well as the source inventory. Compare booleans so
+            // assertion messages cannot print either connection string.
+            IsRegistered(db.Database.GetConnectionString()).ShouldBeTrue("EF uses a registered PostgreSQL source");
+            IsRegistered(HealthConnection(factory.Services)).ShouldBeTrue("health check uses a registered PostgreSQL source");
+            IsRegistered(HangfireConnection(factory.Services)).ShouldBeTrue("Hangfire uses a registered PostgreSQL source");
+
+            // Register the optional worker profile without starting a worker in the test host.
+            var workerServices = new ServiceCollection();
+            var worker = HangfireConfiguration.RegisterPostgresConnections(workerServices, new HangfireSettings
+            {
+                Storage = HangfireSettings.PostgreSqlStorageName,
+                ServerEnabled = true
+            }, database.ConnectionString, new PostgresConnectionSettings());
+            (worker?.WorkerLease).ShouldNotBeNull();
+            await using var workerProvider = workerServices.BuildServiceProvider();
+            foreach (var source in workerProvider.GetServices<PostgresConnection>())
+                await AssertProtectionAsync(source.Name, source.ConnectionString, ct);
+
+            bool IsRegistered(string? connectionString) =>
+                sources.Any(source => string.Equals(source.ConnectionString, connectionString, StringComparison.Ordinal));
+        }
+        finally
+        {
+            OwnedTempRoot.Release(workspace);
+        }
+    }
+
+    private static async Task AssertProtectionAsync(string name, string? connectionString, CancellationToken ct)
+    {
+        connectionString.ShouldNotBeNullOrWhiteSpace(name);
+        var settings = new NpgsqlConnectionStringBuilder(connectionString);
+        settings.TcpKeepAlive.ShouldBeTrue(name);
+        settings.TcpKeepAliveTime.ShouldBe(30, name);
+        settings.TcpKeepAliveInterval.ShouldBe(5, name);
+        settings.KeepAlive.ShouldBe(0, name);
+        // The startup administrative profile targets `postgres`. Only read session settings.
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT current_setting('idle_in_transaction_session_timeout')::interval = interval '10 minutes',
+                   current_setting('lock_timeout')::interval = interval '0',
+                   current_setting('tcp_keepalives_idle')::integer = 30,
+                   current_setting('tcp_keepalives_interval')::integer = 10,
+                   current_setting('tcp_keepalives_count')::integer = 3
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        (await reader.ReadAsync(ct)).ShouldBeTrue(name);
+        for (var index = 0; index < reader.FieldCount; index++)
+            reader.GetBoolean(index).ShouldBeTrue($"{name} session setting {index + 1}");
+    }
+
     [Test]
     [Timeout(300_000)]
     public async Task program_composition_suppresses_application_connections_and_leaves_administration_raw(
@@ -108,7 +237,7 @@ public sealed class PostgresJitPolicyTestsComposition
             throw new InvalidOperationException("mode " + mode + " " + label + " connection missing");
 
         var options = new NpgsqlConnectionStringBuilder(connectionString).Options ?? "";
-        var suppressed = options.EndsWith(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal);
+        var suppressed = options.Contains(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal);
         if (suppressed != expectSuppressed)
         {
             throw new InvalidOperationException(
@@ -142,10 +271,10 @@ public sealed class PostgresJitPolicyTestsComposition
             throw new InvalidOperationException("mode " + mode + " " + label + " password diverged");
 
         var options = actual.Options ?? "";
-        if (options.Length != 0)
+        if (options.Contains(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "mode " + mode + " " + label + " optionsLength=" + options.Length.ToString(CultureInfo.InvariantCulture));
+                "mode " + mode + " " + label + " received the application JIT setting");
         }
 
         await AssertJitAsync(mode, label, connectionString, "on", cancellationToken);
@@ -198,12 +327,14 @@ public sealed class PostgresJitPolicyTestsComposition
         private readonly string _raw;
         private readonly string _workspace;
         private readonly string _mode;
+        private readonly int? _lockTimeoutSeconds;
 
-        public JitCompositionFactory(string raw, string workspace, string mode)
+        public JitCompositionFactory(string raw, string workspace, string mode, int? lockTimeoutSeconds = null)
         {
             _raw = raw;
             _workspace = workspace;
             _mode = mode;
+            _lockTimeoutSeconds = lockTimeoutSeconds;
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -213,7 +344,7 @@ public sealed class PostgresJitPolicyTestsComposition
             // so those reads never see it. Host settings become the command-line args
             // CreateBuilder loads. A content root whose appsettings omits DisableJit
             // is what makes the absent mode actually absent: command line cannot delete a key.
-            var contentRoot = WriteContentRoot(_raw, _mode);
+            var contentRoot = WriteContentRoot(_raw, _mode, _workspace);
             builder.UseContentRoot(contentRoot);
 
             var values = EarlySettings();
@@ -266,12 +397,14 @@ public sealed class PostgresJitPolicyTestsComposition
                 values["Postgres:DisableJit"] = "true";
             else if (_mode == "disabled")
                 values["Postgres:DisableJit"] = "false";
+            if (_lockTimeoutSeconds is { } lockTimeout)
+                values["Postgres:LockTimeoutSeconds"] = lockTimeout.ToString(CultureInfo.InvariantCulture);
             return values;
         }
 
-        private static string WriteContentRoot(string raw, string mode)
+        private static string WriteContentRoot(string raw, string mode, string workspace)
         {
-            var root = Path.Combine(Path.GetTempPath(), "antiphon-jit-content", Guid.NewGuid().ToString("N"));
+            var root = Path.Combine(workspace, "content");
             Directory.CreateDirectory(root);
             var node = JsonNode.Parse(DockerStackDocuments.Read("server/appsettings.json"))?.AsObject()
                 ?? throw new InvalidOperationException("server appsettings could not be parsed");

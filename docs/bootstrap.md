@@ -549,6 +549,77 @@ are configuration as well; 5 days at 40.9 MB/hour needs ~4.8 GB.
 `Antiphon` is pinned to Information explicitly, so delegation, session, orchestration and supervision
 logging survives any future turn-down of `Default`. Do not remove that override.
 
+### PostgreSQL connection safeguards (CARD-2118)
+
+Server and messaging connections apply the shared PostgreSQL policy when opening a
+physical session. For TCP-only host lists, Npgsql starts TCP keepalive after 30
+seconds of inactivity and retransmits every 5 seconds. For mixed Unix-socket and
+TCP host lists, TCP connections use the client OS keepalive timers. Npgsql 9 applies
+TCP timer overrides to Unix sockets too, where those overrides fail. PostgreSQL
+configures all TCP peers with a 30-second idle threshold, a 10-second interval and
+three probes on Linux. Windows PostgreSQL reports `tcp_keepalives_count` as zero.
+Unix-domain sockets still receive the session timeouts. Npgsql protocol pings are
+disabled so they cannot keep a stalled transaction active.
+[Npgsql 9 socket configuration](https://github.com/npgsql/npgsql/blob/v9.0.3/src/Npgsql/Internal/NpgsqlConnector.cs#L1036-L1058)
+and [PostgreSQL 16 TCP keepalives](https://www.postgresql.org/docs/16/runtime-config-connection.html#RUNTIME-CONFIG-CONNECTION-SETTINGS).
+
+Set `Postgres:IdleInTransactionTimeoutSeconds` (default **600**) and
+`Postgres:LockTimeoutSeconds` (default **0**, disabled) in each service's configuration, or
+use `Postgres__IdleInTransactionTimeoutSeconds` and `Postgres__LockTimeoutSeconds`
+in its process environment. A data source can opt in with a positive
+`PostgresConnectionSettings.LockTimeoutSeconds`. That limit can raise `55P03` before
+the caller's command budget expires, even when the other transaction would soon
+release its lock. At the default of zero, the caller's command timeout bounds a
+statement's wait. The shared policy replaces an explicit `Command Timeout=0`
+with **120 seconds** when the session lock timeout is disabled and logs the
+fallback once per service startup. Startup seeding also clamps an unbounded
+command timeout and separately cancels the pipeline seed lock wait at the
+shorter of the effective command timeout and `Postgres:SeedLockTimeoutSeconds`
+(default **120**, range **1–120** seconds, also settable as
+`Postgres__SeedLockTimeoutSeconds`). An expired seed lock wait fails startup.
+Workspace admission has its own advisory lock budget
+(2 seconds by default, up to 10 seconds).
+
+Server and messaging startup migrations, messaging EF design-time migrations and
+Hangfire schema installation explicitly use `lock_timeout=0` and a 120-second
+command budget. Startup migrations derive their connection policy from the database
+selected by the resolved context and use a dedicated scope and connection. The
+messaging EF factory reapplies keepalive and session settings
+to the connection selected by `database update --connection`. Hangfire reports
+lock and command expiry during installation as schema failures. The
+`PostgreSQL source` startup records list the policy for every configured source
+without connection credentials. Recycle the server (including Hangfire) and
+messaging service after deployment or configuration changes to renew their pools.
+[PostgreSQL 16 session timeouts](https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-STATEMENT).
+
+After ten idle minutes inside a transaction, PostgreSQL terminates the connection
+with `25P03`, rolls back its uncommitted writes and releases its locks. Three
+background paths can hit that limit while awaiting work outside their transaction.
+
+- Dispatch can hold a task row across worktree creation. A
+  `Git:WorktreeAddTimeoutSeconds` value above 600 allows Git to finish after the
+  claim has rolled back. The dispatch can fail, and the checkout can remain for
+  recovery. The follow-up is to fence Git provisioning outside the row claim and
+  verify interrupted checkout recovery alongside CARD-2130's claim isolation.
+- Session reconciliation can hold several session rows while refreshing runner
+  inventory and session state. An expiry aborts the pass before its updates
+  commit. The next scheduled pass reopens the database. The follow-up is to
+  bound runner reads outside the transaction and revalidate the session generation
+  under lock before updating it.
+- KeepSix holds its reminder transaction while acquiring the session queue and
+  potentially delivering inline. On expiry the tick fails and its reminder
+  pointer update rolls back. A message committed in the separate queue transaction
+  can survive. The next tick can repair the pointer if the message is still
+  pending. The follow-up is to bound queue acquisition and verify recovery when
+  the queue has already delivered the reminder.
+
+Once the operator has verified the startup records and session settings on the
+new deployment, remove the temporary database-wide override with
+`ALTER DATABASE antiphon RESET idle_in_transaction_session_timeout;`.
+The reset takes effect for new sessions. To restore the incident safety net
+before rolling back to an older application, use
+`ALTER DATABASE antiphon SET idle_in_transaction_session_timeout='10min';`.
+
 ### Hangfire jobs
 
 In-process Hangfire dashboard: `http://localhost:17202/hangfire` (operator token; open it with

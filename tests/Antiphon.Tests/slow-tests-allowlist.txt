@@ -468,6 +468,12 @@ Antiphon.Tests.Application.SessionStatePinQueryTests
 Antiphon.Tests.Application.RuntimeActionClaimQueryTests
 # CARD-1886: three real Program boots against one isolated PostgreSQL clone; host startup exceeds the five-second tripwire.
 Antiphon.Tests.Infrastructure.PostgresJitPolicyTestsComposition
+# CARD-2118: real row lock held beyond the former 20-second session timeout.
+Antiphon.Tests.Infrastructure.PostgresIdleTransactionTests
+# CARD-2118: real server startup against an empty database and a held seed lock.
+Antiphon.Tests.Infrastructure.PostgresStartupSafetyTests
+# CARD-2118: two owned server processes wait on one PostgreSQL migration history.
+Antiphon.Tests.Infrastructure.PostgresRollingStartupTests
 
 # CARD-1915: owned PostgreSQL transaction, commit-fault, randomized fold and concurrent-writer witnesses; measured setup exceeds five seconds.
 Antiphon.Tests.Application.SessionTranscriptSummaryAppendTests

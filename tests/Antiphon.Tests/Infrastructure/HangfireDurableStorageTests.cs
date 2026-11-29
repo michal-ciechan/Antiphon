@@ -1,3 +1,4 @@
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -191,7 +192,7 @@ public sealed class HangfireStorageSelectionTests
             + password + ";Timeout=1;Pooling=false";
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 8, 0, 0, 0, TimeSpan.Zero));
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         lease.SetClock(clock);
         lease.WithinCrashExpiryWindow().ShouldBeTrue();
 
@@ -225,7 +226,7 @@ public sealed class HangfireStorageSelectionTests
         const string unreachable =
             "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused;Timeout=1;Pooling=false";
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         var inside = 0;
         var maxInside = 0;
         var entries = 0;
@@ -267,7 +268,7 @@ public sealed class HangfireStorageSelectionTests
             "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused;Timeout=1;Pooling=false";
         var clock = new SteppedClock(new DateTimeOffset(2026, 11, 9, 0, 0, 0, TimeSpan.Zero));
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         lease.SetClock(clock);
 
         clock.StepWall(TimeSpan.FromHours(1));
@@ -835,6 +836,31 @@ public sealed class HangfirePostgreSqlStorageTests
         var timeout = lease.ReadUnlockCommandTimeoutSeconds();
         timeout.ShouldBeGreaterThan(0);
         timeout.ShouldBeLessThanOrEqualTo(5);
+    }
+
+    [Test]
+    [Arguments("55P03", "schema installation could not acquire a database lock")]
+    [Arguments("57014", "a schema installation command was canceled or timed out")]
+    [Timeout(30_000)]
+    public async Task Schema_installation_reports_lock_and_statement_expiry(string sqlState, string reason, CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var settings = PostgreSqlSettings();
+        HangfireConfiguration.PreparePostgreSqlStorage(settings, database.ConnectionString);
+        await using var locker = new NpgsqlConnection(database.ConnectionString);
+        await locker.OpenAsync(ct);
+        await using var transaction = await locker.BeginTransactionAsync(ct);
+        await using var takeLock = new NpgsqlCommand($"""LOCK TABLE "{Schema}"."schema" IN ACCESS EXCLUSIVE MODE""", locker, transaction);
+        await takeLock.ExecuteNonQueryAsync(ct);
+
+        // Opt in a short limit only on this test installer connection to provoke a real server error.
+        var source = PostgresConnection.Create("Hangfire installer witness", database.ConnectionString,
+            new PostgresConnectionSettings { LockTimeoutSeconds = sqlState == "55P03" ? 1 : 2 },
+            builder => builder.Options += sqlState == "57014" ? " -c statement_timeout=1s" : "");
+        var refused = Should.Throw<InvalidOperationException>(() =>
+            HangfireConfiguration.PreparePostgreSqlStorage(settings, source));
+        PostgresFailure(refused).SqlState.ShouldBe(sqlState);
+        refused.Message.ShouldContain(reason);
     }
 
     [Test]

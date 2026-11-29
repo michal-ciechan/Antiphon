@@ -162,10 +162,10 @@ public sealed class PostgresJitPolicyTestsSetup
     [Test]
     public void server_calls_the_helper_before_use_npgsql_and_hangfire_does_not()
     {
-        var program = DockerStackDocuments.Read("server/Composition/AntiphonComposition.cs");
-        var call = program.IndexOf("ApplicationPostgresConnection.ApplyPolicy", StringComparison.Ordinal);
-        var use = program.IndexOf(".UseNpgsql(", StringComparison.Ordinal);
-        (call >= 0 && use > call).ShouldBeTrue("helper must run before UseNpgsql");
+        var composition = DockerStackDocuments.Read("server/Composition/AntiphonComposition.cs");
+        var call = composition.IndexOf("ApplicationPostgresConnection.ConfigureJit", StringComparison.Ordinal);
+        var use = composition.IndexOf(".UseAntiphonPostgres(", StringComparison.Ordinal);
+        (call >= 0 && use > call).ShouldBeTrue("JIT must be configured before EF consumes the source");
 
         var life = DockerStackDocuments.Read("tests/Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs");
         var raw = life.IndexOf("GetConnectionString(container)", StringComparison.Ordinal);

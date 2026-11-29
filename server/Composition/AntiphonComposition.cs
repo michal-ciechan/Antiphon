@@ -1,4 +1,5 @@
 using Antiphon.Observability;
+using Antiphon.Postgres;
 using Serilog.Extensions.Logging;
 using System.Text.Json.Serialization;
 using Hangfire;
@@ -44,15 +45,17 @@ namespace Antiphon.Server.Composition;
 
 internal static class AntiphonComposition
 {
-    public static string? AddAntiphonPersistence(this WebApplicationBuilder builder)
+    public static (PostgresConnection Application, PostgresConnection Admin) AddAntiphonPersistence(
+        this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
     {
-        // Database. CARD-1886: application pools start with jit=off unless Postgres:DisableJit is false.
-        // Hangfire and CREATE DATABASE re-read the raw configuration string and stay on the server default.
-        var postgres = builder.Configuration.GetSection(PostgresSettings.SectionName).Get<PostgresSettings>()
-            ?? new PostgresSettings();
-        var connectionString = ApplicationPostgresConnection.ApplyPolicy(
-            builder.Configuration.GetConnectionString("DefaultConnection"),
-            postgres.DisableJit);
+        // CARD-1886 applies JIT policy to the application pool, which also serves health checks.
+        var postgresSection = builder.Configuration.GetSection(PostgresSettings.SectionName);
+        var postgres = postgresSection.Get<PostgresSettings>() ?? new PostgresSettings();
+        var applicationPostgres = builder.Services.AddPostgresConnection("Server application and health check",
+            rawConnectionString, postgresConnectionSettings,
+            connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
+        var adminPostgres = builder.Services.AddPostgresConnection("Server database creation",
+            rawConnectionString, postgresConnectionSettings, connection => connection.Database = "postgres");
         builder.Services.AddSingleton<SessionStateCommandMetrics>();
         builder.Services.AddSingleton<DbCommandMetrics>();
         builder.Services.AddSingleton<DbCallSiteMetrics>();
@@ -61,8 +64,8 @@ internal static class AntiphonComposition
             options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),
                 services.GetRequiredService<DbCommandMetrics>(),
                 services.GetRequiredService<DbCallSiteMetrics>(),
-                services.GetRequiredService<DbCallSiteMetrics>().Transactions).UseNpgsql(
-                connectionString,
+                services.GetRequiredService<DbCallSiteMetrics>().Transactions).UseAntiphonPostgres(
+                applicationPostgres,
                 npgsqlOptions =>
                 {
                     npgsqlOptions.MigrationsAssembly("Antiphon.Server");
@@ -70,7 +73,11 @@ internal static class AntiphonComposition
                     npgsqlOptions.SetPostgresVersion(16, 0);
                 }));
 
-        return connectionString;
+        builder.Services.AddOptions<PostgresConnectionSettings>().Bind(postgresSection)
+            .Validate(settings => settings.SeedLockTimeoutSeconds is >= 1 and <= PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds,
+                $"Postgres:SeedLockTimeoutSeconds must be between 1 and {PostgresConnectionSettings.DefaultSeedLockTimeoutSeconds} seconds.");
+
+        return (applicationPostgres, adminPostgres);
     }
 
     public static void AddAntiphonCore(this WebApplicationBuilder builder)
@@ -417,7 +424,7 @@ internal static class AntiphonComposition
         });
     }
 
-    public static void AddAntiphonHttpHost(this WebApplicationBuilder builder, string? connectionString)
+    public static void AddAntiphonHttpHost(this WebApplicationBuilder builder, PostgresConnection applicationPostgres)
     {
         // JSON serialization — serialize enums as strings for API responses.
         // Integer tokens are rejected: a numeric modelLevel used to bind as the enum ordinal
@@ -430,9 +437,9 @@ internal static class AntiphonComposition
 
         // Health checks (NFR21)
         var healthChecks = builder.Services.AddHealthChecks();
-        if (!string.IsNullOrEmpty(connectionString))
+        if (!string.IsNullOrEmpty(applicationPostgres.ConnectionString))
         {
-            healthChecks.AddNpgSql(connectionString, name: "postgresql");
+            healthChecks.AddNpgSql(applicationPostgres.ConnectionString, name: "postgresql");
         }
 
         // ICurrentUser — scoped, resolved by CurrentUserMiddleware per request
@@ -1071,7 +1078,8 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<GitHubRepoCacheWarmupService>();
     }
 
-    public static void AddAntiphonHost(this WebApplicationBuilder builder)
+    public static HangfirePostgresConnections? AddAntiphonHost(
+        this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
     {
         // Background services for GitHub PR monitoring and external change detection
         builder.Services.AddHostedService<GitHubMonitorService>();
@@ -1129,11 +1137,13 @@ internal static class AntiphonComposition
         // is the dangerous bit — it must not WMI-scan or call the runner from a test Program boot.
         var hangfireSettings = builder.Configuration.GetSection("Hangfire").Get<HangfireSettings>()
             ?? new HangfireSettings();
+        var hangfirePostgres = HangfireConfiguration.RegisterPostgresConnections(
+            builder.Services, hangfireSettings, rawConnectionString, postgresConnectionSettings);
         builder.Services.AddHangfire(config =>
             HangfireConfiguration.ConfigureStorage(
                 config,
                 hangfireSettings,
-                builder.Configuration.GetConnectionString("DefaultConnection")));
+                hangfirePostgres?.Storage));
         if (hangfireSettings.ServerEnabled)
         {
             builder.Services.AddHangfireServer(options => { options.WorkerCount = 1; options.Queues = ["default"]; });
@@ -1169,5 +1179,7 @@ internal static class AntiphonComposition
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
             .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics());
+
+        return hangfirePostgres;
     }
 }

@@ -1,3 +1,4 @@
+using Antiphon.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -8,9 +9,19 @@ public sealed class MessagingDbContextFactory : IDesignTimeDbContextFactory<Mess
 {
     public MessagingDbContext CreateDbContext(string[] args)
     {
-        var options = new DbContextOptionsBuilder<MessagingDbContext>()
-            .UseNpgsql("Host=localhost;Database=antiphon_messaging;Username=antiphon;Password=antiphon")
-            .Options;
-        return new MessagingDbContext(options);
+        var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        var policy = configuration.GetSection(PostgresConnectionSettings.SectionName).Get<PostgresConnectionSettings>()
+            ?? new PostgresConnectionSettings();
+        var options = new DbContextOptionsBuilder<MessagingDbContext>();
+        options.UseAntiphonPostgresForDesignTimeMigrations("Messaging design-time migrations",
+            "Host=localhost;Database=antiphon_messaging;Username=antiphon;Password=antiphon", policy, LogSettings);
+        return new MessagingDbContext(options.Options);
+    }
+
+    private static void LogSettings(PostgresConnection source)
+    {
+        using var loggerFactory = LoggerFactory.Create(logging => logging.AddConsole(options =>
+            options.LogToStandardErrorThreshold = LogLevel.Information));
+        source.LogSettings(loggerFactory.CreateLogger<MessagingDbContextFactory>());
     }
 }

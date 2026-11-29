@@ -13,6 +13,7 @@
     <ProjectReference Include="..\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />
     <ProjectReference Include="..\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
     <ProjectReference Include="..\Antiphon.Messaging.Telegram\Antiphon.Messaging.Telegram.csproj" />
+    <ProjectReference Include="..\Antiphon.Postgres\Antiphon.Postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup>
