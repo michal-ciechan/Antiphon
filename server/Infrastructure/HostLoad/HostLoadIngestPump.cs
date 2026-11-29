@@ -26,6 +26,11 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
     public bool TryEnqueue(HostLoadIngestBatch batch)
     {
         HostLoadIngestService.Validate(batch, _keys);
+        return EnqueueValidated(batch);
+    }
+
+    private bool EnqueueValidated(HostLoadIngestBatch batch)
+    {
         lock (_gate)
         {
             var runner = _keys.Canonical(batch.RunnerId);
@@ -55,35 +60,62 @@ public sealed class HostLoadIngestPump(IServiceScopeFactory scopes, ISessionRunn
             LastFailure = "history_read_unavailable";
             return false;
         }
-        if (runner is not null)
-            backoff?.ObserveConnection(runner.ConnectionEpoch);
+        var epoch = runner?.ConnectionEpoch;
+        backoff?.ObserveConnection(epoch);
         if (backoff?.IsWaiting == true)
             return false;
 
         var started = time.GetTimestamp();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var canonical = _keys.Canonical(runnerId);
-        var after = await db.HostLoadIngestCursors.AsNoTracking().Where(c => c.RunnerId == canonical).Select(c => c.Cursor).SingleOrDefaultAsync(linked.Token);
-        if (backoff is null)
-            return await directory.Resolve(runnerId).GetHostLoadHistoryAsync(after, 120, linked.Token) is { } page
-                && TryEnqueue(new(canonical, after, page));
-
-        RunnerHostPollResult<HostLoadHistoryPage> result;
         try
         {
-            result = await runner!.PollHostHistoryAsync(after, linked.Token);
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var canonical = _keys.Canonical(runnerId);
+            var after = await db.HostLoadIngestCursors.AsNoTracking().Where(c => c.RunnerId == canonical)
+                .Select(c => c.Cursor).SingleOrDefaultAsync(linked.Token);
+            RunnerHostPollResult<HostLoadHistoryPage> result;
+            if (runner is null)
+            {
+                var explicitRunner = directory.Resolve(runnerId);
+                epoch = explicitRunner.ConnectionEpoch;
+                result = new(RunnerHostPollStatus.Received,
+                    await explicitRunner.GetHostLoadHistoryAsync(after, 120, linked.Token));
+            }
+            else
+                result = await ReadScheduledPageAsync(runner, after, linked.Token, deadline.Token, ct);
+
+            var batch = result.Value is { } page ? new HostLoadIngestBatch(canonical, after, page) : null;
+            if (batch is not null)
+                HostLoadIngestService.Validate(batch, _keys);
+            var enqueued = false;
+            directory.TryApplyHostPollResult(runnerId, epoch, () =>
+            {
+                backoff?.Observe(result.Unavailable, started);
+                if (result.Status != RunnerHostPollStatus.Received)
+                    LastFailure = "history_read_unavailable";
+                if (batch is not null)
+                    enqueued = EnqueueValidated(batch);
+            });
+            return enqueued;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        catch (Exception ex) when (backoff is not null && (ex is not OperationCanceledException || !ct.IsCancellationRequested))
         {
-            result = new(RunnerHostPollStatus.TimedOut);
+            directory.TryApplyHostPollResult(runnerId, epoch, () => LastFailure = "history_read_unavailable");
+            logger.LogWarning(ex, "Host load history read fault for {RunnerId}", runnerId);
+            return false;
         }
-        backoff.Observe(result.Unavailable, started);
-        if (result.Status != RunnerHostPollStatus.Received)
-            LastFailure = "history_read_unavailable";
-        return result.Value is { } batch && TryEnqueue(new(canonical, after, batch));
+    }
+
+    private static async Task<RunnerHostPollResult<HostLoadHistoryPage>> ReadScheduledPageAsync(
+        IRunnerHostPollClient runner, string? after, CancellationToken request, CancellationToken deadline, CancellationToken caller)
+    {
+        try { return await runner.PollHostHistoryAsync(after, request); }
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            return new(RunnerHostPollStatus.TimedOut);
+        }
     }
     public async Task<HostLoadIngestReceipt> ProcessOneAsync(CancellationToken ct)
     {

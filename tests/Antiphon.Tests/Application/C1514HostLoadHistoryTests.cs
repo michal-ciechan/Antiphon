@@ -31,6 +31,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
     public async Task Superseded_connection_cannot_apply_a_completed_poll(bool history)
     {
         await using var world = await fixture.WorldAsync(phoneHome: true);
+        world.Settings.IngestQueueCapacityPerRunner = 1;
         var sample = await world.ProduceAsync(C1514HostLoadWorld.T0);
         var current = world.Directory.SnapshotLive(world.Runner.RunnerId)!;
         await world.DisconnectPeerAsync();

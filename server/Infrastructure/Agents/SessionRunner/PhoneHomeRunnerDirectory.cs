@@ -185,6 +185,25 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         return ReferenceEquals(runner, _local) && _desktopHostPoll is not null ? _desktopHostPoll : runner;
     }
 
+    public bool TryApplyHostPollResult(string runnerId, long? epoch, Action apply)
+    {
+        if (epoch is null)
+        {
+            apply();
+            return true;
+        }
+
+        lock (_gate)
+        {
+            // Registration and socket publication use this same lock. A reply can have
+            // completed on its original socket even though that epoch no longer owns the slot.
+            if (!_slots.TryGetValue(runnerId, out var slot) || slot.Epoch != epoch || slot.Live?.Epoch != epoch)
+                return false;
+            apply();
+            return true;
+        }
+    }
+
     private ISessionRunnerClient? ResolveAvailable(string? runnerId, out string? refusal)
     {
         refusal = null;

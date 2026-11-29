@@ -118,6 +118,7 @@ public sealed class HostStatsPollService : BackgroundService
 
     private async Task PollHostAsync(string id, HostPollState state, CancellationToken ct)
     {
+        long? epoch = null;
         try
         {
             var runner = _directory.TryResolveForPolling(id);
@@ -131,7 +132,8 @@ public sealed class HostStatsPollService : BackgroundService
                 return;
             }
             state.DirectoryOffline = false;
-            state.Backoff.ObserveConnection(runner.ConnectionEpoch);
+            epoch = runner.ConnectionEpoch;
+            state.Backoff.ObserveConnection(epoch);
             if (state.Backoff.IsWaiting)
                 return;
 
@@ -148,21 +150,29 @@ public sealed class HostStatsPollService : BackgroundService
                 result = new(RunnerHostPollStatus.TimedOut);
             }
 
-            state.Backoff.Observe(result.Unavailable, started);
-            ObserveAvailability(id, state, result.Unavailable);
-            if (result.Value is { At: not null, Current: not null } answer)
-                _cache.Record(id, id == RunnerPlatformWire.DesktopId ? AddServerProcess(answer) : answer);
-            else
-                _cache.RecordFailure(id, result.Status switch
-                {
-                    RunnerHostPollStatus.Unsupported => HostStatsFailureKind.Unsupported,
-                    RunnerHostPollStatus.Offline => HostStatsFailureKind.Offline,
-                    _ => HostStatsFailureKind.Transient,
-                });
+            var sample = result.Value is { At: not null, Current: not null } answer
+                ? id == RunnerPlatformWire.DesktopId ? AddServerProcess(answer) : answer
+                : null;
+            var previouslyUnavailable = state.Unavailable;
+            if (_directory.TryApplyHostPollResult(id, epoch, () =>
+            {
+                state.Backoff.Observe(result.Unavailable, started);
+                state.Unavailable = result.Unavailable;
+                if (sample is not null)
+                    _cache.Record(id, sample);
+                else
+                    _cache.RecordFailure(id, result.Status switch
+                    {
+                        RunnerHostPollStatus.Unsupported => HostStatsFailureKind.Unsupported,
+                        RunnerHostPollStatus.Offline => HostStatsFailureKind.Offline,
+                        _ => HostStatsFailureKind.Transient,
+                    });
+            }) && previouslyUnavailable != result.Unavailable)
+                LogAvailability(id, result.Unavailable);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            _cache.RecordFailure(id, HostStatsFailureKind.Transient);
+            _directory.TryApplyHostPollResult(id, epoch, () => _cache.RecordFailure(id, HostStatsFailureKind.Transient));
             _logger.LogWarning(ex, "Host stats poll fault for {HostId}", id);
         }
     }
@@ -172,6 +182,11 @@ public sealed class HostStatsPollService : BackgroundService
         if (state.Unavailable == unavailable)
             return;
         state.Unavailable = unavailable;
+        LogAvailability(id, unavailable);
+    }
+
+    private void LogAvailability(string id, bool unavailable)
+    {
         if (unavailable)
             _logger.LogWarning("Runner {HostId} became unavailable to the host stats poll", id);
         else

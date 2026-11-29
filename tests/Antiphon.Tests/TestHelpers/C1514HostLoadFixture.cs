@@ -423,6 +423,8 @@ internal sealed class C1514Directory(ISessionRunnerClient source, ISessionRunner
 {
     public ISessionRunnerClient Local => source;
     public ISessionRunnerClient Resolve(string? runnerId) => source;
+    public bool TryApplyHostPollResult(string runnerId, long? epoch, Action apply) =>
+        parent.TryApplyHostPollResult(runnerId, epoch, apply);
     public IReadOnlyList<string> KnownRunnerIds => parent.KnownRunnerIds;
     public Guid? GetLiveStoreId(string? runnerId) => parent.GetLiveStoreId(runnerId);
     public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => parent.GetOwnerAsync(sessionId, ct);
