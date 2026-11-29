@@ -32,7 +32,8 @@ internal sealed class RunnerEvidenceRetention(
 
     public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost)> SweepAsync(
         PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, Func<string, HolderScan> inspectHolders,
-        Func<Guid?, string, CancellationToken, Task>? authorize, CancellationToken ct)
+        Func<Guid?, string, CancellationToken, Task>? authorize, RunnerTempSweepDispositionJournal? dispositions,
+        CancellationToken ct)
     {
         var settings = request.Evidence!;
         var rows = new List<TempSweepCandidate>();
@@ -176,18 +177,26 @@ internal sealed class RunnerEvidenceRetention(
                 {
                     if (ReadLinuxLeaf(candidate.Path) != leaf)
                         return Keep(TempSweepCodes.ChangedSinceInventory, size, newest);
-                    if (directory)
-                        await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct,
-                            allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync,
-                            expectedLeaf: leaf, refuseEntry: path => IsProtectedName(Path.GetFileName(path)),
-                            authorizeUnlink: authorize is null ? null : token => authorize(candidate.Owner, candidate.Path, token));
-                    else
+                    async Task RemoveAsync()
                     {
-                        await ConfirmDispositionAsync(ct);
-                        if (authorize is not null)
-                            await authorize(candidate.Owner, candidate.Path, ct);
-                        DeleteLinuxLeaf(candidate.Path, leaf);
+                        if (directory)
+                            await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct,
+                                allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync,
+                                expectedLeaf: leaf, refuseEntry: path => IsProtectedName(Path.GetFileName(path)),
+                                authorizeUnlink: authorize is null ? null : token => authorize(candidate.Owner, candidate.Path, token));
+                        else
+                        {
+                            await ConfirmDispositionAsync(ct);
+                            if (authorize is not null)
+                                await authorize(candidate.Owner, candidate.Path, ct);
+                            DeleteLinuxLeaf(candidate.Path, leaf);
+                        }
                     }
+
+                    if (dispositions is not null)
+                        await dispositions.RemoveAsync(request, candidate.Path, candidate.Family, leaf, size, RemoveAsync, ct);
+                    else
+                        await RemoveAsync();
                 }
                 else
                     await ConfirmDispositionAsync(ct);

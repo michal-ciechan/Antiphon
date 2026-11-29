@@ -143,6 +143,9 @@ public sealed record TempSweepAuthorityCheck(Guid RunId, Guid BatchId, Guid? Own
 
 public sealed record TempSweepAuthorityStatus(bool Active, bool OwnerCurrent);
 
+public sealed record TempSweepDisposition(Guid Id, Guid RunId, Guid BatchId, string Identity,
+    string Path, string Family, long Bytes, string Outcome);
+
 public sealed record EvidenceRetentionRequest(
     IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
 

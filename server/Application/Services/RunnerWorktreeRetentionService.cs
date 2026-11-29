@@ -766,6 +766,47 @@ public sealed class RunnerWorktreeRetentionService
         return new(true, temp.EvidenceEnabled && current.HasValue && current == request.Generation);
     }
 
+    public async Task<bool> ReconcileTempDispositionAsync(string runnerId, TempSweepDisposition disposition, CancellationToken ct)
+    {
+        if (disposition.Id == Guid.Empty || disposition.RunId == Guid.Empty || disposition.BatchId == Guid.Empty
+            || disposition.Identity is not { Length: > 0 and <= 40 }
+            || disposition.Path is not { Length: > 1 and <= 4096 } || !RunnerTempSweepPath(disposition.Path)
+            || disposition.Family is not { Length: > 0 and <= 64 } || disposition.Bytes < 0
+            || disposition.Outcome is not ("intent" or "removed" or "interrupted"))
+            return false;
+
+        var run = await _db.WorktreeResidueRuns.SingleOrDefaultAsync(
+            item => item.Id == disposition.RunId && item.Scope == "runner-retention:" + runnerId, ct);
+        if (run is null)
+            return false;
+
+        var receipt = await _db.WorktreeResidueRunCandidates
+            .Where(row => row.RunId == run.Id && row.OperationId == disposition.BatchId && row.Lane == LaneTemp
+                && row.RunnerId == runnerId && row.Path == disposition.Path)
+            .OrderBy(row => row.EvaluatedAt).FirstOrDefaultAsync(ct);
+        if (receipt?.EndpointIdentity is { } stored)
+            return stored == disposition.Identity && receipt.TargetId == disposition.Id;
+
+        var removed = disposition.Outcome == TempSweepCodes.Removed;
+        var reason = removed ? TempSweepCodes.Removed : "temp_disposition_" + disposition.Outcome;
+        if (receipt is null)
+        {
+            receipt = Row(run, LaneTemp, removed ? WorktreeResidueCandidateOutcome.Removed
+                : WorktreeResidueCandidateOutcome.Deferred, reason, null, disposition.Path,
+                "temp:" + disposition.Family + ";bytes=" + disposition.Bytes, runnerId);
+            receipt.OperationId = disposition.BatchId;
+            run.Candidates++;
+        }
+        receipt.TargetId = disposition.Id;
+        receipt.EndpointIdentity = disposition.Identity;
+        receipt.DirectoryRemoved = removed ? true : null;
+        await _db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private static bool RunnerTempSweepPath(string path) =>
+        path.StartsWith('/') && !path.Any(char.IsControl) && !path.Split('/').Skip(1).Any(part => part is "" or "." or "..");
+
     public async Task<RunnerRetentionOwnerStatus> GetEvidenceOwnerAsync(string runnerId, Guid taskId, CancellationToken ct)
     {
         var settings = _settings.CurrentValue;

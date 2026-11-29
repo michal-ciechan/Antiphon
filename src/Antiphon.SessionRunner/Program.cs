@@ -99,6 +99,8 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
             sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
             phoneHome.WorkspaceSlots.EvidenceRetentionDays);
         tempSweep.CheckExecutionAsync = owners.CheckExecutionAsync;
+        tempSweep.Dispositions = new RunnerTempSweepDispositionJournal(
+            Path.Combine(Path.GetDirectoryName(phoneHome.StoreIdPath)!, "temp-sweep-dispositions"), owners.ReconcileAsync);
     }
     return new PhoneHomeRuntimeAdapter(runtime, RunnerBuildIdentity.Resolve(), retention, tempSweep);
 });
