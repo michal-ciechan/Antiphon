@@ -226,7 +226,8 @@ public class WorktreeManagerGitIntegrationTests
         conflict.Message.ShouldContain("Worktree branch already exists");
         (await GitTestEnvironment.RunGitAsync(root, "rev-parse", branch)).Trim().ShouldBe(before);
         Directory.Exists(Path.Combine(env.WorktreeRoot, "card-task-deadbeef")).ShouldBeFalse();
-        Directory.EnumerateFiles(Path.Combine(env.WorktreeRoot, ".antiphon", "worktrees"), "*.json").ShouldBeEmpty();
+        Directory.EnumerateFiles(env.WorktreeRoot, "*.json", SearchOption.AllDirectories)
+            .ShouldBeEmpty("the branch conflict precedes a creation intent");
     }
 
     [Test]
