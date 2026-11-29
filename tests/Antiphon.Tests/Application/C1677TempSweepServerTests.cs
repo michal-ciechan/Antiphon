@@ -2,6 +2,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,12 +31,14 @@ public sealed class C1677TempSweepServerTests
         public RunnerWorktreeRetentionSettings Settings { get; private init; } = null!;
         public PhoneHomeTempSweepResponse Reply { get; set; } = new(TempSweepModes.DryRun, [], []);
 
-        public static async Task<World> StartAsync(bool tempSweepV1 = true)
+        public static async Task<World> StartAsync(bool tempSweepV1 = true, bool evidenceRetentionV1 = false)
         {
             var settings = new RunnerWorktreeRetentionSettings { PauseBetweenSeconds = 0 };
-            IReadOnlyList<string> features = tempSweepV1
-                ? [RunnerCapabilityFeatures.WorkspaceRetentionV1, RunnerCapabilityFeatures.TempSweepV1]
-                : [RunnerCapabilityFeatures.WorkspaceRetentionV1];
+            var features = new List<string> { RunnerCapabilityFeatures.WorkspaceRetentionV1 };
+            if (tempSweepV1)
+                features.Add(RunnerCapabilityFeatures.TempSweepV1);
+            if (evidenceRetentionV1)
+                features.Add(RunnerCapabilityFeatures.EvidenceRetentionV1);
             var rig = await Rig.StartAsync(
                 capabilities: new("InboxConhost", "inbox", "test", false,
                     Features: features,
@@ -107,6 +110,36 @@ public sealed class C1677TempSweepServerTests
         public RunnerWorktreeRetentionSettings CurrentValue => value;
         public RunnerWorktreeRetentionSettings Get(string? name) => value;
         public IDisposable? OnChange(Action<RunnerWorktreeRetentionSettings, string?> listener) => null;
+    }
+
+    [Test]
+    public async Task C2126_only_terminal_owners_enter_the_census_and_reopened_owners_lose_authority()
+    {
+        await using var world = await World.StartAsync(evidenceRetentionV1: true);
+        world.Settings.TempSweep.Enabled = true;
+        world.Settings.TempSweep.EvidenceEnabled = true;
+        var expired = world.Rig.Now.AddDays(-2);
+        var owner = await world.Rig.SeedAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = expired;
+        });
+        await world.Rig.SeedAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Blocked;
+            task.CompletedAt = expired;
+        });
+
+        await world.TickAsync();
+        world.Sweeps().ShouldHaveSingleItem().Evidence.ShouldNotBeNull().Owners.ShouldBe([owner]);
+
+        using var scope = world.Rig.Provider.CreateScope();
+        var retention = scope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>();
+        (await retention.GetEvidenceOwnerAsync(world.Rig.RunnerId, owner, default)).Terminal.ShouldBeTrue();
+        await using var db = world.Rig.NewDb();
+        await db.AgentTasks.Where(task => task.Id == owner)
+            .ExecuteUpdateAsync(update => update.SetProperty(task => task.Status, AgentTaskStatus.Working));
+        (await retention.GetEvidenceOwnerAsync(world.Rig.RunnerId, owner, default)).Terminal.ShouldBeFalse();
     }
 
     [Test]

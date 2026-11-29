@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
@@ -13,19 +14,12 @@ internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSetting
         try
         {
             var shortId = taskId.ToString("N")[..8];
-            var uri = new Uri(settings.ServerOrigin.TrimEnd('/') + "/api/agent-tasks/" + shortId);
-            using var document = await http.GetFromJsonAsync<JsonDocument>(uri, deadline.Token);
-            if (document is null || !document.RootElement.TryGetProperty("summary", out var summary)
-                || !summary.TryGetProperty("id", out var id) || !id.TryGetGuid(out var actual) || actual != taskId
-                || !summary.TryGetProperty("runnerId", out var runner) || runner.GetString() != settings.RunnerId
-                || !summary.TryGetProperty("status", out var status) || status.GetString() is not ("Succeeded" or "Failed" or "Canceled"))
-                return false;
-            return !document.RootElement.TryGetProperty("session", out var session)
-                || session.ValueKind == JsonValueKind.Null
-                || session.TryGetProperty("status", out var sessionStatus)
-                    && sessionStatus.GetString() is "Stopped" or "Failed";
+            var runnerId = Uri.EscapeDataString(settings.RunnerId);
+            var uri = new Uri(settings.ServerOrigin.TrimEnd('/') + $"/api/agent-tasks/retention-owner/{shortId}?runnerId={runnerId}");
+            var status = await http.GetFromJsonAsync<RunnerRetentionOwnerStatus>(uri, deadline.Token);
+            return status is { Terminal: true } && status.TaskId == taskId && status.RunnerId == settings.RunnerId;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return false;

@@ -1472,7 +1472,7 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-0653: declared seats, before any claim or remote prep. Failed and stopped
         // sessions do not reserve. In-flight mirrors and prepared-but-unlaunched tasks do.
-        if (_diskPressure?.Read(runnerId) is { Hold: true } low)
+        if (_diskPressure?.Read(runnerId, retainStaleHold: true) is { Hold: true } low)
             return (HoldKind.RunnerDisk, $"runner_disk_low: {runnerId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes");
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)

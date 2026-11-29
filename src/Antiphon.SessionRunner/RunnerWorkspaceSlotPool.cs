@@ -952,7 +952,10 @@ public sealed class RunnerWorkspaceSlotPool
             .Order(StringComparer.Ordinal);
         foreach (var relative in files)
         {
-            var length = new FileInfo(slot.Path + "/" + relative).Length;
+            var sourceFile = slot.Path + "/" + relative;
+            if (OperatingSystem.IsLinux() && TempSweepNative.LstatKind(sourceFile) != 0x8000)
+                continue;
+            var length = new FileInfo(sourceFile).Length;
             if (length > Settings.EvidenceFileCapBytes || used + length > Settings.EvidenceCapBytes)
             {
                 truncated = true;
@@ -966,7 +969,7 @@ public sealed class RunnerWorkspaceSlotPool
                     throw new IOException("evidence_link: " + Path.GetFileName(parent));
             if (Path.Exists(target) && IsLink(target))
                 throw new IOException("evidence_link: " + Path.GetFileName(target));
-            _fileSystem.CopyVerified(slot.Path + "/" + relative, target);
+            _fileSystem.CopyVerified(sourceFile, target);
             used += length;
         }
 

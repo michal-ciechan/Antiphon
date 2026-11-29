@@ -374,14 +374,10 @@ public sealed class RunnerTempSweep
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.FamilyDisabled, Root: root));
                 return;
             }
-            if (family.RequiresMirrorAbsent)
+            if (family.RequiresMirrorAbsent && MirrorPresent(name))
             {
-                var id8 = name[^8..];
-                if (_mirrorPresent("/work/worktrees/task-" + id8) || _mirrorPresent(_retiringRoot + "/task-" + id8 + ".*"))
-                {
-                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
-                    return;
-                }
+                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
+                return;
             }
 
             var walk = Walk(path, evidence is not null, family.Id == ReviewClone);
@@ -409,7 +405,8 @@ public sealed class RunnerTempSweep
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.AgeUnknown, walk.Bytes, Root: root));
                 return;
             }
-            if (newest > now - TimeSpan.FromHours(Math.Max(request.MinAgeHours, family.MinAgeHours)))
+            var familyFloor = evidence is not null && family.Id == ReviewClone ? 24 : family.MinAgeHours;
+            if (newest > now - TimeSpan.FromHours(Math.Max(request.MinAgeHours, familyFloor)))
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.TooYoung, walk.Bytes, newest, Root: root));
                 return;
@@ -494,6 +491,13 @@ public sealed class RunnerTempSweep
         !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !HasControl(path)
         && string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) && path.Length > 1 && !path.EndsWith('/');
 
+    private bool MirrorPresent(string name)
+    {
+        var leaf = "task-" + name[^8..];
+        return _mirrorPresent(Path.Combine(Path.GetDirectoryName(_retiringRoot)!, "worktrees", leaf).Replace('\\', '/'))
+            || _mirrorPresent(_retiringRoot + "/" + leaf + ".*");
+    }
+
     private static TempSweepCandidate Candidate(Facts facts, string verdict, string? reason) =>
         new(facts.Name, facts.Family.Id, verdict, reason, facts.Bytes, facts.Newest, Root: facts.Root);
 
@@ -507,6 +511,8 @@ public sealed class RunnerTempSweep
                 .Distinct().Take(2).ToArray();
             if (owners is not [var owner] || !await VerifyTerminalAsync(owner, ct))
                 return "owner_not_terminal";
+            if (facts.Family.RequiresMirrorAbsent && MirrorPresent(facts.Name))
+                return TempSweepCodes.MirrorPresent;
         }
         if (facts.Family.Id != ReviewClone)
             return null;

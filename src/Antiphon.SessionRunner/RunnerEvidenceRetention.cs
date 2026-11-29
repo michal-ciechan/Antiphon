@@ -136,7 +136,8 @@ internal sealed class RunnerEvidenceRetention(
                 if (!directory && leaf.ModifiedUtc > now - minimumAge)
                     return Keep(TempSweepCodes.TooYoung, leaf.Size, leaf.ModifiedUtc);
 
-                var entries = directory ? await InventoryAsync(candidate.Path, leaf.Identity, ct, metadataOnly: true) : [];
+                var entries = directory
+                    ? await InventoryAsync(candidate.Path, leaf.Identity, ct, allowLinks: true, metadataOnly: true) : [];
                 if (entries.Any(entry => IsProtectedName(Path.GetFileName(entry.Path))))
                     return Keep("protected_content");
                 if (entries.Any(entry => ownerUid(Path.Combine(candidate.Path, entry.Path)) != runnerUid))
@@ -149,22 +150,32 @@ internal sealed class RunnerEvidenceRetention(
                 if (size > byteBudget - bytes)
                     return Keep(TempSweepCodes.TickBound, size, newest);
 
-                if (candidate.Owner is { } owner && !await terminal(owner, ct))
-                    return Keep("owner_not_terminal", size, newest);
-                var scan = holders.Scan(candidate.Path);
-                if (!scan.Complete)
-                    return Keep(TempSweepCodes.HolderScanUnknown, size, newest);
-                if (scan.Holders.Count > 0 || candidate.Pid is { } currentPid && !PidDead(currentPid))
-                    return Keep(TempSweepCodes.LiveProcess, size, newest);
+                async Task ConfirmDispositionAsync(CancellationToken token)
+                {
+                    if (candidate.Owner is { } owner && !await terminal(owner, token))
+                        throw new Refusal("owner_not_terminal", candidate.Path);
+                    var scan = holders.Scan(candidate.Path);
+                    if (!scan.Complete)
+                        throw new Refusal(TempSweepCodes.HolderScanUnknown, candidate.Path);
+                    if (scan.Holders.Count > 0 || candidate.Pid is { } currentPid && !PidDead(currentPid))
+                        throw new Refusal(TempSweepCodes.LiveProcess, candidate.Path);
+                }
+
                 if (execute)
                 {
                     if (ReadLinuxLeaf(candidate.Path) != leaf)
                         return Keep(TempSweepCodes.ChangedSinceInventory, size, newest);
                     if (directory)
-                        await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct, metadataOnly: true);
+                        await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct,
+                            allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync);
                     else
+                    {
+                        await ConfirmDispositionAsync(ct);
                         DeleteLinuxLeaf(candidate.Path, leaf);
+                    }
                 }
+                else
+                    await ConfirmDispositionAsync(ct);
                 return new(candidate.Name, candidate.Family, execute ? TempSweepCodes.Removed : TempSweepCodes.WouldRemove,
                     Bytes: size, NewestWriteUtc: newest, Root: candidate.Root);
             }

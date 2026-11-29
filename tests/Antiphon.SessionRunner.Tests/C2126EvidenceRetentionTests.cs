@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -18,6 +19,7 @@ public sealed class C2126EvidenceRetentionTests
     [Arguments("symlink", "symlink")]
     [Arguments("wrong-parent", "outside_scope")]
     [Arguments("unfinished-owner", "owner_not_terminal")]
+    [Arguments("owner-reopened", "owner_not_terminal")]
     [Arguments("receipt-too-young", "too_young")]
     [Arguments("exempt", "exempt")]
     [NativeLinuxOnly("CARD-2126 uses native Linux no-follow deletion in private fixtures")]
@@ -54,7 +56,7 @@ public sealed class C2126EvidenceRetentionTests
             _ => Uid, Uid, scratch.Clock, new TempSweepLimits(), _ => false,
             retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"))
         {
-            OwnerIsTerminal = (task, _) => Task.FromResult(task == owner),
+            OwnerIsTerminal = (task, _) => Task.FromResult(task == owner && scenario != "owner-reopened"),
         };
         var response = await sweep.SweepAsync(request, ct);
 
@@ -68,4 +70,34 @@ public sealed class C2126EvidenceRetentionTests
         File.Exists(Path.Combine(actual, "report.log")).ShouldBe(scenario != "aged-terminal");
         response.Candidates.Count(candidate => candidate.Verdict == "removed").ShouldBe(scenario == "aged-terminal" ? 1 : 0);
     }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 verifies POSIX FIFO type and PID liveness")]
+    public async Task Diagnostic_disposition_requires_dead_pid_and_fifo_type(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var live = $"clr-debug-pipe-{Environment.ProcessId}-1-in";
+        var dead = $"clr-debug-pipe-{int.MaxValue}-1-in";
+        var wrongType = $"clr-debug-pipe-{int.MaxValue}-2-in";
+        Mkfifo(Path.Combine(scratch.Tmp, live), 0x180).ShouldBe(0);
+        Mkfifo(Path.Combine(scratch.Tmp, dead), 0x180).ShouldBe(0);
+        File.WriteAllText(Path.Combine(scratch.Tmp, wrongType), "keep");
+        foreach (var name in new[] { live, dead, wrongType })
+            File.SetLastWriteTimeUtc(Path.Combine(scratch.Tmp, name), Now.UtcDateTime.AddHours(-49));
+
+        var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
+            _ => Uid, Uid, scratch.Clock, new TempSweepLimits(), _ => false,
+            retiringRoot: Path.Combine(scratch.Root, "worktrees-retiring"));
+        var response = await sweep.SweepAsync(
+            Request() with { Evidence = new EvidenceRetentionRequest([], 168, []) }, ct);
+
+        Single(response, live).Reason.ShouldBe(TempSweepCodes.LiveProcess);
+        Single(response, dead).Verdict.ShouldBe(TempSweepCodes.Removed);
+        Single(response, wrongType).Reason.ShouldBe(TempSweepCodes.UnprovenContent);
+        Path.Exists(Path.Combine(scratch.Tmp, dead)).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(scratch.Tmp, wrongType)).ShouldBe("keep");
+    }
+
+    [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
+    private static extern int Mkfifo(string path, uint mode);
 }

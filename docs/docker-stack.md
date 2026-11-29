@@ -1286,7 +1286,7 @@ The server2 profile runs the Linux runner sweep on the same 30-minute schedule a
 |---|---:|---|
 | Task evidence and slot receipts | 7 days | `/work/{evidence,review-evidence,code-evidence,merge-evidence,test-evidence}/task-<id>` or `/work/retained/<32hex>`. The server census and runner's task API reread must identify a terminal owner. The slot receipt setting can extend this age. |
 | Heavy children of task evidence | 24 hours | Known immediate build, dependency, source-copy and archive names inside a terminal task's evidence directory. A Git directory or linked checkout keeps the candidate. |
-| Registered review scratch checkout | 7 days | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
+| Registered review scratch checkout | 24 hours | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
 | Registered producer temp files and dirs | 24 hours | Exact producer family, runner-owned, old and unheld. Task-bound scratch also needs the owner proof described below. |
 | .NET diagnostic socket or CLR debug FIFO | 24 hours | Exact top-level name and native type, runner-owned, with a definitely dead PID in the runner namespace. |
 | Finished task's isolated `bin-*` outputs | At slot release or guarded mirror retirement | Slot release checks holders, retains bounded receipts and cleans the workspace before marking it Free. The mirror lane uses its existing Git and terminal-owner checks. |
@@ -1325,8 +1325,8 @@ remaining byte budget is kept while smaller fitting entries may proceed. Removal
 no-follow delete (an inner symlink is unlinked, never followed; a socket or FIFO keeps the entry). Every
 other name is reported as `unregistered` with its count and bytes per normalized prefix and never touched.
 
-CARD-1896 adds two separately configurable families with a **seven-day minimum**, even when the request's
-age is lower. `session-ansi` matches only `<32hex>.ansi.log` regular files in the runner's configured
+CARD-1896 adds two separately configurable families. `session-ansi` keeps a **seven-day minimum**
+and matches only `<32hex>.ansi.log` regular files in the runner's configured
 `SessionLogPath`. Tracked sessions, in-progress launches and process holders keep their logs. The final
 validation and unlink share the session launch gate. The residue row preserves the configured root.
 `review-clone` recognizes `antiphon-review-<8hex>` containers and legacy `review-<8hex>-master[0-9]`

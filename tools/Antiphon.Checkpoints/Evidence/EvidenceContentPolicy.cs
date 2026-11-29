@@ -14,6 +14,7 @@ internal static class EvidenceContentPolicy
     private static readonly HashSet<string> ForbiddenNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "obj", "node_modules", ".playwright", ".git", "candidate", "source", "dotnet-final",
+        "src", "checkout", "worktree", "secrets", "credentials", ".env", "auth.json",
     };
 
     private static readonly HashSet<string> EvidenceExtensions = new(StringComparer.OrdinalIgnoreCase)

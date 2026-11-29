@@ -139,6 +139,8 @@ public sealed record PhoneHomeTempSweepRequest(
 public sealed record EvidenceRetentionRequest(
     IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
 
+public sealed record RunnerRetentionOwnerStatus(Guid TaskId, string RunnerId, bool Terminal);
+
 /// <summary>CARD-1677 S2. One registered-family entry and what the sweep did with it.</summary>
 public sealed record TempSweepCandidate(
     string Name, string Family, string Verdict, string? Reason = null, long Bytes = 0, DateTime? NewestWriteUtc = null,

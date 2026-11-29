@@ -259,6 +259,14 @@ public static class AgentTaskEndpoints
             return Results.NoContent();
         });
 
+        tasks.MapGet("/retention-owner/{id}", async (
+            string id, string runnerId, AgentTaskService service, RunnerWorktreeRetentionService retention,
+            CancellationToken ct) =>
+        {
+            var taskId = await service.ResolveTaskIdAsync(id, ct);
+            return Results.Ok(await retention.GetEvidenceOwnerAsync(runnerId, taskId, ct));
+        });
+
         // {id} is a string, not :guid — a delegate only ever SEES 8-char short ids (the completion
         // note, the board chip), so -Status and -Reply must accept them or they are unusable.
         tasks.MapGet("/{id}", async (

@@ -155,7 +155,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (allowLinks && !listed.Directory && !listed.Regular && LinuxIsLink(parent, name))
             {
                 budget.Add(listed, rel);
-                entries.Add(new(rel, false, null, listed.Identity, listed.Size,
+                entries.Add(new(rel, false, metadataOnly ? "link" : null, listed.Identity, listed.Size,
                     metadataOnly ? listed.WriteStamp : null, metadataOnly ? listed.ModifiedUtc : null));
                 continue;
             }
@@ -225,10 +225,12 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     internal static async Task DeleteOwnedAsync(string root, string identity, IReadOnlyList<Entry> entries,
         Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false,
-        bool metadataOnly = false)
+        bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly);
+        if (beforeDisposition is not null)
+            await beforeDisposition(ct);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
         if (OperatingSystem.IsWindows())
         {
@@ -263,7 +265,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             {
                 // CARD-1677 S2: a link the inventory recorded must still be that very link.
                 var recorded = allowed[relative];
-                if (metadataOnly && (recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
+                if (metadataOnly && (recorded.Hash != "link" || recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
                     || !metadataOnly && !recorded.Directory && recorded.Hash is null && recorded.Identity != listed.Identity)
                     Changed(relative);
                 if (unlinkat(parent, name, 0) != 0) throw Failure("unlink", name);
@@ -282,7 +284,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var entry = allowed[relative];
             if (entry.Identity != info.Identity || entry.Directory != info.Directory || entry.Size != info.Size) Changed(relative);
-            if (metadataOnly && entry.WriteStamp != info.WriteStamp) Changed(relative);
+            if (metadataOnly && (entry.Hash == "link" || entry.WriteStamp != info.WriteStamp)) Changed(relative);
             if (!metadataOnly && info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
         }
         if (info.Directory)

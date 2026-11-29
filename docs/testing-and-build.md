@@ -715,7 +715,7 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 #### Evidence pack content (CARD-2126)
 
 Keep evidence packs to receipts and logs. Store build outputs, dependency caches and source checkouts
-in the producer's workspace or registered scratch container. Check a pack before sharing it:
+in the producer's workspace or registered scratch container. Run these checks before sharing a pack.
 
 ```sh
 scripts/antiphon checkpoints guard-evidence --evidence /absolute/path/to/evidence

@@ -459,6 +459,10 @@ public sealed class RunnerWorktreeRetentionService
             return new TickResult(runnerId, 0, run.Id, MinTerminalHours: settings.MinTerminalHours);
         }
 
+        var emergencyFirst = _diskPressure?.Read(runnerId)?.Emergency == true;
+        if (emergencyFirst)
+            await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
+
         PhoneHomeWorkspaceRetentionInventoryResponse? inventory = null;
         try
         {
@@ -597,7 +601,8 @@ public sealed class RunnerWorktreeRetentionService
 
         if (inventory is not null)
             await RecordInventoryAsync(run, inventory, population, runnerId, ct);
-        await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
+        if (!emergencyFirst)
+            await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
         run.FinishedAt = Now();
         await _db.SaveChangesAsync(ct);
         _logger.LogInformation(
@@ -644,17 +649,7 @@ public sealed class RunnerWorktreeRetentionService
         EvidenceRetentionRequest? evidence = null;
         if (temp.EvidenceEnabled)
         {
-            var cutoff = Now().AddHours(-temp.MinAgeHours);
-            var owners = await _db.AgentTasks.AsNoTracking()
-                .Where(task => task.RunnerId == runnerId && Terminal.Contains(task.Status) && task.CompletedAt <= cutoff
-                    && (task.RemoteWorkspaceSlotId == null || task.RemoteWorkspaceSlotReleasedAt != null)
-                    && (task.Result != null || task.ResultFilePath == null)
-                    && task.LandRequestedAt == null && task.LandStartedAt == null
-                    && !_db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
-                    && !_db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
-                    && !_db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
-                        && (session.Id == task.AgentSessionId || _db.AgentTaskEvents.Any(evt =>
-                            evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))))
+            var owners = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours)
                 .OrderBy(task => task.Id).Select(task => task.Id).Take(100_001).ToListAsync(ct);
             if (owners.Count > 100_000)
             {
@@ -735,6 +730,30 @@ public sealed class RunnerWorktreeRetentionService
             sweepExecute ? response.RemovedBytes : 0, sweepExecute ? 0 : response.Removed, sweepExecute ? 0 : response.RemovedBytes,
             response.Unregistered.Count,
             response.Truncated ? " truncated" : "");
+    }
+
+    public async Task<RunnerRetentionOwnerStatus> GetEvidenceOwnerAsync(string runnerId, Guid taskId, CancellationToken ct)
+    {
+        var settings = _settings.CurrentValue;
+        var eligible = settings.Enabled && settings.TempSweep.Enabled && settings.TempSweep.EvidenceEnabled
+            && settings.Runners.Contains(runnerId, StringComparer.Ordinal)
+            && await EligibleEvidenceOwners(runnerId, settings.TempSweep.MinAgeHours).AnyAsync(task => task.Id == taskId, ct);
+        return new(taskId, runnerId, eligible);
+    }
+
+    private IQueryable<AgentTask> EligibleEvidenceOwners(string runnerId, int minAgeHours)
+    {
+        var cutoff = Now().AddHours(-minAgeHours);
+        return _db.AgentTasks.AsNoTracking().Where(task => task.RunnerId == runnerId
+            && Terminal.Contains(task.Status) && task.CompletedAt <= cutoff
+            && (task.RemoteWorkspaceSlotId == null || task.RemoteWorkspaceSlotReleasedAt != null)
+            && (task.Result != null || task.ResultFilePath == null)
+            && task.LandRequestedAt == null && task.LandStartedAt == null
+            && !_db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
+            && !_db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
+            && !_db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
+                && (session.Id == task.AgentSessionId || _db.AgentTaskEvents.Any(evt =>
+                    evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))));
     }
 
     /// <summary>
