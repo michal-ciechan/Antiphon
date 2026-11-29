@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -754,9 +755,23 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         if (_reservations is null)
             return await SyncAsync();
 
-        var admitted = await _reservations.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
-            WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
-            WorkspaceReservationKind.Launch, task.Id), ct);
+        WorkspaceReservationCommitResult admitted;
+        try
+        {
+            admitted = await _reservations.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
+                WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
+                WorkspaceReservationKind.Launch, task.Id), ct);
+        }
+        catch (Exception ex) when (ex is TimeoutException or NpgsqlException { InnerException: TimeoutException }
+            or PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.QueryCanceled }
+            || ex is OperationCanceledException && ct.IsCancellationRequested)
+        {
+            caller.ThrowIfCancellationRequested();
+            // Admission spent this pass before Git inspection. Leave the report open and
+            // keep any repository-lease clock from an earlier pass.
+            return Outcome(RemoteSettlementSyncState.Unavailable, WorkspaceAdmissionBusyException.ProblemCode,
+                fullRef, baseline.LocalSha);
+        }
         if (!admitted.Accepted)
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.RetirementReserved,
                 fullRef, baseline.LocalSha);
