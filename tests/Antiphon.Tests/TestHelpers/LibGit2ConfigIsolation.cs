@@ -31,5 +31,10 @@ public static class LibGit2ConfigIsolation
         }
         foreach (var level in new[] { ConfigurationLevel.System, ConfigurationLevel.Global, ConfigurationLevel.Xdg, ConfigurationLevel.ProgramData })
             GlobalSettings.SetConfigSearchPaths(level, EmptyDirectory);
+        // The git children's side of the same isolation: libgit2 now reads no XDG file, so a developer's
+        // ~/.config/git/ignore or attributes (read by every child whose HOME is the real one) would make
+        // GitStatusConfigAgreement send each status to git. A run that sets XDG_CONFIG_HOME itself keeps it.
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")))
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", EmptyDirectory);
     }
 }

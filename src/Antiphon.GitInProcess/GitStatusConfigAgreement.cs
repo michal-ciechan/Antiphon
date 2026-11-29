@@ -6,7 +6,7 @@ namespace Antiphon.GitInProcess;
 
 /// <summary>
 /// Whether libgit2 and a git child read the same values for the config that decides a working-tree status:
-/// line endings, ignore and attribute files, case and mode handling, fsmonitor, sparse and split indexes.
+/// line endings (libgit2's where the child sets none, see <see cref="LibGit2LineEndings"/>), ignore and attribute files, case and mode handling, fsmonitor, sparse and split indexes.
 /// libgit2 always reads this process's system, XDG and global files and none of git's environment overrides
 /// (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, <c>-c</c>), while a runner may isolate its
 /// children with them. So libgit2 may answer a status only where, key by key, its merged value equals the
@@ -31,6 +31,18 @@ internal static class GitStatusConfigAgreement
     // diff.renames, whose copies value the porcelain listing refuses, and attr.tree, which every status refuses.
     // A relative core.excludesFile needs no refusal: libgit2 resolves it from the work tree, as git does
     // (relative-excludes-file in LibGit2VsGitWorkingTreeVerdictTests).
+
+    /// <summary>
+    /// Line-ending keys where libgit2's value stands when the git child sets none (owner, 2026-11-29). The working
+    /// trees were checked out by children that inherit this process's config, Git for Windows' system
+    /// core.autocrlf=true included; the runner's isolated inspection child drops the system file for safety (no
+    /// helpers, hooks or redirects), not to change line endings, so its unset value is not the one to match. A child
+    /// that sets one of them itself (command, local, global or system level) must still agree.
+    /// </summary>
+    internal static readonly HashSet<string> LibGit2LineEndings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "core.autocrlf", "core.eol",
+    };
 
     private static readonly HashSet<string> BoolKeys = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -89,6 +101,7 @@ internal static class GitStatusConfigAgreement
         foreach (var key in Keys)
         {
             var wanted = Resolved(config, command, child, key);
+            if (wanted is null && LibGit2LineEndings.Contains(key)) continue;
             var seen = config.Get<string>(key)?.Value;
             if (!Same(key, wanted, seen)) return $"{key}: git child '{wanted}', libgit2 '{seen}'";
         }
