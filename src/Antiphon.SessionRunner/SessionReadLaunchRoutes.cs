@@ -16,7 +16,8 @@ public static class SessionReadLaunchRoutes
     public static void MapSessionTranscriptRoute(this WebApplication app)
     {
         app.MapGet("/sessions/{id:guid}/transcript", (Guid id, HttpRequest request, SessionRunnerRuntime runtime) =>
-            Transcript(runtime.GetTranscript(id, TranscriptSinceQuery(request), TranscriptStreamQuery(request))));
+            Transcript(runtime.GetTranscript(id, TranscriptSinceQuery(request), TranscriptStreamQuery(request),
+                paged: request.Query[TranscriptPage.QueryName] == "1")));
     }
 
     // CARD-1764. A missing or unreadable cursor is zero: the full transcript.

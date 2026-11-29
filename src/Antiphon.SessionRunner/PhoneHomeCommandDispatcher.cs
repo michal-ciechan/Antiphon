@@ -66,6 +66,9 @@ public interface IPhoneHomeRuntimeSurface
 
     // CARD-1764. Fakes keep returning the full transcript. The production adapter overrides this.
     RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream) => GetTranscript(sessionId);
+
+    RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        GetTranscript(sessionId, since, stream);
     Task SendInputAsync(Guid sessionId, string input, CancellationToken ct);
     Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct);
     Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct);
@@ -431,7 +434,8 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.ProviderAuth => Result(request, await ProviderAuthAsync(request, ct)),
                 PhoneHomeOperation.Buffer => ConditionalFrame(request, _runtime.ReadBuffer(ReadSessionId(request), ReadIfNoneMatch(request)), RunnerReadJson.PhoneBuffer),
                 PhoneHomeOperation.Snapshot => ConditionalFrame(request, await _runtime.ReadSnapshotAsync(ReadSessionId(request), ReadIfNoneMatch(request), ct), RunnerReadJson.PhoneSnapshot),
-                PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request), ReadSince(request), ReadStream(request)), RunnerReadJson.PhoneTranscript),
+                PhoneHomeOperation.Transcript => Result(request, _runtime.GetTranscript(ReadSessionId(request),
+                    ReadSince(request), ReadStream(request), ReadTranscriptPage(request)), RunnerReadJson.PhoneTranscript),
                 PhoneHomeOperation.Input => await InputAsync(request, ct),
                 PhoneHomeOperation.WorkspaceMirror => await MutateAsync(request, async () =>
                 {
@@ -1215,6 +1219,12 @@ public sealed class PhoneHomeCommandDispatcher
         && stream.ValueKind == JsonValueKind.String
             ? stream.GetString()
             : null;
+
+    private static bool ReadTranscriptPage(PhoneHomeFrame request) =>
+        request.Payload is { ValueKind: JsonValueKind.Object } payload
+        && payload.TryGetProperty(TranscriptPage.QueryName, out var page)
+        && page.ValueKind == JsonValueKind.Number
+        && page.TryGetInt32(out var value) && value == 1;
 
     private static string? ReadIfNoneMatch(PhoneHomeFrame request)
     {

@@ -37,6 +37,9 @@ internal interface ITranscriptTailer : IAsyncDisposable
         return full with { Entries = TranscriptEntries.After(full.Entries, since) };
     }
 
+    /// <summary>Copies only the bounded page and observes its stream end under the same lock.</summary>
+    RunnerTranscriptDto SnapshotPage(long since);
+
     /// <summary>
     /// <see cref="TranscriptWorkingState.Classify"/> over <see cref="Snapshot"/>'s entries. A tailer
     /// that folds it per entry overrides this so callers polling it skip the snapshot copy (CARD-1624).

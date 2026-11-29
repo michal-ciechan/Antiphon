@@ -407,7 +407,22 @@ public sealed record RunnerTranscriptDto(
     DateTimeOffset? CodexTokenCountAt = null,
     // CARD-1764. Opaque id of the tailer these sequences belong to. A since read is a delta only
     // within one stream. Old peers omit it and never receive a delta.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Stream = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Stream = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PageStart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PageRefusal = null);
+
+/// <summary>A bounded transcript page. LastSequence still names the end of the stream.</summary>
+public static class TranscriptPage
+{
+    public const string QueryName = "page";
+    public const string TooLarge = "transcript_page_too_large";
+    public const int MaxRows = 512;
+    public const int MaxBytes = 4 * 1024 * 1024;
+
+    public static string Query(long since, string? stream) => stream is null
+        ? "?" + QueryName + "=1"
+        : TranscriptSince.Query(since, stream) + "&" + QueryName + "=1";
+}
 
 /// <summary>
 /// CARD-1764. The transcript since-cursor. A caller that holds the whole transcript of one stream

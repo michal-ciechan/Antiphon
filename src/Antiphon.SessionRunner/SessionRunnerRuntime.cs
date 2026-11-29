@@ -1239,6 +1239,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream) =>
         GetSession(sessionId).GetTranscript(since, stream);
 
+    public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        GetSession(sessionId).GetTranscript(since, stream, paged);
+
     /// <summary>
     /// The runner's working/idle judgement for a session — <see cref="TranscriptWorkingState.Classify"/>
     /// over <see cref="GetTranscript"/>'s entries, without copying them (CARD-1624).
@@ -4589,7 +4592,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         /// CARD-1764. The rows after <paramref name="since"/> when <paramref name="stream"/> names the
         /// tailer bound now; the full transcript otherwise. The answer always carries the current stream.
         /// </summary>
-        public RunnerTranscriptDto GetTranscript(long since, string? stream)
+        public RunnerTranscriptDto GetTranscript(long since, string? stream, bool paged = false)
         {
             ITranscriptTailer? tailer;
             string? current;
@@ -4601,12 +4604,13 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             if (tailer is null)
                 return new RunnerTranscriptDto(_sessionId, Array.Empty<RunnerTranscriptEvent>(), 0)
-                    with { AcceptedStartedAt = _acceptedStartedAt };
+                    with { AcceptedStartedAt = _acceptedStartedAt, PageStart = paged ? 0 : null };
             var delta = TranscriptSince.IsCursor(since, stream) && string.Equals(stream, current, StringComparison.Ordinal);
-            var read = delta ? tailer.SnapshotAfter(since) : tailer.Snapshot();
-            // A cursor past this stream end is not one this stream gave out: answer in full.
+            var start = delta ? since : 0;
+            var read = paged ? tailer.SnapshotPage(start) : tailer.SnapshotAfter(start);
+            // A stale cursor restarts at zero in the same read mode.
             if (delta && read.LastSequence < since)
-                read = tailer.Snapshot();
+                read = paged ? tailer.SnapshotPage(0) : tailer.Snapshot();
             return read with { AcceptedStartedAt = _acceptedStartedAt, Stream = current };
         }
 

@@ -385,6 +385,8 @@ public class ClaudeDialogInputGuardTests
             [new(id, 1, TranscriptKinds.UserPrompt, "native-prompt", null, DateTimeOffset.UtcNow,
                 "user", text, null, null, null, null, null)], 1);
         public RunnerTranscriptDto Snapshot() => _snapshot;
+        public RunnerTranscriptDto SnapshotPage(long since) =>
+            TranscriptEntries.Page(_snapshot with { Entries = [] }, _snapshot.Entries, since);
         public void Start() { }
         public void NotifyChildExited() { }
         public void NotifyClaimRevoked(string path, Guid newOwner) { }
