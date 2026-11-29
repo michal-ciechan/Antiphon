@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
@@ -12,6 +13,67 @@ namespace Antiphon.SessionRunner.Tests;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class C2126EvidenceRetentionTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [NativeLinuxOnly("CARD-2126 uses a real Linux descriptor acquired during final authority")]
+    public async Task Holder_acquired_during_unlink_authority_preserves_the_entry(bool tree, CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = tree ? "c487-probe-" + Hex32() : "c487-reg-" + Hex32() + ".txt";
+        var path = tree ? scratch.Entry(name, TimeSpan.FromHours(49), files: 2) : Path.Combine(scratch.Tmp, name);
+        if (!tree)
+        {
+            File.WriteAllText(path, "fixture");
+            scratch.Age(path, TimeSpan.FromHours(49));
+        }
+        var heldPath = tree ? Path.Combine(path, "f1.bin") : path;
+        var proc = Directory.CreateDirectory(Path.Combine(scratch.Root, "proc")).FullName;
+        var self = Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString())).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(self, "cwd"), scratch.Root);
+        Directory.CreateDirectory(Path.Combine(self, "fd"));
+        var sweep = scratch.Sweep(holders: new ProcWorkspaceSlotProcessProbe(proc));
+        Process? holder = null;
+        var checks = 0;
+        sweep.CheckExecutionAsync = async (_, token) =>
+        {
+            if (++checks == (tree ? 3 : 2))
+            {
+                var start = new ProcessStartInfo("/bin/sh")
+                {
+                    WorkingDirectory = scratch.Root,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                };
+                foreach (var arg in new[] { "-c", """exec 3<"$1"; printf 'ready\n'; exec sleep 30""", "fixture", heldPath })
+                    start.ArgumentList.Add(arg);
+                holder = Process.Start(start)!;
+                (await holder.StandardOutput.ReadLineAsync(token)).ShouldBe("ready");
+                Directory.CreateSymbolicLink(Path.Combine(proc, holder.Id.ToString()), "/proc/" + holder.Id);
+            }
+            return new(true, true);
+        };
+        try
+        {
+            var response = await sweep.SweepAsync(Request() with { Execution = new(Guid.NewGuid(), new Dictionary<Guid, Guid>()) }, ct);
+            holder.ShouldNotBeNull();
+            File.Exists(heldPath).ShouldBeTrue("a descriptor acquired during authorization pins this entry");
+            Single(response, name).Reason.ShouldBe(TempSweepCodes.LiveProcess);
+            if (tree)
+                File.Exists(Path.Combine(path, "f0.bin")).ShouldBeFalse("the holder arrived after the first unlink");
+        }
+        finally
+        {
+            if (holder is not null)
+            {
+                if (!holder.HasExited)
+                    holder.Kill();
+                await holder.WaitForExitAsync(CancellationToken.None);
+                holder.Dispose();
+            }
+        }
+    }
+
     [Test]
     [Arguments("aged-terminal", "removed")]
     [Arguments("dry-run", "would_remove")]
