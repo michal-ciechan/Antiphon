@@ -327,6 +327,13 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         if (mode == "failure") output.ToString().ShouldContain("intentional fixture build failure");
         using var marker = JsonDocument.Parse(ownerMarker.ShouldNotBeNull());
         marker.RootElement.GetProperty("LeaseId").GetString().ShouldBe(CheckoutSlot.LeaseId);
+        var registration = marker.RootElement.GetProperty("Registration");
+        var registrationId = registration.GetProperty("Id").GetString();
+        registrationId.ShouldNotBeNullOrWhiteSpace();
+        registration.GetProperty("Gitdir").GetProperty("FileId").GetUInt64().ShouldBeGreaterThan(0UL);
+        var pointer = registration.GetProperty("BackPointer").GetString()!.TrimEnd('\r', '\n');
+        Path.GetFullPath(pointer, Path.Combine(repo, ".git", "worktrees", registrationId!))
+            .ShouldBe(Path.Combine(output.Checkout!, ".git"));
         var owner = marker.RootElement.GetProperty("Owner");
         owner.GetProperty("Pid").GetInt32().ShouldBe(Environment.ProcessId);
         owner.GetProperty("StartUtcTicks").GetInt64().ShouldBeGreaterThan(0);
@@ -386,8 +393,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 // Resume at the cleanup transition where the old name no longer
                 // identifies the original checkout. Retain the original inode in the fixture.
                 File.WriteAllText(Path.Combine(privateParent, "cleanup-authorized"), checkout);
-                replaced = checkout + "-original";
-                Directory.Move(checkout, replaced);
+                var original = checkout + "-original";
+                Directory.Move(checkout, original);
+                replaced = original;
                 Directory.CreateDirectory(checkout);
                 File.Copy(Path.Combine(replaced, ".git"), Path.Combine(checkout, ".git"));
                 File.WriteAllText(Path.Combine(checkout, "sentinel"), "replacement bytes");
@@ -399,8 +407,12 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             next.Output.ShouldContain("intentional fixture build failure");
             if (replaceCheckout)
             {
-                File.ReadAllText(Path.Combine(checkout, "sentinel")).ShouldBe("replacement bytes");
-                File.ReadAllText(Path.Combine(checkout, ".git")).ShouldBe(File.ReadAllText(Path.Combine(replaced!, ".git")));
+                var sentinel = Path.Combine(checkout, "sentinel");
+                var pointer = Path.Combine(checkout, ".git");
+                File.Exists(sentinel).ShouldBeTrue("cleanup must preserve the replacement directory and its sentinel");
+                File.Exists(pointer).ShouldBeTrue("cleanup must preserve the replacement's original pointer bytes");
+                File.ReadAllText(sentinel).ShouldBe("replacement bytes");
+                File.ReadAllText(pointer).ShouldBe(File.ReadAllText(Path.Combine(replaced!, ".git")));
                 next.Output.ShouldContain("cleanup_refused");
             }
             else

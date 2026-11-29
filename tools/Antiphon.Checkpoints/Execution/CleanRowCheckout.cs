@@ -10,6 +10,8 @@ internal sealed class CleanRowCheckout
     private const string Prefix = "antiphon-clean-source-";
     private const string CheckoutName = "source";
     private const string OwnerName = "owner.json";
+    private const string PendingOwnerName = "owner.pending";
+    private const string GitdirName = "gitdir";
     private const string GateName = "cleanup.lock";
     private const string DeletingName = "cleanup-authorized";
     private const string RetainedName = "retained";
@@ -21,11 +23,13 @@ internal sealed class CleanRowCheckout
     // empty source directory keeps its identity across a normal worktree add.
     private sealed record Ownership(int Version, ProcessIdentity Owner, string? LeaseId, string Root,
         FilesystemIdentity ParentIdentity, FilesystemIdentity CheckoutIdentity,
-        string CommonDirectory, FilesystemIdentity CommonIdentity, string OutputRelative);
+        string CommonDirectory, FilesystemIdentity CommonIdentity, string OutputRelative, Registration? Registration = null);
+
+    private sealed record Registration(string Id, FilesystemIdentity Directory, FilesystemIdentity Gitdir, string BackPointer);
 
     private readonly string _repository;
     private readonly string? _git;
-    private readonly Ownership _owner;
+    private Ownership _owner;
 
     private CleanRowCheckout(string repository, string? git, Ownership owner)
     {
@@ -63,7 +67,7 @@ internal sealed class CleanRowCheckout
             var owner = new ProcessIdentityProbe().Current();
             if (!checkoutIdentity.IsBound || owner.StartUtcTicks <= 0)
                 throw new IOException("could not bind checkout and owner identities");
-            var marker = new Ownership(1, owner, lease.LeaseId, root, parentIdentity, checkoutIdentity,
+            var marker = new Ownership(2, owner, lease.LeaseId, root, parentIdentity, checkoutIdentity,
                 commonPath, commonIdentity, output);
             using var file = new FileStream(System.IO.Path.Combine(root, OwnerName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
             JsonSerializer.Serialize(file, marker);
@@ -88,9 +92,12 @@ internal sealed class CleanRowCheckout
         if (!DirectoryMatches(_owner.Root, _owner.ParentIdentity) || !DirectoryMatches(Path, _owner.CheckoutIdentity))
             return "detached checkout custody could not be verified: " + Path;
         var added = Run(GitWorktree.Add(_repository, Path, sha), _git, cancellationToken);
+        if (!DirectoryMatches(Path, _owner.CheckoutIdentity) || !DirectoryMatches(_owner.Root, _owner.ParentIdentity))
+            return "detached checkout custody changed: " + Path;
+        BindRegistration();
         cancellationToken.ThrowIfCancellationRequested();
-        return Failure(added) ?? (DirectoryMatches(Path, _owner.CheckoutIdentity)
-            ? null : "detached checkout custody changed: " + Path);
+        return Failure(added) ?? (_owner.Registration is not null
+            ? null : "detached checkout registration could not be bound: " + Path);
     }
 
     public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal, CheckpointCleanupContext outputContext) =>
@@ -122,10 +129,17 @@ internal sealed class CleanRowCheckout
                 if (deleting && (!recovering || ReceiptFile.ReadText(deletingPath) != Path))
                     return Refused("cleanup authorization changed");
                 var outputWatch = Stopwatch.StartNew();
-                if (Io.Stat(Path).Kind != "absent")
+                var checkoutPresent = Io.Stat(Path).Kind != "absent";
+                var original = checkoutPresent && DirectoryMatches(Path, _owner.CheckoutIdentity);
+                var replaced = checkoutPresent && !original;
+                if (replaced && (!deleting || _owner.Registration is null))
+                    return Refused("cleanup_refused: detached checkout custody changed");
+                if (original)
                 {
-                    if (!DirectoryMatches(Path, _owner.CheckoutIdentity))
-                        return Refused("detached checkout custody changed");
+                    // An interrupted Git add, or a version 1 marker, can be
+                    // recovered only while the original checkout still supplies
+                    // both sides of the registration link.
+                    if (!deleting) BindRegistration();
                     custodyRefusal ??= CheckOutput(requireSeal, deleting, outputContext ?? Context);
                     if (custodyRefusal is not null)
                     {
@@ -146,20 +160,17 @@ internal sealed class CleanRowCheckout
                 }
                 var removeWatch = Stopwatch.StartNew();
                 (long Entries, long Bytes) removedTree = default;
-                if (Io.Stat(Path).Kind != "absent")
+                if (original)
                 {
                     removedTree = DeleteContents(Path, _owner.CheckoutIdentity);
                     Io.DeleteAnchored(Path, _owner.CheckoutIdentity, directory: true);
                 }
                 removeWatch.Stop();
                 var gitWatch = Stopwatch.StartNew();
-                if (IsRegistered())
-                {
-                    // The tree is already absent; Git now removes only the exact registration.
-                    var removed = Run(GitWorktree.Remove(_repository, Path), _git, CancellationToken.None);
-                    if (Failure(removed) is { } failure) return Refused(failure);
-                }
+                Unregister(resuming: deleting);
                 gitWatch.Stop();
+                if (replaced || Io.Stat(Path).Kind != "absent")
+                    return Refused("cleanup_refused: replacement checkout preserved");
                 console.WriteLine(FormattableString.Invariant(
                     $"CLEAN SOURCE cleanup output-check={outputWatch.Elapsed.TotalSeconds:F3}s tree-unlink={removeWatch.Elapsed.TotalSeconds:F3}s git-unregister={gitWatch.Elapsed.TotalSeconds:F3}s entries={removedTree.Entries} bytes={removedTree.Bytes}"));
                 var markerPath = System.IO.Path.Combine(root, OwnerName);
@@ -170,8 +181,113 @@ internal sealed class CleanRowCheckout
             Io.DeleteAnchored(root, _owner.ParentIdentity, directory: true);
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException)
         { return Refused(ex.Message); }
+    }
+
+    private void BindRegistration()
+    {
+        if (_owner.Registration is not null) return;
+        var checkoutPointer = System.IO.Path.Combine(Path, ".git");
+        if (Io.Stat(checkoutPointer).Kind == "absent") return;
+        var (text, _) = ReadPointer(checkoutPointer);
+        const string prefix = "gitdir: ";
+        if (!text.StartsWith(prefix, StringComparison.Ordinal))
+            throw new IOException("invalid checkout Git pointer: " + checkoutPointer);
+
+        var directory = PointerPath(text[prefix.Length..], Path);
+        var id = System.IO.Path.GetFileName(directory);
+        if (!RegistrationId(id) || !RunOwnershipStore.SamePath(System.IO.Path.GetDirectoryName(directory)!, WorktreesDirectory, Context))
+            throw new IOException("checkout registration is outside the Git worktrees directory: " + checkoutPointer);
+        var identity = Identity(directory);
+        if (!DirectoryMatches(directory, identity) || !CommonMatches(_owner.CommonDirectory, _owner.CommonIdentity))
+            throw new IOException("registration directory custody could not be bound: " + directory);
+
+        var (backPointer, pointerIdentity) = ReadPointer(System.IO.Path.Combine(directory, GitdirName));
+        if (!BackPointerMatches(directory, backPointer) || !DirectoryMatches(Path, _owner.CheckoutIdentity)
+            || !DirectoryMatches(directory, identity) || !DirectoryMatches(_owner.Root, _owner.ParentIdentity))
+            throw new IOException("registration does not bind the original checkout: " + directory);
+
+        var bound = _owner with { Version = 2, Registration = new Registration(id, identity, pointerIdentity, backPointer) };
+        var pending = System.IO.Path.Combine(_owner.Root, PendingOwnerName);
+        if (Io.Stat(pending).Kind != "absent")
+            Io.DeleteAnchored(pending, Identity(pending), directory: false);
+        using (var file = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(file, bound);
+            file.Flush(flushToDisk: true);
+        }
+        File.Move(pending, System.IO.Path.Combine(_owner.Root, OwnerName), overwrite: true);
+        _owner = bound;
+    }
+
+    private void Unregister(bool resuming)
+    {
+        if (_owner.CheckoutIdentity.SameAs(Identity(Path)))
+            throw new IOException("original checkout is still at its registered path");
+        if (_owner.Registration is not { } registration)
+        {
+            if (IsRegistered())
+                throw new IOException("checkout registration was never bound");
+            return;
+        }
+        if (!RegistrationId(registration.Id))
+            throw new IOException("invalid Git worktree id in ownership marker");
+        var directory = System.IO.Path.Combine(WorktreesDirectory, registration.Id);
+        if (Io.Stat(directory).Kind == "absent") return;
+        RequireRegistrationDirectory();
+        var pointer = System.IO.Path.Combine(directory, GitdirName);
+        if (!resuming || Io.Stat(pointer).Kind != "absent")
+        {
+            RequireBackPointer();
+            DeleteContents(directory, registration.Directory, skipEntry: GitdirName);
+            RequireBackPointer();
+            Io.DeleteAnchored(pointer, registration.Gitdir, directory: false);
+        }
+        // If a previous cleanup reached the pointer unlink, only an empty
+        // registration directory can remain. This unlink is non-recursive.
+        Io.DeleteAnchored(directory, registration.Directory, directory: true);
+
+        void RequireRegistrationDirectory()
+        {
+            if (!CommonMatches(_owner.CommonDirectory, _owner.CommonIdentity) || !DirectoryMatches(directory, registration.Directory)
+                || _owner.CheckoutIdentity.SameAs(Identity(Path)))
+                throw new IOException("registration custody changed: " + directory);
+        }
+
+        void RequireBackPointer()
+        {
+            RequireRegistrationDirectory();
+            var (text, identity) = ReadPointer(pointer);
+            if (!registration.Gitdir.SameAs(identity) || text != registration.BackPointer || !BackPointerMatches(directory, text))
+                throw new IOException("registration Git pointer changed: " + pointer);
+        }
+    }
+
+    private string WorktreesDirectory => System.IO.Path.Combine(_owner.CommonDirectory, "worktrees");
+
+    private bool BackPointerMatches(string directory, string pointer) =>
+        RunOwnershipStore.SamePath(PointerPath(pointer, directory),
+            System.IO.Path.Combine(Path, ".git"), Context);
+
+    private static string PointerPath(string pointer, string directory)
+    {
+        try { return System.IO.Path.GetFullPath(pointer.TrimEnd('\r', '\n'), directory); }
+        catch (ArgumentException ex) { throw new IOException("malformed Git pointer in " + directory, ex); }
+    }
+
+    private static bool RegistrationId(string id) =>
+        AnchoredDelete.EntryNameSafe(windows: true, id) && id is not ("." or "..");
+
+    private static (string Text, FilesystemIdentity Identity) ReadPointer(string path)
+    {
+        var identity = Identity(path);
+        if (!identity.IsBound || !ContainedCleanup.SafeAncestors(path) || Io.Stat(path).Kind != "file")
+            throw new IOException("Git pointer custody could not be bound: " + path);
+        var text = ReceiptFile.ReadText(path);
+        if (!identity.SameAs(Identity(path)) || text.TrimEnd('\r', '\n').IndexOfAny(['\r', '\n', '\0']) >= 0)
+            throw new IOException("Git pointer changed or is malformed: " + path);
+        return (text, identity);
     }
 
     private bool IsRegistered()
@@ -211,13 +327,14 @@ internal sealed class CleanRowCheckout
         return null;
     }
 
-    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected)
+    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected, string? skipEntry = null)
     {
         if (!DirectoryMatches(_owner.Root, _owner.ParentIdentity) || !DirectoryMatches(directory, expected))
             throw new IOException("anchored-identity-changed: " + directory);
         long entries = 0, bytes = 0;
         foreach (var entry in Io.ListAnchored(directory))
         {
+            if (string.Equals(entry.Name, skipEntry, Context.PathComparison)) continue;
             var full = System.IO.Path.Combine(directory, entry.Name);
             var childDirectory = entry.Kind == "directory";
             var device = entry.Device;
@@ -305,7 +422,7 @@ internal sealed class CleanRowCheckout
         try
         {
             var marker = JsonSerializer.Deserialize<Ownership>(ReceiptFile.ReadText(System.IO.Path.Combine(root, OwnerName)));
-            return marker is { Version: 1, Owner: not null, CommonDirectory.Length: > 0, OutputRelative.Length: > 0 }
+            return marker is { Version: 1 or 2, Owner: not null, CommonDirectory.Length: > 0, OutputRelative.Length: > 0 }
                 && RunOwnershipStore.SamePath(marker.Root, root, Context)
                 && Context.IsStrictlyInside(System.IO.Path.Combine(root, CheckoutName),
                     System.IO.Path.GetFullPath(marker.OutputRelative, System.IO.Path.Combine(root, CheckoutName)))
