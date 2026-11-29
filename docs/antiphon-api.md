@@ -1235,11 +1235,11 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | GET | `/api/review-runs` | Optional query `status`, `repo`, `stage`, `q` (title, repo, author or PR number) | `{ items: ReviewRunSummaryDto[], total }`, newest update first |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` with counts, rounds, cost and model usage |
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for the new run. GitHub intake will include an `existing` flag (pending GH-56). |
-| POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. 422 for empty text. |
-| POST | `/api/review-runs/demo` | No body | `{ items: ReviewRunSummaryDto[], total }` for seeded runs. 404 when `Review:DemoSeedEnabled` is false. |
+| POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. Requires instance-wide access. 422 for empty text. |
+| POST | `/api/review-runs/demo` | No body | `{ items: ReviewRunSummaryDto[], total }` for seeded runs. Requires instance-wide access. 404 when `Review:DemoSeedEnabled` is false. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` with iterations, node executions and gates |
 | GET | `/api/review-runs/{id}/findings` | Optional query `status` | `{ items: ReviewFindingDto[], total }`, including response history |
-| GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Integer iteration and reviewer group key | Stored pack as `text/markdown; charset=utf-8`. 404 for a missing pack. |
+| GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Run GUID, integer iteration, URL-encoded reviewer group key. No body or query. | 200 with the stored pack as `text/markdown; charset=utf-8`. In GitHub mode, accepts a repository-granted cookie or the active reviewer task token for the exact tuple. Denied and missing packs use the same 404 Problem Details. |
 | POST | `/api/review-runs/{id}/refresh` | No body | 202 with an empty body. Checks the code host and queues follow-up work when needed. |
 | POST | `/api/review-runs/{id}/rounds` | Optional body `{ steerPrompt? }` | `ReviewRunDetailDto` after requesting another review at the current head |
 | POST | `/api/review-runs/{id}/close` (pending GH-56) | Close request | See [GH-56](https://github.com/michal-ciechan/Antiphon/issues/56). |
@@ -1277,6 +1277,18 @@ GET    /api/agents/{agentId}/review/sections   POST …/review/sections   POST �
 GET    /api/agents/{agentId}/review/threads    POST …/review/threads
 POST   /api/review/threads/{threadId}/comments | /dispatch | /resolve
 ```
+
+### Review engine workflow
+
+| Method | Route | Returns |
+|---|---|---|
+| GET | `/api/review-workflows/default` | Embedded graph |
+| GET | `/api/review-workflows/revisions/{id}` | Stored graph |
+| POST | `/api/review-workflows/validate` | Candidate graph diagnostics and validity |
+| GET | `/api/review-runs/{id}/workflow-policy?revisionId=` | Effective node policy and value sources for the run's repository and chosen graph. Omit `revisionId` to use the run's graph. |
+
+The [review engine API contract](features/012-review-engine/api.md) defines validation diagnostics
+and policy fields.
 
 ### Issue-tracker sync
 

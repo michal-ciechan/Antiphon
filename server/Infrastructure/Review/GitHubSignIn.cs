@@ -52,7 +52,8 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
 
     public async Task<GitHubSignInUser> GetUserAsync(string accessToken, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{settings.Value.Auth.ResolvedApiBaseUrl()}/user");
+        var issuer = settings.Value.Auth.Issuer();
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(issuer, "user"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(GitHubCodeHost.JsonMediaType));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", GitHubCodeHost.ApiVersion);
@@ -60,10 +61,10 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
         using var doc = await SendAsync(request, "GET /user", ct);
         var root = doc.RootElement;
         var login = root.TryGetProperty("login", out var l) ? l.GetString() : null;
-        if (string.IsNullOrWhiteSpace(login) || !root.TryGetProperty("id", out var id) || !id.TryGetInt64(out var userId))
-            throw new GitHubSignInException("GitHub's GET /user answer has no login.");
+        if (string.IsNullOrWhiteSpace(login) || GitHubCodeHost.ReadId(root) is not { } userId)
+            throw new GitHubSignInException("GitHub's GET /user answer has no account identity.");
         var name = root.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
-        return new GitHubSignInUser(userId, login, name);
+        return new GitHubSignInUser(userId, login, name, issuer);
     }
 
     private async Task<JsonDocument> SendAsync(HttpRequestMessage request, string what, CancellationToken ct)
@@ -72,7 +73,10 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
         budget.CancelAfter(Budget);
         try
         {
+            var endpoint = request.RequestUri;
             using var response = await http.SendAsync(request, budget.Token);
+            if (response.RequestMessage?.RequestUri != endpoint)
+                throw new GitHubSignInException($"GitHub redirected {what} to another endpoint.");
             var body = await response.Content.ReadAsStringAsync(budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw new GitHubSignInException($"GitHub answered {what} with {(int)response.StatusCode}.");
@@ -96,6 +100,6 @@ public sealed class GitHubSignInClient(HttpClient http, IOptions<ReviewSettings>
 /// <summary><see cref="IReviewRepoAccess"/> through the repo's GitHub code host, with its App installation token or its PAT.</summary>
 public sealed class GitHubReviewRepoAccess(CodeHostRouter router, GitHubCodeHost gitHub) : IReviewRepoAccess
 {
-    public Task<string> GetPermissionAsync(string repo, string login, CancellationToken ct) =>
-        gitHub.GetRepoPermissionAsync(router.Resolve(ReviewHost.GitHub, repo, null, null, null).Target, login, ct);
+    public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
+        gitHub.GetRepoPermissionAsync(router.Resolve(ReviewHost.GitHub, repo, null, null, null).Target, user, ct);
 }

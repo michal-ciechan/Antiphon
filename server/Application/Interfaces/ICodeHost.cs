@@ -27,6 +27,10 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct);
 
+    /// <summary>The provider's immutable repository identity, when supported by this host.</summary>
+    Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<CodeHostRepositoryIdentity?>(null);
+
     /// <summary>The changed files with line stats over <paramref name="range"/>.</summary>
     Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct);
 
@@ -119,7 +123,25 @@ public sealed record CodeHostTarget(
     int? PrNumber = null,
     string? LocalPath = null,
     string? BaseRef = null,
-    string? HeadRef = null);
+    string? HeadRef = null,
+    CodeHostRepositoryIdentity? Repository = null);
+
+public sealed record CodeHostRepositoryIdentity(Uri Issuer, long Id)
+{
+    public string Key => FormattableString.Invariant($"{Issuer.AbsoluteUri}|{Id}");
+
+    internal static CodeHostRepositoryIdentity? Parse(string? key)
+    {
+        if (key is null)
+            return null;
+        var delimiter = key.LastIndexOf('|');
+        if (delimiter < 0 || !Uri.TryCreate(key[..delimiter], UriKind.Absolute, out var issuer)
+            || !long.TryParse(key.AsSpan(delimiter + 1), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var id) || id <= 0)
+            throw new CodeHostException(CodeHostFailureKind.InvalidRequest, "The stored repository identity is invalid.");
+        return new CodeHostRepositoryIdentity(issuer, id);
+    }
+}
 
 /// <summary>
 /// The commits a file list or diff covers. With <see cref="SinceSha"/> null it is the whole change:
@@ -151,7 +173,8 @@ public sealed record CodeHostPullRequest(
     string HeadSha,
     string? Url,
     CodeHostPullRequestState State,
-    bool IsDraft);
+    bool IsDraft,
+    CodeHostRepositoryIdentity? Repository = null);
 
 public enum CodeHostFileStatus
 {

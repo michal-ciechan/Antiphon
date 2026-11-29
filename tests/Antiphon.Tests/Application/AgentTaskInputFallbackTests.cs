@@ -5,6 +5,7 @@ using System.Reflection;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Api.Middleware;
@@ -475,6 +476,9 @@ public sealed class AgentTaskInputFallbackTests
                     $"Unmounted endpoint attempted to resolve {type.Name}."));
             // Last registration wins. GET /api/agent-tasks/{id} takes this counter.
             builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
+            builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
+            builder.Services.AddScoped<ReviewReadScope>();
+            builder.Services.AddScoped(_ => new ReviewViewer("task-input-test", null, []));
             builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
             builder.Services.AddSingleton<DelegationWorkspaceResolver>();
             builder.Services.AddSingleton<IEventBus, MockEventBus>();

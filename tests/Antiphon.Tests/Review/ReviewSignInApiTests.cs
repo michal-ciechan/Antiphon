@@ -1,14 +1,27 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Realtime;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -49,12 +62,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     [Test]
     public async Task A_signed_in_person_acts_as_their_login_and_decides_only_where_they_can_write()
     {
-        // The demo runs give the reviewed repos open gates; an allowed login seeds them.
-        using (var boss = NewClient())
-        {
-            await SignInAsync(boss, "boss-code", "/reviews");
-            (await boss.PostAsync("/api/review-runs/demo", null)).EnsureSuccessStatusCode();
-        }
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await SeedDemoAsync(boss);
+        seeded.EnsureSuccessStatusCode();
 
         using var client = NewClient();
         var landed = await SignInAsync(client, "dev-code", "/reviews/queue?scope=All");
@@ -67,24 +78,742 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         status.GetProperty("signedIn").GetBoolean().ShouldBeTrue();
         status.GetProperty("login").GetString().ShouldBe("dev");
 
-        var open = (await client.GetFromJsonAsync<JsonElement>("/api/review-queue?scope=All")).GetProperty("items").EnumerateArray()
-            .Where(i => i.GetProperty("gate").GetProperty("status").GetString() != "Done")
+        static async Task<(string Repo, JsonElement Gate)[]> QueueAsync(HttpClient caller) =>
+            (await caller.GetFromJsonAsync<JsonElement>("/api/review-queue?scope=All")).GetProperty("items").EnumerateArray()
             .Select(i => (Repo: i.GetProperty("run").GetProperty("subject").GetProperty("repo").GetString()!, Gate: i.GetProperty("gate")))
-            .ToList();
-        var writable = open.Where(i => i.Repo == WritableRepo).ToList();
-        var other = open.Where(i => i.Repo != WritableRepo).ToList();
-        writable.ShouldNotBeEmpty();
-        other.ShouldNotBeEmpty();
-        writable.ShouldAllBe(i => i.Gate.GetProperty("viewerCanDecide").GetBoolean());
-        foreach (var (repo, gate) in other)
+            .ToArray();
+        var visible = await QueueAsync(client);
+        visible.ShouldNotBeEmpty();
+        visible.ShouldAllBe(i => i.Repo.Equals(WritableRepo, StringComparison.OrdinalIgnoreCase));
+        visible.ShouldAllBe(i => i.Gate.GetProperty("viewerCanDecide").GetBoolean());
+        var operatorQueue = await QueueAsync(boss);
+        operatorQueue.ShouldContain(i => i.Repo == "antiphon/antiphon" && i.Gate.GetProperty("allowedDecisions").GetArrayLength() > 0);
+
+        var list = (await client.GetFromJsonAsync<JsonElement>("/api/review-runs")).GetProperty("items").EnumerateArray().ToArray();
+        list.ShouldNotBeEmpty();
+        list.ShouldAllBe(i => i.GetProperty("subject").GetProperty("repo").GetString()!.Equals(WritableRepo, StringComparison.OrdinalIgnoreCase));
+        var kpis = await client.GetFromJsonAsync<JsonElement>("/api/review-runs/kpis");
+        kpis.GetProperty("waitingOnHumans").GetInt32().ShouldBe(visible.Length);
+    }
+
+    [Test]
+    public async Task A_restricted_hub_subscriber_receives_a_content_free_review_notification()
+    {
+        using var dev = NewClient();
+        var state = await StartAsync(dev, "/reviews");
+        using var callback = await dev.GetAsync($"/api/review-auth/callback?code=dev-code&state={Uri.EscapeDataString(state)}");
+        callback.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        var cookie = string.Join("; ", callback.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var hub = factory.Server.CreateWebSocketClient();
+        hub.ConfigureRequest = request => request.Headers.Cookie = cookie;
+        using var socket = await hub.ConnectAsync(new Uri("ws://localhost/hubs/antiphon"), ct);
+        await socket.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e").AsMemory(),
+            WebSocketMessageType.Text, true, ct);
+
+        var buffer = new byte[4096];
+        async Task<JsonElement> ReceiveAsync()
         {
-            gate.GetProperty("viewerCanDecide").GetBoolean().ShouldBeFalse();
-            gate.GetProperty("viewerCannotDecideReason").GetString().ShouldBe(
-                $"You need write access to {repo} on GitHub to decide its gates (checked when you signed in: sign out and in again after your access changes)");
+            var received = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+            received.EndOfMessage.ShouldBeTrue();
+            received.MessageType.ShouldBe(WebSocketMessageType.Text);
+            using var message = JsonDocument.Parse(buffer.AsMemory(0, received.Count - 1));
+            return message.RootElement.Clone();
         }
 
-        var refused = await client.PostAsJsonAsync($"/api/review-gates/{other[0].Gate.GetProperty("id").GetString()}/decision", new { decision = "Approve" });
-        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ReceiveAsync()).GetRawText().ShouldBe("{}");
+        var invocation = JsonSerializer.Serialize(new { type = 1, invocationId = "join", target = "JoinGroup", arguments = new[] { "fixture-resource" } });
+        await socket.SendAsync(Encoding.UTF8.GetBytes(invocation + "\u001e").AsMemory(), WebSocketMessageType.Text, true, ct);
+        var deniedJoin = await ReceiveAsync();
+        deniedJoin.GetProperty("invocationId").GetString().ShouldBe("join");
+        deniedJoin.GetProperty("error").GetString()!.ShouldContain("instance-wide access");
+
+        var bus = ActivatorUtilities.CreateInstance<EventBus>(factory.Services);
+        await bus.PublishToGroupAsync("fixture-resource", "ArbitraryResourceEvent", new { }, ct);
+        await bus.PublishToAllAsync("AgentTaskChanged", new { taskId = Guid.NewGuid() }, ct);
+        await bus.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(Guid.NewGuid()), ct);
+        var notification = await ReceiveAsync();
+        notification.GetProperty("target").GetString().ShouldBe(ReviewService.RunChangedEvent);
+        notification.GetProperty("arguments")[0].GetRawText().ShouldBe("{}");
+    }
+
+    [Test]
+    public async Task Restricted_task_and_session_reads_mask_another_repositorys_inline_pack()
+    {
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await SeedDemoAsync(boss);
+        seeded.EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var run = await db.ReviewRuns.Where(r => r.Subject.Repo == "acme/orders-service")
+            .Select(r => new { r.Id, r.Subject.Repo, r.Subject.PrNumber, r.Subject.HeadSha }).FirstAsync();
+        var allowedRun = await db.ReviewRuns.Where(r => r.Subject.Repo == WritableRepo).Select(r => r.Id).FirstAsync();
+        const string group = "task-visibility";
+        const string pack = "Private context for the orders repository.";
+        const string report = "Private findings for the orders repository.";
+        var now = DateTime.UtcNow;
+        var nodeId = Guid.NewGuid();
+        var allowedNode = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var taskId = ReviewPackTaskIdentity.ForAttempt(run.Id, 1, group, nodeId, 1);
+        var allowedTask = ReviewPackTaskIdentity.ForAttempt(allowedRun, 1, group, allowedNode, 1);
+        var brief = DelegationReviewAgentRunner.BuildCreateRequest(
+            new ReviewAgentRequest(run.Id, 1, 1, group, pack, "", [], run.Repo, run.PrNumber, run.HeadSha, 1,
+                NodeExecutionId: nodeId), new ReviewAgentSettings());
+        brief.Goal.ShouldContain(pack);
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = nodeId, RunId = run.Id, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
+        });
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = allowedNode, RunId = allowedRun, Iteration = 1, ItemKey = group, NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
+        });
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = sessionId, DefinitionName = "claude", Cwd = Path.GetTempPath(), Status = SessionStatus.Stopped,
+            CreatedAt = now, StartedAt = now, LastSeenAt = now,
+        });
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Goal = brief.Goal, Title = brief.Title!,
+            Result = report, Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded,
+            WorkingDirectory = Path.GetTempPath(), CreatedAt = now, CompletedAt = now,
+            ReviewerRunId = run.Id, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+        });
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = allowedTask, RootTaskId = allowedTask, Goal = "Authorized billing review", Title = "Billing review",
+            Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded, WorkingDirectory = Path.GetTempPath(),
+            CreatedAt = now, CompletedAt = now, ReviewerRunId = allowedRun, ReviewerNodeId = allowedNode, ReviewerAttempt = 1,
+        });
+        var legacyTask = Guid.NewGuid();
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = legacyTask, RootTaskId = legacyTask, Goal = "Legacy review fixture", Title = "Legacy review",
+            Role = AgentTaskRole.Review, Status = AgentTaskStatus.Succeeded, WorkingDirectory = Path.GetTempPath(),
+            CreatedAt = now, CompletedAt = now,
+        });
+        db.AgentTaskEvents.Add(new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Created, Detail = pack, At = now,
+        });
+        db.TranscriptEntries.Add(new TranscriptEntry
+        {
+            AgentSessionId = sessionId, Sequence = 1, Kind = TranscriptKinds.UserPrompt, Text = brief.Goal, CreatedAt = now,
+        });
+        db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = sessionId, ExecutionTaskId = taskId, Body = brief.Goal,
+            Origin = QueuedMessageOrigin.Delegation, Sequence = 1,
+        });
+        await db.SaveChangesAsync();
+
+        var detail = await boss.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{taskId}");
+        detail.GetProperty("goal").GetString()!.ShouldContain(pack);
+        detail.GetProperty("result").GetString().ShouldBe(report);
+        (await boss.GetStringAsync($"/api/sessions/{sessionId}/transcript")).ShouldContain(pack);
+        (await boss.GetStringAsync($"/api/sessions/{sessionId}/messages")).ShouldContain(pack);
+        var legacy = await boss.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{legacyTask}");
+        legacy.GetProperty("goal").GetString().ShouldBe("Legacy review fixture");
+
+        using var dev = NewClient();
+        await SignInAsync(dev, "dev-code", "/reviews");
+        dev.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        var own = await dev.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{allowedTask}");
+        own.GetProperty("goal").GetString().ShouldBe("Authorized billing review");
+        var missing = Guid.NewGuid();
+        foreach (var (route, known, absent) in new (string Route, string Known, string Absent)[]
+        {
+            ("/api/agent-tasks/{0}", taskId.ToString("D"), missing.ToString("D")),
+            ("/api/agent-tasks/{0}", taskId.ToString("N")[..8], missing.ToString("N")[..8]),
+            ("/api/agent-tasks/{0}", legacyTask.ToString("D"), missing.ToString("D")),
+            ("/api/agent-tasks/{0}", legacyTask.ToString("N")[..8], missing.ToString("N")[..8]),
+            ("/api/agent-tasks?rootId={0}", taskId.ToString("D"), missing.ToString("D")),
+            ("/api/sessions/{0}/buffer", sessionId.ToString("D"), missing.ToString("D")),
+            ("/api/sessions/{0}/transcript", sessionId.ToString("D"), missing.ToString("D")),
+            ("/api/sessions/{0}/messages", sessionId.ToString("D"), missing.ToString("D")),
+            ("/api/sessions/{0}/pending-notes", sessionId.ToString("D"), missing.ToString("D")),
+            ("/api/audit/conversation?workflowId={0}", run.Id.ToString("D"), missing.ToString("D")),
+        })
+        {
+            using var denied = await dev.GetAsync(string.Format(route, known));
+            using var absentResponse = await dev.GetAsync(string.Format(route, absent));
+            await AssertMaskedAsync(denied, absentResponse, route);
+        }
+    }
+
+    [Test]
+    public async Task A_poll_with_no_repositories_in_scope_preserves_another_repositorys_history()
+    {
+        using var boss = NewClient();
+        using var dev = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        await SignInAsync(dev, "dev-code", "/reviews");
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        // The local host cannot list pull requests. Its failed check gives us history without network IO.
+        settings.Repos = [new ReviewPollingRepo { Host = ReviewHost.Local, Repo = "private/local" }];
+        try
+        {
+            using var checkedByBoss = await boss.PostAsync("/api/review-polling/poll", null);
+            checkedByBoss.EnsureSuccessStatusCode();
+            var before = (await checkedByBoss.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lastPass");
+            before.GetProperty("repos").EnumerateArray().Single().GetProperty("repo").GetString().ShouldBe("private/local");
+            using var checkedByDev = await dev.PostAsync("/api/review-polling/poll", null);
+            checkedByDev.EnsureSuccessStatusCode();
+            var restricted = await checkedByDev.Content.ReadFromJsonAsync<JsonElement>();
+            restricted.GetProperty("repos").GetArrayLength().ShouldBe(0);
+            restricted.GetProperty("running").GetBoolean().ShouldBeFalse();
+            restricted.GetProperty("lastPass").ValueKind.ShouldBe(JsonValueKind.Null);
+            var after = (await boss.GetFromJsonAsync<JsonElement>("/api/review-polling")).GetProperty("lastPass");
+            after.GetRawText().ShouldBe(before.GetRawText());
+        }
+        finally
+        {
+            settings.Repos = original;
+        }
+    }
+
+    [Test]
+    public async Task Disjoint_manual_polls_have_independent_running_state_and_timestamps()
+    {
+        const string privateRepo = "acme/orders-polling";
+        const string devRepo = "acme/dev-polling";
+        using var dev = NewClient();
+        using var other = NewClient();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        settings.Repos = [new ReviewPollingRepo { Repo = privateRepo }, new ReviewPollingRepo { Repo = devRepo }];
+        factory.PollingHost.BeforeListOpen = async (target, ct) =>
+        {
+            if (target.Repo != privateRepo)
+                return;
+            entered.TrySetResult();
+            await release.Task.WaitAsync(ct);
+        };
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = deadline.Token;
+        Task<HttpResponseMessage>? otherPass = null;
+        try
+        {
+            await SignInAsync(dev, "dev-code", "/reviews");
+            await SignInAsync(other, "orders-code", "/reviews");
+            otherPass = other.PostAsync("/api/review-polling/poll", null, cancellation);
+            await entered.Task.WaitAsync(cancellation);
+            var otherState = await other.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            otherState.GetProperty("running").GetBoolean().ShouldBeTrue();
+            var devState = await dev.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            devState.GetProperty("running").GetBoolean().ShouldBeFalse();
+            devState.GetProperty("lastPass").ValueKind.ShouldBe(JsonValueKind.Null);
+
+            using var checkedByDev = await dev.PostAsync("/api/review-polling/poll", null, cancellation);
+            checkedByDev.EnsureSuccessStatusCode();
+            var during = await checkedByDev.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellation);
+            during.GetProperty("running").GetBoolean().ShouldBeFalse();
+            var devHistory = during.GetProperty("lastPass");
+            devHistory.GetProperty("repos").EnumerateArray().Single().GetProperty("repo").GetString().ShouldBe(devRepo);
+            otherPass.IsCompleted.ShouldBeFalse();
+
+            release.TrySetResult();
+            using var checkedByOther = await otherPass;
+            otherPass = null;
+            checkedByOther.EnsureSuccessStatusCode();
+            var after = await dev.GetFromJsonAsync<JsonElement>("/api/review-polling", cancellation);
+            after.GetProperty("lastPass").GetRawText().ShouldBe(devHistory.GetRawText());
+        }
+        finally
+        {
+            release.TrySetResult();
+            factory.PollingHost.BeforeListOpen = null;
+            settings.Repos = original;
+            if (otherPass is not null)
+            {
+                try { using var finished = await otherPass; }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            }
+        }
+    }
+
+    [Test]
+    public async Task S1_repository_scoped_reads_mask_outside_and_missing_ids()
+    {
+        using var client = NewClient();
+        using (var boss = NewClient())
+        {
+            await SignInAsync(boss, "boss-code", "/reviews");
+            using var seeded = await SeedDemoAsync(boss);
+            seeded.EnsureSuccessStatusCode();
+        }
+
+        var (allowedRun, otherRun, sharedRevision, otherRevision) = await PinOtherRevisionAsync();
+        var missingId = Guid.NewGuid();
+        var policy = $"/api/review-runs/{allowedRun}/workflow-policy";
+        (string Route, Guid Allowed, Guid Outside)[] reads =
+        [
+            ("/api/review-runs/{0}", allowedRun, otherRun),
+            ("/api/review-workflows/revisions/{0}", sharedRevision, otherRevision),
+            ("/api/review-runs/{0}/workflow-policy", allowedRun, otherRun),
+            ($"{policy}?revisionId={{0}}", sharedRevision, otherRevision),
+            ("/api/review-runs/{0}/findings", allowedRun, otherRun),
+            ("/api/review-runs/{0}/packs/1/fixture", allowedRun, otherRun),
+        ];
+
+        foreach (var (route, allowed, _) in reads)
+        {
+            using var signedOut = await client.GetAsync(string.Format(route, allowed));
+            signedOut.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, route);
+        }
+        using var signedOutValidation = await client.PostAsJsonAsync("/api/review-workflows/validate", new { });
+        signedOutValidation.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        await SignInAsync(client, "dev-code", "/reviews");
+        client.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        foreach (var (route, allowed, outside) in reads)
+        {
+            using var visible = await client.GetAsync(string.Format(route, allowed));
+            visible.StatusCode.ShouldBe(HttpStatusCode.OK, route);
+            using var denied = await client.GetAsync(string.Format(route, outside));
+            using var missing = await client.GetAsync(string.Format(route, missingId));
+            await AssertMaskedAsync(denied, missing, route);
+        }
+
+        using var signedInValidation = await client.PostAsJsonAsync("/api/review-workflows/validate", new { });
+        signedInValidation.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Repository_scoped_writes_mask_denied_and_missing_ids_without_changes_or_events()
+    {
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await SeedDemoAsync(boss);
+        seeded.EnsureSuccessStatusCode();
+        var runs = (await seeded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();
+        Guid Run(int prNumber) => runs.Single(run => run.GetProperty("subject").GetProperty("prNumber").ValueKind == JsonValueKind.Number
+            && run.GetProperty("subject").GetProperty("prNumber").GetInt32() == prNumber).GetProperty("id").GetGuid();
+        var findingRunId = Run(812);
+        var gateRunId = Run(2051);
+        var allowedRunId = Run(441);
+        var gateRun = await boss.GetFromJsonAsync<JsonElement>($"/api/review-runs/{gateRunId}");
+        var gate = gateRun.GetProperty("gates")[0].GetProperty("id").GetGuid();
+        var findings = await boss.GetFromJsonAsync<JsonElement>($"/api/review-runs/{findingRunId}/findings");
+        var finding = findings.GetProperty("items")[0].GetProperty("id").GetGuid();
+        var batch = new { responses = new[] { new { findingId = finding, action = "Fixed" } } };
+        var missingBatch = new { responses = new[] { new { findingId = Guid.NewGuid(), action = "Fixed" } } };
+
+        using var dev = NewClient();
+        await SignInAsync(dev, "dev-code", "/reviews");
+        dev.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        var missing = Guid.NewGuid();
+        await SetGateStatusAsync(ReviewQueueItemStatus.Done);
+        (string Route, Guid Denied, Guid Missing, object Body, object MissingBody)[] writes =
+        [
+            ("/api/review-runs/{0}/refresh", findingRunId, missing, new { }, new { }),
+            ("/api/review-runs/{0}/rounds", findingRunId, missing, new { }, new { }),
+            ("/api/review-runs/{0}/responses", findingRunId, missing, batch, batch),
+            ("/api/review-runs/{0}/responses", allowedRunId, allowedRunId, batch, missingBatch),
+            ("/api/review-findings/{0}/responses", finding, missing, new { action = "Fixed" }, new { action = "Fixed" }),
+            ("/api/review-gates/{0}/assign", gate, missing, new { login = "dev" }, new { login = "dev" }),
+            ("/api/review-gates/{0}/pass", gate, missing, new { reason = "fixture" }, new { reason = "fixture" }),
+            ("/api/review-gates/{0}/decision", gate, missing, new { decision = "Approve" }, new { decision = "Approve" }),
+        ];
+
+        var stateRoutes = new[] { $"/api/review-runs/{findingRunId}", $"/api/review-runs/{findingRunId}/findings",
+            $"/api/review-runs/{gateRunId}", $"/api/review-runs/{allowedRunId}" };
+        var before = await Task.WhenAll(stateRoutes.Select(route => boss.GetStringAsync(route)));
+        factory.Events.Clear();
+        foreach (var (route, outside, absent, body, missingBody) in writes)
+        {
+            using var denied = await dev.PostAsJsonAsync(string.Format(route, outside), body);
+            using var nonexistent = await dev.PostAsJsonAsync(string.Format(route, absent), missingBody);
+            await AssertMaskedAsync(denied, nonexistent, route);
+        }
+
+        (await Task.WhenAll(stateRoutes.Select(route => boss.GetStringAsync(route)))).ShouldBe(before);
+        factory.Events.PublishedEvents.ShouldNotContain(e => e.EventName == ReviewService.RunChangedEvent);
+
+        await SetGateStatusAsync(ReviewQueueItemStatus.Assigned);
+        using var refresh = await boss.PostAsJsonAsync($"/api/review-runs/{findingRunId}/refresh", new { });
+        refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        factory.Events.PublishedEvents.Where(e => e.EventName == ReviewService.RunChangedEvent)
+            .Select(e => e.Payload).OfType<ReviewRunChangedEvent>().ShouldContain(e => e.RunId == findingRunId);
+        using var assign = await boss.PostAsJsonAsync($"/api/review-gates/{gate}/assign", new { login = "dev" });
+        assign.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var assigned = await assign.Content.ReadFromJsonAsync<JsonElement>();
+        assigned.GetProperty("assigneeLogin").GetString().ShouldBe("dev");
+        assigned.GetProperty("allowedDecisions").GetArrayLength().ShouldBeGreaterThan(0);
+
+        async Task SetGateStatusAsync(ReviewQueueItemStatus status)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.ReviewGates.Where(g => g.Id == gate).ExecuteUpdateAsync(update => update.SetProperty(g => g.Status, status)))
+                .ShouldBe(1);
+        }
+    }
+
+    private static async Task AssertMaskedAsync(HttpResponseMessage denied, HttpResponseMessage missing, string route)
+    {
+        denied.StatusCode.ShouldBe(HttpStatusCode.NotFound, route);
+        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound, route);
+        denied.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json", route);
+        denied.Headers.GetValues("X-Correlation-Id").ShouldBe(["review-repository-scope"], route);
+        ResponseHeaders(denied).ShouldBe(ResponseHeaders(missing), route);
+        (await denied.Content.ReadAsByteArrayAsync()).ShouldBe(await missing.Content.ReadAsByteArrayAsync(), route);
+        (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("not_found", route);
+    }
+
+    private static string[] ResponseHeaders(HttpResponseMessage response) => response.Headers.Concat(response.Content.Headers)
+        .OrderBy(header => header.Key, StringComparer.OrdinalIgnoreCase)
+        .Select(header => $"{header.Key}: {string.Join(", ", header.Value)}").ToArray();
+
+    [Test]
+    [Arguments("eligible")]
+    [Arguments("busy")]
+    [Arguments("enqueue-failure")]
+    [Arguments("restart")]
+    public async Task Reviewer_pack_fetch_uses_the_recipient_task_grant_after_confirmed_queue_delivery(string scenario)
+    {
+        using var boss = NewClient();
+        await SignInAsync(boss, "boss-code", "/reviews");
+        using var seeded = await SeedDemoAsync(boss);
+        seeded.EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var current = await db.ReviewRuns.Where(run => run.Subject.PrNumber == 441 && run.Status == ReviewRunStatus.AtGate)
+            .SelectMany(run => run.Iterations).OrderByDescending(row => row.Iteration).FirstAsync();
+        var runId = current.RunId;
+        var iteration = current.Iteration;
+        var group = "queue-pack-" + Guid.NewGuid().ToString("N");
+        var content = "# Reviewer context\n\n" + new string('x', 20_000);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var nodeId = Guid.NewGuid();
+        var otherNodeId = Guid.NewGuid();
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = nodeId, RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+        });
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = otherNodeId, RunId = runId, Iteration = iteration, ItemKey = group + "-other", NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Running, StartedAt = DateTime.UtcNow,
+        });
+        db.ReviewContextPacks.AddRange(
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group, Content = content, Hash = hash },
+            new ReviewContextPack { Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group + "-other", Content = "other pack" });
+        await db.SaveChangesAsync();
+
+        var request = new ReviewAgentRequest(runId, iteration, current.Round, group, content, hash, ["SEED-0001"], WritableRepo, 441,
+            new string('a', 40), 1, NodeExecutionId: nodeId);
+        var create = DelegationReviewAgentRunner.BuildCreateRequest(request, new ReviewAgentSettings());
+        create.Goal.ShouldContain($"/api/review-runs/{runId:D}/packs/{iteration}/{group}");
+        var taskId = ReviewPackTaskIdentity.ForAttempt(runId, iteration, group, nodeId, 1);
+        var (token, tokenHash) = AgentTaskService.NewToken();
+        var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<SessionQueuedMessage>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == taskId));
+        var restart = scenario == "restart";
+        var options = new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = false,
+            ConnectionString = db.Database.GetConnectionString(),
+            ClaudeDialogObservation = true,
+            Delegation = new DelegationSettings { BriefInlineMaxBytes = 12_000 },
+            ConfigureDbContext = scenario == "enqueue-failure" ? builder => builder.AddInterceptors(fault) : null,
+            PreserveDatabaseOnDispose = restart,
+        };
+        Guid sessionId;
+        Guid agentId;
+        string tempRoot;
+        DispatchBriefEnsureRequest ensure;
+        Guid messageId;
+        await using (var harness = await BridgeQueueHarness.CreateAsync(options))
+        {
+            sessionId = harness.SessionId;
+            agentId = harness.AgentId;
+            tempRoot = harness.TempRoot;
+            var started = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync();
+            var task = new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentId = agentId, AgentSessionId = sessionId, Goal = create.Goal,
+                Title = create.Title!, AgentKind = AgentKind.ClaudeCode, Role = create.Role, Workspace = WorkspaceMode.Worktree,
+                WorkingDirectory = harness.TempRoot,
+                Status = AgentTaskStatus.Dispatched, CreatedAt = started, DispatchedAt = started, TokenHash = tokenHash,
+                ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+            };
+            db.AgentTasks.Add(task);
+            var otherTaskId = ReviewPackTaskIdentity.ForAttempt(runId, iteration, group + "-other", otherNodeId, 1);
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = otherTaskId, RootTaskId = otherTaskId, AgentId = agentId, AgentSessionId = sessionId,
+                Goal = "Other reviewer", Title = "Other reviewer", AgentKind = AgentKind.ClaudeCode, Role = create.Role,
+                Workspace = WorkspaceMode.Worktree, WorkingDirectory = harness.TempRoot, Status = AgentTaskStatus.Dispatched,
+                CreatedAt = started, DispatchedAt = started, TokenHash = AgentTaskService.NewToken().Hash,
+                ReviewerRunId = runId, ReviewerNodeId = otherNodeId, ReviewerAttempt = 1,
+            });
+            await db.SaveChangesAsync();
+            ensure = new DispatchBriefEnsureRequest(taskId, task.Attempt, sessionId, started, started);
+
+            if (scenario is "busy" or "restart")
+                await harness.MarkWorkingAsync();
+            if (scenario == "enqueue-failure")
+            {
+                var failure = await Should.ThrowAsync<InvalidOperationException>(() => harness.Queue.EnsureDispatchBriefAsync(ensure, default));
+                failure.Message.ShouldBe("ThrowOnceSaveInterceptor: SavingChangesAsync");
+                (await db.SessionQueuedMessages.AnyAsync(m => m.ExecutionTaskId == taskId)).ShouldBeFalse();
+                harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+            }
+
+            var created = await harness.Queue.EnsureDispatchBriefAsync(ensure, default);
+            created.Inserted.ShouldBeTrue();
+            messageId = created.MessageId.ShouldNotBeNull();
+            if (scenario is "busy" or "restart")
+            {
+                harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+                (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == messageId)).Status.ShouldBe(QueuedMessageStatus.Pending);
+            }
+            if (scenario == "busy")
+            {
+                await harness.MarkIdleAsync();
+                await harness.Queue.OnTurnEndAsync(sessionId, default);
+            }
+            if (!restart)
+            {
+                await AssertPackReceivedAsync(db, taskId, sessionId, runId, iteration, group, token, content);
+                return;
+            }
+        }
+
+        await BridgeQueueHarness.TempRootCleanup.FinishAsync(tempRoot, preserveDatabase: false, async () =>
+        {
+            await using var recovered = await BridgeQueueHarness.CreateAsync(options with
+            {
+                AttachSessionId = sessionId, AttachAgentId = agentId, PreserveDatabaseOnDispose = false,
+            });
+            var existing = await recovered.Queue.EnsureDispatchBriefAsync(ensure, default);
+            existing.Inserted.ShouldBeFalse();
+            existing.MessageId.ShouldBe(messageId);
+            await recovered.MarkIdleAsync();
+            await recovered.Queue.FlushIfIdleAsync(sessionId, default);
+            await AssertPackReceivedAsync(db, taskId, sessionId, runId, iteration, group, token, content);
+        });
+    }
+
+    private async Task AssertPackReceivedAsync(AppDbContext db, Guid taskId, Guid sessionId, Guid runId, int iteration, string group,
+        string token, string content)
+    {
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == taskId);
+        row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        row.DeliveryAttempts.ShouldBe(1);
+        var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
+        PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text!).ShouldBeTrue();
+        var brief = prompt.Text!;
+        if (DispatchBriefEvidence.TryReadPointerLocation(brief, TypedBodySpill.TryReadOpeningTaskMarker(brief), out var path))
+        {
+            var cwd = await db.AgentSessions.Where(session => session.Id == sessionId).Select(session => session.Cwd).SingleAsync();
+            brief = await File.ReadAllTextAsync(Path.Combine(cwd, path));
+        }
+        var packRoute = $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
+        brief.ShouldContain(packRoute);
+        brief.ShouldContain("ANTIPHON_TASK_TOKEN");
+
+        using var unsigned = NewClient();
+        using var needsCredential = await unsigned.GetAsync(packRoute);
+        needsCredential.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        using var reviewer = NewClient();
+        reviewer.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
+        reviewer.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        using var fetched = await reviewer.GetAsync(packRoute);
+        fetched.StatusCode.ShouldBe(HttpStatusCode.OK);
+        fetched.Content.Headers.ContentType!.MediaType.ShouldBe("text/markdown");
+        (await fetched.Content.ReadAsStringAsync()).ShouldBe(content);
+        using var unrelated = await reviewer.GetAsync(packRoute + "-other");
+        using var missing = await reviewer.GetAsync(packRoute + "-missing");
+        await AssertMaskedAsync(unrelated, missing, packRoute);
+        var queries = new FullCommandCounter();
+        await using (var observed = new AppDbContext(TestDbFixture.CreateDbContextOptions(db.Database.GetConnectionString()!, queries)))
+        {
+            await using var services = factory.Services.CreateAsyncScope();
+            var reads = new ReviewReadScope(observed, factory.Services.GetRequiredService<IOptions<ReviewSettings>>(),
+                services.ServiceProvider.GetRequiredService<CodeHostRouter>());
+            var viewer = new ReviewViewer("task", null, []);
+            (await reads.GetContextPackAsync(viewer, runId, iteration, group + "-other", token, default)).ShouldBeNull();
+            var wrongGroup = queries.Commands.ToArray();
+            queries.Reset();
+            (await reads.GetContextPackAsync(viewer, runId, iteration, group + "-missing", token, default)).ShouldBeNull();
+            queries.Commands.ShouldBe(wrongGroup);
+            queries.Total.ShouldBe(1, "a mismatch should stop after loading the credential's binding");
+        }
+        using var detail = await reviewer.GetAsync($"/api/review-runs/{runId:D}");
+        detail.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        await db.AgentTasks.Where(task => task.Id == taskId)
+            .ExecuteUpdateAsync(update => update.SetProperty(task => task.Status, AgentTaskStatus.Succeeded));
+        using var expired = await reviewer.GetAsync(packRoute);
+        await AssertMaskedAsync(expired, missing, packRoute);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Refresh_retires_the_old_reviewer_and_accepts_only_the_current_pack_credential(bool busy)
+    {
+        const int number = 670;
+        const string group = "refresh-fixture";
+        var pr = factory.PollingHost.Open(number, "Review fixture", "tester", new string('a', 40), new string('b', 40), [], "");
+        using var operatorClient = NewClient();
+        await SignInAsync(operatorClient, "boss-code", "/reviews");
+        using var created = await operatorClient.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = WritableRepo, prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var runId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var (oldNode, oldTask, oldSession, oldGeneration, oldToken) = await AddReviewerAsync(1, "first iteration");
+        var adapter = new FakeAgentProtocolAdapter();
+        var runtime = factory.Services.GetRequiredService<AgentSessionRuntime>();
+        runtime.Register(oldSession, adapter);
+        runtime.SetTestAcceptedStartedAt(oldSession, oldGeneration);
+        if (busy)
+            await SetWorkingAsync(oldSession, working: true);
+        using var oldReviewer = Reviewer(oldToken);
+        using var original = await oldReviewer.GetAsync(PackRoute(1));
+        original.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await original.Content.ReadAsStringAsync()).ShouldBe("first iteration");
+
+        pr.Push(new string('c', 40), [], "");
+        using var refreshed = await operatorClient.PostAsync($"/api/review-runs/{runId:D}/refresh", null);
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var retired = await db.ReviewNodeExecutions.SingleAsync(node => node.Id == oldNode);
+            retired.Status.ShouldBe(ReviewNodeStatus.Superseded);
+            retired.CompletedAt.ShouldNotBeNull();
+            (await db.AgentTasks.SingleAsync(task => task.Id == oldTask)).Status.ShouldBe(
+                busy ? AgentTaskStatus.Working : AgentTaskStatus.Canceled);
+            (await db.AgentSessions.SingleAsync(session => session.Id == oldSession)).Status.ShouldBe(
+                busy ? SessionStatus.Running : SessionStatus.Stopped);
+        }
+
+        var (_, _, _, _, currentToken) = await AddReviewerAsync(2, "second iteration");
+        using var currentReviewer = Reviewer(currentToken);
+        using var currentPack = await currentReviewer.GetAsync(PackRoute(2));
+        currentPack.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await currentPack.Content.ReadAsStringAsync()).ShouldBe("second iteration");
+        using var retiredPack = await oldReviewer.GetAsync(PackRoute(1));
+        using var missing = await oldReviewer.GetAsync(PackRoute(1) + "-missing");
+        await AssertMaskedAsync(retiredPack, missing, PackRoute(1));
+
+        if (busy)
+        {
+            adapter.KillGenerationCalls.ShouldBeEmpty();
+            await using var deferred = factory.Services.CreateAsyncScope();
+            var db = deferred.ServiceProvider.GetRequiredService<AppDbContext>();
+            var node = db.ReviewNodeExecutions.Where(row => row.Id == oldNode);
+            // A pre-repair row can still be Waiting even though its iteration was superseded.
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Waiting));
+            using var legacyPack = await oldReviewer.GetAsync(PackRoute(1));
+            await AssertMaskedAsync(legacyPack, missing, PackRoute(1));
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Superseded));
+
+            await SetWorkingAsync(oldSession, working: false);
+            await deferred.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(runId, default);
+            (await db.AgentTasks.AsNoTracking().SingleAsync(task => task.Id == oldTask)).Status.ShouldBe(AgentTaskStatus.Canceled);
+            (await db.AgentSessions.AsNoTracking().SingleAsync(session => session.Id == oldSession)).Status.ShouldBe(SessionStatus.Stopped);
+        }
+        adapter.KillGenerationCalls.ShouldBe([oldGeneration]);
+        adapter.KillCount.ShouldBe(0);
+
+        string PackRoute(int iteration) => $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
+
+        HttpClient Reviewer(string token)
+        {
+            var client = NewClient();
+            client.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
+            client.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+            return client;
+        }
+
+        async Task SetWorkingAsync(Guid sessionId, bool working)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), sessionId, working);
+        }
+
+        async Task<(Guid Node, Guid Task, Guid Session, DateTime Generation, string Token)> AddReviewerAsync(int iteration, string content)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (token, hash) = AgentTaskService.NewToken();
+            var (nodeId, taskId, sessionId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var now = SessionGeneration.Normalize(DateTime.UtcNow);
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = nodeId, RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
+                Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
+            });
+            db.ReviewContextPacks.Add(new ReviewContextPack
+            {
+                Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group, Content = content,
+            });
+            db.AgentSessions.Add(new AgentSession
+            {
+                Id = sessionId, DefinitionName = "review-fixture", Cwd = Path.GetTempPath(), Status = SessionStatus.Running,
+                CreatedAt = now, StartedAt = now, LastSeenAt = now,
+            });
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Status = AgentTaskStatus.Working,
+                Goal = "Review fixture", Title = "Review fixture", TokenHash = hash, WorkingDirectory = Path.GetTempPath(),
+                CreatedAt = now, DispatchedAt = now, ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+            });
+            await db.SaveChangesAsync();
+            await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), sessionId, working: false);
+            return (nodeId, taskId, sessionId, now, token);
+        }
+    }
+
+    private async Task<(Guid AllowedRun, Guid OtherRun, Guid SharedRevision, Guid OtherRevision)> PinOtherRevisionAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var runs = await db.ReviewRuns.OrderBy(run => run.Id).Select(run => new { Run = run, run.Subject.Repo }).ToListAsync();
+        var allowed = runs.First(run => run.Repo == WritableRepo).Run;
+        var other = runs.First(run => run.Repo == "acme/orders-service").Run;
+        var original = (await db.ReviewWorkflowRevisions.FindAsync(allowed.WorkflowRevisionId))!;
+        ReviewWorkflowRevision Revision(string hash) => new()
+        {
+            Id = Guid.NewGuid(), Name = original.Name, Hash = hash, GraphJson = original.GraphJson, CreatedAt = original.CreatedAt,
+        };
+        var alternate = Revision(new string('a', 64));
+        var allowedOnly = Revision(new string('b', 64));
+        db.ReviewWorkflowRevisions.AddRange(alternate, allowedOnly);
+        other.WorkflowRevisionId = alternate.Id;
+        allowed.WorkflowRevisionId = allowedOnly.Id;
+        runs.Count(run => run.Repo == WritableRepo && run.Run.WorkflowRevisionId == original.Id).ShouldBeGreaterThan(0);
+        runs.Count(run => run.Repo != WritableRepo && run.Run.WorkflowRevisionId == original.Id).ShouldBeGreaterThan(0);
+        var allowedSubject = await db.ReviewSubjects.SingleAsync(subject => subject.Id == allowed.SubjectId);
+        allowedSubject.Repo = WritableRepo.ToUpperInvariant();
+        foreach (var run in new[] { allowed, other })
+        {
+            db.ReviewContextPacks.Add(new ReviewContextPack
+            {
+                Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, GroupKey = "fixture", Content = "Fixture pack",
+            });
+        }
+        await db.SaveChangesAsync();
+        return (allowed.Id, other.Id, original.Id, alternate.Id);
     }
 
     [Test]
@@ -96,8 +825,39 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var callback = await client.GetAsync($"/api/review-auth/callback?code=stranger-code&state={Uri.EscapeDataString(state)}");
 
         callback.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await callback.Content.ReadAsStringAsync()).ShouldContain("@stranger needs write access to one of the repos this Antiphon reviews");
+        (await callback.Content.ReadAsStringAsync()).ShouldContain("This account does not have access to Antiphon.");
+        callback.Headers.CacheControl!.NoStore.ShouldBeTrue();
         (await client.GetAsync("/api/review-me")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Test]
+    public async Task Zero_grant_refusal_is_identical_after_a_repository_is_added()
+    {
+        using var before = await RefuseAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ReviewSubjects.Add(new ReviewSubject
+            {
+                Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/catalog-fixture",
+                PrNumber = 1, CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        using var after = await RefuseAsync();
+
+        before.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        after.StatusCode.ShouldBe(before.StatusCode);
+        ResponseHeaders(after).ShouldBe(ResponseHeaders(before));
+        (await after.Content.ReadAsByteArrayAsync()).ShouldBe(await before.Content.ReadAsByteArrayAsync());
+
+        async Task<HttpResponseMessage> RefuseAsync()
+        {
+            using var client = NewClient();
+            client.DefaultRequestHeaders.Add("X-Correlation-Id", "review-signin-refused");
+            var state = await StartAsync(client, "/");
+            return await client.GetAsync($"/api/review-auth/callback?code=stranger-code&state={Uri.EscapeDataString(state)}");
+        }
     }
 
     [Test]
@@ -138,6 +898,30 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
     private HttpClient NewClient() => factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
 
+    private async Task<HttpResponseMessage> SeedDemoAsync(HttpClient client)
+    {
+        var response = await client.PostAsync("/api/review-runs/demo", null);
+        if (response.IsSuccessStatusCode)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var subjects = await db.ReviewSubjects.Where(subject => subject.Host == ReviewHost.GitHub).ToListAsync();
+            foreach (var subject in subjects)
+                subject.ProviderRepositoryKey = FixtureRepository(subject.Repo).Key;
+            await db.SaveChangesAsync();
+        }
+        return response;
+    }
+
+    private static readonly Uri FixtureIssuer = new("https://api.github.com/");
+
+    private static CodeHostRepositoryIdentity FixtureRepository(string repo)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(repo.ToLowerInvariant()));
+        var id = BinaryPrimitives.ReadInt64BigEndian(digest) & long.MaxValue;
+        return new CodeHostRepositoryIdentity(FixtureIssuer, Math.Max(1, id));
+    }
+
     /// <summary>Starts sign-in and returns the state GitHub would hand back.</summary>
     private static async Task<string> StartAsync(HttpClient client, string returnUrl)
     {
@@ -163,9 +947,10 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         private static readonly Dictionary<string, GitHubSignInUser> Users = new()
         {
-            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper"),
-            ["boss-code"] = new GitHubSignInUser(2, "boss", null),
-            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null),
+            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper", FixtureIssuer),
+            ["boss-code"] = new GitHubSignInUser(2, "boss", null, FixtureIssuer),
+            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null, FixtureIssuer),
+            ["orders-code"] = new GitHubSignInUser(4, "orders", null, FixtureIssuer),
         };
 
         public List<string> Exchanged { get; } = [];
@@ -190,13 +975,24 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     /// <summary>dev can write to acme/billing and only read the rest; nobody else has access; boss is an allowed login.</summary>
     public sealed class FakeRepoAccess : IReviewRepoAccess
     {
-        public Task<string> GetPermissionAsync(string repo, string login, CancellationToken ct) =>
-            Task.FromResult(login == "dev" ? repo == WritableRepo ? "write" : "read" : "none");
+        public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct)
+        {
+            var permission = user.Login switch
+            {
+                "dev" when repo is WritableRepo or "acme/dev-polling" => "write",
+                "orders" when repo == "acme/orders-polling" => "write",
+                "dev" => "read",
+                _ => "none",
+            };
+            return Task.FromResult<ReviewRepositoryPermission?>(new ReviewRepositoryPermission(FixtureRepository(repo), permission));
+        }
     }
 
     public sealed class Factory : AntiphonWebAppFactory
     {
         public FakeGitHubSignIn GitHub { get; } = new();
+        public MockEventBus Events { get; } = new();
+        public ScriptedCodeHost PollingHost { get; } = new() { RepositoryIdentity = target => FixtureRepository(target.Repo) };
 
         /// <summary>Sign-in's own key ring, as docker-compose.review.yml sets it.</summary>
         public string SignInKeys { get; } = Path.Combine(Path.GetTempPath(), "antiphon-signin-keys-" + Guid.NewGuid().ToString("N"));
@@ -219,6 +1015,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             services.AddSingleton<IGitHubSignIn>(GitHub);
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess, FakeRepoAccess>();
+            services.RemoveAll<ICodeHost>();
+            services.AddSingleton<ICodeHost>(PollingHost);
+            services.RemoveAll<IEventBus>();
+            services.AddSingleton<IEventBus>(Events);
+            services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);
             services.PostConfigure<ReviewSettings>(s =>
             {
                 s.DemoSeedEnabled = true;

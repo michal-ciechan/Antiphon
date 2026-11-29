@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
 
@@ -48,7 +49,7 @@ public sealed class BaselineEquivalenceTests
         await MigrationDatabase.ApplySqlFixtureAsync(legacy, FixtureSql, ct);
         await using var assembly = await MigrationDatabase.CreateEmptyAsync(ct);
         await using var db = MigrationDatabase.Open(assembly.ConnectionString);
-        await db.Database.MigrateAsync(ct);
+        await db.Database.MigrateAsync(db.Database.GetMigrations().First(), ct);
         await using var legacyDb = MigrationDatabase.Open(legacy.ConnectionString);
         (await legacyDb.Database.GetAppliedMigrationsAsync(ct))
             .ShouldBe((await File.ReadAllLinesAsync(LegacyIds, ct)).Skip(1));
@@ -67,11 +68,13 @@ public sealed class BaselineEquivalenceTests
     {
         await using var legacy = await MigrationDatabase.CreateEmptyAsync(ct);
         await MigrationDatabase.ApplySqlFixtureAsync(legacy, FixtureSql, ct);
+        await using var db = MigrationDatabase.Open(legacy.ConnectionString);
+        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
+        await db.Database.MigrateAsync(ct);
         await using var assembly = await MigrationDatabase.CloneTipAsync();
         var expected = await CaptureAsync(assembly, ct);
         Differences(expected, await CaptureAsync(legacy, ct)).ShouldBeEmpty();
 
-        await using var db = MigrationDatabase.Open(legacy.ConnectionString);
         var (sql, preciseDifferences) = witness switch
         {
             "trigger" => (

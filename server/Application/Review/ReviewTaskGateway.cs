@@ -48,6 +48,9 @@ public sealed record ReviewTaskState(
     }
 }
 
+/// <summary>Coordinates of a reviewer task, derived by the server from a persisted execution.</summary>
+public sealed record ReviewPackTaskBinding(Guid RunId, int Iteration, string Group, Guid NodeId, int Attempt);
+
 /// <summary>
 /// The review engine's door into delegation: make a commit reachable for a worktree, create a task as
 /// a server-originated caller with no parent and no reply routing, read it back, cancel it. One seam so
@@ -65,11 +68,16 @@ public interface IReviewTaskGateway
     /// <summary>Creates the task. <paramref name="callerDirectory"/> is the caller's own tree, which the workspace rules allow.</summary>
     Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct);
 
+    Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
+        Guid taskId, ReviewPackTaskBinding binding, CancellationToken ct) => CreateAsync(request, projectId, callerDirectory, ct);
+
     /// <summary>The task, or null when it no longer exists.</summary>
     Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct);
 
     /// <summary>Cancels the task; a task already finished or gone is left alone.</summary>
     Task CancelAsync(Guid taskId, string reason, CancellationToken ct);
+
+    Task ReconcileSupersededAsync(Guid? runId, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -98,6 +106,28 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         return created.Id;
     }
 
+    public async Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
+        Guid taskId, ReviewPackTaskBinding binding, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var caller = new AgentTaskService.Caller(null, null, callerDirectory, ProjectId: projectId);
+        try
+        {
+            var created = await tasks.CreateReviewPackTaskAsync(request, caller, taskId, binding,
+                WorkspaceAdmissionWaitPolicy.Background, ct);
+            return created.Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A concurrent insert or a lost reply may follow a committed task. Read the durable row
+            // in a fresh scope before deciding whether there is any work left to create.
+            if (await ReadAsync(taskId, ct) is not null)
+                return taskId;
+            throw;
+        }
+    }
+
     public async Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -118,6 +148,34 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Review delegate task {TaskId} could not be cancelled ({Reason})", taskId, reason);
+        }
+    }
+
+    public async Task ReconcileSupersededAsync(Guid? runId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var taskIds = await db.AgentTasks.AsNoTracking()
+            .Where(task => task.ReviewerRunId != null && (runId == null || task.ReviewerRunId == runId)
+                && (task.Status == AgentTaskStatus.Queued || task.Status == AgentTaskStatus.Dispatched
+                    || task.Status == AgentTaskStatus.Working || task.Status == AgentTaskStatus.Blocked)
+                && db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
+                    && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded))
+            .OrderBy(task => task.CreatedAt)
+            .Select(task => task.Id)
+            .Take(20)
+            .ToListAsync(ct);
+        foreach (var taskId in taskIds)
+        {
+            try
+            {
+                await using var retire = scopes.CreateAsyncScope();
+                await retire.ServiceProvider.GetRequiredService<AgentTaskService>().RetireSupersededReviewTaskAsync(taskId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Superseded reviewer {TaskId} remains pending release", taskId);
+            }
         }
     }
 }

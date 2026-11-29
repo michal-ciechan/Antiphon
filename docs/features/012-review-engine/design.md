@@ -264,6 +264,13 @@ executions.
 
 ### 3.3 Definition and revisions
 
+The current Workflow tab reads the run's revision and validates a candidate graph without storing it.
+The executor's step registration supplies kinds, emitted outcomes and chain defaults to validation.
+A policy read evaluates that graph for the run's repository under current instance settings and
+returns the source of each effective value. The revision pins the authored graph.
+
+The following authoring lifecycle describes the editor design.
+
 - The workflow lives in `.antiphon/review/workflow.yaml` and is layered like the prompts
   (section 10).
 - The resolved definition is stored as a revision with a SHA-256, like `PipelineDefinitionRevision`
@@ -331,13 +338,13 @@ edges:
   - base-moved[moved|behind] -> base-drift
   - update-branch[approved] -> await-merge
   - update-branch[open] -> await-fixes          # after an author opt-in; its own push is base-only
-  - await-fixes[push|recheck] -> intake         # back edge, maxIterations: 20; delta re-runs the drift check if a drift is recorded
-  - await-merge[push] -> intake                 # back edge, maxIterations: 20; revokes the approval
+  - { edge: "await-fixes[push|recheck] -> intake", maxIterations: 20, overflow: human-review } # Delta re-runs the drift check if a drift is recorded.
+  - { edge: "await-merge[push] -> intake", maxIterations: 20, overflow: human-review } # Revokes the approval.
   - await-fixes[base-moved] -> record-drift     # D-19: no branch update while fixes are awaited
   - record-drift -> await-fixes
   - await-fixes[update-requested] -> update-branch   # the author opts in (D-19)
   - await-merge[base-moved] -> base-drift
-  - base-drift[affected] -> intake              # back edge, maxIterations: 10; carries a rebase steer
+  - { edge: "base-drift[affected] -> intake", maxIterations: 10, overflow: human-review } # Carries a rebase steer.
   - base-drift[unaffected] -> update-branch     # approval carried forward (patch ids unchanged)
 ```
 

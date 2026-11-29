@@ -14,6 +14,9 @@ public sealed class ReviewSubject
     /// <summary><c>owner/name</c>.</summary>
     public string Repo { get; set; } = "";
 
+    /// <summary>The provider issuer and immutable repository ID captured at intake.</summary>
+    public string? ProviderRepositoryKey { get; set; }
+
     public int? PrNumber { get; set; }
     public string Title { get; set; } = "";
     public string? Url { get; set; }

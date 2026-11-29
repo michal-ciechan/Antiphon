@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
 using Serilog;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Infrastructure.Realtime;
 
@@ -12,12 +15,14 @@ namespace Antiphon.Server.Infrastructure.Realtime;
 public class EventBus : IEventBus
 {
     private readonly IHubContext<AntiphonHub> _hubContext;
+    private readonly IOptionsMonitor<ReviewSettings> _review;
     private readonly CardFileBoardLookup? _boardLookup;
     private static readonly Serilog.ILogger _logger = Log.ForContext<EventBus>();
 
-    public EventBus(IHubContext<AntiphonHub> hubContext, CardFileBoardLookup? boardLookup = null)
+    public EventBus(IHubContext<AntiphonHub> hubContext, IOptionsMonitor<ReviewSettings> review, CardFileBoardLookup? boardLookup = null)
     {
         _hubContext = hubContext;
+        _review = review;
         _boardLookup = boardLookup;
     }
 
@@ -25,13 +30,21 @@ public class EventBus : IEventBus
     {
         if (eventName == "BoardChanged") _boardLookup?.Invalidate();
         _logger.Debug("Publishing {Event} to group {Group}", eventName, group);
-        await _hubContext.Clients.Group(group).SendAsync(eventName, payload, ct);
+        var recipients = _review.CurrentValue.Auth.IsGitHub ? AntiphonHub.OperatorResourceGroup(group) : group;
+        await _hubContext.Clients.Group(recipients).SendAsync(eventName, payload, ct);
     }
 
     public async Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)
     {
         if (eventName == "BoardChanged") _boardLookup?.Invalidate();
+        var gitHubMode = _review.CurrentValue.Auth.IsGitHub;
+        var reviewNotification = eventName == ReviewService.RunChangedEvent;
+        if (reviewNotification && gitHubMode)
+            payload = new { };
         _logger.Debug("Publishing {Event} to all clients", eventName);
-        await _hubContext.Clients.All.SendAsync(eventName, payload, ct);
+        var recipients = gitHubMode && !reviewNotification
+            ? _hubContext.Clients.Group(AntiphonHub.OperatorBroadcastGroup)
+            : _hubContext.Clients.All;
+        await recipients.SendAsync(eventName, payload, ct);
     }
 }

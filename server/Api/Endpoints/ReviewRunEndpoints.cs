@@ -1,9 +1,9 @@
+using System.Text.Json;
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -16,18 +16,21 @@ public static class ReviewRunEndpoints
 {
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
-        var runs = app.MapGroup("/api/review-runs").WithTags("Review engine");
+        var review = app.MapGroup("").WithTags("Review engine");
+        var runs = review.MapGroup("/api/review-runs");
 
         runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct)));
+            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct)))
+            .AllowRepositoryReview();
 
-        runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)));
+        runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
+            .AllowRepositoryReview();
 
         runs.MapPost("/", async (CreateReviewRunRequest request, ReviewService service, CancellationToken ct) =>
         {
             var run = await service.CreateRunAsync(request, ct);
             return Results.Created($"/api/review-runs/{run.Id}", run);
-        });
+        }).AllowRepositoryReview();
 
         // The "New review" text box: what the typed text is (a PR link, a shorthand, a local folder, or a cheap model's
         // reading of anything else) and how it was read. Creates nothing; the client posts the answer's request to "/".
@@ -35,88 +38,155 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ResolveAsync(request.Text, ct)));
 
         // Demo data for the UI's http mode; off unless Review:DemoSeedEnabled (on by default in Development).
-        runs.MapPost("/demo", async (IOptions<ReviewSettings> settings, ReviewDemoSeeder seeder, ReviewService service, CancellationToken ct) =>
+        runs.MapPost("/demo", async (IOptions<ReviewSettings> settings, ReviewReadScope reads, ReviewViewer viewer, ReviewDemoSeeder seeder, ReviewService service, CancellationToken ct) =>
         {
             if (!settings.Value.DemoSeedEnabled)
                 throw new NotFoundException("Review demo seeding", "demo", "Review demo seeding is disabled (Review:DemoSeedEnabled).");
+            if (!reads.HasInstanceScope(viewer))
+                throw new ForbiddenException("Demo seeding needs instance-wide review access.", "review_instance_scope_required");
             var ids = await seeder.SeedAsync(ct);
             return Results.Ok(await service.GetSummariesAsync(ids, ct));
-        });
+        }).AllowRepositoryReview();
 
-        runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)));
+        runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)))
+            .AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)));
+            Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
+            .AllowRepositoryReview();
 
         // A reviewer's context pack as text, for a reviewer task whose pack is too large to inline in its brief.
-        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group, AppDbContext db, CancellationToken ct) =>
+        runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group,
+            HttpContext http, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
-            var content = await db.ReviewContextPacks.AsNoTracking()
-                .Where(p => p.RunId == id && p.Iteration == iteration && p.GroupKey == group)
-                .Select(p => p.Content)
-                .SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("Review context pack", $"{id}/{iteration}/{group}",
+            http.Response.Headers.CacheControl = "no-store";
+            var taskToken = http.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme }
+                ? null : http.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault();
+            var content = await reads.GetContextPackAsync(viewer, id, iteration, group, taskToken, ct)
+                ?? throw reads.NotFound("Review context pack", $"{id}/{iteration}/{group}",
                     $"Review run {id} has no context pack for group '{group}' in iteration {iteration}.");
             return Results.Text(content, "text/markdown; charset=utf-8");
-        });
+        }).WithMetadata(new ReviewerTaskPackEndpoint()).AllowRepositoryReview();
 
         runs.MapPost("/{id:guid}/refresh", async (Guid id, ReviewService service, CancellationToken ct) =>
         {
             await service.RefreshAsync(id, ct);
             return Results.Accepted();
-        });
+        }).AllowRepositoryReview();
 
         // A manual review round with an optional steer; 409 at a gate (decide it instead), when finished or busy.
         runs.MapPost("/{id:guid}/rounds", async (Guid id, ReviewRoundRequest? request, ReviewService service, ReviewViewer viewer, CancellationToken ct) =>
-            Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)));
+            Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)))
+            .AllowRepositoryReview();
 
         runs.MapPost("/{id:guid}/responses", async (Guid id, BatchFindingResponsesRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.RespondBatchAsync(id, request, ct)));
+            Results.Ok(await service.RespondBatchAsync(id, request, ct)))
+            .AllowRepositoryReview();
 
-        app.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.RespondAsync(id, request, ct))).WithTags("Review engine");
+        review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.RespondAsync(id, request, ct)))
+            .AllowRepositoryReview();
 
-        app.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.GetQueueAsync(scope, login, ct))).WithTags("Review engine");
+        review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.GetQueueAsync(scope, login, ct)))
+            .AllowRepositoryReview();
 
-        var gates = app.MapGroup("/api/review-gates/{id:guid}").WithTags("Review engine");
+        var gates = review.MapGroup("/api/review-gates/{id:guid}");
         gates.MapPost("/assign", async (Guid id, GateAssignRequest? request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.AssignAsync(id, request?.Login, ct)));
+            Results.Ok(await service.AssignAsync(id, request?.Login, ct)))
+            .AllowRepositoryReview();
         gates.MapPost("/pass", async (Guid id, GatePassRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.PassAsync(id, request.Reason, ct)));
+            Results.Ok(await service.PassAsync(id, request.Reason, ct)))
+            .AllowRepositoryReview();
         gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.DecideAsync(id, request, ct)));
+            Results.Ok(await service.DecideAsync(id, request, ct)))
+            .AllowRepositoryReview();
 
-        app.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer())).WithTags("Review engine");
+        review.MapGet("/api/review-me", (ReviewService service) => Results.Ok(service.GetViewer()))
+            .AllowRepositoryReview();
 
-        var workflows = app.MapGroup("/api/review-workflows").WithTags("Review engine");
-        workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()));
+        var workflows = review.MapGroup("/api/review-workflows");
+        workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))
+            .AllowRepositoryReview();
         workflows.MapGet("/revisions/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.GetWorkflowRevisionAsync(id, ct)));
-        workflows.MapPost("/validate", (WorkflowGraphDto graph, ReviewWorkflowService service) => Results.Ok(service.Validate(graph)));
+            Results.Ok(await service.GetWorkflowRevisionAsync(id, ct)))
+            .AllowRepositoryReview();
+        workflows.MapPost("/validate", (JsonElement graph, ReviewWorkflowService service) =>
+            Results.Ok(service.Validate(ReviewWorkflowService.ReadCandidate(graph))))
+            .AllowRepositoryReview()
+            .Finally(MapValidationBindingErrors);
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
-        var polling = app.MapGroup("/api/review-polling").WithTags("Review engine");
-        polling.MapGet("/", (ReviewPollingState state, IOptions<ReviewPollingSettings> settings) => Results.Ok(state.ToDto(settings.Value)));
-        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings, CancellationToken ct) =>
+        var polling = review.MapGroup("/api/review-polling");
+        polling.MapGet("/", async (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads,
+            ReviewViewer viewer, CancellationToken ct) =>
+            Results.Ok(state.ToDto(settings.Value, await PollingScopeAsync(settings.Value, reads, viewer, ct))))
+            .AllowRepositoryReview();
+        polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
+            ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
+            var scope = await PollingScopeAsync(settings.Value, reads, viewer, budget.Token);
             try
             {
-                await poller.PollOnceAsync("manual", budget.Token);
+                await poller.PollOnceAsync("manual", scope, budget.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 // Still waiting for a pass already running: the DTO says one is running.
             }
 
-            return Results.Ok(state.ToDto(settings.Value));
-        });
+            return Results.Ok(state.ToDto(settings.Value, scope));
+        }).AllowRepositoryReview();
+    }
+
+    // Admission is per handler so a new review route starts with instance-wide access.
+    private static RouteHandlerBuilder AllowRepositoryReview(this RouteHandlerBuilder endpoint) =>
+        endpoint.WithMetadata(new RepositoryReviewEndpoint());
+
+    private static async Task<IReadOnlyDictionary<ReviewPollingRepo, string>?> PollingScopeAsync(
+        ReviewPollingSettings settings, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct)
+    {
+        if (reads.HasInstanceScope(viewer))
+            return null;
+
+        var grants = new Dictionary<ReviewPollingRepo, string>();
+        foreach (var repo in ReviewPollingState.ConfiguredRepositories(settings))
+        {
+            var key = await reads.GrantedRepositoryKeyAsync(viewer, repo.Host, repo.Repo.Trim(), ct);
+            if (key is not null)
+                grants.Add(repo, key);
+        }
+        return grants;
     }
 
     /// <summary>How long <c>POST /api/review-polling/poll</c> waits for its pass; a cut-short pass records the repos it reached.</summary>
     public static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(90);
+
+    private static void MapValidationBindingErrors(EndpointBuilder endpoint)
+    {
+        var bindAndValidate = endpoint.RequestDelegate
+            ?? throw new InvalidOperationException("Workflow validation has no request delegate.");
+        endpoint.RequestDelegate = async context =>
+        {
+            try
+            {
+                await bindAndValidate(context);
+            }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status400BadRequest && !context.Response.HasStarted)
+            {
+                throw InvalidWorkflowJson();
+            }
+
+            // Outside Development, the binder can set 400 without writing a response.
+            if (context.Response is { StatusCode: StatusCodes.Status400BadRequest, HasStarted: false })
+                throw InvalidWorkflowJson();
+        };
+    }
+
+    private static BadRequestException InvalidWorkflowJson() =>
+        new("Expected a valid JSON workflow graph within the supported nesting depth.", "invalid_workflow_json");
 
     private static T? ParseEnum<T>(string name, string? value) where T : struct, Enum
     {
@@ -127,3 +197,6 @@ public static class ReviewRunEndpoints
         throw new ValidationException(name, $"{name} must be one of {string.Join(", ", Enum.GetNames<T>())}.");
     }
 }
+
+/// <summary>The pack handler enforces its own task credential when a GitHub cookie is absent.</summary>
+internal sealed class ReviewerTaskPackEndpoint;

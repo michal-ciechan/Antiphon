@@ -54,6 +54,8 @@ public static class ReviewReviewSteps
     /// <summary>A reviewer answer that does not parse is asked for once more, then the reviewer fails (design 4.7).</summary>
     public const int MaxReviewerAttempts = 2;
 
+    internal static string CollatedFanOutId(WorkflowNode node) => node.StringParam("from") ?? "review";
+
     /// <summary>
     /// The fan-out (design 3.1): one child execution of the reviewer node per group (<c>itemKey</c>),
     /// each run through <see cref="IReviewAgentRunner"/> with its pack, its answer parsed as
@@ -64,7 +66,7 @@ public static class ReviewReviewSteps
     {
         var childNodeId = node.StringParam("node") ?? "reviewer";
         var childKind = walk.Workflow.Node(childNodeId)?.Kind ?? ReviewNodeKind.Agent;
-        var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf("GroupChecks"))?.Groups ?? [];
+        var groups = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [];
         if (groups.Count == 0)
             return NodeResult.Ok(null, "No reviewer groups: nothing to review");
 
@@ -88,7 +90,8 @@ public static class ReviewReviewSteps
 
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            await walk.Db.SaveChangesAsync(ct);
+            if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                return NodeResult.Poll("The reviewer iteration ended.");
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
@@ -98,7 +101,7 @@ public static class ReviewReviewSteps
                 {
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
-                        previous?.Handle, group.Tier, subject.Host, localPath), ct);
+                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id), ct);
                     Usage(child, result.Usage);
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
@@ -153,7 +156,8 @@ public static class ReviewReviewSteps
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
 
-            await walk.Db.SaveChangesAsync(ct);
+            if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                return NodeResult.Poll("The reviewer iteration ended.");
             if (unchanged)
                 continue;
             var done = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
@@ -176,7 +180,7 @@ public static class ReviewReviewSteps
     /// </summary>
     public static async Task<NodeResult> CollateAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var from = node.StringParam("from") ?? "review";
+        var from = CollatedFanOutId(node);
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
@@ -252,11 +256,11 @@ public static class ReviewReviewSteps
     /// </summary>
     public static async Task<NodeResult> VerifyAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var candidates = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.Candidates ?? [];
+        var candidates = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
         var all = candidates.Select(c => c.Cid).ToList();
         if (candidates.Count == 0)
             return NodeResult.Ok(null, "Nothing to verify", new VerifyOutput([], [], false));
-        var chain = node.StringParam("chain") ?? "completions-cheap";
+        var chain = ReviewWorkflowSteps.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         if (!completions.IsConfigured(chain))
         {
@@ -348,7 +352,7 @@ public static class ReviewReviewSteps
         ReviewNodeExecution? verify;
         if (configuration is null)
         {
-            collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"));
+            collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
             verify = walk.LatestOf("VerifyFindings");
             verification = ReviewWalk.Output<VerifyOutput>(verify);
         }

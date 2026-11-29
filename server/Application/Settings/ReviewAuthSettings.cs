@@ -81,6 +81,8 @@ public sealed class ReviewAuthSettings
         return web.Equals("https://github.com", StringComparison.OrdinalIgnoreCase) ? "https://api.github.com" : web + "/api/v3";
     }
 
+    public Uri Issuer() => new(ResolvedApiBaseUrl().TrimEnd('/') + "/");
+
     /// <summary>A GitHub permission's rank: none 0, read (and triage) 1, write (and maintain) 2, admin 3.</summary>
     public static int Rank(string? permission) => permission?.Trim().ToLowerInvariant() switch
     {

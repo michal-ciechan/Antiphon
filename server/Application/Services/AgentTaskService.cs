@@ -5,6 +5,7 @@ using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
@@ -298,9 +299,26 @@ public sealed class AgentTaskService
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background) =>
         CreateCoreAsync(request, caller, null, ct, admissionWait);
 
+    internal async Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
+        CreateAgentTaskRequest request, Caller caller, Guid taskId, ReviewPackTaskBinding binding,
+        WorkspaceAdmissionWaitPolicy admissionWait, CancellationToken ct)
+    {
+        if (taskId != ReviewPackTaskIdentity.ForAttempt(binding.RunId, binding.Iteration, binding.Group, binding.NodeId, binding.Attempt)
+            || !await _db.ReviewNodeExecutions.AnyAsync(node => node.Id == binding.NodeId && node.RunId == binding.RunId
+                && node.Iteration == binding.Iteration && node.ItemKey == binding.Group && node.Kind == ReviewNodeKind.Agent
+                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
+                && _db.ReviewRuns.Any(run => run.Id == node.RunId
+                    && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                    && node.Iteration == run.Iterations.Max(iteration => (int?)iteration.Iteration)), ct))
+            throw new ConflictException("The reviewer task requires a current review execution.", "review_reviewer_closed");
+
+        return await CreateCoreAsync(request, caller, null, ct, admissionWait, reservedTaskId: taskId, reviewerBinding: binding);
+    }
+
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
-        WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false)
+        WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,
+        ReviewPackTaskBinding? reviewerBinding = null)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1077,7 +1095,7 @@ public sealed class AgentTaskService
             }
         }
 
-        var id = Guid.NewGuid();
+        var id = reservedTaskId ?? Guid.NewGuid();
         ComplexityRoutingService.Walk? routingWalk = null;
         var routingExhausted = false;
         Guid? routingPinId = null;
@@ -1576,6 +1594,9 @@ public sealed class AgentTaskService
             Depth = depth,
             Title = title,
             Goal = request.Goal.Trim(),
+            ReviewerRunId = reviewerBinding?.RunId,
+            ReviewerNodeId = reviewerBinding?.NodeId,
+            ReviewerAttempt = reviewerBinding?.Attempt,
             Kind = request.Kind,
             Role = request.Role,
             SourceLandingOperationId = request.SourceLandingOperationId,
@@ -3169,7 +3190,62 @@ public sealed class AgentTaskService
         return await AfterCancelCommitAsync(canceled, ct);
     }
 
-    private async Task<AgentTask> CancelCoreAsync(Guid id, int attempt, Guid? sessionId, string? reason, CancellationToken ct)
+    internal async Task RetireSupersededReviewTaskAsync(Guid id, CancellationToken ct)
+    {
+        var candidate = _db.AgentTasks.AsNoTracking().Where(task => task.Id == id
+            && task.Status != AgentTaskStatus.Succeeded && task.Status != AgentTaskStatus.Failed && task.Status != AgentTaskStatus.Canceled
+            && _db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
+                && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded));
+        var observed = await candidate.SingleOrDefaultAsync(ct);
+        if (observed is null)
+            return;
+
+        var gate = observed.AgentSessionId is Guid sessionId ? _messageQueue?.GetLock(sessionId) : null;
+        if (observed.AgentSessionId is not null && gate is null)
+            return;
+
+        if (gate is not null)
+            await gate.WaitAsync(ct);
+        AgentTask canceled;
+        try
+        {
+            var task = await candidate.SingleOrDefaultAsync(task => task.AgentSessionId == observed.AgentSessionId
+                && task.Attempt == observed.Attempt, ct);
+            if (task is null || !await ReleaseSupersededReviewSessionAsync(task, ct))
+                return;
+            canceled = await CancelCoreAsync(id, task.Attempt, task.AgentSessionId,
+                "A newer review iteration superseded this reviewer.", ct, stopSession: false);
+        }
+        finally
+        {
+            gate?.Release();
+        }
+        await AfterCancelCommitAsync(canceled, ct);
+    }
+
+    private async Task<bool> ReleaseSupersededReviewSessionAsync(AgentTask task, CancellationToken ct)
+    {
+        if (task.AgentSessionId is not Guid sessionId)
+            return true;
+
+        var session = await _db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == sessionId, ct);
+        if (session?.Status == SessionStatus.Stopped)
+            return true;
+        if (session is not { Status: SessionStatus.Running } || !SessionGeneration.Equal(session.StartedAt, task.DispatchedAt))
+            return false;
+
+        if (await _db.AgentTasks.AnyAsync(other => other.Id != task.Id && other.AgentSessionId == sessionId
+                && (other.Status == AgentTaskStatus.Queued || other.Status == AgentTaskStatus.Dispatched
+                    || other.Status == AgentTaskStatus.Working || other.Status == AgentTaskStatus.Blocked), ct)
+            || await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct))
+            return false;
+
+        // The session still belongs to this dispatch generation. A refusal never becomes a session-id stop.
+        return await _sessions.KillGenerationAsync(sessionId, session.StartedAt, SessionTerminationSource.SystemRequest, ct);
+    }
+
+    private async Task<AgentTask> CancelCoreAsync(Guid id, int attempt, Guid? sessionId, string? reason, CancellationToken ct,
+        bool stopSession = true)
     {
         var task = await _db.AgentTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
@@ -3182,7 +3258,8 @@ public sealed class AgentTaskService
 
         // Stop the delegate BEFORE relabelling the row. A cancel that only changes a status leaves
         // a Claude running against the run's cost ceiling while the board says the work stopped.
-        await StopDelegateAsync(task, ct);
+        if (stopSession)
+            await StopDelegateAsync(task, ct);
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(_db, task.Id, "task-canceled", ct);
         await RemoveEphemeralAgentAsync(task, task.AgentId, ct);

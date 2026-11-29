@@ -3,9 +3,12 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -165,6 +168,90 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         var last = polling.GetProperty("lastPass");
         last.GetProperty("ok").GetBoolean().ShouldBeTrue();
         last.GetProperty("repos").EnumerateArray().Single().GetProperty("runsRefreshed").GetInt32().ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Colliding_comment_ids_keep_independent_work_and_replies_after_a_poller_restart()
+    {
+        const string secondRepo = "acme/second-widgets";
+        const int firstNumber = 701;
+        const int secondNumber = 702;
+        const string openingComment = "741";
+        const string followUpComment = "742";
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var first = factory.Host.Open(firstNumber, "First review", "tester", BaseSha, HeadSha, Files, Diff);
+        var second = factory.Host.Open(secondNumber, "Second review", "tester", BaseSha, HeadSha, Files, Diff);
+        first.Labels.Add("antiphon:skip");
+        second.Labels.Add("antiphon:skip");
+        var firstIdentity = new CodeHostRepositoryIdentity(new Uri("https://first.example/api/v3/"), 51);
+        var secondIdentity = new CodeHostRepositoryIdentity(new Uri("https://second.example/api/v3/"), 51);
+        factory.Host.RepositoryIdentity = target => target.Repo == Repo ? firstIdentity : secondIdentity;
+        factory.Host.ContainsPullRequest = (target, number) => number == (target.Repo == Repo ? firstNumber : secondNumber);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        foreach (var number in new[] { firstNumber, secondNumber })
+            factory.Reviewer.Script(number, 1, MixedGroup,
+                new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                    "The release runs while the save's flush is still pending."));
+
+        using var client = factory.CreateClient();
+        try
+        {
+            var firstRun = await PollCommandAsync(Repo, firstNumber, openingComment, "first fixture", iterations: 1);
+            var secondRun = await PollCommandAsync(secondRepo, secondNumber, openingComment, "second fixture", iterations: 1);
+            firstRun.GetProperty("id").GetGuid().ShouldNotBe(secondRun.GetProperty("id").GetGuid());
+            Iteration(firstRun, 1).GetProperty("trigger").GetString().ShouldBe(ReviewCommand.Marker(openingComment));
+            Iteration(secondRun, 1).GetProperty("trigger").GetString().ShouldBe(ReviewCommand.Marker(openingComment));
+
+            firstRun = await PollCommandAsync(Repo, firstNumber, followUpComment, "first follow-up", iterations: 2);
+            secondRun = await PollCommandAsync(secondRepo, secondNumber, followUpComment, "second follow-up", iterations: 2);
+            Node(firstRun, 1, "await-fixes").GetProperty("summary").GetString()!.ShouldContain(ReviewCommand.Marker(followUpComment));
+            Node(secondRun, 1, "await-fixes").GetProperty("summary").GetString()!.ShouldContain(ReviewCommand.Marker(followUpComment));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var firstId = firstRun.GetProperty("id").GetGuid();
+            var secondId = secondRun.GetProperty("id").GetGuid();
+            var keys = await db.ReviewRuns.Where(run => run.Id == firstId || run.Id == secondId)
+                .Select(run => new { run.Id, run.Subject.ProviderRepositoryKey })
+                .ToDictionaryAsync(run => run.Id, run => run.ProviderRepositoryKey);
+            keys[firstId].ShouldBe(firstIdentity.Key);
+            keys[secondId].ShouldBe(secondIdentity.Key);
+            factory.Reviewer.Requests.ShouldContain(request => request.RunId == firstId && request.Pack.Contains("first fixture"));
+            factory.Reviewer.Requests.ShouldContain(request => request.RunId == secondId && request.Pack.Contains("second fixture"));
+
+            foreach (var pr in new[] { first, second })
+            {
+                pr.Read(value => value.Reactions.ToArray()).ShouldBe([(openingComment, "eyes"), (followUpComment, "eyes")]);
+                var replies = pr.Read(value => value.ConversationReplies.ToArray());
+                replies.Length.ShouldBe(2);
+                replies[0].ShouldContain(ReviewCommand.AnswerTag(openingComment));
+                replies[1].ShouldContain(ReviewCommand.AnswerTag(followUpComment));
+            }
+        }
+        finally
+        {
+            settings.Repos = original;
+            factory.Host.RepositoryIdentity = null;
+            factory.Host.ContainsPullRequest = null;
+        }
+
+        async Task<JsonElement> PollCommandAsync(string repo, int number, string commentId, string steer, int iterations)
+        {
+            settings.Repos = [new ReviewPollingRepo { Repo = repo }];
+            factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review " + steer);
+            var poller = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
+            var pass = await PassAsync(poller);
+            (pass.CommandsHandled, pass.RunsStarted).ShouldBe((1, iterations == 1 ? 1 : 0));
+            var runs = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}"))
+                .GetProperty("items").EnumerateArray().ToArray();
+            var run = runs.Single(item => item.GetProperty("subject").GetProperty("prNumber") is
+                { ValueKind: JsonValueKind.Number } pr && pr.GetInt32() == number);
+            var id = run.GetProperty("id").GetString()!;
+            return await WaitForAsync(client, id, "AwaitingFixes", iterations);
+        }
     }
 
     /// <summary>One pass; it must succeed for the one configured repo.</summary>

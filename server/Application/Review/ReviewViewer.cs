@@ -5,12 +5,12 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// Who is looking at the review UI and acting on it (api.md <c>GET /api/review-me</c>). With sign-in on
-/// (<c>Review:Auth:Mode</c> GitHub), the signed-in GitHub login, deciding gates only on
-/// <see cref="Repos"/>. With it off: <c>Review:DefaultViewerLogin</c>, else the current user, overridden
+/// (<c>Review:Auth:Mode</c> GitHub), the signed-in GitHub login, reading runs by ID and deciding gates only on
+/// <see cref="RepositoryKeys"/>. With it off: <c>Review:DefaultViewerLogin</c>, else the current user, overridden
 /// by the <c>X-Review-Viewer</c> header only while <c>Review:AllowViewerHeader</c> is on (development).
 /// </summary>
-/// <param name="Repos">The repos this viewer may decide gates on (case-insensitive); null means every repo.</param>
-public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyList<string> Teams, IReadOnlySet<string>? Repos = null)
+/// <param name="RepositoryKeys">The issuer-bound repositories the viewer may access. Null means every repository.</param>
+public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyList<string> Teams, IReadOnlySet<string>? RepositoryKeys = null)
 {
     public const string HeaderName = "X-Review-Viewer";
 
@@ -18,7 +18,9 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     public const string AuthScheme = "ReviewSignIn";
 
     /// <summary>One claim per repo the viewer may decide on.</summary>
-    public const string RepoClaim = "antiphon:review-repo";
+    public const string RepoClaim = "antiphon:review-repo-identity";
+
+    public const string IssuerClaim = "antiphon:review-issuer";
 
     /// <summary>Present ("true") when the viewer may decide on every repo.</summary>
     public const string AllReposClaim = "antiphon:review-all-repos";
@@ -44,12 +46,9 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         var displayName = known?.DisplayName ?? user.FindFirst(DisplayNameClaim)?.Value;
         IReadOnlySet<string>? repos = user.HasClaim(AllReposClaim, "true")
             ? null
-            : user.FindAll(RepoClaim).Select(c => c.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            : user.FindAll(RepoClaim).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
         return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos);
     }
-
-    /// <summary>True when this viewer may decide gates on <paramref name="repo"/>.</summary>
-    public bool MayDecideOn(string repo) => Repos is null || Repos.Contains(repo);
 
     public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams);
 }

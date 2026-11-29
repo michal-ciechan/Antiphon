@@ -13,6 +13,11 @@ namespace Antiphon.Server.Domain.Entities;
 /// </summary>
 public class AgentTask
 {
+    /// <summary>The server-owned reviewer attempt that received this task's context.</summary>
+    public Guid? ReviewerRunId { get; set; }
+    public Guid? ReviewerNodeId { get; set; }
+    public int? ReviewerAttempt { get; set; }
+
     /// <summary>Internal no-tool Check transport capability. Never accepted from the public task API.</summary>
     public string? SpecialistInputPolicyJson { get; set; }
     /// <summary>Original optional-work deadline. Null preserves historical dispatch behavior.</summary>

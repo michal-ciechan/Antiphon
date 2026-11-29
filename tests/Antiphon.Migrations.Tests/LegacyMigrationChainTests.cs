@@ -13,6 +13,13 @@ namespace Antiphon.Migrations.Tests;
 [Category("Integration")]
 public sealed class LegacyMigrationChainTests
 {
+    private static readonly string[] ReviewMigrationOrder =
+    [
+        "20261128220532_Baseline",
+        "20261128222819_AddReviewPackTaskBinding",
+        "20261129075621_BindReviewRepositoryIdentity",
+    ];
+
     [Test]
     public async Task Full_chain_records_one_baseline_without_DDL_and_preserves_rollback(CancellationToken ct)
     {
@@ -22,7 +29,7 @@ public sealed class LegacyMigrationChainTests
         var before = await CaptureAsync(schema, ct);
         var baseline = db.Database.GetMigrations().First();
 
-        await StartAsync(schema, ct);
+        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
 
         var after = await LedgerAsync(db, ct);
         after.Count.ShouldBe(ledger.Count + 1);
@@ -32,6 +39,59 @@ public sealed class LegacyMigrationChainTests
         // The old assembly only tests for the presence of its own IDs.
         LegacyMigrationChain.LegacyIds.Except(applied).ShouldBeEmpty();
         Differences(before, await CaptureAsync(schema, ct)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Legacy_cutover_applies_the_review_migrations_in_order_and_preserves_existing_rows(CancellationToken ct)
+    {
+        await using var schema = await LegacyAsync(ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        var taskId = Guid.NewGuid();
+        var subjectId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        const string summary = "A renamed-file\nstatus antiphon/review not posted: from file name\nA next-file";
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "AgentTasks"
+                ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role", "ModelLevel",
+                 "Attempt", "MaxAttempts", "WorkingDirectory", "Ephemeral", "Status", "ReplyTo",
+                 "ConcurrencyToken", "CreatedAt", "TokensIn", "TokensOut", "CostUsd")
+            VALUES ({taskId}, {taskId}, 0, 'Legacy task', 'Legacy task', 0, 0, 0, 1, 1, '/synthetic',
+                    false, 0, 0, {Guid.NewGuid()}, now(), 0, 0, 0);
+            INSERT INTO "ReviewSubjects"
+                ("Id", "Host", "Repo", "Title", "AuthorLogin", "OpenedByLogin", "BaseRef", "HeadRef",
+                 "BaseSha", "HeadSha", "OwnerTeams", "OwnerUsers", "CreatedAt")
+            VALUES ({subjectId}, 'GitHub', 'fixture/legacy', 'Legacy review', 'author', 'author', 'main',
+                    'change', repeat('a', 40), repeat('b', 40), ARRAY[]::text[], ARRAY[]::text[], now());
+            INSERT INTO "ReviewRuns"
+                ("Id", "SubjectId", "Status", "Stage", "Round", "BotOnlyRounds", "CostUsd",
+                 "Categories", "WorkflowName", "StartedAt", "UpdatedAt")
+            VALUES ({runId}, {subjectId}, 'Running', 'Intake', 1, 0, 0, ARRAY[]::text[], 'pr-review', now(), now());
+            INSERT INTO "ReviewNodeExecutions"
+                ("Id", "RunId", "NodeId", "Iteration", "Sequence", "Kind", "Status", "InputTokens",
+                 "OutputTokens", "CostUsd", "Summary")
+            VALUES ({Guid.NewGuid()}, {runId}, 'delta', 1, 1, 'Code', 'Succeeded', 0, 0, 0, {summary});
+            """, ct);
+
+        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
+        var migrations = db.Database.GetMigrations().ToArray();
+        migrations.Take(ReviewMigrationOrder.Length).ShouldBe(ReviewMigrationOrder);
+        (await db.Database.GetPendingMigrationsAsync(ct)).ShouldBe(migrations.Skip(1));
+        await db.Database.MigrateAsync(ct);
+
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(LegacyMigrationChain.LegacyIds.Concat(migrations));
+        var task = await db.AgentTasks.SingleAsync(item => item.Id == taskId, ct);
+        task.Title.ShouldBe("Legacy task");
+        task.ReviewerRunId.ShouldBeNull();
+        task.ReviewerNodeId.ShouldBeNull();
+        task.ReviewerAttempt.ShouldBeNull();
+        var subject = await db.ReviewSubjects.SingleAsync(item => item.Id == subjectId, ct);
+        subject.Repo.ShouldBe("fixture/legacy");
+        subject.ProviderRepositoryKey.ShouldBeNull();
+        var execution = await db.ReviewNodeExecutions.SingleAsync(item => item.RunId == runId, ct);
+        execution.Summary.ShouldBe(summary);
+        execution.Warnings.ShouldBeNull();
+
         await using var fresh = await MigrationDatabase.CloneTipAsync();
         await using var freshDb = MigrationDatabase.Open(fresh.ConnectionString);
         (await CatalogAsync(db, ct)).ShouldBe(await CatalogAsync(freshDb, ct));
@@ -44,15 +104,16 @@ public sealed class LegacyMigrationChainTests
     public async Task Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(string history, CancellationToken ct)
     {
         await using var schema = await LegacyAsync(ct);
-        await StartAsync(schema, ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
+        await db.Database.MigrateAsync(ct);
         if (history == "partial")
             await DeleteAsync(db, LegacyMigrationChain.LegacyTip, ct);
         if (history == "none")
         {
             var baseline = db.Database.GetMigrations().First();
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" <> {baseline}""", ct);
+                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" < {baseline}""", ct);
         }
         var ledger = await LedgerAsync(db, ct);
         var before = await CaptureAsync(schema, ct);
@@ -124,7 +185,7 @@ public sealed class LegacyMigrationChainTests
     }
 
     [Test]
-    public async Task Fresh_database_records_only_the_baseline(CancellationToken ct)
+    public async Task Fresh_database_records_the_baseline_and_all_later_migrations(CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
@@ -132,7 +193,9 @@ public sealed class LegacyMigrationChainTests
         LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
         await db.Database.MigrateAsync(ct);
 
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe([db.Database.GetMigrations().First()]);
+        var migrations = db.Database.GetMigrations().ToArray();
+        migrations.Take(ReviewMigrationOrder.Length).ShouldBe(ReviewMigrationOrder);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(migrations);
     }
 
     private static Task<int> DeleteAsync(AppDbContext db, string id, CancellationToken ct) =>

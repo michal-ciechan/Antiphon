@@ -38,7 +38,7 @@ export type ReviewStage =
   | 'Done'
 export type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait'
 /** `FailedContinued`: the step failed and its onFailure: continue policy let the run go on. */
-export type NodeStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Waiting' | 'NotReached' | 'FailedContinued'
+export type NodeStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Waiting' | 'NotReached' | 'FailedContinued' | 'Superseded'
 export type Severity = 'Nit' | 'Minor' | 'Major' | 'Blocker'
 export type FindingStatus = 'Open' | 'WillFix' | 'Fixed' | 'Disputed' | 'Dismissed' | 'Deferred' | 'Outdated' | 'Accepted'
 export type SyncState = 'NotApplicable' | 'Pending' | 'Synced' | 'Failed'
@@ -334,12 +334,34 @@ export interface WorkflowDiagnosticDto {
   code: string
   message: string
   nodeIds: string[]
-  edge: { from: string; to: string } | null
+  edge: { from: string; to: string; index?: number } | null
 }
 
 export interface WorkflowValidationDto {
   valid: boolean
   diagnostics: WorkflowDiagnosticDto[]
+}
+
+export type WorkflowPolicySource = 'InstanceOverride' | 'RepoRule' | 'WorkflowRevision' | 'StepDefault'
+
+export interface WorkflowPolicyValue<T> {
+  value: T
+  source: WorkflowPolicySource
+}
+
+export interface WorkflowNodePolicyDto {
+  nodeId: string
+  onFailure: WorkflowPolicyValue<'stop' | 'continue'> | null
+  gatesOff: WorkflowPolicyValue<boolean> | null
+  chain: WorkflowPolicyValue<string> | null
+}
+
+export interface WorkflowPolicyDto {
+  runId: string
+  revisionId: string | null
+  name: string
+  hash: string
+  nodes: WorkflowNodePolicyDto[]
 }
 
 export interface ListResult<T> {
@@ -524,6 +546,7 @@ export interface ReviewApi {
   getDefaultWorkflow(): Promise<WorkflowGraphDto>
   /** The snapshot a run used (`workflowRevisionId`). */
   getWorkflowRevision(revisionId: string): Promise<WorkflowGraphDto>
+  getWorkflowPolicy(runId: string, revisionId: string | null): Promise<WorkflowPolicyDto>
   validateWorkflow(graph: WorkflowGraphDto): Promise<WorkflowValidationDto>
   /** Who the server acts as; mutations record this viewer as the actor. */
   getMe(): Promise<ReviewViewerDto>
@@ -566,6 +589,8 @@ export const httpReviewApi: ReviewApi = {
   decideGate: (gateId, request) => apiPost(`/review-gates/${enc(gateId)}/decision`, request),
   getDefaultWorkflow: () => apiGet('/review-workflows/default'),
   getWorkflowRevision: (revisionId) => apiGet(`/review-workflows/revisions/${enc(revisionId)}`),
+  getWorkflowPolicy: (runId, revisionId) =>
+    apiGet('/review-runs/' + enc(runId) + '/workflow-policy' + (revisionId ? '?revisionId=' + enc(revisionId) : '')),
   validateWorkflow: (graph) => apiPost('/review-workflows/validate', graph),
   getMe: () => apiGet('/review-me'),
   seedDemo: () => apiPost('/review-runs/demo', {}),
@@ -609,6 +634,8 @@ export function setReviewApiOverride(mode: ReviewApiMode | null): boolean {
 
 // ---------------------------------------------------------------- query keys
 
+const reviewRunDetailsKey = ['reviewRun'] as const
+
 /**
  * Query keys, exactly as the contract's SignalR section names them. `run(id)` prefix-matches
  * `findings(id)`; the list/queue keys are prefixes of their filtered variants.
@@ -616,24 +643,25 @@ export function setReviewApiOverride(mode: ReviewApiMode | null): boolean {
 export const reviewEngineKeys = {
   runs: ['reviewRuns'] as const,
   runList: (filter: ReviewRunFilter) => ['reviewRuns', filter] as const,
-  run: (runId: string) => ['reviewRun', runId] as const,
-  findings: (runId: string) => ['reviewRun', runId, 'findings'] as const,
+  run: (runId: string) => [...reviewRunDetailsKey, runId] as const,
+  findings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings'] as const,
   queue: ['reviewQueue'] as const,
   queueScope: (scope: QueueScope, login: string | undefined) => ['reviewQueue', scope, login ?? null] as const,
   kpis: ['reviewKpis'] as const,
   defaultWorkflow: ['reviewWorkflows', 'default'] as const,
   workflowRevision: (revisionId: string) => ['reviewWorkflows', 'revisions', revisionId] as const,
+  workflowPolicy: (runId: string, revisionId: string | null) => ['reviewWorkflows', 'policy', runId, revisionId] as const,
   /** not in the SignalR list: the viewer changes only with identity (or the fake's viewer switch) */
   me: ['reviewMe'] as const,
   /** not in the SignalR list: polled, and replaced by the poll-now result */
   polling: ['reviewPolling'] as const,
 }
 
-/** `ReviewRunChanged { runId }` → the keys it invalidates (contract, SignalR section). */
+/** A scoped refetch for a known run, or a refetch of all open review data after a content-free event. */
 export function reviewRunChangedKeys(runId: string | undefined): ReadonlyArray<readonly unknown[]> {
   return [
     reviewEngineKeys.runs,
-    ...(runId ? [reviewEngineKeys.run(runId), reviewEngineKeys.findings(runId)] : []),
+    ...(runId ? [reviewEngineKeys.run(runId), reviewEngineKeys.findings(runId)] : [reviewRunDetailsKey]),
     reviewEngineKeys.queue,
     reviewEngineKeys.kpis,
   ]

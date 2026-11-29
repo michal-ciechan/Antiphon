@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
@@ -272,6 +273,65 @@ public class GitHubCodeHostTests
         handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
     }
 
+    [Test]
+    public async Task Collaborator_grants_require_the_authenticated_issuer_and_account_id()
+    {
+        var first = new Uri("https://first.example/api/v3/");
+        var second = new Uri("https://second.example/api/v3/");
+        var firstAccount = new GitHubSignInUser(81, "reviewer", null, first);
+        var secondAccount = new GitHubSignInUser(82, "reviewer", null, second);
+        var firstRepo = Target with { HostId = "first" };
+        var secondRepo = Target with { HostId = "second" };
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["first"] = new ReviewCodeHost { BaseUrl = first.AbsoluteUri, Token = "fixture-first" };
+        settings.Hosts["second"] = new ReviewCodeHost { BaseUrl = second.AbsoluteUri, Token = "fixture-second" };
+        var handler = new FakeHandler(request => Json(HttpStatusCode.OK, (request.RequestUri!.Host, request.RequestUri.AbsolutePath) switch
+        {
+            ("first.example", "/api/v3/repos/acme/widgets" or "/api/v3/repos/acme/renamed") => """{"id":501}""",
+            ("second.example", "/api/v3/repos/acme/widgets") => """{"id":501}""",
+            ("first.example", "/api/v3/repositories/501/collaborators/reviewer/permission") =>
+                """{"permission":"write","user":{"id":81,"login":"reviewer"}}""",
+            ("second.example", "/api/v3/repositories/501/collaborators/reviewer/permission") =>
+                """{"permission":"read","user":{"id":82,"login":"reviewer"}}""",
+            _ => throw new InvalidOperationException("Unexpected repository or issuer."),
+        }));
+        using var http = new HttpClient(handler);
+        var host = new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache());
+
+        var firstGrant = await host.GetRepoPermissionAsync(firstRepo, firstAccount, default);
+        firstGrant.ShouldBe(new ReviewRepositoryPermission(new CodeHostRepositoryIdentity(first, 501), "write"));
+        var secondGrant = await host.GetRepoPermissionAsync(secondRepo, secondAccount, default);
+        secondGrant.ShouldBe(new ReviewRepositoryPermission(new CodeHostRepositoryIdentity(second, 501), "read"));
+        (await host.GetRepoPermissionAsync(firstRepo, secondAccount, default)).ShouldBeNull();
+        (await host.GetRepoPermissionAsync(secondRepo, firstAccount, default)).ShouldBeNull();
+        handler.Requests.Count.ShouldBe(4);
+
+        (await host.GetRepoPermissionAsync(firstRepo with { Repo = "acme/renamed" }, firstAccount, default)).ShouldBe(firstGrant);
+        (await host.GetRepoPermissionAsync(firstRepo, firstAccount with { Id = 99 }, default)).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_stored_repository_identity_pins_the_provider_target_after_a_rename()
+    {
+        var repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501);
+        var target = Target with { Repo = "acme/old-widgets", Repository = repository };
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repositories/501/pulls/42" => Json(HttpStatusCode.OK,
+                PullRequest.Replace("\"base\": {", "\"base\": { \"repo\": { \"id\": 501 }, ", StringComparison.Ordinal)),
+            "/api/v3/repositories/501/statuses/fixture-head" => Json(HttpStatusCode.Created, "{}"),
+            _ => throw new InvalidOperationException("The request was not pinned to its repository."),
+        });
+        var host = Host(handler);
+
+        (await host.GetPullRequestAsync(target, default)).Repository.ShouldBe(repository);
+        await host.SetCommitStatusAsync(target, "fixture-head",
+            new CodeHostCommitStatus("fixture", CodeHostStatusState.Success, "Reviewed", TargetUrl: null), default);
+        var otherIssuer = repository with { Issuer = new Uri("https://other.example/api/v3/") };
+        await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(target with { Repository = otherIssuer }, default));
+        handler.Requests.Count.ShouldBe(2);
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();
@@ -302,7 +362,9 @@ public class GitHubCodeHostTests
                 request.Headers.Authorization?.ToString(),
                 request.Headers.Accept.SingleOrDefault()?.MediaType,
                 request.Headers.TryGetValues("X-GitHub-Api-Version", out var version) ? version.Single() : null));
-            return Task.FromResult(respond(request));
+            var response = respond(request);
+            response.RequestMessage ??= request;
+            return Task.FromResult(response);
         }
     }
 }

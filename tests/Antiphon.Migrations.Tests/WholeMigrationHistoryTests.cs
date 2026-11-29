@@ -99,8 +99,9 @@ public sealed class WholeMigrationHistoryTests
         Should.Throw<NotSupportedException>(() => new BaselineDownProbe().BuildDown(builder));
         builder.Operations.ShouldBeEmpty();
 
-        await using var schema = await MigrationDatabase.CloneTipAsync();
+        await using var schema = await MigrationDatabase.CreateEmptyAsync(ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        await db.Database.MigrateAsync(db.Database.GetMigrations().First(), ct);
         var ledger = await LedgerAsync(db, ct);
         var catalog = await CatalogAsync(db, ct);
 

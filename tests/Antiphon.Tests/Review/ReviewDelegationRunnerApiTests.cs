@@ -128,6 +128,28 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
     }
 
     [Test]
+    public async Task An_executor_restart_before_handle_save_recovers_the_existing_reviewer_task()
+    {
+        var request = new ReviewAgentRequest(Guid.NewGuid(), 2, 1, "restart",
+            "fixture pack", new string('a', 64), ["SEED-0001"], Repo, 301, new string('b', 40), 1,
+            NodeExecutionId: Guid.NewGuid());
+        string? createdHandle;
+        await using (var first = factory.Services.CreateAsyncScope())
+        {
+            var runner = first.ServiceProvider.GetRequiredService<DelegationReviewAgentRunner>();
+            createdHandle = (await runner.RunAsync(request, default)).Handle;
+        }
+
+        await using var restarted = factory.Services.CreateAsyncScope();
+        var recovered = await restarted.ServiceProvider.GetRequiredService<DelegationReviewAgentRunner>().RunAsync(request, default);
+        recovered.Status.ShouldBe(ReviewAgentStatus.Pending);
+        recovered.Handle.ShouldBe(createdHandle);
+        var persisted = factory.Tasks.Created.ShouldHaveSingleItem();
+        recovered.Handle.ShouldBe(persisted.Id.ToString("D"));
+        factory.Tasks.Heads.ShouldHaveSingleItem();
+    }
+
+    [Test]
     public async Task A_failed_reviewer_task_fails_the_node_with_its_reason()
     {
         const int number = 302;
@@ -322,11 +344,17 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
             return Task.CompletedTask;
         }
 
-        public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct)
+        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct) =>
+            CreateAsync(request, projectId, callerDirectory, Guid.NewGuid(), ct);
+
+        public Task<Guid> CreatePackReviewerAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory,
+            Guid id, ReviewPackTaskBinding binding, CancellationToken ct) =>
+            CreateAsync(request, projectId, callerDirectory, id, ct);
+
+        private async Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, Guid id, CancellationToken ct)
         {
             if (BeforeCreate is { } beforeCreate)
                 await beforeCreate(ct);
-            var id = Guid.NewGuid();
             _states[id] = new ReviewTaskState(id, AgentTaskStatus.Queued, null, null, null, request.AgentKind ?? AgentKind.ClaudeCode,
                 request.ModelLevel ?? AgentModelLevel.High, null, 0, 0, 0m, DateTime.UtcNow, null);
             Created.Enqueue((request, projectId, callerDirectory, id));

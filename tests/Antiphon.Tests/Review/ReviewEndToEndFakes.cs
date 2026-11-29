@@ -29,6 +29,12 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public ConcurrentQueue<CodeHostTarget> ReviewPostAttempts { get; } = new();
 
+    public Func<CodeHostTarget, CodeHostRepositoryIdentity?>? RepositoryIdentity { get; set; }
+    public Func<CodeHostTarget, int, bool>? ContainsPullRequest { get; set; }
+
+    public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(RepositoryIdentity?.Invoke(target));
+
     /// <summary>A conversation comment on PR <paramref name="pr"/>, created now; the polling listing returns it.</summary>
     public CodeHostConversationComment Comment(int pr, string id, string author, string association, string body)
     {
@@ -50,7 +56,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (pr)
         {
             return Task.FromResult(new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
-                "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false));
+                "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
+                RepositoryIdentity?.Invoke(target)));
         }
     }
 
@@ -177,14 +184,21 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<CodeHostOpenPullRequest>>(_prs.Values
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
+
+    public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (BeforeListOpen is { } before)
+            await before(target, ct);
+        return _prs.Values
+            .Where(pr => ContainsPullRequest?.Invoke(target, pr.Number) != false)
             .Select(pr => pr.Read(p => p.State == CodeHostPullRequestState.Open
                 ? new CodeHostOpenPullRequest(p.Number, p.Title, p.Author, p.IsDraft, "main", p.HeadSha, p.Labels.ToList(), DateTime.UtcNow)
                 : null))
             .OfType<CodeHostOpenPullRequest>()
             .OrderBy(p => p.Number)
-            .ToList());
+            .ToList();
+    }
 
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
@@ -192,7 +206,9 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (_comments)
         {
             CommentListings.Add(since);
-            return Task.FromResult<IReadOnlyList<CodeHostConversationComment>>(_comments.Where(c => c.CreatedAt >= since).OrderBy(c => c.CreatedAt).ToList());
+            return Task.FromResult<IReadOnlyList<CodeHostConversationComment>>(_comments
+                .Where(c => c.CreatedAt >= since && ContainsPullRequest?.Invoke(target, c.PrNumber) != false)
+                .OrderBy(c => c.CreatedAt).ToList());
         }
     }
 

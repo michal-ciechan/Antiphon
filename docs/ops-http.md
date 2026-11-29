@@ -480,6 +480,11 @@ sign in at `/api/review-auth/login` in the browser and send the resulting
 `sign_in_required`. When running the examples with an authenticated PowerShell web session,
 pass that session as `-WebSession` on each protected request.
 
+The API filters review data to the cookie's repository grants. Task detail is available when the
+task has a reviewer binding to a visible run. Fleet task lists and session or terminal tools need
+an instance-wide cookie. A delegated reviewer can read its exact pack through the pack route
+using its launch task token. The pack route returns the same 404 for denied and missing packs.
+
 ```powershell
 $api = if ($env:ANTIPHON_API) { $env:ANTIPHON_API } else { 'http://localhost:17202' }
 $runs = Invoke-RestMethod "$api/api/review-runs?repo=acme%2Fwidgets&status=AtGate"
@@ -488,6 +493,18 @@ $runs.items
 (Invoke-RestMethod "$api/api/review-runs/$runId/findings?status=Open").items
 (Invoke-RestMethod "$api/api/review-queue?scope=Mine").items
 ```
+
+## Inspect a review workflow
+
+Read `GET /api/review-runs/{id}` for the run's `workflowRevisionId` and its repository. Read the graph
+from `GET /api/review-workflows/revisions/{revisionId}`, or `GET /api/review-workflows/default` for an
+unpinned run. Send a candidate graph directly as JSON to `POST /api/review-workflows/validate`.
+A 200 response has a `valid` flag and diagnostics. Errors can identify a node or the zero-based edge
+index in the submitted graph.
+
+Read `GET /api/review-runs/{id}/workflow-policy` for current effective failure, gate and chain values
+and their sources. Add `?revisionId=<id>` to inspect a specific revision for that repository. Both
+validation and policy inspection are read-only. See the [review engine API contract](features/012-review-engine/api.md).
 
 ## Shapes that bite
 

@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -49,10 +51,7 @@ public sealed class ReviewPoller(
     private const int MaxRememberedComments = 5000;
 
     private readonly DateTime _startedAt = time.GetUtcNow().UtcDateTime;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, DateTime> _cursors = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
-    private readonly Queue<string> _seenOrder = new();
+    private readonly ConcurrentDictionary<string, CommentMemory> _comments = new(StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -90,44 +89,51 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>
-    /// One pass over every configured repo; waits for a pass already running. A cancelled pass is
-    /// recorded with the repos it reached. Returns the pass and keeps it in <see cref="ReviewPollingState"/>.
+    /// One pass over the configured repositories in scope, with independent admission and history
+    /// for each repository.
     /// </summary>
-    public async Task<ReviewPollingPassDto> PollOnceAsync(string trigger, CancellationToken ct)
+    public Task<ReviewPollingPassDto> PollOnceAsync(string trigger, CancellationToken ct) =>
+        PollOnceAsync(trigger, null, ct);
+
+    public async Task<ReviewPollingPassDto> PollOnceAsync(
+        string trigger, IReadOnlyDictionary<ReviewPollingRepo, string>? repositoryGrants, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct);
-        state.SetRunning(true);
-        try
+        var settings = options.Value;
+        var started = Now();
+        var results = new List<ReviewPollingRepoPassDto>();
+        foreach (var repo in ReviewPollingState.ConfiguredRepositories(settings, repositoryGrants))
         {
-            var settings = options.Value;
-            var started = Now();
-            var results = new List<ReviewPollingRepoPassDto>();
-            foreach (var repo in settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo)))
+            if (ct.IsCancellationRequested)
+                break;
+
+            var repository = state.For(repo);
+            await repository.Gate.WaitAsync(ct);
+            repository.Start();
+            try
             {
-                if (ct.IsCancellationRequested)
-                {
-                    results.Add(new ReviewPollingRepoPassDto(repo.Repo.Trim(), 0, 0, 0, 0, "The pass was cancelled before it reached this repo."));
-                    continue;
-                }
-
-                results.Add(await PollRepoAsync(repo, settings, ct));
+                var repoStart = Now();
+                var (result, key) = await PollRepoAsync(repo, settings, repositoryGrants?.GetValueOrDefault(repo),
+                    repository, ct);
+                var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
+                repository.Record(completed, key);
+                results.Add(result);
             }
-
-            var pass = new ReviewPollingPassDto(trigger, started, Now(), results.All(r => r.Error is null), results);
-            state.Record(pass);
-            return pass;
+            finally
+            {
+                repository.Finish();
+                repository.Gate.Release();
+            }
         }
-        finally
-        {
-            state.SetRunning(false);
-            _gate.Release();
-        }
+        return new ReviewPollingPassDto(trigger, started, Now(), !ct.IsCancellationRequested && results.All(r => r.Error is null), results);
     }
 
-    private async Task<ReviewPollingRepoPassDto> PollRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, CancellationToken ct)
+    private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
+        ReviewPollingRepo repo, ReviewPollingSettings settings, string? grantedKey,
+        ReviewPollingState.RepositoryState state, CancellationToken ct)
     {
         var name = repo.Repo.Trim();
         var tally = new Tally(name);
+        string? repositoryKey = null;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -136,16 +142,24 @@ public sealed class ReviewPoller(
             if (!binding.Host.Capabilities.CanListPullRequests)
                 throw new CodeHostException(CodeHostFailureKind.Unsupported, $"The {repo.Host} code host cannot list pull requests, so {name} cannot be polled.");
 
+            var repository = await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct);
+            repositoryKey = repository?.Key;
+            if (grantedKey is not null && repositoryKey != grantedKey)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "The configured repository identity changed.");
+            state.Identify(repositoryKey);
+            binding = binding with { Target = binding.Target with { Repository = repository } };
+
             var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
             tally.Open = open.Count;
-            await HandleCommentsAsync(db, binding, repo, name, open, settings, tally, ct);
+            await HandleCommentsAsync(db, binding, repo, name, repositoryKey, open, settings, tally, ct);
 
-            var existing = await LatestRunsAsync(db, repo.Host, name, ct);
+            var existing = await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct);
             foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number) && Matches(repo, p)).OrderBy(p => p.Number).ToList())
             {
                 await ActAsync(tally, $"#{pr.Number}", async () =>
                 {
-                    await WithServiceAsync(PollerActor, s => s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, ct));
+                    await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
+                        new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
                     tally.Started++;
                 }, ct);
             }
@@ -155,7 +169,7 @@ public sealed class ReviewPoller(
             // mid-walk: its own branch update may have just moved the head that the walk has not saved
             // yet (live, 2026-11-23: the bot's base-only rebase was refreshed as a push and started a
             // new round). The next pass sees the settled run.
-            var current = await LatestRunsAsync(db, repo.Host, name, ct);
+            var current = await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct);
             foreach (var run in current.Values.Where(r => r.Walked
                          && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
             {
@@ -183,18 +197,17 @@ public sealed class ReviewPoller(
             logger.LogWarning(ex, "Polling {Repo} failed: {Error}", name, tally.Error);
         }
 
-        return tally.ToDto();
+        return (tally.ToDto(), repositoryKey);
     }
 
     /// <summary>The comment commands since the repo's cursor; see the class summary for the rules.</summary>
-    private async Task HandleCommentsAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name,
+    private async Task HandleCommentsAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name, string? repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
-        var key = $"{repo.Host}|{name}";
-        DateTime since;
-        lock (_cursors)
-            since = _cursors.TryGetValue(key, out var cursor) ? cursor : floor;
+        var key = repositoryKey ?? $"{repo.Host}|{name.ToLowerInvariant()}";
+        var memory = _comments.GetOrAdd(key, _ => new CommentMemory());
+        var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
         var answered = comments.SelectMany(c => ReviewCommand.AnsweredIds(c.Body)).ToHashSet(StringComparer.Ordinal);
 
@@ -204,29 +217,28 @@ public sealed class ReviewPoller(
         DateTime? retryFrom = null;
         foreach (var comment in comments.OrderBy(c => c.CreatedAt))
         {
-            var seenKey = $"{key}|{comment.Id}";
-            if (comment.CreatedAt < floor || Seen(seenKey) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
+            if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
             if (!TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
-                Remember(seenKey);
+                memory.Remember(comment.Id);
                 continue;
             }
 
-            if (answered.Contains(comment.Id) || await HandledAsync(db, marker, ct))
+            if (answered.Contains(comment.Id) || await HandledAsync(db, repo.Host, name, repositoryKey, marker, ct))
             {
-                Remember(seenKey);
+                memory.Remember(comment.Id);
                 continue;
             }
 
             try
             {
-                await ActOnCommandAsync(db, binding, repo, name, open, comment, command, marker, tally, ct);
+                await ActOnCommandAsync(db, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
                 tally.Commands++;
-                Remember(seenKey);
+                memory.Remember(comment.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -237,15 +249,14 @@ public sealed class ReviewPoller(
         }
 
         var cursorAt = retryFrom is { } retry && retry < next ? retry : next;
-        lock (_cursors)
-            _cursors[key] = cursorAt > since ? cursorAt : since;
+        memory.Cursor = cursorAt > since ? cursorAt : since;
     }
 
     /// <summary>
     /// Starts a run or asks for a round, then replies. A refusal (finished, at a gate, busy) is the
     /// reply; a code host or other failure throws so the comment is retried.
     /// </summary>
-    private async Task ActOnCommandAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name,
+    private async Task ActOnCommandAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name, string? repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct)
     {
@@ -261,13 +272,13 @@ public sealed class ReviewPoller(
         }
         else
         {
-            var latest = (await LatestRunsAsync(db, repo.Host, name, ct)).GetValueOrDefault(comment.PrNumber);
+            var latest = (await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
             try
             {
                 if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
                 {
                     var run = await WithServiceAsync(comment.AuthorLogin, s =>
-                        s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, ct));
+                        s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct));
                     tally.Started++;
                     reply = $"Review started, round {run.Round} queued{SteerText(command.Steer)}.";
                 }
@@ -289,24 +300,36 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>True when an iteration's trigger is the marker, or a wait completed for it names it.</summary>
-    private static async Task<bool> HandledAsync(AppDbContext db, string marker, CancellationToken ct)
+    private static async Task<bool> HandledAsync(AppDbContext db, ReviewHost host, string repo, string? repositoryKey,
+        string marker, CancellationToken ct)
     {
+        var runs = RepositoryRuns(db, host, repo, repositoryKey);
         var token = $"({marker})";
-        return await db.ReviewIterations.AnyAsync(i => i.Trigger == marker, ct)
-            || await db.ReviewNodeExecutions.AnyAsync(n => n.Kind == ReviewNodeKind.Wait && n.Summary != null && n.Summary.Contains(token), ct);
+        return await runs.AnyAsync(run => run.Iterations.Any(i => i.Trigger == marker), ct)
+            || await runs.AnyAsync(run => run.Nodes.Any(n => n.Kind == ReviewNodeKind.Wait
+                && n.Summary != null && n.Summary.Contains(token)), ct);
     }
 
     private sealed record RunHead(Guid Id, int PrNumber, ReviewRunStatus Status, string HeadSha, DateTime StartedAt, bool Walked);
 
     /// <summary>The newest run of each PR in the repo.</summary>
-    private static async Task<Dictionary<int, RunHead>> LatestRunsAsync(AppDbContext db, ReviewHost host, string repo, CancellationToken ct)
+    private static async Task<Dictionary<int, RunHead>> LatestRunsAsync(
+        AppDbContext db, ReviewHost host, string repo, string? repositoryKey, CancellationToken ct)
     {
-        var lower = repo.ToLowerInvariant();
-        var rows = await db.ReviewRuns.AsNoTracking()
-            .Where(r => r.Subject.Host == host && r.Subject.Repo.ToLower() == lower && r.Subject.PrNumber != null)
+        var rows = await RepositoryRuns(db, host, repo, repositoryKey).AsNoTracking()
+            .Where(r => r.Subject.PrNumber != null)
             .Select(r => new RunHead(r.Id, r.Subject.PrNumber!.Value, r.Status, r.Subject.HeadSha, r.StartedAt, r.Iterations.Any(i => i.HeadSha != null)))
             .ToListAsync(ct);
         return rows.GroupBy(r => r.PrNumber).ToDictionary(g => g.Key, g => g.MaxBy(r => r.StartedAt)!);
+    }
+
+    private static IQueryable<ReviewRun> RepositoryRuns(
+        AppDbContext db, ReviewHost host, string repo, string? repositoryKey)
+    {
+        var lower = repo.ToLowerInvariant();
+        return db.ReviewRuns.Where(run => run.Subject.Host == host
+            && (repositoryKey != null && run.Subject.ProviderRepositoryKey == repositoryKey
+                || run.Subject.ProviderRepositoryKey == null && EF.Functions.Collate(run.Subject.Repo, "C").ToLower() == lower));
     }
 
     /// <summary>The repo's filters for an automatic run: drafts, base branches, skip labels and the required label.</summary>
@@ -358,21 +381,19 @@ public sealed class ReviewPoller(
         }
     }
 
-    private bool Seen(string key)
+    private sealed class CommentMemory
     {
-        lock (_seen)
-            return _seen.Contains(key);
-    }
+        private readonly Queue<string> _order = new();
+        public DateTime? Cursor { get; set; }
+        public HashSet<string> Seen { get; } = new(StringComparer.Ordinal);
 
-    private void Remember(string key)
-    {
-        lock (_seen)
+        public void Remember(string commentId)
         {
-            if (!_seen.Add(key))
+            if (!Seen.Add(commentId))
                 return;
-            _seenOrder.Enqueue(key);
-            while (_seenOrder.Count > MaxRememberedComments)
-                _seen.Remove(_seenOrder.Dequeue());
+            _order.Enqueue(commentId);
+            while (_order.Count > MaxRememberedComments)
+                Seen.Remove(_order.Dequeue());
         }
     }
 
@@ -401,29 +422,69 @@ public sealed class ReviewPoller(
     }
 }
 
-/// <summary>The last polling pass and whether one is running, in memory (design 8.5).</summary>
+/// <summary>In-memory admission and last-pass state for each configured code-host repository.</summary>
 public sealed class ReviewPollingState
 {
-    private ReviewPollingPassDto? _last;
-    private int _running;
+    private readonly ConcurrentDictionary<(ReviewHost Host, string Repo), RepositoryState> _repos = new();
 
-    public ReviewPollingPassDto? LastPass => Volatile.Read(ref _last);
+    private static (ReviewHost, string) Key(ReviewPollingRepo repo) => (repo.Host, repo.Repo.Trim().ToLowerInvariant());
 
-    public bool Running => Volatile.Read(ref _running) == 1;
+    internal static IEnumerable<ReviewPollingRepo> ConfiguredRepositories(
+        ReviewPollingSettings settings, IReadOnlyDictionary<ReviewPollingRepo, string>? repositoryGrants = null) =>
+        settings.Repos.Where(repo => !string.IsNullOrWhiteSpace(repo.Repo)
+            && (repositoryGrants is null || repositoryGrants.ContainsKey(repo))).DistinctBy(Key);
 
-    public void Record(ReviewPollingPassDto pass) => Volatile.Write(ref _last, pass);
+    internal RepositoryState For(ReviewPollingRepo repo) => _repos.GetOrAdd(Key(repo), _ => new RepositoryState());
 
-    public void SetRunning(bool running) => Volatile.Write(ref _running, running ? 1 : 0);
+    internal sealed record RepositorySnapshot(
+        bool Running, string? RunningRepositoryKey, ReviewPollingPassDto? Last, string? LastRepositoryKey);
 
-    public ReviewPollingDto ToDto(ReviewPollingSettings settings) => new(
-        settings.Enabled,
-        (int)settings.Interval.TotalSeconds,
-        settings.Prefix,
-        settings.Repos.Where(r => !string.IsNullOrWhiteSpace(r.Repo))
+    internal sealed class RepositoryState
+    {
+        private RepositorySnapshot _snapshot = new(false, null, null, null);
+
+        internal SemaphoreSlim Gate { get; } = new(1, 1);
+        internal RepositorySnapshot Snapshot => Volatile.Read(ref _snapshot);
+        internal void Start() => Volatile.Write(ref _snapshot, Snapshot with { Running = true, RunningRepositoryKey = null });
+        internal void Identify(string? repositoryKey) =>
+            Volatile.Write(ref _snapshot, Snapshot with { RunningRepositoryKey = repositoryKey });
+        internal void Record(ReviewPollingPassDto pass, string? repositoryKey) =>
+            Volatile.Write(ref _snapshot, Snapshot with { Last = pass, LastRepositoryKey = repositoryKey });
+        internal void Finish() => Volatile.Write(ref _snapshot, Snapshot with { Running = false });
+    }
+
+    public ReviewPollingDto ToDto(ReviewPollingSettings settings, IReadOnlyDictionary<ReviewPollingRepo, string>? repositoryGrants = null)
+    {
+        var configured = ConfiguredRepositories(settings, repositoryGrants).ToArray();
+        var repos = configured
             .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel))
-            .ToList(),
-        Running,
-        LastPass);
+            .ToList();
+        var snapshots = configured.Select(repo =>
+        {
+            var snapshot = _repos.TryGetValue(Key(repo), out var state) ? state.Snapshot : null;
+            if (repositoryGrants is null || snapshot is null)
+                return snapshot;
+            var key = repositoryGrants[repo];
+            return snapshot with
+            {
+                Running = snapshot.Running && key == snapshot.RunningRepositoryKey,
+                Last = key == snapshot.LastRepositoryKey ? snapshot.Last : null,
+            };
+        }).ToArray();
+        var passes = snapshots.Select(snapshot => snapshot?.Last).OfType<ReviewPollingPassDto>().ToArray();
+        ReviewPollingPassDto? pass = null;
+        if (passes.MaxBy(item => item.FinishedAt) is { } latest)
+        {
+            var history = passes.SelectMany(item => item.Repos).Select(repo =>
+                repositoryGrants is not null && repo.Error is not null
+                    ? repo with { Error = "An operator can inspect the polling error." }
+                    : repo).ToArray();
+            pass = new ReviewPollingPassDto(latest.Trigger, passes.Min(item => item.StartedAt), latest.FinishedAt,
+                history.All(repo => repo.Error is null), history);
+        }
+        return new ReviewPollingDto(settings.Enabled, (int)settings.Interval.TotalSeconds, settings.Prefix, repos,
+            snapshots.Any(snapshot => snapshot?.Running == true), pass);
+    }
 }
 
 /// <summary>

@@ -45,24 +45,24 @@ internal sealed record ReviewPublishConfiguration(string Collate, string Verify,
         return true;
     }
 
-    public static void Validate(WorkflowDefinition workflow, WorkflowNode node, List<WorkflowDiagnostic> diagnostics)
+    public static void Validate(WorkflowDefinition workflow, WorkflowNode node, Action<WorkflowDiagnostic> addDiagnostic)
     {
         if (node.Run != Step)
             return;
         if (HasInvalidKind(node))
         {
-            diagnostics.Add(Error("invalid-publish-kind", "kind", KindError));
+            addDiagnostic(Error("invalid-publish-kind", "kind", KindError));
             return;
         }
 
         if (!TryRead(workflow, node, out var configuration))
-            diagnostics.Add(Error("invalid-input", InputsField, "Declare one CollateFindings and one VerifyFindings node, and at most one Categorise and one SelectChecks node."));
+            addDiagnostic(Error("invalid-input", InputsField, "Declare one CollateFindings and one VerifyFindings node, and at most one Categorise and one SelectChecks node."));
         else if (configuration is not null && !configuration.RequiredInputsPrecedePublish(workflow, node.Id))
-            diagnostics.Add(Error("unavailable-input", InputsField, "The declared collate and verify must precede Publish on every path in the iteration, and Verify must use that collate."));
+            addDiagnostic(Error("unavailable-input", InputsField, "The declared collate and verify must precede Publish on every path in the iteration, and Verify must use that collate."));
 
         if (node.Params.TryGetValue(TemplateField, out var raw)
             && !ReviewSummaryTemplate.TryParse(raw, configuration, out _))
-            diagnostics.Add(Error("invalid-summary-template", TemplateField,
+            addDiagnostic(Error("invalid-summary-template", TemplateField,
                 "Use a bounded summary template with known, bound slots and exactly one standalone defaultBody or findings slot in visible top-level Markdown text outside HTML containers. Preceding HTML must use recognized, balanced tags."));
 
         WorkflowDiagnostic Error(string code, string field, string message) =>

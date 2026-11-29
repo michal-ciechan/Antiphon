@@ -50,32 +50,8 @@ public sealed class ReviewWorkflowExecutor(
     private const int MaxRunsPerPass = 20;
     private const int MaxStepsPerWalk = 64;
 
-    private delegate Task<NodeResult> Step(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct);
-
-    /// <summary>The code and decision steps by yaml <c>run</c> name (design 3.3).</summary>
-    private static readonly IReadOnlyDictionary<string, Step> Steps = new Dictionary<string, Step>(StringComparer.Ordinal)
-    {
-        ["Intake"] = ReviewIntakeSteps.IntakeAsync,
-        ["Delta"] = ReviewIntakeSteps.DeltaAsync,
-        ["Categorise"] = ReviewIntakeSteps.CategoriseAsync,
-        ["SelectChecks"] = ReviewSelectionSteps.SelectChecksAsync,
-        ["GroupChecks"] = ReviewSelectionSteps.GroupChecksAsync,
-        ["BuildPacks"] = ReviewSelectionSteps.BuildPacksAsync,
-        ["CollateFindings"] = ReviewReviewSteps.CollateAsync,
-        ["VerifyFindings"] = ReviewReviewSteps.VerifyAsync,
-        [ReviewPublishConfiguration.Step] = ReviewReviewSteps.PublishAsync,
-        ["RouteAfterRound"] = ReviewDecideSteps.RouteAsync,
-        ["NeedsHumanApproval"] = ReviewDecideSteps.NeedsHumanApprovalAsync,
-        ["BotApprove"] = ReviewDecideSteps.BotApproveAsync,
-        ["RecordBaseDrift"] = ReviewDecideSteps.RecordBaseDriftAsync,
-        ["CheckBaseMoved"] = ReviewBranchSteps.CheckBaseMovedAsync,
-        ["BaseDriftCheck"] = ReviewBranchSteps.BaseDriftAsync,
-        ["UpdateBranch"] = ReviewBranchSteps.UpdateBranchAsync,
-        ["Merge"] = ReviewBranchSteps.MergeAsync,
-    };
-
     /// <summary>The steps this executor implements, for diagnostics and tests.</summary>
-    public static IReadOnlyCollection<string> StepNames => Steps.Keys.ToList();
+    public static IReadOnlyCollection<string> StepNames => ReviewWorkflowSteps.Names;
 
     private TimeSpan Lease => TimeSpan.FromSeconds(Math.Max(30, options.Value.LeaseSeconds));
 
@@ -158,6 +134,7 @@ public sealed class ReviewWorkflowExecutor(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(null, ct);
             await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -205,7 +182,7 @@ public sealed class ReviewWorkflowExecutor(
             .AsSplitQuery().SingleAsync(r => r.Id == runId, ct);
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
-        var workflow = await WorkflowAsync(services, db, run, ct);
+        var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, db, run, iteration, workflow, time);
 
         for (var step = 0; step < MaxStepsPerWalk; step++)
@@ -238,7 +215,7 @@ public sealed class ReviewWorkflowExecutor(
                 case ReviewNodeStatus.Skipped:
                 case ReviewNodeStatus.FailedContinued:
                     // A merge gate's approve is "merge it": the PR was approved before the gate opened.
-                    if (node.Kind == ReviewNodeKind.Gate && frontier.Outcome == "approve" && ReviewDecideSteps.GateKindOf(node) != ReviewGateKind.MergeGate)
+                    if (node.Kind == ReviewNodeKind.Gate && frontier.Outcome == ReviewGateRule.ApproveOutcome && ReviewDecideSteps.GateKindOf(node) != ReviewGateKind.MergeGate)
                         await ReviewDecideSteps.ApplyGateApprovalAsync(walk, frontier, ct);
                     if (!await FollowAsync(walk, node, frontier, ct))
                         return;
@@ -300,7 +277,7 @@ public sealed class ReviewWorkflowExecutor(
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
         // the run goes on along the node's fallback output, else its unlabelled edge.
         if (result.Kind == NodeResultKind.Failed && walk.ContinuesOnFailure(node))
-            result = new NodeResult(NodeResultKind.Succeeded, node.StringParam("fallback"), "Continued without this step.", result.Output, result.Usage)
+            result = new NodeResult(NodeResultKind.Succeeded, ReviewWorkflowRouting.FailureOutcome(node), "Continued without this step.", result.Output, result.Usage)
             {
                 Degraded = result.Summary,
             };
@@ -382,16 +359,15 @@ public sealed class ReviewWorkflowExecutor(
         }
     }
 
-    private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct) =>
-        node.Kind switch
-        {
-            _ when ReviewPublishConfiguration.HasInvalidKind(node) => Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError)),
-            ReviewNodeKind.Gate => ReviewDecideSteps.GateAsync(walk, node, execution, ct),
-            ReviewNodeKind.Wait => ReviewDecideSteps.WaitAsync(walk, node, execution, ct),
-            ReviewNodeKind.FanOut => ReviewReviewSteps.FanOutAsync(walk, node, execution, ct),
-            _ when node.Run is { } name && Steps.TryGetValue(name, out var step) => step(walk, node, execution, ct),
-            _ => Task.FromResult(NodeResult.Fail($"The executor has no step for '{node.Run ?? node.Id}' ({node.Kind}).")),
-        };
+    private static Task<NodeResult> RunNodeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
+        if (ReviewPublishConfiguration.HasInvalidKind(node))
+            return Task.FromResult(NodeResult.Fail(ReviewPublishConfiguration.KindError));
+
+        return ReviewWorkflowSteps.Resolve(node) is { } step
+            ? step.Run(walk, node, execution, ct)
+            : Task.FromResult(NodeResult.Fail($"The executor has no step for '{node.Run ?? node.Id}' ({node.Kind})."));
+    }
 
     /// <summary>
     /// Follows the edge for the execution's outcome. A back edge into the entry node starts the next
@@ -402,13 +378,12 @@ public sealed class ReviewWorkflowExecutor(
     {
         var edges = walk.Workflow.Edges.Where(e => e.From == node.Id).ToList();
         var outcome = execution.Outcome;
-        var edge = (outcome is null ? null : edges.FirstOrDefault(e => e.Labels.Contains(outcome, StringComparer.Ordinal)))
-            ?? edges.FirstOrDefault(e => e.Labels.Count == 0);
+        var edge = ReviewWorkflowRouting.NextEdge(edges, outcome);
         if (edge is null)
         {
-            if (outcome is "merge" or "close")
+            if (ReviewWorkflowRouting.TerminalStatus(outcome) is { } status)
             {
-                Finish(walk.Run, outcome == "merge" ? ReviewRunStatus.Merged : ReviewRunStatus.Closed, Now());
+                Finish(walk.Run, status, Now());
                 await SaveAndPublishAsync(walk, ct);
                 return false;
             }
@@ -524,30 +499,22 @@ public sealed class ReviewWorkflowExecutor(
         if (current.Latest <= walk.Iteration.Iteration && current.Status is ReviewRunStatus.Running or ReviewRunStatus.Approved)
             return false;
 
-        var running = walk.Run.Nodes.Where(n => n.Iteration == walk.Iteration.Iteration && n.Status == ReviewNodeStatus.Running).ToList();
-        if (running.Count > 0)
-        {
-            foreach (var execution in running)
-            {
-                execution.Status = ReviewNodeStatus.Skipped;
-                execution.CompletedAt = Now();
-                execution.Summary = current.Latest > walk.Iteration.Iteration
-                    ? $"superseded by iteration {current.Latest}"
-                    : $"stopped: the run is {current.Status}";
-            }
-
-            // Only the executions are saved: the run row and the rest now belong to whoever moved it on.
-            foreach (var entry in walk.Db.ChangeTracker.Entries().Where(e => e.Entity is not ReviewNodeExecution))
-            {
-                if (entry.State == EntityState.Modified)
-                    entry.State = EntityState.Unchanged;
-                else if (entry.State == EntityState.Added)
-                    entry.State = EntityState.Detached;
-            }
-
-            await walk.Db.SaveChangesAsync(ct);
+        var advanced = current.Latest > walk.Iteration.Iteration;
+        var summary = advanced ? $"superseded by iteration {current.Latest}" : $"stopped: the run is {current.Status}";
+        var now = Now();
+        // Use the persisted status so a stale executor cannot replace a refresh's retirement.
+        var updated = await walk.Db.ReviewNodeExecutions
+            .Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
+                && (node.Status == ReviewNodeStatus.Running
+                    || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(node => node.Status, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    ? ReviewNodeStatus.Superseded : ReviewNodeStatus.Skipped)
+                .SetProperty(node => node.CompletedAt, now)
+                .SetProperty(node => node.Summary, summary), ct);
+        if (updated > 0)
             await PublishAsync(walk, ct);
-        }
 
         return true;
     }
@@ -567,14 +534,6 @@ public sealed class ReviewWorkflowExecutor(
         {
             logger.LogDebug(ex, "Review run {RunId} was not released on shutdown; its lease will lapse", walk.Run.Id);
         }
-    }
-
-    private static async Task<WorkflowDefinition> WorkflowAsync(IServiceProvider services, AppDbContext db, ReviewRun run, CancellationToken ct)
-    {
-        if (run.WorkflowRevisionId is { } id
-            && await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id).Select(w => w.GraphJson).SingleOrDefaultAsync(ct) is { } json)
-            return ReviewWorkflowService.FromStoredGraph(json);
-        return services.GetRequiredService<ReviewWorkflowService>().Default;
     }
 
     private static ReviewStage StageOf(WorkflowNode node, ReviewStage current) => (node.Kind, node.Run) switch
