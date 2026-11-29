@@ -107,6 +107,7 @@ public sealed class PostgresConnection
             configure?.Invoke(connection);
             connection.CommandTimeout = MigrationCommandTimeoutSeconds;
             connection.Pooling = false;
+            connection.Multiplexing = false;
         });
         if (string.IsNullOrWhiteSpace(source.ConnectionString))
             throw new InvalidOperationException($"PostgreSQL source {name} has no effective migration connection.");
