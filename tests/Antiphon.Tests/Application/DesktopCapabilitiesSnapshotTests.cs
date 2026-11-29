@@ -232,6 +232,39 @@ public sealed class DesktopCapabilitiesSnapshotTests
     }
 
     [Test]
+    public async Task Periodic_http_500_leaves_healthy_snapshot_eligible_through_explicit_timeout()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, _) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+        var healthy = await directory.DescribeForPollingAsync(null, ct);
+        healthy!.DispatchEligible.ShouldBeTrue();
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        factory.Status = HttpStatusCode.InternalServerError;
+        HttpRequestException? periodicError = null;
+        try { await directory.DescribeForPollingAsync(null, ct); }
+        catch (HttpRequestException ex) { periodicError = ex; }
+
+        runner.Hang();
+        var probe = directory.DescribeAsync(null, ct);
+        probe.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(2));
+        var duringTimeout = await probe.WaitAsync(TimeSpan.FromSeconds(10));
+        duringTimeout!.DispatchEligible.ShouldBeTrue("a periodic 500 must leave the prior snapshot eligible");
+        duringTimeout.PlatformObservedAt.ShouldBe(healthy.PlatformObservedAt);
+        periodicError?.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+
+        factory.Status = HttpStatusCode.OK;
+        var recovered = await directory.DescribeForPollingAsync(null, ct);
+        recovered!.DispatchEligible.ShouldBeTrue();
+        recovered.PlatformObservedAt.ShouldBe(time.GetUtcNow());
+        factory.Count.ShouldBe(3);
+    }
+
+    [Test]
     public async Task Malformed_periodic_reply_withdraws_eligibility_through_explicit_timeout()
     {
         var factory = new PollFactory();
