@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "b69468664f119d711e70ed01d7ed59f0f712fcef2ac293f368129502fe4c67e9",
+  "policyHash": "29b19af48528f63dce9f76c9cba914a19f7695bedee13ed2767f91707276a473",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -1041,6 +1041,7 @@
           "suite": "antiphon",
           "class": "C1677TempSweepServerTests",
           "methods": [
+            "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
             "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
           ],
           "platform": "windows",

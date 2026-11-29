@@ -7,6 +7,8 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -212,6 +214,74 @@ public sealed class C1677TempSweepServerTests
     private sealed class EmptyHolderScan : IWorkspaceHolderScan
     {
         public HolderScan Scan(string path) => new(true, []);
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 drives Linux fixture retention against a real HTTP owner probe")]
+    public async Task Owner_http_outage_stops_the_whole_batch_after_the_first_disposition(CancellationToken ct)
+    {
+        await using var world = await World.StartAsync(evidenceRetentionV1: true);
+        world.Settings.TempSweep.Enabled = true;
+        world.Settings.TempSweep.EvidenceEnabled = true;
+        world.Settings.TempSweep.Execute = true;
+        async Task<Guid> OwnerAsync() => await world.Rig.SeedAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = world.Rig.Now.AddDays(-10);
+            task.RunnerId = world.Rig.RunnerId;
+        });
+        var owners = new[] { await OwnerAsync(), await OwnerAsync() }.Order().ToArray();
+        var calls = 0;
+        await using var server = await PhoneHomeTestHost.StartAsync(mapEndpoints: app =>
+        {
+            app.MapGet("/api/agent-tasks/retention-owner/{id}", async (string id, string runnerId, CancellationToken token) =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                    return Results.StatusCode(503);
+                var owner = owners.Single(task => task.ToString("N")[..8] == id);
+                using var scope = world.Rig.Provider.CreateScope();
+                var retention = scope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>();
+                return Results.Ok(await retention.GetEvidenceOwnerAsync(runnerId, owner, token));
+            });
+        });
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            foreach (var owner in owners)
+            {
+                var path = Directory.CreateDirectory(Path.Combine(root, "review-evidence", "task-" + owner.ToString("N")[..8])).FullName;
+                var receipt = Path.Combine(path, "receipt.log");
+                await File.WriteAllTextAsync(receipt, "receipt", ct);
+                File.SetLastWriteTimeUtc(receipt, DateTime.UtcNow.AddDays(-10));
+            }
+            var temp = Directory.CreateDirectory(Path.Combine(root, "tmp")).FullName;
+            var ordinary = Path.Combine(temp, "c487-reg-" + new string('c', 32) + ".txt");
+            await File.WriteAllTextAsync(ordinary, "keep after outage", ct);
+            File.SetLastWriteTimeUtc(ordinary, DateTime.UtcNow.AddDays(-10));
+            var probe = new RunnerEvidenceOwnerProbe(server.Http, new PhoneHomeSettings
+            {
+                RunnerId = world.Rig.RunnerId,
+                ServerOrigin = server.Http.BaseAddress!.AbsoluteUri,
+            });
+            var runner = new RunnerTempSweep(temp, RunnerTempSweep.RegisteredFamilies, new EmptyHolderScan(),
+                TempSweepNative.LstatUid, TempSweepNative.EffectiveUid(), TimeProvider.System,
+                new TempSweepLimits(), _ => false, Path.Combine(root, "retiring"))
+            {
+                OwnerIsTerminal = probe.IsTerminalAsync,
+            };
+
+            await world.TickAsync();
+            var result = await runner.SweepAsync(world.Sweeps().ShouldHaveSingleItem(), ct);
+
+            calls.ShouldBe(2);
+            result.Candidates.Count(row => row.Verdict == TempSweepCodes.Removed).ShouldBe(1);
+            Directory.EnumerateDirectories(Path.Combine(root, "review-evidence")).ShouldHaveSingleItem();
+            File.ReadAllText(ordinary).ShouldBe("keep after outage");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
     }
 
     [Test]

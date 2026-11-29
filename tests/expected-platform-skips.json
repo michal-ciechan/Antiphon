@@ -256,6 +256,11 @@
       "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Unreadable_process_table_entry_keeps_the_candidate",
       "reasonPrefix": "CARD-2126 uses a private Linux process-table fixture"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+      "reasonPrefix": "CARD-2126 drives Linux fixture retention against a real HTTP owner probe"
     }
   ]
 }
