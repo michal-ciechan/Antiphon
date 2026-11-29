@@ -2566,6 +2566,7 @@ public sealed partial class AgentSessionRuntime
         _lastSequences.TryRemove(sessionId, out _);
         _persistFailures.TryRemove(sessionId, out _);
         _failedReceiptPages.TryRemove(sessionId, out _);
+        _receiptReadRefusals.TryRemove(sessionId, out _);
         _firstDeltas.TryRemove(sessionId, out _);
         _testBuffers.TryRemove(sessionId, out _);
         _testAgentStatuses.TryRemove(sessionId, out _);

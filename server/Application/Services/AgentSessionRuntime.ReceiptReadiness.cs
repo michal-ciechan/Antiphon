@@ -24,6 +24,10 @@ internal sealed record ReceiptTranscriptCursor(ReceiptLaunchStamp Launch, string
 public sealed partial class AgentSessionRuntime
 {
     private readonly ConcurrentDictionary<Guid, FailedReceiptPages> _failedReceiptPages = new();
+    private readonly ConcurrentDictionary<Guid, ReceiptReadRefusal> _receiptReadRefusals = new();
+
+    private sealed record ReceiptPageRequest(ReceiptLaunchStamp Launch, string? Stream, long Sequence);
+    private sealed record ReceiptReadRefusal(ReceiptPageRequest Request, string Reason, long RefusedAt, int DelaySeconds);
 
     private readonly record struct ReceiptRowIdentity(string? Uuid, string Kind, long Sequence)
     {
@@ -67,6 +71,7 @@ public sealed partial class AgentSessionRuntime
                 ReceiptLaunchStamp? before;
                 SessionStateSnapshot stamp;
                 ReceiptTranscriptCursor? previousCursor;
+                ReceiptPageRequest request;
                 using (var lease = await _states.BeginWriteAsync(sessionId, token))
                 {
                     before = await ReadReceiptLaunchStampAsync(sessionId, standingAgentId, token);
@@ -76,16 +81,42 @@ public sealed partial class AgentSessionRuntime
                     previousCursor = lease.ReceiptCursor;
                     if (_failedReceiptPages.TryGetValue(sessionId, out var failed) && failed.Launch != before)
                         ClearReceiptFailure(sessionId, failed);
+                    var cursor = previousCursor?.Launch == before ? previousCursor : null;
+                    request = new(before, cursor?.Stream, cursor?.Sequence ?? 0);
+                    if (_receiptReadRefusals.TryGetValue(sessionId, out var backoff) && backoff.Request == request
+                        && _timeProvider.GetElapsedTime(backoff.RefusedAt) < TimeSpan.FromSeconds(backoff.DelaySeconds))
+                        return Result(ReceiptReadinessStatus.Unknown, backoff.Reason, attention: true);
                 }
 
-                var cursor = previousCursor?.Launch == before ? previousCursor : null;
+                bool SameFrontier(SessionStateStore.Lease lease) =>
+                    lease.Snapshot.ServerEpoch == stamp.ServerEpoch && lease.Snapshot.Revision == stamp.Revision
+                    && lease.Snapshot.ResetEpoch == stamp.ResetEpoch && lease.ReceiptCursor == previousCursor;
+
+                async Task<ReceiptReadinessObservation> RefuseAsync(string reason)
+                {
+                    using var lease = await _states.BeginWriteAsync(sessionId, token);
+                    if (await ReadReceiptLaunchStampAsync(sessionId, standingAgentId, token) != before)
+                        return Result(ReceiptReadinessStatus.Unknown, "ownership_changed");
+                    if (!SameFrontier(lease))
+                        return Result(ReceiptReadinessStatus.Unknown, "frontier_changed");
+                    var delay = 5;
+                    if (_receiptReadRefusals.TryGetValue(sessionId, out var prior) && prior.Request == request)
+                    {
+                        // Another observer may have finished the same read while this one was in flight.
+                        if (_timeProvider.GetElapsedTime(prior.RefusedAt) < TimeSpan.FromSeconds(prior.DelaySeconds))
+                            return Result(ReceiptReadinessStatus.Unknown, prior.Reason, attention: true);
+                        delay = Math.Min(300, prior.DelaySeconds * 2);
+                    }
+                    _receiptReadRefusals[sessionId] = new(request, reason, _timeProvider.GetTimestamp(), delay);
+                    return Result(ReceiptReadinessStatus.Unknown, reason, attention: true);
+                }
+
                 var snapshot = await _runnerClient.GetReceiptTranscriptAsync(sessionId,
-                    cursor?.Sequence ?? 0, cursor?.Stream, token);
+                    request.Sequence, request.Stream, token);
                 token.ThrowIfCancellationRequested();
                 progress = snapshot.Readiness;
                 if (snapshot.PageRefusal is { } refusal)
-                    return Result(ReceiptReadinessStatus.Unknown,
-                        refusal == TranscriptPage.TooLarge ? refusal : "transcript_page_refused", attention: true);
+                    return await RefuseAsync(refusal == TranscriptPage.TooLarge ? refusal : "transcript_page_refused");
                 if (snapshot.SessionId != sessionId || snapshot.Entries is null
                     || snapshot.Entries.Any(e => e.SessionId != sessionId))
                     return Result(ReceiptReadinessStatus.Unknown, "session_mismatch");
@@ -93,27 +124,31 @@ public sealed partial class AgentSessionRuntime
                     || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, expectedGeneration))
                     return Result(ReceiptReadinessStatus.Unknown, "generation_mismatch");
                 var start = snapshot.PageStart ?? 0;
-                if (start != 0 && (cursor is null || start != cursor.Sequence || snapshot.Stream != cursor.Stream))
-                    return Result(ReceiptReadinessStatus.Unknown, "invalid_transcript_page", attention: true);
+                if (start != 0 && (start != request.Sequence || snapshot.Stream != request.Stream))
+                    return await RefuseAsync("invalid_transcript_page");
                 var previous = start;
                 foreach (var entry in snapshot.Entries)
                 {
                     if (entry.Sequence <= previous || (snapshot.PageStart is not null && entry.Sequence != previous + 1))
-                        return Result(ReceiptReadinessStatus.Unknown, "incomplete_snapshot", attention: snapshot.PageStart is not null);
+                        return await IncompleteAsync();
                     previous = entry.Sequence;
                 }
                 var more = previous < snapshot.LastSequence && previous > start && !string.IsNullOrEmpty(snapshot.Stream)
                     && snapshot.PageStart is not null;
                 if (snapshot.LastSequence != previous && !more)
-                    return Result(ReceiptReadinessStatus.Unknown, "incomplete_snapshot", attention: snapshot.PageStart is not null);
+                    return await IncompleteAsync();
+
+                Task<ReceiptReadinessObservation> IncompleteAsync() => snapshot.PageStart is not null
+                    ? RefuseAsync("incomplete_snapshot") : Task.FromResult(Result(ReceiptReadinessStatus.Unknown, "incomplete_snapshot"));
 
                 using (var lease = await _states.BeginWriteAsync(sessionId, token))
                 {
                     if (await ReadReceiptLaunchStampAsync(sessionId, standingAgentId, token) != before)
                         return Result(ReceiptReadinessStatus.Unknown, "ownership_changed");
-                    if (lease.Snapshot.ServerEpoch != stamp.ServerEpoch || lease.Snapshot.Revision != stamp.Revision
-                        || lease.Snapshot.ResetEpoch != stamp.ResetEpoch || lease.ReceiptCursor != previousCursor)
+                    if (!SameFrontier(lease))
                         return Result(ReceiptReadinessStatus.Unknown, "frontier_changed");
+                    if (_receiptReadRefusals.TryGetValue(sessionId, out var refused) && refused.Request == request)
+                        _receiptReadRefusals.TryRemove(new KeyValuePair<Guid, ReceiptReadRefusal>(sessionId, refused));
                     PersistResult persisted;
                     try
                     {

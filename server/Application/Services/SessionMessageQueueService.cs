@@ -3597,7 +3597,9 @@ public sealed partial class SessionMessageQueueService
                       + "orchestrator decision required. The attempt is held for a complete UserPrompt "
                       + "or explicit recovery. No automatic Enter, retype, or process stop is authorized."
                     : $"Standing Claude resume receipt checks are blocked ({transcriptRefusal}). "
-                      + "The queue is held for a complete UserPrompt or an orchestrator decision.",
+                      + $"The queue is held for a complete UserPrompt or an explicit decision on message {remaining[0].Id}. "
+                      + $"Cancel the Pending message or abandon an unconfirmed Sent attempt using "
+                      + $"POST /api/sessions/{sessionId}/messages/{remaining[0].Id}/abandon.",
                 failureReason: reason, ct: ct);
             await db.SaveChangesAsync(ct);
             if (owner is Guid agentId)
