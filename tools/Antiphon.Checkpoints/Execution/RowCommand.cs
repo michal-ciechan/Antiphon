@@ -155,7 +155,7 @@ internal static class RowCommand
         }
         finally
         {
-            row.CleanupRefusal = checkout.Remove(console, outcome.Run?.OutputCustodyRefusal);
+            row.CleanupRefusal = checkout.Remove(console, outcome.ExitCode == ExitCodes.Green, outcome.Run?.OutputCustodyRefusal);
             if (row.CleanupRefusal is { } refusal)
                 console.WriteLine(refusal);
         }

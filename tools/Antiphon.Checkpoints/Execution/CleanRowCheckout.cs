@@ -11,6 +11,7 @@ internal sealed class CleanRowCheckout
     private const string CheckoutName = "source";
     private const string OwnerName = "owner.json";
     private const string GateName = "cleanup.lock";
+    private const string DeletingName = "cleanup-authorized";
     private const string RetainedName = "retained";
     private static readonly Regex DirectoryName = new("^" + Prefix + "[a-f0-9]{32}$", RegexOptions.CultureInvariant);
     private static readonly CheckpointCleanupContext Context = CheckpointCleanupDefaults.Context;
@@ -92,10 +93,10 @@ internal sealed class CleanRowCheckout
             ? null : "detached checkout custody changed: " + Path);
     }
 
-    public string? Remove(TextWriter console, string? custodyRefusal = null) =>
-        RemoveCore(console, recovering: false, custodyRefusal);
+    public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal = null) =>
+        RemoveCore(console, recovering: false, requireSeal, custodyRefusal);
 
-    private string? RemoveCore(TextWriter console, bool recovering, string? custodyRefusal = null)
+    private string? RemoveCore(TextWriter console, bool recovering, bool requireSeal = false, string? custodyRefusal = null)
     {
         string Refused(string detail) => "refused: clean_source_cleanup_failed; " + Path + ": " + detail;
         var root = _owner.Root;
@@ -115,23 +116,38 @@ internal sealed class CleanRowCheckout
                 if (Io.Stat(System.IO.Path.Combine(root, RetainedName)).Kind != "absent")
                     return Refused("output custody refusal was retained");
 
+                var deletingPath = System.IO.Path.Combine(root, DeletingName);
+                var deleting = Io.Stat(deletingPath).Kind != "absent";
+                if (deleting && (!recovering || ReceiptFile.ReadText(deletingPath) != Path))
+                    return Refused("cleanup authorization changed");
                 var outputWatch = Stopwatch.StartNew();
                 if (Io.Stat(Path).Kind != "absent")
                 {
                     if (!DirectoryMatches(Path, _owner.CheckoutIdentity))
                         return Refused("detached checkout custody changed");
-                    custodyRefusal ??= CheckOutput();
+                    custodyRefusal ??= CheckOutput(requireSeal, deleting);
                     if (custodyRefusal is not null)
                     {
                         SafeWrite.Require(SafeWrite.Text(System.IO.Path.Combine(root, RetainedName), custodyRefusal, SafeWrite.Under(root)));
                         return Refused(custodyRefusal);
                     }
                 }
+                else if (requireSeal)
+                    return Refused("output_custody_unverified: checkout disappeared before cleanup");
                 outputWatch.Stop();
+                if (!deleting)
+                {
+                    // Record the transition before unlinking any entries. A later
+                    // owner can resume an interrupted deletion using exact identities.
+                    using var authorization = new FileStream(deletingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    authorization.Write(System.Text.Encoding.UTF8.GetBytes(Path));
+                    authorization.Flush(flushToDisk: true);
+                }
                 var removeWatch = Stopwatch.StartNew();
+                (long Entries, long Bytes) removedTree = default;
                 if (Io.Stat(Path).Kind != "absent")
                 {
-                    DeleteContents(Path, _owner.CheckoutIdentity);
+                    removedTree = DeleteContents(Path, _owner.CheckoutIdentity);
                     Io.DeleteAnchored(Path, _owner.CheckoutIdentity, directory: true);
                 }
                 removeWatch.Stop();
@@ -144,8 +160,9 @@ internal sealed class CleanRowCheckout
                 }
                 gitWatch.Stop();
                 console.WriteLine(FormattableString.Invariant(
-                    $"CLEAN SOURCE cleanup output-check={outputWatch.Elapsed.TotalSeconds:F3}s tree-unlink={removeWatch.Elapsed.TotalSeconds:F3}s git-unregister={gitWatch.Elapsed.TotalSeconds:F3}s"));
+                    $"CLEAN SOURCE cleanup output-check={outputWatch.Elapsed.TotalSeconds:F3}s tree-unlink={removeWatch.Elapsed.TotalSeconds:F3}s git-unregister={gitWatch.Elapsed.TotalSeconds:F3}s entries={removedTree.Entries} bytes={removedTree.Bytes}"));
                 var markerPath = System.IO.Path.Combine(root, OwnerName);
+                Io.DeleteAnchored(deletingPath, Identity(deletingPath), directory: false);
                 Io.DeleteAnchored(markerPath, Identity(markerPath), directory: false);
             }
             Io.DeleteAnchored(gatePath, Identity(gatePath), directory: false);
@@ -164,16 +181,18 @@ internal sealed class CleanRowCheckout
             && RunOwnershipStore.SamePath(field["worktree ".Length..], Path, Context));
     }
 
-    private string? CheckOutput()
+    private string? CheckOutput(bool requireSeal, bool deleting)
     {
         var output = System.IO.Path.GetFullPath(_owner.OutputRelative, Path);
         if (!Context.IsStrictlyInside(Path, output))
             return "output_custody_unverified: output is outside checkout " + output;
-        if (Io.Stat(output).Kind == "absent") return null;
+        if (Io.Stat(output).Kind == "absent")
+            return requireSeal ? "output_custody_unverified: missing output " + output : null;
         if (!ContainedCleanup.SafeAncestors(output))
             return "output_custody_unverified: linked output " + output;
-        if (OwnedOutputLedger.HasSeal(output))
+        if (!deleting && OwnedOutputLedger.HasSeal(output))
             return OwnedOutputLedger.CheckForReceipt(output);
+        if (requireSeal) return "output_custody_unverified: missing ledger " + output;
         // A failing or killed child may leave an unsealed partial output. No
         // receipt can use it. Only plain files and directories may be reclaimed.
         var pending = new Stack<string>();
@@ -191,10 +210,11 @@ internal sealed class CleanRowCheckout
         return null;
     }
 
-    private void DeleteContents(string directory, FilesystemIdentity expected)
+    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected)
     {
         if (!DirectoryMatches(_owner.Root, _owner.ParentIdentity) || !DirectoryMatches(directory, expected))
             throw new IOException("anchored-identity-changed: " + directory);
+        long entries = 0, bytes = 0;
         foreach (var entry in Io.ListAnchored(directory))
         {
             var full = System.IO.Path.Combine(directory, entry.Name);
@@ -217,12 +237,17 @@ internal sealed class CleanRowCheckout
                 var identity = Identity(full);
                 if (identity.Volume != device || identity.FileId != inode)
                     throw new IOException("anchored-identity-changed: " + full);
-                DeleteContents(full, identity);
+                var nested = DeleteContents(full, identity);
+                entries += nested.Entries;
+                bytes += nested.Bytes;
             }
-            if (!DirectoryMatches(directory, expected))
+            if (!expected.SameAs(Identity(directory)))
                 throw new IOException("anchored-identity-changed: " + directory);
             Io.UnlinkAnchored(directory, entry.Name, childDirectory, device, inode);
+            entries++;
+            bytes += entry.Size;
         }
+        return (entries, bytes);
     }
 
     private static void Recover(string repository, string? git, string temp, string commonPath, FilesystemIdentity commonIdentity,
@@ -279,7 +304,10 @@ internal sealed class CleanRowCheckout
         try
         {
             var marker = JsonSerializer.Deserialize<Ownership>(ReceiptFile.ReadText(System.IO.Path.Combine(root, OwnerName)));
-            return marker is { Version: 1, Owner: not null } && RunOwnershipStore.SamePath(marker.Root, root, Context)
+            return marker is { Version: 1, Owner: not null, CommonDirectory.Length: > 0, OutputRelative.Length: > 0 }
+                && RunOwnershipStore.SamePath(marker.Root, root, Context)
+                && Context.IsStrictlyInside(System.IO.Path.Combine(root, CheckoutName),
+                    System.IO.Path.GetFullPath(marker.OutputRelative, System.IO.Path.Combine(root, CheckoutName)))
                 && DirectoryMatches(root, marker.ParentIdentity) ? marker : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)

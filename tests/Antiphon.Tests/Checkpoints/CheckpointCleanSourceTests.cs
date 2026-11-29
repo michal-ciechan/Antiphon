@@ -340,7 +340,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var parent = Path.GetDirectoryName(checkout)!;
         Path.GetFileName(parent).ShouldStartWith("antiphon-clean-source-");
         CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", checkout);
-        foreach (var marker in new[] { "owner.json", "cleanup.lock", "retained" })
+        foreach (var marker in new[] { "owner.json", "cleanup.lock", "cleanup-authorized", "retained" })
             File.Delete(Path.Combine(parent, marker));
         Directory.Delete(parent);
     }
