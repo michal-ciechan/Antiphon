@@ -16587,12 +16587,14 @@
     {
       "path": "server/Infrastructure/Git/OrchestratorWorkspaceFactGatherer.cs",
       "classes": [
+        "ImpactedClassesSelectorTests",
         "OrchestratorWorkspaceLayoutTests",
         "OrchestratorWorkspaceWarningTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
-        "ProjectSetupServiceTests"
+        "ProjectSetupServiceTests",
+        "ServerGitProcessTests"
       ]
     },
     {
@@ -22953,6 +22955,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/AgentTui/AgentTuiLaunchResolverTests.cs",
       "classes": [
         "CodexCliObservationTests",
@@ -24945,14 +24953,6 @@
       "path": "tests/Antiphon.Tests/Application/RemoteControlModalPersistenceTests.cs",
       "classes": [
         "EntityScalarSnapshotConsumerGuardTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/RemoteWorkspacePreparerTests.cs",
-      "classes": [
-        "C1677TempFamilyRegistryTests",
-        "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
       ]
     },
     {
@@ -28872,6 +28872,9 @@
         "C0824RefOnlyProvisionTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
+        "C1677TempFamilyRegistryTests",
+        "C1677TempSweepNativeTests",
+        "C1677TempSweepTests",
         "RemoteWorkspacePreparerTests"
       ]
     },
