@@ -111,7 +111,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 391,
+      "classes": 393,
       "reason": "allowlist"
     },
     {
@@ -1670,9 +1670,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 611,
+      "classes": 612,
       "reason": "cap",
-      "owed": 586,
+      "owed": 587,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1686,22 +1686,6 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 610,
-      "reason": "cap",
-      "owed": 585,
-      "first": [
-        "ChannelOutboundDispatchIntegrationTests",
-        "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "RolePolicyToolBundleDispatchTests",
-        "CapacityLockOrderTests",
-        "SessionQueueReceiptPlumbingTests",
-        "AgentTaskLandQueueAgingTests",
-        "PostLandMutationWorktreeTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
       "classes": 611,
       "reason": "cap",
       "owed": 586,
@@ -1717,10 +1701,26 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 73,
+      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
+      "classes": 612,
       "reason": "cap",
-      "owed": 48,
+      "owed": 587,
+      "first": [
+        "ChannelOutboundDispatchIntegrationTests",
+        "PhoneHomeQueuedTurnTests",
+        "PostLandMutationDeliveryTests",
+        "RolePolicyToolBundleDispatchTests",
+        "CapacityLockOrderTests",
+        "SessionQueueReceiptPlumbingTests",
+        "AgentTaskLandQueueAgingTests",
+        "PostLandMutationWorktreeTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/LandingGit.cs",
+      "classes": 74,
+      "reason": "cap",
+      "owed": 49,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -2184,9 +2184,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 68,
+      "classes": 70,
       "reason": "cap",
-      "owed": 43,
+      "owed": 45,
       "first": [
         "GrokRunnerImageContractTests",
         "GrokSha256PinTests",
@@ -2292,9 +2292,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 74,
+      "classes": 75,
       "reason": "cap",
-      "owed": 49,
+      "owed": 50,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -2494,18 +2494,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 521,
+      "classes": 524,
       "reason": "cap",
-      "owed": 496,
+      "owed": 499,
       "first": [
+        "ComplexityDispatcherTests",
         "DefaultRunnerRerouteTests",
         "AgentTaskCardBindingTests",
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskLandApprovalRequestTests",
         "AgentTuiLaunchResolverTests",
         "CapacityLockOrderTests",
-        "WorktreeResidueSweepTests",
-        "ChannelOutboundDispatchIntegrationTests"
+        "HangfirePostgreSqlStorageTests"
       ]
     },
     {
@@ -4064,6 +4064,12 @@
       ]
     },
     {
+      "path": "scripts/lib/Antiphon.Nightly/DevPostgresCheck.cs",
+      "classes": [
+        "PostgresConnectionPolicyGuardTests"
+      ]
+    },
+    {
       "path": "scripts/lib/Antiphon.Nightly/DiagScan.cs",
       "classes": [
         "LiveLaneCensusTests"
@@ -4754,6 +4760,12 @@
         "KeepSixReminderTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Api/Endpoints/DiagnosticsEndpoints.cs",
+      "classes": [
+        "PostgresConnectionPolicyGuardTests"
       ]
     },
     {
@@ -13480,7 +13492,8 @@
       "path": "server/Application/Settings/LlmSettings.cs",
       "classes": [
         "CardFilePrivacyPersistenceTests",
-        "DatabaseSeederTests"
+        "DatabaseSeederTests",
+        "PostgresRollingStartupTests"
       ]
     },
     {
@@ -14021,6 +14034,12 @@
       "classes": [
         "AdditiveMigrationRuleWitnessTests",
         "CheckpointManifestDocumentationTests"
+      ]
+    },
+    {
+      "path": "server/Composition/AntiphonComposition.cs",
+      "classes": [
+        "PostgresConnectionPolicyGuardTests"
       ]
     },
     {
@@ -15634,6 +15653,7 @@
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
+        "PostgresConnectionPolicyGuardTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
       ]
@@ -16125,6 +16145,7 @@
     {
       "path": "server/Infrastructure/Data/ApplicationPostgresConnection.cs",
       "classes": [
+        "PostgresConnectionPolicyGuardTests",
         "PostgresJitPolicyTests",
         "TestDbFixtureLifecycleTests"
       ]
@@ -16284,6 +16305,7 @@
         "PipelineDefinitionServiceTests",
         "PipelineResolutionTests",
         "PipelineSpeedIntegrationTests",
+        "PostgresRollingStartupTests",
         "ProjectDeletionTests"
       ]
     },
@@ -16995,6 +17017,7 @@
       "path": "server/Infrastructure/Resilience/NpgsqlTransientFailureClassifier.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "PostgresIdleTransactionTests",
         "RcBoundaryChunkIdTests",
         "ResiliencePredicateTests"
       ]
@@ -18569,7 +18592,15 @@
       "path": "src/Antiphon.Messaging.Service/MessagingDbContext.cs",
       "classes": [
         "EfInboxReceiptStoreTests",
-        "InboxConversationMigrationTests"
+        "InboxConversationMigrationTests",
+        "MessagingPostgresPolicyTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Messaging.Service/MessagingDbContextFactory.cs",
+      "classes": [
+        "InboxConversationMigrationTests",
+        "MessagingPostgresPolicyTests"
       ]
     },
     {
@@ -18799,6 +18830,28 @@
       ]
     },
     {
+      "path": "src/Antiphon.Postgres/PostgresConnection.cs",
+      "classes": [
+        "HangfirePostgreSqlStorageTests",
+        "HangfireStorageSelectionTests",
+        "InboxConversationMigrationTests",
+        "MessagingPostgresPolicyTests",
+        "PostgresConnectionPolicyGuardTests",
+        "PostgresIdleTransactionTests",
+        "PostgresStartupSafetyTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Postgres/PostgresConnectionSettings.cs",
+      "classes": [
+        "HangfirePostgreSqlStorageTests",
+        "InboxConversationMigrationTests",
+        "MessagingPostgresPolicyTests",
+        "PostgresIdleTransactionTests",
+        "PostgresStartupSafetyTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.PtyHost.Client/PtyHostClient.cs",
       "classes": [
         "Card1619LinuxHostExitTests",
@@ -19000,6 +19053,7 @@
         "DatabaseReadResilienceTests",
         "HttpReadResilienceTests",
         "HttpResilienceRegistrationTests",
+        "PostgresIdleTransactionTests",
         "ResilienceBudgetTests",
         "ResilienceCircuitTests",
         "ResilienceOptionsAndTelemetryTests",
@@ -28536,6 +28590,7 @@
         "NightlyProbeSupervisorTests",
         "OwnedTempLeakTests",
         "PlanCheckpointClassSelectionGuardTests",
+        "PostgresRollingStartupTests",
         "RcIncrementalShadowTests",
         "RollingProductionMountInvariantTests",
         "RunSchedulerTests",
@@ -28650,6 +28705,7 @@
         "HangfireStartupSafetyTests",
         "LiveStartupIntegrationTests",
         "PhoneHomeDirectoryTests",
+        "PostgresRollingStartupTests",
         "ProductionRunnerGuardTests",
         "ProductionRunnerIsolationTests",
         "RoutingPinCandidateDispatchTests",
@@ -29326,7 +29382,6 @@
         "ChannelInboundRecoveryTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
-        "ComplexityDispatcherTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchHoldVisibilityTests",
@@ -29335,6 +29390,7 @@
         "PhoneHomeQueuedTurnTests",
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PostgresStartupSafetyTests",
         "ProjectReadinessCollationTests",
         "RunnerSlotEndpointTests",
         "TaskPlatformDispatchTests",
@@ -29890,6 +29946,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "CodexCliObservationTests",
         "HerdrLabelFollowSchedulingTests",
+        "InboxConversationMigrationTests",
         "ReviewEvidenceResettlementTests",
         "TestTraceSummaryTests"
       ]
@@ -29902,6 +29959,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "CodexCliObservationTests",
         "HerdrLabelFollowSchedulingTests",
+        "InboxConversationMigrationTests",
         "ReviewEvidenceResettlementTests",
         "TestTraceSummaryTests"
       ]
