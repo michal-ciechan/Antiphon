@@ -92,9 +92,9 @@ internal static class WorktreeNestedRepositories
 
     private static FileAttributes? Attributes(string path)
     {
-        try { return File.GetAttributes(path); }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+        // Missing entries have sentinel attributes. Other metadata failures still fail closed.
+        var attributes = new FileInfo(path).Attributes;
+        return attributes == (FileAttributes)(-1) ? null : attributes;
     }
 }
 
