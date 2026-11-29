@@ -15,7 +15,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// </summary>
 public sealed class LandWorkspace(ILandingGit git, IOptions<GitSettings> settings, TimeProvider clock) : ILandWorkspace
 {
-    public const string LockReason = "antiphon-land";
+    public const string LockReason = ILandWorkspace.LockReason;
     public const string ForeignCode = "land_worktree_foreign";
     public const string SequencerStuckCode = "land_worktree_sequencer_stuck";
     public const string UnreadyCode = "land_worktree_unready";
@@ -110,60 +110,7 @@ public sealed class LandWorkspace(ILandingGit git, IOptions<GitSettings> setting
         return new(path, sha, created, null);
     }
 
-    public IReadOnlyList<LandingHeadFile> ScanHeadFiles(string commonDirectory) => Scan(commonDirectory);
-
-    /// <summary>The HEAD-file scan, usable without a configured worktree root.</summary>
-    public static IReadOnlyList<LandingHeadFile> Scan(string commonDirectory)
-    {
-        var rows = new List<LandingHeadFile>();
-        var main = MainCheckout(commonDirectory);
-        var (mainRef, mainSha) = ReadHead(Path.Combine(commonDirectory, "HEAD"));
-        rows.Add(new(commonDirectory, main, mainRef, mainSha, true));
-        var linked = Path.Combine(commonDirectory, "worktrees");
-        // Only proven absence means no registrations. Access/enumeration failures propagate to the
-        // canonical residue boundary; they must not turn an unknown checkout into "nowhere".
-        if (!Exists(linked)) return rows;
-        foreach (var admin in Directory.EnumerateDirectories(linked))
-        {
-            var head = Path.Combine(admin, "HEAD");
-            var (symbolic, sha) = ReadHead(head);
-            string? worktree = null;
-            try
-            {
-                var gitdir = File.ReadAllText(Path.Combine(admin, "gitdir")).Trim();
-                if (gitdir.Length > 0) worktree = Path.GetDirectoryName(Path.GetFullPath(gitdir));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            rows.Add(new(admin, worktree, symbolic, sha, false));
-        }
-        return rows;
-    }
-
-    /// <summary>The main checkout for a non-bare repository whose common directory is its <c>.git</c>.</summary>
-    public static string? MainCheckout(string commonDirectory) =>
-        Path.GetFileName(Path.TrimEndingDirectorySeparator(commonDirectory)) == ".git"
-            ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(commonDirectory)) : null;
-
-    private static (string? Symbolic, string? Sha) ReadHead(string file)
-    {
-        string text;
-        try { text = File.ReadAllText(file).Trim(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, null); }
-        if (text.StartsWith("ref:", StringComparison.Ordinal))
-        {
-            var reference = text[4..].Trim();
-            // HEAD is either a commit or a well-formed branch ref. Malformed symbolic text does not
-            // prove that this registration is off the target. Keep its row as unknown instead.
-            var valid = reference.StartsWith("refs/heads/", StringComparison.Ordinal)
-                && !reference.Contains("..", StringComparison.Ordinal)
-                && !reference.Contains("@{", StringComparison.Ordinal)
-                && !reference.Any(c => c <= ' ' || c == '\u007f' || "~^:?*[\\".Contains(c))
-                && reference.Split('/').All(part => part.Length > 0 && !part.StartsWith('.')
-                    && !part.EndsWith('.') && !part.EndsWith(".lock", StringComparison.Ordinal));
-            return valid ? (reference, null) : (null, null);
-        }
-        return (null, LandingGit.IsOid(text) ? text : null);
-    }
+    public IReadOnlyList<LandingHeadFile> ScanHeadFiles(string commonDirectory) => LandingHeadFiles.Scan(commonDirectory);
 
     private static string? AdminDirectory(string path)
     {

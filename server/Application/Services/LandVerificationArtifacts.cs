@@ -39,13 +39,13 @@ public sealed class LandVerificationArtifacts
         try
         {
             var root = RootFor(common, toolchain);
-            RequireNoLinks(root);
-            if (!Path.Exists(root)) CreateOwned(root, owner);
+            LandArtifactPaths.RequireNoLinks(root);
+            if (!Path.Exists(root)) LandArtifactPaths.CreateOwned(root, owner);
             RequireOwner(root, owner);
             var currentFile = Path.Combine(root, PointerFor(target));
             if (Path.Exists(currentFile))
             {
-                RequireNoLinks(currentFile);
+                LandArtifactPaths.RequireNoLinks(currentFile);
                 var id = ReadSmall(currentFile);
                 if (!Guid.TryParseExact(id, "N", out _)) throw new IOException("invalid-generation");
                 var current = Path.Combine(root, id);
@@ -67,7 +67,7 @@ public sealed class LandVerificationArtifacts
             }
             var generationId = Guid.NewGuid().ToString("N");
             var path = Path.Combine(root, generationId);
-            CreateOwned(path, owner);
+            LandArtifactPaths.CreateOwned(path, owner);
             WriteState(path, "building");
             WriteAtomic(currentFile, generationId);
             diagnostic("land_artifacts new " + path);
@@ -119,7 +119,7 @@ public sealed class LandVerificationArtifacts
                 if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), root, StringComparison.Ordinal)) continue;
                 try
                 {
-                    RequireNoLinks(path);
+                    LandArtifactPaths.RequireNoLinks(path);
                     RequireOwner(path, owner);
                     var stateFile = Path.Combine(path, "state");
                     if (ReadSmall(stateFile) is not (Quarantined or "building")) continue;
@@ -146,47 +146,16 @@ public sealed class LandVerificationArtifacts
     private static Generation Cold(string owner, Action<string> diagnostic, string reason)
     {
         var path = Path.Combine(Path.GetTempPath(), "antiphon-land-cold-" + Guid.NewGuid().ToString("N"));
-        CreateOwned(path, owner);
+        LandArtifactPaths.CreateOwned(path, owner);
         WriteState(path, "building");
         diagnostic($"land_artifacts cold reason={reason} path={path}");
         return new(path, owner);
     }
 
-    private static void CreateOwned(string path, string owner)
-    {
-        RequireNoLinks(path);
-        if (Path.Exists(path)) throw new IOException("pre-existing-output");
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
-        else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        using var marker = new FileStream(Path.Combine(path, "owner.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        marker.Write(Encoding.UTF8.GetBytes(owner));
-    }
-
-    internal static string CreateResultsDirectory(string output)
-    {
-        var path = Path.Combine(output, "results-" + Guid.NewGuid().ToString("N"));
-        CreateOwned(path, """{"owner":"antiphon-land-results","version":1}""");
-        return path;
-    }
-
     private static void RequireOwner(string path, string owner)
     {
-        RequireNoLinks(Path.Combine(path, "owner.json"));
+        LandArtifactPaths.RequireNoLinks(Path.Combine(path, "owner.json"));
         if (ReadSmall(Path.Combine(path, "owner.json")) != owner) throw new IOException("foreign-owner");
-    }
-
-    internal static void RequireNoLinks(string path)
-    {
-        for (var current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
-        {
-            try
-            {
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("linked-output");
-            }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
-        }
     }
 
     private static void RequireUnlinkedTree(string path)
@@ -202,7 +171,7 @@ public sealed class LandVerificationArtifacts
 
     private static string ReadSmall(string path)
     {
-        RequireNoLinks(path);
+        LandArtifactPaths.RequireNoLinks(path);
         RequireRegularFile(path);
         if (new FileInfo(path).Length > 4096) throw new IOException("oversized-marker");
         return File.ReadAllText(path);
@@ -252,7 +221,7 @@ public sealed class LandVerificationArtifacts
 
     private static void WriteAtomic(string path, string value)
     {
-        RequireNoLinks(path);
+        LandArtifactPaths.RequireNoLinks(path);
         var temporary = path + "." + Guid.NewGuid().ToString("N");
         using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {

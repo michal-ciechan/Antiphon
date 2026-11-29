@@ -968,7 +968,7 @@ public sealed class AgentTaskLandService
             // never a permanent index_lock_path_error hold.
             if (land is not null && !Path.Exists(Path.Combine(land, ".git"))) land = null;
             var targetRef = FullRef(task.MergeTargetRef ?? "master");
-            var main = Infrastructure.Git.LandWorkspace.Scan(common).First(h => h.IsMain);
+            var main = Infrastructure.Git.LandingHeadFiles.Scan(common).First(h => h.IsMain);
             if (main.SymbolicRef == targetRef) targetCheckout = main.WorktreePath ?? task.RepoPath;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -2027,7 +2027,7 @@ public sealed class AgentTaskLandService
         buildExited?.Invoke(build);
         if (!build.Ok) return LandVerification.Failure("build", Output(build));
         if (string.IsNullOrWhiteSpace(filter)) return LandVerification.Success("build OK");
-        var results = Infrastructure.Git.LandVerificationArtifacts.CreateResultsDirectory(output);
+        var results = Infrastructure.Git.LandArtifactPaths.CreateResultsDirectory(output);
         // Reuse the capped build's artifacts; dotnet run's implicit build would run uncapped.
         var tests = await runProcess(worktree, observer, ct, "dotnet", ["run", "--project", "tests/Antiphon.Tests",
             "--no-build", "--artifacts-path", output, "--configuration", "Debug", "--", "--treenode-filter", filter, "--report-trx",
@@ -2035,7 +2035,7 @@ public sealed class AgentTaskLandService
         if (!tests.Ok) return LandVerification.Failure("tests", Output(tests));
         var reportPath = Path.Combine(results, "landing-verification.trx");
         if (!File.Exists(reportPath)) return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
-        Infrastructure.Git.LandVerificationArtifacts.RequireNoLinks(reportPath);
+        Infrastructure.Git.LandArtifactPaths.RequireNoLinks(reportPath);
         System.Xml.Linq.XDocument report;
         try { report = System.Xml.Linq.XDocument.Load(reportPath); }
         catch (Exception ex) when (ex is System.Xml.XmlException or IOException)

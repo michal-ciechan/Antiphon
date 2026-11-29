@@ -15,11 +15,6 @@ strict: false
 # slice P0-C4-residual
 
 # slice P0-C5
-server/Application/Services/LandingVerifier.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandService.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandService.cs -> LandWorkspace @ server/Infrastructure/Git/LandWorkspace.cs
-server/Application/Services/AgentTaskLandingProtocol.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandingProtocol.cs -> LandWorkspace @ server/Infrastructure/Git/LandWorkspace.cs
 
 # slice P0-E
 
