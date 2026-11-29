@@ -497,6 +497,42 @@ public class DeliverableBundleServiceTests
         }
     }
 
+    [Test]
+    public async Task C2137_Checkout_bundle_preserves_tracked_output_after_an_enclosing_init()
+    {
+        using var workspace = new TempDir();
+        var checkout = Directory.CreateDirectory(Path.Combine(workspace.Path, "checkout")).FullName;
+        WriteDocs(checkout, "01-requirements.md");
+        var task = NewTask(checkout, AgentTaskRole.Docs, WorkspaceMode.Worktree);
+        var bundle = Directory.CreateDirectory(Path.Combine(checkout, ".antiphon", "deliverables",
+            DelegationReportFormatter.Short(task.Id))).FullName;
+        var output = Path.Combine(bundle, "01-requirements.md");
+        await File.WriteAllTextAsync(output, "tracked output");
+
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
+        var service = new DeliverableBundleService(git, Options.Create(new DeliverablesSettings()),
+            NullLogger<DeliverableBundleService>.Instance);
+        (await git.GetRepoToplevelAsync(bundle, CancellationToken.None)).ShouldBeNull();
+        (await ScratchGitRepo.GitInAsync(workspace.Path, "init", "-b", "main")).Ok.ShouldBeTrue();
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, ".gitignore"), "/checkout/.antiphon/\n");
+        (await ScratchGitRepo.GitInAsync(workspace.Path, "add", "-f", "--",
+            Path.GetRelativePath(workspace.Path, output))).Ok.ShouldBeTrue();
+        (await git.GetRepoToplevelAsync(bundle, CancellationToken.None)).ShouldBeNull("the cached miss is still live");
+
+        const string report = "Wrote `docs/features/001-kalshi-ref-data-downloader/01-requirements.md`.";
+        await service.TryBuildAsync(task, report, db: null, CancellationToken.None);
+
+        (await File.ReadAllTextAsync(output)).ShouldBe("tracked output");
+        task.DeliverableBundleDir.ShouldBeNull();
+        File.Exists(Path.Combine(bundle, DeliverableBundleService.SourceManifestName)).ShouldBeFalse();
+
+        (await ScratchGitRepo.GitInAsync(workspace.Path, "rm", "--cached", "-f", "--",
+            Path.GetRelativePath(workspace.Path, output))).Ok.ShouldBeTrue();
+        await service.TryBuildAsync(task, report, db: null, CancellationToken.None);
+        task.DeliverableBundleDir.ShouldBe(bundle);
+        (await File.ReadAllTextAsync(output)).ShouldBe("# 01-requirements.md\n");
+    }
+
     private static DeliverableBundleService CreateService(DeliverablesSettings? settings = null)
     {
         settings ??= new DeliverablesSettings();

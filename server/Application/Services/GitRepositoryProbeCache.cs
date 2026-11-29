@@ -15,6 +15,8 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
 
     private readonly Dictionary<string, Generation> _entries = new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    internal Func<string, string?>? WindowsIdentityResolver { get; set; } =
+        OperatingSystem.IsWindows() ? InProcessGitReads.GitRealPath : null;
 
     internal sealed class Generation
     {
@@ -44,12 +46,12 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
         {
             var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
             var key = directory;
-            if (OperatingSystem.IsWindows())
+            if (WindowsIdentityResolver is { } resolveIdentity)
             {
                 // Windows can use case-sensitive and case-insensitive directories on the same volume.
                 // Use the filesystem's actual spelling for case aliases without folding distinct names
                 // or coalescing different lexical paths through junctions.
-                var actual = InProcessGitReads.GitRealPath(path)?.Replace('/', Path.DirectorySeparatorChar);
+                var actual = resolveIdentity(path)?.Replace('/', Path.DirectorySeparatorChar);
                 if (actual is null || !string.Equals(path, actual, StringComparison.OrdinalIgnoreCase)) return null;
                 key = actual;
             }

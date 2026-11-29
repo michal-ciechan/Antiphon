@@ -201,6 +201,55 @@ public sealed class GitWorkspaceRepositoryProbeTests
     }
 
     [Test]
+    public async Task C2137_Windows_discovery_bypasses_a_stalled_cache_key()
+    {
+        using var fixture = new ProbeDirectory();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var git = new NegativeGit
+        {
+            WindowsProbeIdentityResolver = path =>
+            {
+                entered.TrySetResult();
+                try { release.Task.GetAwaiter().GetResult(); }
+                finally { exited.TrySetResult(); }
+                return path;
+            },
+        };
+
+        var probe = Task.Run(() => git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var first = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(5)));
+            first.ShouldBeSameAs(probe, "Git must finish while the Windows cache identity resolver is still blocked");
+            (await probe).ShouldBeFalse();
+            git.Calls.ShouldBe(1);
+            exited.Task.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await probe.WaitAsync(TimeSpan.FromSeconds(10));
+            await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Test]
+    public async Task C2137_Windows_fresh_custody_skips_cache_key_lookup()
+    {
+        using var fixture = new ProbeDirectory();
+        var lookups = 0;
+        var git = new NegativeGit { WindowsProbeIdentityResolver = path => { lookups++; return path; } };
+
+        (await git.InspectRepositoryRootAsync(fixture.Directory.FullName, CancellationToken.None))
+            .Inspection.ShouldBe(GitWorkspaceService.RepositoryInspection.NotWorktree);
+        git.Calls.ShouldBe(1);
+        lookups.ShouldBe(0, "fresh custody must reach Git without resolving a cache key");
+    }
+
+    [Test]
     public async Task Gitfile_at_the_probe_root_is_recognized_on_directory_mtime_change()
     {
         var directory = Directory.CreateTempSubdirectory("antiphon-c2137-");

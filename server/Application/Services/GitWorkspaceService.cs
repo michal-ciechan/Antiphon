@@ -27,6 +27,11 @@ public class GitWorkspaceService
     private readonly CardFilePreCommitSweep? _preCommit;
     private readonly GitRepositoryProbeCache _repositoryProbes;
 
+    internal Func<string, string?> WindowsProbeIdentityResolver
+    {
+        set => _repositoryProbes.WindowsIdentityResolver = value;
+    }
+
     public GitWorkspaceService(
         ILogger<GitWorkspaceService> logger,
         GitProcessGate? gate = null,

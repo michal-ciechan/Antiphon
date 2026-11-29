@@ -877,6 +877,45 @@ public sealed class VerificationRoundDeliveryTests
         await AssertReceivedOnceAsync(rig, taskId, "fresh report custody", FinalHeaderBits, expectKind: null, expectSpill: null);
     }
 
+    [Test]
+    public async Task C2137_Refused_canonical_report_uses_task_result_and_delivers_complete_prompt()
+    {
+        using var anchor = new RefOnlyPersistentRoot();
+        await File.WriteAllTextAsync(Path.Combine(anchor.Path, ".git"), "gitdir: missing-admin\n");
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true,
+            replyInlineMaxChars: 4_000, reportStore: true);
+        rig.World.Delegation.ReportStorageRoot = Path.Combine(anchor.Path, "reports");
+        rig.Fault.Rearm("settled-committed");
+        string? legacy = null;
+
+        var (taskId, raw) = await rig.SettleReviewAsync(padding: 400, beforeSettlement: async (world, id) =>
+        {
+            var row = await rig.RowAsync(id);
+            legacy = Path.Combine(row.WorkingDirectory!, ".antiphon", $"task-{DelegationReportFormatter.Short(id)}.md");
+            Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+            await File.WriteAllTextAsync(legacy, "stale checkout report");
+            (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "add", "-f", "--",
+                Path.GetRelativePath(world.RepositoryPath, legacy))).Ok.ShouldBeTrue();
+        });
+        rig.Fault.Throws.ShouldBe(1);
+        Directory.Exists(rig.World.Delegation.ReportStorageRoot).ShouldBeFalse();
+        var snapshot = TaskCompletionNotification.TryReadSnapshot((await rig.NotificationAsync(taskId))!.CompletionSnapshotJson)
+            .ShouldNotBeNull();
+        snapshot.ReportFilePath.ShouldBeNull("the stale tracked workspace file cannot replace the refused canonical report");
+        snapshot.RawBody.ShouldContain($"GET /api/agent-tasks/{taskId}");
+        snapshot.RawResult.ShouldContain("evidence line 0399");
+        (await rig.RowAsync(taskId)).Result.ShouldBe(snapshot.RawResult);
+        raw.ShouldContain("evidence line 0399");
+        (await File.ReadAllTextAsync(legacy!)).ShouldBe("stale checkout report");
+
+        rig.Fault.Cut = null;
+        rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
+        await rig.ScanAsync();
+        await rig.DeliverAsync("durable task result");
+        await rig.ScanAsync();
+        await AssertReceivedOnceAsync(rig, taskId, "durable task result", FinalHeaderBits, expectKind: null, expectSpill: null);
+    }
+
     /// <summary>PC-113: a restart keeps the settlement's distillation deadline and commissions no new distiller call.</summary>
     [Test]
     public async Task C544_DistillationDeadlineSurvivesRestart()
