@@ -225,29 +225,31 @@ public sealed partial class AgentTaskDispatcher
             var candidates = await _db.AgentTasks.AsNoTracking()
                 .Where(t => old.Contains(t.Id) && t.Status == AgentTaskStatus.Queued
                     && (t.DispatchNotBeforeAt == null || t.DispatchNotBeforeAt <= now))
-                .Select(t => new { t.Id, t.Attempt, t.RunnerId, t.CreatedAt })
                 .ToListAsync(token);
             foreach (var task in candidates)
             {
                 if (!await HasFreeAdmissionCapacityAsync(task.RunnerId, task.Id, localRemaining, token))
                     continue;
+                if (await ClassifyRequiredPlatformAsync(task, token) is not null)
+                    continue;
 
-                var queuedAt = await _db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id
+                var entry = await _db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id
                         && (e.Type == AgentTaskEventType.Retried || e.Type == AgentTaskEventType.Replied
                             || e.Type == AgentTaskEventType.Escalated
                             || (e.Type == AgentTaskEventType.Rerouted && e.Detail.StartsWith(ResumedRoutingQueueEventPrefix))))
-                    .MaxAsync(e => (DateTime?)e.At, token) ?? task.CreatedAt;
+                    .OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
+                    .Select(e => new { e.Id, e.At }).FirstOrDefaultAsync(token);
+                var queuedAt = entry?.At ?? task.CreatedAt;
                 if (queuedAt > cutoff)
                     continue;
 
                 var key = $"{AdmissionAlertSource}:queued:{task.Id:D}:{task.Attempt}:{queuedAt.Ticks}";
-                if (await _db.Alerts.AsNoTracking().AnyAsync(a => a.DedupKey == key, token))
-                    continue;
-
                 await RaiseAdmissionAlertAsync(new AlertRaise(AlertSeverity.Warning, AdmissionAlertSource,
                     "Delegation task queued with free capacity",
                     $"Task {task.Id:D} (attempt {task.Attempt}) has been queued since {queuedAt:O}. "
-                    + $"Host '{task.RunnerId ?? "local"}' has admission capacity.", key), token);
+                    + $"Host '{task.RunnerId ?? "local"}' has admission capacity.", key), Guid.NewGuid(), token,
+                    new AdmissionQueueEntry(task.Id, task.ConcurrencyToken, "queued-stall", entry?.Id ?? task.Id,
+                        queuedAt, task.Attempt));
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -270,21 +272,23 @@ public sealed partial class AgentTaskDispatcher
         return capacity is int seats && await CountRunnerOccupancyAsync(runnerId, taskId, ct) < seats;
     }
 
-    internal async Task RaiseAdmissionAlertAsync(AlertRaise alert, CancellationToken ct)
+    internal async Task<bool> RaiseAdmissionAlertAsync(
+        AlertRaise alert, Guid alertId, CancellationToken ct, AdmissionQueueEntry? queueEntry = null)
     {
         if (_scopeFactory is null)
-            return;
+            return false;
         using var deadline = new CancellationTokenSource(AdmissionDiagnosticBudget, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
-                await alerts.RaiseAsync(alert, linked.Token);
+            if (scope.ServiceProvider.GetService<IAlertService>() is AlertService alerts)
+                return await alerts.TryRaiseAdmissionAsync(alert, alertId, queueEntry, linked.Token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Could not raise admission alert {Title} ({ErrorType})", alert.Title, ex.GetType().Name);
         }
+        return false;
     }
 }

@@ -19,6 +19,8 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
     private readonly TimeProvider _clock;
     private readonly SweepInFlightState? _sweeps;
     private int _consecutiveFailedAdmissionPasses;
+    private Guid? _failedAdmissionAlertId;
+    private bool _failedAdmissionAlertAccepted;
 
     public AgentTaskDispatcherHostedService(
         IServiceScopeFactory scopeFactory,
@@ -131,15 +133,26 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
         if (!failed)
         {
             _consecutiveFailedAdmissionPasses = 0;
+            _failedAdmissionAlertId = null;
+            _failedAdmissionAlertAccepted = false;
             return;
         }
         var threshold = _settings.StallDetection.AdmissionFailurePasses;
-        if (!_settings.StallDetection.Enabled || ++_consecutiveFailedAdmissionPasses != threshold)
+        if (!_settings.StallDetection.Enabled || _failedAdmissionAlertAccepted)
+            return;
+        if (_consecutiveFailedAdmissionPasses < threshold)
+            _consecutiveFailedAdmissionPasses++;
+        if (_consecutiveFailedAdmissionPasses < threshold)
             return;
 
-        _logger.LogError("{FailedPasses} consecutive full delegation admission passes failed", threshold);
-        await dispatcher.RaiseAdmissionAlertAsync(new AlertRaise(AlertSeverity.Error,
+        if (_failedAdmissionAlertId is null)
+        {
+            _failedAdmissionAlertId = Guid.NewGuid();
+            _logger.LogError("{FailedPasses} consecutive full delegation admission passes failed", threshold);
+        }
+        _failedAdmissionAlertAccepted = await dispatcher.RaiseAdmissionAlertAsync(new AlertRaise(AlertSeverity.Error,
             AgentTaskDispatcher.AdmissionAlertSource, "Delegation admission passes repeatedly failed",
-            $"{threshold} consecutive full admission passes failed. Inspect dispatcher admission logs for the cause."), ct);
+            $"{threshold} consecutive full admission passes failed. Inspect dispatcher admission logs for the cause."),
+            _failedAdmissionAlertId.Value, ct);
     }
 }

@@ -34,25 +34,7 @@ public sealed class AlertService : IAlertService
 
     public async Task RaiseAsync(AlertRaise raise, CancellationToken ct)
     {
-        // Clipped BEFORE the write, not caught after it (CARD-0205). A detail too long for its
-        // column used to fail the insert outright, and because the catch below only logs, the alert
-        // simply never existed — for four days the pty-host census detector that was supposed to
-        // catch CARD-0204's leak fired correctly every sweep and left no row anywhere. A clipped
-        // report still names the problem; a rejected one names nothing.
-        var alert = new Alert
-        {
-            Id = Guid.NewGuid(),
-            Severity = raise.Severity,
-            Source = ColumnText.Clip(raise.Source, Alert.SourceMaxLength),
-            AgentId = raise.AgentId,
-            SessionId = raise.SessionId,
-            Title = ColumnText.Clip(raise.Title, Alert.TitleMaxLength),
-            Detail = ColumnText.ClipOrNull(raise.Detail, Alert.DetailMaxLength),
-            DedupKey = ColumnText.Clip(
-                raise.DedupKey ?? $"{raise.Source}:{raise.Title}", Alert.DedupKeyMaxLength),
-            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
-        };
-
+        var alert = CreateAlert(raise, Guid.NewGuid());
         try
         {
             _db.Alerts.Add(alert);
@@ -69,6 +51,74 @@ public sealed class AlertService : IAlertService
                 return;
         }
 
+        await PublishAsync(alert, ct);
+    }
+
+    internal async Task<bool> TryRaiseAdmissionAsync(
+        AlertRaise raise, Guid alertId, AdmissionQueueEntry? entry, CancellationToken ct)
+    {
+        var alert = CreateAlert(raise, alertId);
+        if (entry is null)
+        {
+            // The same full-pass episode retries with the same id after an ambiguous save.
+            if (await _db.Alerts.AnyAsync(a => a.Id == alertId, ct))
+                return true;
+            _db.Alerts.Add(alert);
+            await _db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var inserted = await _db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "AgentTaskAdmissionAlerts" AS marker ("TaskId", "Kind", "EntryId", "EnteredAt", "Attempt")
+                SELECT "Id", {entry.Kind}, {entry.Id}, {entry.EnteredAt}, {entry.Attempt}
+                FROM "AgentTasks"
+                WHERE "Id" = {entry.TaskId} AND "Status" = {(int)AgentTaskStatus.Queued}
+                    AND "ConcurrencyToken" = {entry.Revision}
+                ON CONFLICT ("TaskId", "Kind") DO UPDATE SET
+                    "EntryId" = EXCLUDED."EntryId", "EnteredAt" = EXCLUDED."EnteredAt", "Attempt" = EXCLUDED."Attempt"
+                WHERE (marker."Attempt", marker."EnteredAt", marker."EntryId")
+                    < (EXCLUDED."Attempt", EXCLUDED."EnteredAt", EXCLUDED."EntryId")
+                """, ct);
+            if (inserted == 0)
+                return true;
+
+            _db.Alerts.Add(alert);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        // Both rows have committed; a routing or publish timeout does not revoke acceptance.
+        try { await PublishAsync(alert, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        return true;
+    }
+
+    private Alert CreateAlert(AlertRaise raise, Guid id)
+    {
+        // Clipped BEFORE the write, not caught after it (CARD-0205). A detail too long for its
+        // column used to fail the insert outright, and because the catch below only logs, the alert
+        // simply never existed — for four days the pty-host census detector that was supposed to
+        // catch CARD-0204's leak fired correctly every sweep and left no row anywhere. A clipped
+        // report still names the problem; a rejected one names nothing.
+        return new Alert
+        {
+            Id = id,
+            Severity = raise.Severity,
+            Source = ColumnText.Clip(raise.Source, Alert.SourceMaxLength),
+            AgentId = raise.AgentId,
+            SessionId = raise.SessionId,
+            Title = ColumnText.Clip(raise.Title, Alert.TitleMaxLength),
+            Detail = ColumnText.ClipOrNull(raise.Detail, Alert.DetailMaxLength),
+            DedupKey = ColumnText.Clip(
+                raise.DedupKey ?? $"{raise.Source}:{raise.Title}", Alert.DedupKeyMaxLength),
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
+        };
+
+    }
+
+    private async Task PublishAsync(Alert alert, CancellationToken ct)
+    {
         try
         {
             await _eventBus.PublishToAllAsync(
@@ -90,7 +140,7 @@ public sealed class AlertService : IAlertService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The alert pipeline must never take down its caller.
-            _logger.LogWarning(ex, "Alert raise failed ({Source}: {Title})", raise.Source, raise.Title);
+            _logger.LogWarning(ex, "Alert raise failed ({Source}: {Title})", alert.Source, alert.Title);
         }
     }
 
@@ -152,6 +202,8 @@ public sealed class AlertService : IAlertService
         }
     }
 }
+
+internal sealed record AdmissionQueueEntry(Guid TaskId, Guid Revision, string Kind, Guid Id, DateTime EnteredAt, int Attempt);
 
 /// <summary>Slice-4 placeholder: alerts persist + SignalR only. Slice 5 replaces with channel routing.</summary>
 public sealed class NullAlertRouter : IAlertRouter

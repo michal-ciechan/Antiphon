@@ -675,6 +675,8 @@ public sealed class DataRetentionService
             .Where(t => eligibleRootIds.Contains(t.RootTaskId))
             .Select(t => t.Id)
             .ToListAsync(ct);
+        await _db.AgentTaskAdmissionAlerts.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
+        await _db.AgentTaskAdmissionRetries.Where(r => eligibleTaskIds.Contains(r.TaskId)).ExecuteDeleteAsync(ct);
         var retirementIds = await _db.TaskWorktreeRetirements
             .Where(r => eligibleTaskIds.Contains(r.TaskId))
             .Select(r => r.Id)
