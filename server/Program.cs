@@ -1278,17 +1278,23 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
         var database = dbContext.Database;
         var effectiveConnectionString = database.GetConnectionString();
-        // The administrative source is paired with the default application source. For a
-        // late override, EF handles database creation using the resolved connection itself.
         using (var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate))
         {
-            if (!string.IsNullOrWhiteSpace(effectiveConnectionString)
-                && string.Equals(effectiveConnectionString, applicationPostgres.ConnectionString, StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(effectiveConnectionString))
             {
                 try
                 {
-                    var targetDb = database.GetDbConnection().Database;
-                    await using var adminConn = adminPostgres.CreateConnection();
+                    var effectiveConnection = (NpgsqlConnection)database.GetDbConnection();
+                    var targetDb = effectiveConnection.Database;
+                    // The default administrative source preserves the application's raw JIT setting.
+                    // An overridden context needs an administrative connection on its own server.
+                    var usesDefaultSource = string.Equals(
+                        effectiveConnectionString, applicationPostgres.ConnectionString, StringComparison.Ordinal);
+                    var creationSource = usesDefaultSource ? adminPostgres
+                        : PostgresConnection.Create("Server database creation", effectiveConnectionString,
+                            startupPostgresSettings, connection => connection.Database = "postgres");
+                    await using var adminConn = usesDefaultSource ? creationSource.CreateConnection()
+                        : await effectiveConnection.CloneWithAsync(creationSource.ConnectionString!);
                     using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
                     {
                         await adminConn.OpenAsync();
@@ -1320,7 +1326,7 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
             app.Logger, connection => ApplicationPostgresConnection.ConfigureJit(connection, startupJit));
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
-            await database.MigrateAsync();
+            dbContext.Database.Migrate();
             migrateTiming.Complete();
         }
     }
