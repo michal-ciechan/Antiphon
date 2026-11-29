@@ -124,6 +124,7 @@ public sealed class CheckpointBuildBinding
         if (preflight is not null) return preflight;
         if (File.Exists(PathName)) return "pre-existing-build-source";
         var reason = SafeWrite.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), SafeWrite.Under(OutputPath));
-        return reason ?? OwnedOutputLedger.Seal(OutputPath, buildExited);
+        return reason ?? OwnedOutputLedger.Seal(OutputPath, buildExited, recordContents: true)
+            ?? OwnedOutputLedger.CheckForReceipt(OutputPath);
     }
 }

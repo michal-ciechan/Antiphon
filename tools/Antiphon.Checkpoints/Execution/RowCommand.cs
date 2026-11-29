@@ -119,7 +119,11 @@ internal static class RowCommand
         }
         finally
         {
-            row.CleanupRefusal = checkout.Remove();
+            var output = BuildConfinement.LayoutFor(checkout.Path, project, outputPath).Owned;
+            var custody = outcome.Run?.OutputCustodyRefusal
+                ?? (OwnedOutputLedger.HasSeal(output) ? OwnedOutputLedger.CheckForReceipt(output) : null);
+            row.CleanupRefusal = custody is null ? checkout.Remove()
+                : "refused: clean_source_cleanup_failed; " + custody;
             if (row.CleanupRefusal is { } refusal)
                 console.WriteLine(refusal);
         }

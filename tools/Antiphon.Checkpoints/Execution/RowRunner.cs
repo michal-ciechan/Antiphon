@@ -71,6 +71,7 @@ public sealed class RowRunResult
     public RepeatEvidence? Repeat { get; set; }
     public PhaseTimings? Timings { get; set; }
     public string? JournalDiagnostic { get; set; }
+    internal string? OutputCustodyRefusal { get; set; }
 }
 
 public sealed class RowRunner
@@ -265,7 +266,9 @@ public sealed class RowRunner
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");
                     combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-                    return WithTiming(Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed"), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
+                    var refused = Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
+                    refused.OutputCustodyRefusal = written;
+                    return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
                 }
             }
             request.Source.BuildSource = "verified";
@@ -312,6 +315,9 @@ public sealed class RowRunner
         }
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
+
+        if (binding is not null && OwnedOutputLedger.CheckForReceipt(binding.OutputPath) is { } initialCustody)
+            return OutputRefused(initialCustody);
 
         if (!File.Exists(trxPath))
         {
@@ -416,6 +422,9 @@ public sealed class RowRunner
             }
         }
 
+        if (reruns > 0 && binding is not null && OwnedOutputLedger.CheckForReceipt(binding.OutputPath) is { } finalCustody)
+            return OutputRefused(finalCustody);
+
         var misses = new List<string>();
         foreach (var token in request.Expect.Where(t => !string.IsNullOrWhiteSpace(t)))
         {
@@ -438,6 +447,16 @@ public sealed class RowRunner
         var zeroTests = exit == ExitCodes.RosterOrMin && parsed.Executed == 0
             && parsed.Failed == 0 && parsed.FailureNames.Count == 0
             && (request.MinExecuted > 0 || misses.Count > 0);
+
+        RowRunResult OutputRefused(string detail)
+        {
+            combined.WriteLine("refused: " + detail);
+            request.Source.BuildSource = "mismatch";
+            var refused = Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false,
+                "output_custody_unverified");
+            refused.OutputCustodyRefusal = detail;
+            return WithTiming(refused, Unmeasured(ExitCodes.Invalid, "output-custody"));
+        }
 
         var lineModel = CheckpointLine.Format(new CheckpointLineModel
         {
