@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -35,13 +36,13 @@ public sealed class PreDispatchFailureDeliveryTests
             PreserveDatabaseOnDispose = true,
         });
         using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var fault = new FailedCommitCut(interrupted);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var sink = new RecordingSink();
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
 
+        var fault = new FailedCommitCut(taskId, interrupted);
         await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey,
             parent, clock, fault, checkEnabled: false))
             await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
@@ -188,7 +189,6 @@ public sealed class PreDispatchFailureDeliveryTests
         await repo.CommitFileAsync("README.md", "isolated preflight claim\n");
         var sink = new RecordingSink();
         using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var cut = new FailedCommitCut(interrupted);
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
         {
@@ -342,6 +342,7 @@ public sealed class PreDispatchFailureDeliveryTests
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
+        var cut = new FailedCommitCut(taskId, interrupted);
         await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, checkEnabled: false);
         await TickAsync(provider, CancellationToken.None);
         await using var verify = parent.CreateObserverContext();
@@ -507,29 +508,33 @@ public sealed class PreDispatchFailureDeliveryTests
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RemindUnacknowledgedFailuresAsync(ct);
     }
 
-    private sealed class FailedCommitCut(CancellationTokenSource interrupted) : SaveChangesInterceptor
+    private sealed class FailedCommitCut(Guid taskId, CancellationTokenSource interrupted)
+        : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public int Hits { get; private set; }
-        private bool _armed;
+        private Guid? _failureTransaction;
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            _armed = Hits == 0 && data.Context!.ChangeTracker.Entries<AgentTask>().Any(
-                e => e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed);
+            if (Hits == 0 && data.Context is AppDbContext db
+                && db.Database.CurrentTransaction is { } transaction
+                && db.ChangeTracker.Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added
+                    && e.Entity.AgentTaskId == taskId && e.Entity.Type == AgentTaskEventType.Failed))
+                _failureTransaction = transaction.TransactionId;
             return ValueTask.FromResult(result);
         }
 
-        public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
+        public Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
         {
-            if (_armed)
+            if (data.TransactionId == _failureTransaction)
             {
                 Hits++;
                 interrupted.Cancel();
                 throw new OperationCanceledException(interrupted.Token);
             }
-            return ValueTask.FromResult(result);
+            return Task.CompletedTask;
         }
     }
 
