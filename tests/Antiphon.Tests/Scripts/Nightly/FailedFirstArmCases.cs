@@ -474,7 +474,6 @@ internal static class FailedFirstArmCases
     private const string ReleaseCardId = "5b0e6c1e-8f1c-4c3e-9a55-0c5990c5990a";
     private const string Repository = "michal-ciechan/Antiphon";
     private static readonly DateTime Now = new(2026, 9, 23, 10, 0, 0, DateTimeKind.Utc);
-    private static readonly string[] NativeSuites = ["antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process", "migrations"];
 
     /// <summary>The C599 release authority: a real policy checkout, the frozen authority and plan, one TRX per chunk, the ledger and the RC green set.</summary>
     public sealed record Authority(string Root, string Checkout, string CandidateRoot, string Dir, string Head, JsonElement Green, JsonElement Candidate, JsonElement Card);
@@ -510,7 +509,7 @@ internal static class FailedFirstArmCases
         var auth = ReleaseAuthority.Freeze(checkout, candidateRoot, head, Repository, CandidateId, CandidateRef, IntentId, ReleaseCardId,
             new DateTime(2026, 9, 23, 8, 30, 30, DateTimeKind.Utc), scripts);
         var discovery = new Hashtable(StringComparer.OrdinalIgnoreCase);
-        foreach (var suite in NativeSuites)
+        foreach (var suite in ReleaseGateFixture.NativeSuites)
         {
             var tag = Regex.Replace(suite, "[^a-z]", "");
             var nodes = new List<object>

@@ -72,18 +72,17 @@ public sealed partial class ReleaseGatePlatformTests
         var expectedSuites = new List<string> { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "client", "scripts", "e2e", "markdown-pdf" };
         var suites = policy["suites"]!.AsObject();
         bool HasSuite(string id) => suites.Any(p => string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase) && p.Value != null);
-        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations" })
+        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints" })
             if (HasSuite(id)) expectedSuites.Add(id);
-        var observabilityRequired = true;
-        if (HasSuite("observability"))
+        var dispositionSuitesRequired = new[] { "observability", "checkpoints" }.Where(HasSuite).All(id =>
         {
             var missing = policy.DeepClone().AsObject();
             var rc = missing["profiles"]!["rc"]!.AsObject();
-            rc["requiredSuites"] = new JsonArray(rc["requiredSuites"]!.AsArray().Select(s => s!.GetValue<string>()).Where(s => s != "observability").Select(s => (JsonNode?)s).ToArray());
+            rc["requiredSuites"] = new JsonArray(rc["requiredSuites"]!.AsArray().Select(s => s!.GetValue<string>()).Where(s => s != id).Select(s => (JsonNode?)s).ToArray());
             missing["policyHash"] = NightlyPolicy.HashText(missing.ToJsonString());
-            observabilityRequired = Refusal(() => ReleaseAuthority.PolicyFromBytes(Encoding.UTF8.GetBytes(missing.ToJsonString()))) == "policy-rc-suite-missing:observability";
-        }
-        rows.Check(SameSet(authorityPolicy.RequiredSuites, expectedSuites) && observabilityRequired, "C1323 nine-suite-authority");
+            return Refusal(() => ReleaseAuthority.PolicyFromBytes(Encoding.UTF8.GetBytes(missing.ToJsonString()))) == "policy-rc-suite-missing:" + id;
+        });
+        rows.Check(SameSet(authorityPolicy.RequiredSuites, expectedSuites) && dispositionSuitesRequired, "C1323 nine-suite-authority");
         rows.Check(SameSet(ReleaseAuthority.RequiredUids(AuthorityNodes(nodes), authorityPolicy.Exclusions, "e2e"), expectedWindows), "C1323 authority-resolves-windows");
 
         JsonNode?[] invalid = ["macos", "", "Windows", 1, true, null, new JsonArray("linux"), new JsonObject { ["os"] = "linux" }];
