@@ -1277,10 +1277,14 @@ only on the next request for that task; it is never moved back.
 
 #### Runner temp sweep (CARD-1677 S2, CARD-2126)
 
-The server2 profile runs the Linux runner sweep on the same 30-minute schedule as mirror retention.
-`RunnerWorktreeRetention:TempSweep:Enabled=false` stops that lane, and `Execute=false` records a dry run.
-`EvidenceEnabled=true` requires the runner's `evidenceRetentionV1` capability. The server checks
-`Enabled` and `Execute` before each request. An in-flight sweep may finish.
+The server2 profile runs the Linux phone-home runner sweep in dry-run mode every 30 minutes.
+The sweep records the paths, count and bytes it would remove, including during disk-pressure emergencies.
+The Windows desktop's `C:\Antiphon\worktrees` is outside this sweep.
+`RunnerWorktreeRetention:TempSweep:Enabled=false` stops the sweep.
+`EvidenceEnabled=true` requires the runner's `evidenceRetentionV1` capability.
+The operator can opt into deletion with `RunnerWorktreeRetention:TempSweep:Execute=true`.
+The mirror retention lane has its own `RunnerWorktreeRetention:Execute` switch.
+Claude scratch stays disabled unless the operator turns on `TempSweep:Families:claude-scratch`.
 
 | Material | Minimum age | Eligibility |
 |---|---:|---|

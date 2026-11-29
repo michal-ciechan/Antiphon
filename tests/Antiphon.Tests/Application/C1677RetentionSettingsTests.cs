@@ -63,8 +63,9 @@ public sealed class C1677RetentionSettingsTests
         section.GetProperty("WorktreeRoot").GetString().ShouldBe("/work/worktrees");
         section.GetProperty("RetiringRoot").GetString().ShouldBe("/work/worktrees-retiring");
         var temp = section.GetProperty("TempSweep");
-        temp.GetProperty("Enabled").GetBoolean().ShouldBeFalse();
+        temp.GetProperty("Enabled").GetBoolean().ShouldBeTrue();
         temp.GetProperty("Execute").GetBoolean().ShouldBeFalse();
+        temp.GetProperty("EvidenceEnabled").GetBoolean().ShouldBeTrue();
         temp.GetProperty("Families").GetProperty("claude-scratch").GetBoolean().ShouldBeFalse();
 
         // Bound as the server binds it: exactly one runner, so an override can still empty or replace the list.
@@ -73,6 +74,9 @@ public sealed class C1677RetentionSettingsTests
         bound.Runners.ShouldBe(["server2"]);
         bound.Enabled.ShouldBeTrue();
         bound.Execute.ShouldBeTrue();
+        bound.TempSweep.Enabled.ShouldBeTrue();
+        bound.TempSweep.Execute.ShouldBeFalse();
+        bound.TempSweep.EvidenceEnabled.ShouldBeTrue();
         bound.MaxRemovalsPerTick.ShouldBe(25);
         bound.MaxAbsentPerTick.ShouldBe(200);
         bound.PauseBetweenSeconds.ShouldBe(5);

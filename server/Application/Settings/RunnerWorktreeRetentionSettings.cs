@@ -70,8 +70,8 @@ public sealed class RunnerWorktreeRetentionSettings
     public string RetiringRoot { get; set; } = "/work/worktrees-retiring";
 
     /// <summary>
-    /// CARD-1677 S2. The /tmp sweep of the runner's registered temp families, under its own switch. It ships OFF and
-    /// dry-run (the operator decision turned on the worktree retention only); it runs only inside an enabled tick.
+    /// The Linux phone-home temp sweep has separate scheduling and execution switches. The shipped server profile
+    /// enables the sweep in dry-run mode. It runs only inside an enabled retention tick.
     /// </summary>
     public RunnerTempSweepSettings TempSweep { get; set; } = new();
 }
