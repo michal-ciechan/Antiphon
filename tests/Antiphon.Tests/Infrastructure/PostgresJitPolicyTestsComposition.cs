@@ -22,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Infrastructure;
@@ -34,6 +35,53 @@ namespace Antiphon.Tests.Infrastructure;
 [NotInParallel("PostgresJitComposition")]
 public sealed class PostgresJitPolicyTestsComposition
 {
+    [Test]
+    [Timeout(120_000)]
+    public async Task registered_connections_have_keepalive_and_session_timeouts(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var workspace = OwnedTempRoot.CreateOwned();
+        try
+        {
+            await using var factory = new JitCompositionFactory(database.ConnectionString, workspace, "enabled");
+            using var client = factory.CreateClient();
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // Check the providers' actual connection settings, with no connection string in assertion output.
+            await AssertProtectionAsync("EF", db.Database.GetConnectionString(), ct);
+            await AssertProtectionAsync("health", HealthConnection(factory.Services), ct);
+            await AssertProtectionAsync("Hangfire", HangfireConnection(factory.Services), ct);
+        }
+        finally
+        {
+            OwnedTempRoot.Release(workspace);
+        }
+    }
+
+    private static async Task AssertProtectionAsync(string name, string? connectionString, CancellationToken ct)
+    {
+        connectionString.ShouldNotBeNullOrWhiteSpace(name);
+        var settings = new NpgsqlConnectionStringBuilder(connectionString);
+        settings.TcpKeepAlive.ShouldBeTrue(name);
+        settings.TcpKeepAliveTime.ShouldBe(30, name);
+        settings.TcpKeepAliveInterval.ShouldBe(5, name);
+        // The startup administrative profile targets `postgres`. Only read session settings.
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT current_setting('idle_in_transaction_session_timeout')::interval = interval '10 minutes',
+                   current_setting('lock_timeout')::interval = interval '20 seconds',
+                   current_setting('tcp_keepalives_idle')::integer = 30,
+                   current_setting('tcp_keepalives_interval')::integer = 10,
+                   current_setting('tcp_keepalives_count')::integer = 3
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        (await reader.ReadAsync(ct)).ShouldBeTrue(name);
+        for (var index = 0; index < reader.FieldCount; index++)
+            reader.GetBoolean(index).ShouldBeTrue($"{name} session setting {index + 1}");
+    }
+
     [Test]
     [Timeout(300_000)]
     public async Task program_composition_suppresses_application_connections_and_leaves_administration_raw(
@@ -213,7 +261,7 @@ public sealed class PostgresJitPolicyTestsComposition
             // so those reads never see it. Host settings become the command-line args
             // CreateBuilder loads. A content root whose appsettings omits DisableJit
             // is what makes the absent mode actually absent: command line cannot delete a key.
-            var contentRoot = WriteContentRoot(_raw, _mode);
+            var contentRoot = WriteContentRoot(_raw, _mode, _workspace);
             builder.UseContentRoot(contentRoot);
 
             var values = EarlySettings();
@@ -269,9 +317,9 @@ public sealed class PostgresJitPolicyTestsComposition
             return values;
         }
 
-        private static string WriteContentRoot(string raw, string mode)
+        private static string WriteContentRoot(string raw, string mode, string workspace)
         {
-            var root = Path.Combine(Path.GetTempPath(), "antiphon-jit-content", Guid.NewGuid().ToString("N"));
+            var root = Path.Combine(workspace, "content");
             Directory.CreateDirectory(root);
             var node = JsonNode.Parse(DockerStackDocuments.Read("server/appsettings.json"))?.AsObject()
                 ?? throw new InvalidOperationException("server appsettings could not be parsed");
