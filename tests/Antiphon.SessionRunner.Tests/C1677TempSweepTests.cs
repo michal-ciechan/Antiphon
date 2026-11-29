@@ -122,7 +122,11 @@ public sealed class C1677TempSweepTests
             candidate.Verdict.ShouldBe(TempSweepCodes.WouldRemove);
             Directory.EnumerateFiles(path).Count().ShouldBe(3);
         }
-        s.Holders.Calls.ShouldBe(execute ? 2 : 1);
+        var expectedScans = execute ? 2 : 1;
+        // Linux rechecks each of the three files and the directory at unlink.
+        if (execute && OperatingSystem.IsLinux())
+            expectedScans += 4;
+        s.Holders.Calls.ShouldBe(expectedScans);
     }
 
     [Test]
