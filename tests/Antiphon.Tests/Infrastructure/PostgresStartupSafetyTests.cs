@@ -1,3 +1,5 @@
+using System.Globalization;
+using Antiphon.Postgres;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +13,20 @@ namespace Antiphon.Tests.Infrastructure;
 [NotInParallel("PostgresStartupSafety")]
 public sealed class PostgresStartupSafetyTests
 {
+    [Test]
+    public void unbounded_commands_get_a_finite_budget_when_session_lock_timeout_is_disabled()
+    {
+        const string unbounded = "Host=localhost;Command Timeout=0";
+        var fallback = PostgresConnection.Create("fallback", unbounded);
+        var defaults = PostgresConnection.Create("default", "Host=localhost");
+        var lockBounded = PostgresConnection.Create("lock bounded", unbounded,
+            new PostgresConnectionSettings { LockTimeoutSeconds = 2 });
+
+        new NpgsqlConnectionStringBuilder(fallback.ConnectionString).CommandTimeout.ShouldBe(120);
+        new NpgsqlConnectionStringBuilder(defaults.ConnectionString).CommandTimeout.ShouldBe(30);
+        new NpgsqlConnectionStringBuilder(lockBounded.ConnectionString).CommandTimeout.ShouldBe(0);
+    }
+
     [Test]
     [Timeout(120_000)]
     public async Task startup_migrates_the_resolved_database_and_leaves_the_early_database_empty(CancellationToken ct)
@@ -141,7 +157,10 @@ public sealed class PostgresStartupSafetyTests
             if (seedLockTimeoutSeconds is { } seconds)
             {
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["Postgres:SeedLockTimeoutSeconds"] = seconds.ToString() }));
+                    new Dictionary<string, string?>
+                    {
+                        ["Postgres:SeedLockTimeoutSeconds"] = seconds.ToString(CultureInfo.InvariantCulture),
+                    }));
             }
         }
     }
