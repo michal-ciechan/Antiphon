@@ -751,13 +751,12 @@ public sealed class RunnerWorkspaceBindingTests
             if (!File.Exists(emptyConfig))
                 File.WriteAllText(emptyConfig, "");
             Directory.CreateDirectory(Work);
-            var service = new RunnerWorkspaceService(repository, Work, Origin, psi =>
+            var service = new RunnerWorkspaceService(repository, Work, Origin, new HookedGitStarter(psi =>
             {
                 psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
                 psi.Environment["GIT_CONFIG_GLOBAL"] = emptyConfig;
                 psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-                return Process.Start(psi);
-            });
+            }, _ => { }, () => null).Start);
             service.BindRecipient("runner-a", Guid.Parse("11111111-1111-1111-1111-111111111111"));
             return service;
         }
