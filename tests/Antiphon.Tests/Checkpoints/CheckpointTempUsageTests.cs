@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Checkpoints;
@@ -60,14 +62,19 @@ public sealed class CheckpointTempUsageTests : CheckpointTestBase
     public void full_roster_excludes_explicit_cases()
     {
         var assembly = typeof(CheckpointTempUsageTests).Assembly;
-        var explicitClasses = assembly.GetTypes()
-            .Where(type => type.IsClass && !type.IsAbstract && type.IsDefined(typeof(ExplicitAttribute), inherit: true))
-            .Where(type => TestClassificationMetadata.GetTestMethods(type).Count > 0)
-            .ToArray();
-        explicitClasses.ShouldNotBeEmpty("this assembly carries [Explicit] cases the Full roster must drop");
-        var cases = explicitClasses
-            .SelectMany(type => TestClassificationMetadata.GetTestMethods(type).Select(method => (type, method.Name)))
-            .Select((test, i) => new CheckpointRoster.Case("explicit-" + i, test.type, test.Name, test.Name))
+        // The carved-out assembly currently has no explicit tests. Emit a real
+        // decorated test method at runtime so discovery does not gain a fixture case.
+        var fixture = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ExplicitRosterFixture"), AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("Fixture").DefineType("ExplicitRosterFixture", TypeAttributes.Public);
+        fixture.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(ExplicitAttribute).GetConstructor([typeof(string), typeof(string)])!, [null, "fixture"]));
+        var method = fixture.DefineMethod("Case", MethodAttributes.Public, typeof(void), Type.EmptyTypes);
+        method.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(TestAttribute).GetConstructor([typeof(string), typeof(int)])!, [null, 0]));
+        method.GetILGenerator().Emit(OpCodes.Ret);
+        var explicitClass = fixture.CreateType();
+        var test = TestClassificationMetadata.GetTestMethods(explicitClass).ShouldHaveSingleItem();
+        var cases = new[] { new CheckpointRoster.Case("explicit", explicitClass, test.Name, test.Name) }
             .Append(new CheckpointRoster.Case("ordinary", typeof(CheckpointTempUsageTests),
                 nameof(full_roster_excludes_explicit_cases), nameof(full_roster_excludes_explicit_cases)))
             .ToArray();
@@ -78,6 +85,6 @@ public sealed class CheckpointTempUsageTests : CheckpointTestBase
         roster.RootElement.EnumerateArray().Select(test => test.GetProperty("id").GetString()).ShouldBe(["ordinary"]);
         var compiled = CheckpointRoster.CompiledCases(assembly);
         compiled.ShouldContain((typeof(CheckpointTempUsageTests).FullName!, nameof(full_roster_excludes_explicit_cases)));
-        compiled.ShouldNotContain(test => explicitClasses.Any(type => type.FullName == test.ClassName));
+        CheckpointRoster.CompiledCases(explicitClass.Assembly).ShouldBeEmpty();
     }
 }
