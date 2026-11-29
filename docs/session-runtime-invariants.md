@@ -223,7 +223,8 @@ recovery pull and persist readiness and reconcile the original attempt before
 Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
 and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
-coordinates. A hard page refusal records a deduplicated Attention incident while holding input and recovery.
+coordinates. Every receipt poll, including confirmation and grace, records a deduplicated
+Attention incident on the first hard page refusal while holding input and recovery.
 Attention, queue arbitration and retention use the exact active launch key and queue note ID
 to associate the outstanding note with its incident. A complete matching
 UserPrompt, cancellation of the Pending note, or the audited abandonment of the unconfirmed Sent
@@ -250,7 +251,7 @@ A replay can advance past committed duplicates, and Ready waits for every failed
 Each observation reads up to eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
 the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
 refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
-their full or delta response shape. Receipt reads enforce the 4 MiB payload cap on HTTP and phone-home.
+their full or delta response shape. The receipt payload cap is 4 MiB for active HTTP and phone-home reads.
 A phone-home close in flight for a receipt read reports the same refusal. Upgrade the runner first so cold and invalid cursors
 can use bounded paging as soon as the new server starts.
 

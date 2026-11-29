@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Linq.Expressions;
 using Antiphon.Server.Application.Dtos;
@@ -43,6 +44,8 @@ internal static class StandingResumeNote
 public sealed partial class SessionMessageQueueService
 {
     private sealed record ResumeReceiptFence(SessionQueuedMessage? Note, bool Ready, bool Confirmed = false);
+    private sealed record UnrecordedResumeHold(Guid NoteId, string Reason);
+    private readonly ConcurrentDictionary<Guid, UnrecordedResumeHold> _unrecordedResumeHolds = new();
 
     // Callers own the queue semaphore, never a state-store lease. ObserveReceiptReadinessAsync
     // owns its bounded pull/persist cycle and verifies the actual standing owner/current pointer.
@@ -67,11 +70,29 @@ public sealed partial class SessionMessageQueueService
                     Refused = db.AgentIncidents.Any(i => i.SessionId == sessionId
                         && i.FailureReason == StandingResumeNote.RefusalReason && i.Id == m.Id)
                 }).FirstOrDefaultAsync(ct);
-            if (obligation is null) return new(null, true);
+            if (obligation is null)
+            {
+                _unrecordedResumeHolds.TryRemove(sessionId, out _);
+                return new(null, true);
+            }
             var note = obligation.Note;
 
             var observation = await _runtime.ObserveReceiptReadinessAsync(sessionId, session.StartedAt, owner, ct);
-            var ready = observation.Status == ReceiptReadinessStatus.Ready && !obligation.Refused;
+            var refused = obligation.Refused;
+            if (observation.AttentionRequired && !refused)
+                _unrecordedResumeHolds[sessionId] = new(note.Id, observation.Reason);
+            // All receipt polls persist the hold. If a write fails, retain its intent until
+            // it becomes durable or its exact obligation resolves, even if the reader recovers.
+            if (_unrecordedResumeHolds.TryGetValue(sessionId, out var hold))
+            {
+                if (hold.NoteId == note.Id && !refused)
+                {
+                    await RecordResumeReceiptHoldAsync(note, owner, hold.Reason, ct);
+                    refused = true;
+                }
+                _unrecordedResumeHolds.TryRemove(new KeyValuePair<Guid, UnrecordedResumeHold>(sessionId, hold));
+            }
+            var ready = observation.Status == ReceiptReadinessStatus.Ready && !refused;
             if (!reconcile) return new(note, ready);
             // Positive evidence can arrive even in a Behind snapshot. Reconcile it before Working,
             // selecting another row, or recovering an interrupted claim, with the original floor.
@@ -79,8 +100,6 @@ public sealed partial class SessionMessageQueueService
                 await LateConfirmAttemptedMessagesAsync(db, sessionId, [note], session.AgentKind, ct);
             if (note.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)
                 return new(note, true, true);
-            if (observation.AttentionRequired && !obligation.Refused)
-                await RecordResumeReceiptHoldAsync(note, owner, observation.Reason, ct);
             // Keep the durable hold after the runner resumes serving history. A
             // matching UserPrompt or an explicit decision on the queue row resolves it.
             return new(note, ready);
