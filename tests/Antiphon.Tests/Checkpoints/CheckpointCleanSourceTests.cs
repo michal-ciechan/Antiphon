@@ -189,6 +189,61 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task C2122_real_row_resolves_import_links_before_parent_components()
+    {
+        if (!OperatingSystem.IsLinux()) Skip.Test("the fixture uses a committed Linux symlink with a relative target");
+        var (repo, _) = CreateRepository();
+        var app = Path.Combine(repo, "App");
+        var outside = TempDir();
+        var subdirectory = Directory.CreateDirectory(Path.Combine(outside, "child")).FullName;
+        var outsideImport = Path.Combine(outside, "Project.props");
+        File.WriteAllText(outsideImport, "<Project />");
+        File.WriteAllText(Path.Combine(app, "Project.props"), "<Project />");
+        Directory.CreateSymbolicLink(Path.Combine(app, "linked-dir"), subdirectory);
+        File.CreateSymbolicLink(Path.Combine(app, "redirect.props"), "linked-dir/../Project.props");
+        WriteSdkProject(repo, """<Import Project="redirect.props" />""");
+        var sha = Commit(repo);
+        var sdk = new NoSdkLaunch();
+
+        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("clean_source_project_outside");
+        result.Output.ShouldContain("redirect.props");
+        result.Output.ShouldContain(subdirectory);
+        sdk.Count.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2122_real_row_refuses_effective_import_before_build(bool implicitImport)
+    {
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "External.props");
+        File.WriteAllText(outside, "<Project />");
+        var escaped = System.Security.SecurityElement.Escape(outside);
+        WriteSdkProject(repo, implicitImport ? "" : $"""
+            <PropertyGroup><FixtureImport>{escaped}</FixtureImport></PropertyGroup>
+            <Import Project="$(FixtureImport)" />
+            """);
+        var sha = Commit(repo);
+        var sdk = new NoSdkLaunch();
+        var flags = implicitImport
+            ? new[] { "--clean-source", "--msbuild-property", "DirectoryBuildPropsPath=" + outside }
+            : new[] { "--clean-source" };
+
+        var result = await RealRow(repo, sha, new ProcessDriver(sdk), flags);
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("clean_source_project_outside");
+        result.Output.ShouldContain(outside);
+        sdk.Count.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+    }
+
+    [Test]
     public async Task C2122_real_row_deadline_refuses_before_tracked_stamps_or_sdk_launch()
     {
         var (repo, sha) = CreateRepository();
