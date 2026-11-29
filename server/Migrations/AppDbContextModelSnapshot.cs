@@ -8608,6 +8608,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("PrNumber")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ProviderRepositoryKey")
+                        .HasColumnType("text");
+
                     b.Property<string>("Repo")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -8623,6 +8626,8 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("character varying(2000)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProviderRepositoryKey");
 
                     b.HasIndex("Host", "Repo", "PrNumber");
 
