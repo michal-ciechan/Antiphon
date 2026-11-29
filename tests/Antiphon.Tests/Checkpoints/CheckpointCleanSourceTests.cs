@@ -199,13 +199,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var outsideImport = Path.Combine(outside, "Project.props");
         File.WriteAllText(outsideImport, "<Project />");
         File.WriteAllText(Path.Combine(app, "Project.props"), "<Project />");
-        Directory.CreateSymbolicLink(Path.Combine(app, "linked-dir"), subdirectory);
-        File.CreateSymbolicLink(Path.Combine(app, "redirect.props"), "linked-dir/../Project.props");
+        var linkedDirectory = Path.Combine(app, "linked-dir");
+        var linkedImport = Path.Combine(app, "redirect.props");
+        Directory.CreateSymbolicLink(linkedDirectory, subdirectory);
+        File.CreateSymbolicLink(linkedImport, "linked-dir/../Project.props");
         WriteSdkProject(repo, """<Import Project="redirect.props" />""");
         var sha = Commit(repo);
         var sdk = new NoSdkLaunch();
 
-        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+        (int Exit, string Output, ReportModel Report) result;
+        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source"); }
+        finally
+        {
+            File.Delete(linkedImport);
+            File.Delete(linkedDirectory);
+        }
 
         result.Exit.ShouldBe(2, result.Output);
         result.Output.ShouldContain("clean_source_project_outside");
@@ -213,7 +221,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Output.ShouldContain(subdirectory);
         result.Output.ShouldNotContain("CLEAN SOURCE import-preflight");
         sdk.Count.ShouldBe(0);
-        result.Report.Reason.ShouldBe("clean_source_project_outside");
+        result.Report.Rows.Single().State.ShouldBe("clean_source_project_outside");
         ReportValidator.Validate(result.Report, sha).ShouldBe("report_failed");
     }
 
@@ -243,7 +251,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Output.ShouldContain(outside);
         result.Output.ShouldNotContain("CLEAN SOURCE import-preflight");
         sdk.Count.ShouldBe(0);
-        result.Report.Reason.ShouldBe("clean_source_project_outside");
+        result.Report.Rows.Single().State.ShouldBe("clean_source_project_outside");
         ReportValidator.Validate(result.Report, sha).ShouldBe("report_failed");
     }
 
