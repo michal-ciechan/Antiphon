@@ -951,8 +951,10 @@ deployed_sha12() {
 }
 
 compose_host() {
-    local sha12 PhoneHome__WorkspaceSlots__Enabled
+    local sha12 PhoneHome__WorkspaceSlots__Enabled PhoneHome__WorkspaceSlots__ScheduledExecute
     PhoneHome__WorkspaceSlots__Enabled="$(runner_workspace_slots_enabled "$SERVER2_ENV")" \
+        || write_result false RunnerWorkspaceSlotsSettingInvalid 2
+    PhoneHome__WorkspaceSlots__ScheduledExecute="$(runner_workspace_slots_enabled "$SERVER2_ENV" PhoneHome__WorkspaceSlots__ScheduledExecute)" \
         || write_result false RunnerWorkspaceSlotsSettingInvalid 2
     local ANTIPHON_LINUX_COMPILER_POLICY
     ANTIPHON_LINUX_COMPILER_POLICY="$(runner_linux_compiler_policy "$SERVER2_ENV")" \
@@ -966,6 +968,7 @@ compose_host() {
     RUNNER_GITHUB_TOKEN_DIR="$GITHUB_TOKEN_DIR_PATH" \
     PHONE_HOME_SERVER_ORIGIN="${C604_SERVER_ORIGIN:?}" \
     PhoneHome__WorkspaceSlots__Enabled="$PhoneHome__WorkspaceSlots__Enabled" \
+    PhoneHome__WorkspaceSlots__ScheduledExecute="$PhoneHome__WorkspaceSlots__ScheduledExecute" \
     ANTIPHON_LINUX_COMPILER_POLICY="$ANTIPHON_LINUX_COMPILER_POLICY" \
     SOURCE_SHA12="$sha12" \
     BUILD_SLOTS_SHA12="$(broker_sha12)" \
@@ -983,8 +986,10 @@ broker_sha12() {
 }
 
 compose_temp() {
-    local PhoneHome__WorkspaceSlots__Enabled
+    local PhoneHome__WorkspaceSlots__Enabled PhoneHome__WorkspaceSlots__ScheduledExecute
     PhoneHome__WorkspaceSlots__Enabled="$(runner_workspace_slots_enabled "$SERVER2_TEMP_ENV")" \
+        || write_result false RunnerWorkspaceSlotsSettingInvalid 2
+    PhoneHome__WorkspaceSlots__ScheduledExecute="$(runner_workspace_slots_enabled "$SERVER2_TEMP_ENV" PhoneHome__WorkspaceSlots__ScheduledExecute)" \
         || write_result false RunnerWorkspaceSlotsSettingInvalid 2
     local ANTIPHON_LINUX_COMPILER_POLICY
     ANTIPHON_LINUX_COMPILER_POLICY="$(runner_linux_compiler_policy "$SERVER2_TEMP_ENV")" \
@@ -997,6 +1002,7 @@ compose_temp() {
     RUNNER_GITHUB_TOKEN_DIR="$GITHUB_TOKEN_DIR_PATH" \
     PHONE_HOME_SERVER_ORIGIN="${C604_SERVER_ORIGIN:?}" \
     PhoneHome__WorkspaceSlots__Enabled="$PhoneHome__WorkspaceSlots__Enabled" \
+    PhoneHome__WorkspaceSlots__ScheduledExecute="$PhoneHome__WorkspaceSlots__ScheduledExecute" \
     ANTIPHON_LINUX_COMPILER_POLICY="$ANTIPHON_LINUX_COMPILER_POLICY" \
     SOURCE_SHA12="${SHA:0:12}" \
     SOURCE_REVISION="$SHA" \
@@ -1106,8 +1112,7 @@ stack_env_value() {
 # Normalize only to recognize malformed attempts; accept only the exact documented assignment.
 runner_workspace_slots_enabled() {
     if [ ! -e "$1" ]; then printf 'false\n'; return 0; fi
-    awk '
-        BEGIN { key="PhoneHome__WorkspaceSlots__Enabled" }
+    awk -v key="${2:-PhoneHome__WorkspaceSlots__Enabled}" '
         {
             candidate=$0
             sub(/^[[:space:]]*/, "", candidate)
@@ -9855,6 +9860,9 @@ case_deploy_parent() {
     local workspace_slots_enabled
     workspace_slots_enabled="$(runner_workspace_slots_enabled "$SERVER2_ENV")" \
         || write_result false RunnerWorkspaceSlotsSettingInvalid 2
+    local workspace_slots_scheduled_execute
+    workspace_slots_scheduled_execute="$(runner_workspace_slots_enabled "$SERVER2_ENV" PhoneHome__WorkspaceSlots__ScheduledExecute)" \
+        || write_result false RunnerWorkspaceSlotsSettingInvalid 2
     local linux_compiler_policy
     linux_compiler_policy="$(runner_linux_compiler_policy "$SERVER2_ENV")" \
         || write_result false RunnerLinuxCompilerPolicySettingInvalid 2
@@ -9876,6 +9884,7 @@ SOURCE_REVISION=$SHA
 SOURCE_SHA12=${SHA:0:12}
 PHONE_HOME_SERVER_ORIGIN=${C604_SERVER_ORIGIN:?}
 PhoneHome__WorkspaceSlots__Enabled=$workspace_slots_enabled
+PhoneHome__WorkspaceSlots__ScheduledExecute=$workspace_slots_scheduled_execute
 ANTIPHON_LINUX_COMPILER_POLICY=$linux_compiler_policy
 ANTIPHON_DEPLOY_KEY_FILE=$DEPLOY_KEY
 PHONE_HOME_SECRET_FILE=$PHONE_HOME_SECRET
@@ -10115,6 +10124,9 @@ case_deploy_temp_runner() {
     local workspace_slots_enabled
     workspace_slots_enabled="$(runner_workspace_slots_enabled "$SERVER2_TEMP_ENV")" \
         || write_result false RunnerWorkspaceSlotsSettingInvalid 2
+    local workspace_slots_scheduled_execute
+    workspace_slots_scheduled_execute="$(runner_workspace_slots_enabled "$SERVER2_TEMP_ENV" PhoneHome__WorkspaceSlots__ScheduledExecute)" \
+        || write_result false RunnerWorkspaceSlotsSettingInvalid 2
     local linux_compiler_policy
     linux_compiler_policy="$(runner_linux_compiler_policy "$SERVER2_TEMP_ENV")" \
         || write_result false RunnerLinuxCompilerPolicySettingInvalid 2
@@ -10152,6 +10164,7 @@ SOURCE_REVISION=$SHA
 SOURCE_SHA12=${SHA:0:12}
 PHONE_HOME_SERVER_ORIGIN=${C604_SERVER_ORIGIN:?}
 PhoneHome__WorkspaceSlots__Enabled=$workspace_slots_enabled
+PhoneHome__WorkspaceSlots__ScheduledExecute=$workspace_slots_scheduled_execute
 ANTIPHON_LINUX_COMPILER_POLICY=$linux_compiler_policy
 ANTIPHON_DEPLOY_KEY_FILE=$DEPLOY_KEY
 PHONE_HOME_SECRET_FILE=$PHONE_HOME_SECRET
