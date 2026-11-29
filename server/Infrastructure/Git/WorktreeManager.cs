@@ -243,7 +243,8 @@ public sealed class WorktreeManager : IWorktreeManager
             return [];
 
         var repoFullPath = Path.GetFullPath(repoPath);
-        var list = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
+        var list = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct,
+            throwOnError: false, cacheAbsence: true);
         if (list.ExitCode != 0)
         {
             if (GitRepositoryProbeCache.IsAbsent(list.ExitCode, list.Stderr))
@@ -486,7 +487,7 @@ public sealed class WorktreeManager : IWorktreeManager
                 tree,
                 ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored"],
                 ct,
-                throwOnError: false);
+                throwOnError: false, cacheAbsence: true);
             if (status.ExitCode == 0)
                 (tracked, untracked) = ParsePorcelainDirtiness(status.Stdout);
         }
@@ -772,7 +773,8 @@ public sealed class WorktreeManager : IWorktreeManager
 
     private async Task<bool> BranchExistsAsync(string repoPath, string branch, CancellationToken ct)
     {
-        var result = await RunGitAsync(repoPath, ["show-ref", "--verify", "--quiet", $"refs/heads/{branch}"], ct, throwOnError: false);
+        var result = await RunGitAsync(repoPath, ["show-ref", "--verify", "--quiet", $"refs/heads/{branch}"], ct,
+            throwOnError: false, cacheAbsence: true);
         return result.ExitCode == 0;
     }
 
@@ -1316,16 +1318,14 @@ public sealed class WorktreeManager : IWorktreeManager
         string workingDirectory,
         IReadOnlyList<string> arguments,
         CancellationToken ct,
-        bool throwOnError = true)
+        bool throwOnError = true,
+        bool cacheAbsence = false)
     {
         ct.ThrowIfCancellationRequested();
-        var checkAbsence = !throwOnError && arguments is (
-            ["worktree", "list", "--porcelain"] or ["show-ref", "--verify", "--quiet", _]
-            or ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored"]);
-        if (checkAbsence && !Directory.Exists(workingDirectory))
+        if (cacheAbsence && !Directory.Exists(workingDirectory))
             return new GitCommandResult(-1, "", "Git working directory is unavailable.");
 
-        var observed = checkAbsence ? _repositoryProbes.Observe(workingDirectory) : null;
+        var observed = cacheAbsence ? _repositoryProbes.Observe(workingDirectory) : null;
         if (_repositoryProbes.IsKnownAbsent(observed))
             return new GitCommandResult(128, "", GitRepositoryProbeCache.AbsentMessage);
 
@@ -1361,7 +1361,7 @@ public sealed class WorktreeManager : IWorktreeManager
         };
 
         ServerGitProcess.DisableAutoMaintenance(psi);
-        if (checkAbsence)
+        if (cacheAbsence)
             psi.Environment["LC_ALL"] = "C";
         foreach (var argument in arguments)
             psi.ArgumentList.Add(argument);
@@ -1415,7 +1415,7 @@ public sealed class WorktreeManager : IWorktreeManager
         journal?.Exited(process);
         _cardFiles?.NoteServerGit(workingDirectory, arguments);
         var result = new GitCommandResult(process.ExitCode, stdout, stderr);
-        if (checkAbsence && GitRepositoryProbeCache.IsAbsent(result.ExitCode, result.Stderr))
+        if (cacheAbsence && GitRepositoryProbeCache.IsAbsent(result.ExitCode, result.Stderr))
             _repositoryProbes.Record(observed);
 
         if (throwOnError && result.ExitCode != 0)

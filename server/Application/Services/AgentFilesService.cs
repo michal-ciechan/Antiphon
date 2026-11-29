@@ -309,7 +309,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<IgnorePreviewDto?> PreviewIgnoreAsync(
         Guid agentId, IgnorePreviewRequest request, CancellationToken ct)
     {
-        var root = await ResolveRepoWorkspaceAsync(agentId, ct);
+        var root = await ResolveRepoWorkspaceAsync(agentId, refresh: false, ct);
         if (root is null)
             return null;
 
@@ -330,7 +330,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<AddIgnoreResultDto?> AddIgnoreAsync(
         Guid agentId, AddIgnoreRequest request, CancellationToken ct)
     {
-        var root = await ResolveRepoWorkspaceAsync(agentId, ct);
+        var root = await ResolveRepoWorkspaceAsync(agentId, refresh: true, ct);
         if (root is null)
             return null;
 
@@ -353,14 +353,17 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     }
 
     /// <summary>The agent's workspace, but only when it is a git repository (gitignore needs one).</summary>
-    private async Task<string?> ResolveRepoWorkspaceAsync(Guid agentId, CancellationToken ct)
+    private async Task<string?> ResolveRepoWorkspaceAsync(Guid agentId, bool refresh, CancellationToken ct)
     {
         var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
             return null;
 
         var root = Path.GetFullPath(agent.WorkingDirectory);
-        return await _git.IsRepositoryAsync(root, ct) ? root : null;
+        var isRepository = refresh
+            ? await _git.InspectRepositoryAsync(root, ct) == GitWorkspaceService.RepositoryInspection.Worktree
+            : await _git.IsRepositoryAsync(root, ct);
+        return isRepository ? root : null;
     }
 
     private static void WalkTree(string root, string dir, List<string> paths)
