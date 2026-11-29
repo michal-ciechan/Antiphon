@@ -290,6 +290,8 @@ public static class BuildConfinement
 
             captured = Capture(repository, ledger, stamp ?? Stamp);
         }
+        if (captured.Refusal is { } readRefusal)
+            return new Prepared(readRefusal.Kind, readRefusal.Detail, [], null);
         if (captured.Error is not null || captured.Value is null)
             return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
         var baseline = captured.Value;
@@ -795,7 +797,7 @@ public static class BuildConfinement
         return true;
     }
 
-    private readonly record struct CaptureResult(Baseline? Value, string? Error);
+    private readonly record struct CaptureResult(Baseline? Value, string? Error, Settlement? Refusal = null);
 
     private static CaptureResult Capture(string repository, Ledger? ledger, Func<string, string> stamp)
     {
@@ -812,6 +814,8 @@ public static class BuildConfinement
         var untracked = CaptureUntracked(repository, covered, stamp);
         if (untracked.Error is not null || untracked.Value is null)
             return new CaptureResult(null, untracked.Error ?? "git-ls-files");
+        if (untracked.Value.Values.Any(ReadDeadlineExpired))
+            return new CaptureResult(null, null, CapturedUnreadable(repository, head.Stdout.Trim(), untracked.Value));
         var content = entries.Value.Keys.Where(path => covered?.ContainsKey(path) != true)
             .ToDictionary(path => path, path => stamp(Combine(repository, path)), StringComparer.Ordinal);
         var unreadable = content.Where(pair => IsUnreadable(pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToList();

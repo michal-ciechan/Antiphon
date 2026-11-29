@@ -212,7 +212,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Output.ShouldContain("read-stalled:");
         sdk.Count.ShouldBe(0);
         ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
-        stamped.ShouldBe([cache]);
+        stamped.ShouldContain(cache);
+        stamped.Skip(stamped.IndexOf(cache) + 1).ShouldBeEmpty();
     }
 
     private sealed class NoSdkLaunch : IProcessHandleFactory
