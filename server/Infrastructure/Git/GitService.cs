@@ -14,7 +14,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 public class GitService : IGitService
 {
     private readonly ILogger<GitService> _logger;
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
     private readonly LiveTiming? _timing;
     private readonly CardFilePreCommitSweep? _preCommit;
 
@@ -28,7 +28,7 @@ public class GitService : IGitService
     /// </summary>
     private static readonly TimeSpan CloneTimeout = TimeSpan.FromMinutes(10);
 
-    public GitService(ILogger<GitService> logger, CardFileBoardLookup? cardFiles = null,
+    public GitService(ILogger<GitService> logger, ICardFileBoardLookup? cardFiles = null,
         CardFilePreCommitSweep? preCommit = null, LiveTiming? timing = null)
     {
         _logger = logger;

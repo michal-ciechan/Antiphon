@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Collections.Immutable;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -10,7 +11,7 @@ namespace Antiphon.Server.Application.Services;
 /// A clean opted-out skip drops database work only. Every sweep still probes the pinned
 /// directory and the index. Startup, the sweep backstop, and a restoring server git command
 /// clear the skip without dropping the ownership snapshot.</summary>
-public sealed class CardFileBoardLookup
+public sealed class CardFileBoardLookup : ICardFileBoardLookup
 {
     private readonly object _lock = new();
     private readonly SemaphoreSlim _fill = new(1, 1);

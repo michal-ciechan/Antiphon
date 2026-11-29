@@ -50,12 +50,12 @@ public class LandingGit : ILandingGit
     private static Task<string?> DestructiveRefusalAsync(CancellationToken ct) =>
         DestructiveGate.Value is { } gate ? gate(ct) : Task.FromResult<string?>(null);
 
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
     private readonly string? _pushCredentialTokenFile;
     private readonly string? _pushCredentialPolicyPath;
     private readonly string? _identityFile;
 
-    public LandingGit(CardFileBoardLookup? cardFiles = null, IOptions<GitSettings>? git = null)
+    public LandingGit(ICardFileBoardLookup? cardFiles = null, IOptions<GitSettings>? git = null)
     {
         _cardFiles = cardFiles;
         _pushCredentialTokenFile = git?.Value.PushCredentialTokenFile;

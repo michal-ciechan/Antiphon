@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using System.Diagnostics;
@@ -25,14 +26,14 @@ public class GitWorkspaceService
     private readonly ILogger<GitWorkspaceService> _logger;
     private readonly GitProcessGate _gate;
     private readonly GitSettings _settings;
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
     private readonly CardFilePreCommitSweep? _preCommit;
 
     public GitWorkspaceService(
         ILogger<GitWorkspaceService> logger,
         GitProcessGate? gate = null,
         IOptions<GitSettings>? settings = null,
-        CardFileBoardLookup? cardFiles = null,
+        ICardFileBoardLookup? cardFiles = null,
         CardFilePreCommitSweep? preCommit = null)
     {
         _logger = logger;

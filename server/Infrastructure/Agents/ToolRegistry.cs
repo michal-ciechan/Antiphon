@@ -1,4 +1,4 @@
-using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Agents.Tools;
 
 namespace Antiphon.Server.Infrastructure.Agents;
@@ -10,9 +10,9 @@ namespace Antiphon.Server.Infrastructure.Agents;
 /// </summary>
 public class ToolRegistry
 {
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
 
-    public ToolRegistry(CardFileBoardLookup? cardFiles = null) => _cardFiles = cardFiles;
+    public ToolRegistry(ICardFileBoardLookup? cardFiles = null) => _cardFiles = cardFiles;
 
     /// <summary>
     /// Creates the standard set of agent tools scoped to the given worktree root.

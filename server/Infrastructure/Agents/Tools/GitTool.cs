@@ -1,6 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Diagnostics;
 using System.Text.Json;
-using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Infrastructure.Agents.Tools;
 
@@ -11,7 +11,7 @@ namespace Antiphon.Server.Infrastructure.Agents.Tools;
 public sealed class GitTool : IAgentTool
 {
     private readonly string _worktreeRoot;
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
 
     private static readonly HashSet<string> AllowedSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -25,7 +25,7 @@ public sealed class GitTool : IAgentTool
         "--hard", "--no-verify"
     };
 
-    public GitTool(string worktreeRoot, CardFileBoardLookup? cardFiles = null)
+    public GitTool(string worktreeRoot, ICardFileBoardLookup? cardFiles = null)
     {
         _worktreeRoot = worktreeRoot;
         _cardFiles = cardFiles;

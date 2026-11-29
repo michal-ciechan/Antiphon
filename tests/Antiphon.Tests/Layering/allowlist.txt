@@ -61,12 +61,6 @@ server/Application/Services/WorkspaceInfoService.cs -> GitWorkspaceService @ ser
 server/Infrastructure/Files/AgentReportStore.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
 
 # slice P0-C2
-server/Application/Services/GitWorkspaceService.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Agents/ToolRegistry.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Agents/Tools/GitTool.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/GitService.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/LandingGit.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/WorktreeManager.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
 
 # slice P0-C3
 server/Application/Services/AgentTaskPipelineStatusService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
