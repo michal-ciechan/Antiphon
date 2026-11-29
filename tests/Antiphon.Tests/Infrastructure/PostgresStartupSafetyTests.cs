@@ -154,6 +154,8 @@ public sealed class PostgresStartupSafetyTests
             // configuration and EF registration later, when the host is built.
             builder.UseSetting("ConnectionStrings:DefaultConnection", earlyConnection);
             builder.UseSetting("Hangfire:Storage", "InMemory");
+            builder.UseSetting("ChannelBridge:Enabled", "false");
+            builder.UseSetting("AntiphonMessaging:BootstrapServers", "127.0.0.1:1");
             base.ConfigureWebHost(builder);
             if (seedLockTimeoutSeconds is { } seconds)
             {

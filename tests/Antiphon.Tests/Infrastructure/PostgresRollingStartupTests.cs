@@ -118,7 +118,8 @@ public sealed class PostgresRollingStartupTests
             start.Environment[ProductionRunnerGuard.HangfireServerEnabledEnvVar] = "false";
             start.Environment[ProductionRunnerGuard.ZombieCensusEnabledEnvVar] = "false";
             start.Environment["Hangfire__Storage"] = "InMemory";
-            start.Environment["AntiphonMessaging__BootstrapServers"] = "";
+            start.Environment["ChannelBridge__Enabled"] = "false";
+            start.Environment["AntiphonMessaging__BootstrapServers"] = "127.0.0.1:1";
             _process = Process.Start(start) ?? throw new InvalidOperationException("could not start the rolling server");
             _stdout = ReadAddressAsync(_process.StandardOutput);
             _stderr = _process.StandardError.ReadToEndAsync();
