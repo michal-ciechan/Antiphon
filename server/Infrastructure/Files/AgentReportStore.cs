@@ -258,7 +258,7 @@ public sealed class AgentReportStore(
         foreach (var candidate in new[] { task.RepoPath, task.WorkingDirectory }.Distinct())
         {
             if (string.IsNullOrWhiteSpace(candidate) || !Directory.Exists(candidate)) continue;
-            var info = await git.GetWorkspaceInfoAsync(candidate, refresh: true, ct);
+            var info = await git.GetWorkspaceInfoAsync(candidate, ct);
             if (!info.IsGitRepository || info.RepoRoot is null) continue;
             var main = Path.GetFullPath(info.RepoRoot);
             // GetWorkspaceInfo's odd-layout fallback is not evidence of a primary checkout.
@@ -280,8 +280,7 @@ public sealed class AgentReportStore(
         if (!IsPersistent(full, task)) return null;
         var existing = ExistingAncestor(full);
         if (existing is null) return null;
-        var (inspection, top) = await git.InspectRepositoryRootAsync(existing, ct);
-        if (inspection == GitWorkspaceService.RepositoryInspection.Unavailable) return null;
+        var top = await git.GetRepoToplevelAsync(existing, ct);
         // Even an unrelated linked worktree is not a persistent override.
         if (top is not null && !Directory.Exists(Path.Combine(top, ".git"))) return null;
         return full;
@@ -296,8 +295,7 @@ public sealed class AgentReportStore(
     {
         var existing = ExistingAncestor(root);
         if (existing is null) return false;
-        var (inspection, top) = await git.InspectRepositoryRootAsync(existing, ct);
-        if (inspection == GitWorkspaceService.RepositoryInspection.Unavailable) return false;
+        var top = await git.GetRepoToplevelAsync(existing, ct);
         if (top is null) return true;
         var relative = Path.GetRelativePath(top, path).Replace('\\', '/');
         var tempRelative = Path.GetRelativePath(top, temporary).Replace('\\', '/');

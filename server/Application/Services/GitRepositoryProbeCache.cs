@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Antiphon.GitInProcess;
 
 namespace Antiphon.Server.Application.Services;
@@ -11,7 +12,6 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
         "Application/Interfaces/IWorktreeManager.cs",
         "Application/Services/AgentFilesService.cs",
         "Application/Services/AgentTaskService.cs",
-        "Application/Services/DelegateBindRefusalRecovery.cs",
         "Application/Services/DelegateCheckProbe.cs",
         "Application/Services/GitRepositoryProbeCache.cs",
         "Application/Services/GitWorkspaceService.Discovery.cs",
@@ -119,6 +119,9 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
     {
         try
         {
+            if (OperatingSystem.IsWindows() && ReadWindowsDirectoryAvailability(path) != DirectoryAvailability.Available)
+                return null;
+
             var key = path;
             if (resolver is not null)
             {
@@ -134,6 +137,53 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
             return null;
         }
     }
+
+    internal enum DirectoryAvailability { Available, Missing, Unavailable }
+
+    // FileInfo hides ERROR_NOT_READY behind the same sentinel as missing entries.
+    // Recheck that sentinel under the Windows observation budget before using a directory timestamp.
+    internal static DirectoryAvailability ReadWindowsDirectoryAvailability(
+        string path, Func<string, int?>? windowsError = null)
+    {
+        var info = new FileInfo(path);
+        var attributes = info.Attributes;
+        if (attributes == (FileAttributes)(-1))
+        {
+            path = Path.TrimEndingDirectorySeparator(info.FullName);
+            var native = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+                : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+            const uint failCriticalErrors = 1;
+            if (!SetThreadErrorMode(GetThreadErrorMode() | failCriticalErrors, out var previous))
+                return DirectoryAvailability.Unavailable;
+
+            try
+            {
+                var error = windowsError?.Invoke(native);
+                if (error is null)
+                {
+                    attributes = GetFileAttributesW(native);
+                    if (attributes == (FileAttributes)(-1))
+                        error = Marshal.GetLastPInvokeError();
+                }
+                if (error is 2 or 3) return DirectoryAvailability.Missing;
+                if (error is not null) return DirectoryAvailability.Unavailable;
+            }
+            finally { SetThreadErrorMode(previous, out _); }
+        }
+        return (attributes & FileAttributes.Directory) != 0
+            ? DirectoryAvailability.Available
+            : DirectoryAvailability.Unavailable;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern FileAttributes GetFileAttributesW(string name);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetThreadErrorMode();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetThreadErrorMode(uint mode, out uint previous);
 
     internal bool IsKnownAbsent(Stamp? observed)
     {

@@ -10,8 +10,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -834,92 +832,6 @@ public sealed class VerificationRoundDeliveryTests
             .ShouldBeTrue("regenerated report hashes to the snapshot raw result");
         var delivery = TaskCompletionNotification.TryReadDelivery((await rig.NotificationAsync(taskId))!.CompletionDeliveryJson)!;
         delivery.LogicalNote.ShouldNotContain("FOREIGN REWRITE", Case.Sensitive);
-    }
-
-    [Test]
-    public async Task C2137_Enclosing_repository_created_after_miss_keeps_report_ignored_and_delivers_complete_prompt()
-    {
-        using var anchor = new RefOnlyPersistentRoot();
-        var storage = Directory.CreateDirectory(Path.Combine(anchor.Path, "reports")).FullName;
-        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true,
-            replyInlineMaxChars: 4_000, reportStore: true, reportGit: git);
-        rig.World.Delegation.ReportStorageRoot = storage;
-        rig.Fault.Rearm("settled-committed");
-
-        var (taskId, _) = await rig.SettleReviewAsync(padding: 400, beforeSettlement: async (_, _) =>
-        {
-            (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull();
-            var init = await ScratchGitRepo.GitInAsync(anchor.Path, "init", "-b", "main");
-            init.Ok.ShouldBeTrue(init.StdErr);
-            (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
-        });
-        rig.Fault.Throws.ShouldBe(1);
-        var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull();
-        var snapshot = TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson).ShouldNotBeNull();
-        var report = snapshot.ReportFilePath.ShouldNotBeNull("the settled report has durable storage");
-        report.ShouldStartWith(storage + Path.DirectorySeparatorChar);
-        (await AgentTaskLandNotificationService.FileHasSha256Async(report, snapshot.RawSha256, CancellationToken.None))
-            .ShouldBeTrue();
-        var relative = Path.GetRelativePath(anchor.Path, report).Replace('\\', '/');
-        var tracked = await ScratchGitRepo.GitInAsync(anchor.Path, "ls-files", "--", relative);
-        tracked.Ok.ShouldBeTrue(tracked.StdErr);
-        tracked.StdOut.ShouldBeEmpty();
-        var ignored = await ScratchGitRepo.GitInAsync(anchor.Path, "check-ignore", "--no-index", "-q", "--", relative);
-        ignored.Ok.ShouldBeTrue("the cached miss must not make the report eligible for staging");
-        Directory.Exists(Path.Combine(anchor.Path, ".git")).ShouldBeTrue("the report is in the primary repository, outside the delegate checkout");
-
-        rig.Fault.Cut = null;
-        rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
-        await rig.ScanAsync();
-        await rig.DeliverAsync("fresh report custody");
-        await rig.ScanAsync();
-        await AssertReceivedOnceAsync(rig, taskId, "fresh report custody", FinalHeaderBits, expectKind: null, expectSpill: null);
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C2137_Refused_canonical_report_uses_task_result_and_delivers_complete_prompt(bool tracked)
-    {
-        using var anchor = new RefOnlyPersistentRoot();
-        await File.WriteAllTextAsync(Path.Combine(anchor.Path, ".git"), "gitdir: missing-admin\n");
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true,
-            replyInlineMaxChars: 4_000, reportStore: true);
-        rig.World.Delegation.ReportStorageRoot = Path.Combine(anchor.Path, "reports");
-        rig.Fault.Rearm("settled-committed");
-        string? legacy = null;
-
-        var (taskId, raw) = await rig.SettleReviewAsync(padding: 400, beforeSettlement: async (world, id) =>
-        {
-            var row = await world.TaskAsync(id);
-            legacy = Path.Combine(row.WorkingDirectory!, ".antiphon", $"task-{DelegationReportFormatter.Short(id)}.md");
-            Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
-            await File.WriteAllTextAsync(legacy, "stale checkout report");
-            var relative = Path.GetRelativePath(world.RepositoryPath, legacy).Replace('\\', '/');
-            await File.AppendAllTextAsync(Path.Combine(world.RepositoryPath, ".git", "info", "exclude"), $"\n/{relative}\n");
-            if (tracked)
-                (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "add", "-f", "--", relative)).Ok.ShouldBeTrue();
-            (await ScratchGitRepo.GitInAsync(world.RepositoryPath, "check-ignore", "--no-index", "-q", "--", relative))
-                .Ok.ShouldBeTrue();
-        });
-        rig.Fault.Throws.ShouldBe(1);
-        Directory.Exists(rig.World.Delegation.ReportStorageRoot).ShouldBeFalse();
-        var snapshot = TaskCompletionNotification.TryReadSnapshot((await rig.NotificationAsync(taskId))!.CompletionSnapshotJson)
-            .ShouldNotBeNull();
-        snapshot.ReportFilePath.ShouldBeNull("a stale workspace file cannot replace the refused canonical report");
-        snapshot.RawBody.ShouldContain($"GET /api/agent-tasks/{taskId}");
-        snapshot.RawResult.ShouldContain("evidence line 0399");
-        (await rig.World.TaskAsync(taskId)).Result.ShouldBe(snapshot.RawResult);
-        raw.ShouldContain("evidence line 0399");
-        (await File.ReadAllTextAsync(legacy!)).ShouldBe("stale checkout report");
-
-        rig.Fault.Cut = null;
-        rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
-        await rig.ScanAsync();
-        await rig.DeliverAsync("durable task result");
-        await rig.ScanAsync();
-        await AssertReceivedOnceAsync(rig, taskId, "durable task result", FinalHeaderBits, expectKind: null, expectSpill: null);
     }
 
     /// <summary>PC-113: a restart keeps the settlement's distillation deadline and commissions no new distiller call.</summary>

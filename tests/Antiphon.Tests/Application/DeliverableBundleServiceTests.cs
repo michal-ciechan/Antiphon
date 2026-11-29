@@ -11,7 +11,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -463,79 +462,6 @@ public class DeliverableBundleServiceTests
         Directory.Exists(Path.Combine(workspace.Path, ".antiphon", "deliverables")).ShouldBeFalse();
     }
 
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C2137_Ref_only_bundle_checks_ignore_after_enclosing_repository_appears(bool ignored)
-    {
-        using var anchor = new RefOnlyPersistentRoot();
-        using var identity = new TempDir();
-        var storage = Directory.CreateDirectory(Path.Combine(anchor.Path, "bundles")).FullName;
-        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
-        var service = new DeliverableBundleService(git, Options.Create(new DeliverablesSettings { StorageRoot = storage }),
-            NullLogger<DeliverableBundleService>.Instance);
-        var task = NewTask(identity.Path, AgentTaskRole.Docs, WorkspaceMode.Worktree);
-        task.DesktopWorkspaceKind = DesktopWorkspaceKind.RefOnly;
-
-        (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull();
-        var init = await ScratchGitRepo.GitInAsync(anchor.Path, "init", "-b", "main");
-        init.Ok.ShouldBeTrue(init.StdErr);
-        if (ignored) await File.WriteAllTextAsync(Path.Combine(anchor.Path, ".gitignore"), "/bundles/\n");
-        (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
-
-        await service.TryBuildAsync(task, "Wrote `docs/design.md`.", db: null, CancellationToken.None);
-
-        if (ignored)
-        {
-            var bundle = task.DeliverableBundleDir.ShouldNotBeNull();
-            File.Exists(Path.Combine(bundle, DeliverableBundleService.SourceManifestName)).ShouldBeTrue();
-        }
-        else
-        {
-            task.DeliverableBundleDir.ShouldBeNull("the new enclosing repository does not ignore this bundle");
-            Directory.EnumerateFileSystemEntries(storage).ShouldBeEmpty();
-        }
-    }
-
-    [Test]
-    public async Task C2137_Checkout_bundle_preserves_tracked_output_after_an_enclosing_init()
-    {
-        using var workspace = new TempDir();
-        var checkout = Directory.CreateDirectory(Path.Combine(workspace.Path, "checkout")).FullName;
-        WriteDocs(checkout, "01-requirements.md");
-        var task = NewTask(checkout, AgentTaskRole.Docs, WorkspaceMode.Worktree);
-        var bundle = Directory.CreateDirectory(Path.Combine(checkout, ".antiphon", "deliverables",
-            DelegationReportFormatter.Short(task.Id))).FullName;
-        var output = Path.Combine(bundle, "01-requirements.md");
-        var indexedOutput = OperatingSystem.IsWindows()
-            ? Path.Combine(bundle, "01-REQUIREMENTS.md") : output;
-        await File.WriteAllTextAsync(indexedOutput, "tracked output");
-        File.Exists(output).ShouldBeTrue("the generated name reaches the indexed file on this filesystem");
-
-        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
-        var service = new DeliverableBundleService(git, Options.Create(new DeliverablesSettings()),
-            NullLogger<DeliverableBundleService>.Instance);
-        (await git.GetRepoToplevelAsync(bundle, CancellationToken.None)).ShouldBeNull();
-        (await ScratchGitRepo.GitInAsync(workspace.Path, "init", "-b", "main")).Ok.ShouldBeTrue();
-        await File.WriteAllTextAsync(Path.Combine(workspace.Path, ".gitignore"), "/checkout/.antiphon/\n");
-        (await ScratchGitRepo.GitInAsync(workspace.Path, "add", "-f", "--",
-            Path.GetRelativePath(workspace.Path, indexedOutput))).Ok.ShouldBeTrue();
-        (await git.GetRepoToplevelAsync(bundle, CancellationToken.None)).ShouldBeNull("the cached miss is still live");
-
-        const string report = "Wrote `docs/features/001-kalshi-ref-data-downloader/01-requirements.md`.";
-        await service.TryBuildAsync(task, report, db: null, CancellationToken.None);
-
-        (await File.ReadAllTextAsync(output)).ShouldBe("tracked output");
-        task.DeliverableBundleDir.ShouldBeNull();
-        File.Exists(Path.Combine(bundle, DeliverableBundleService.SourceManifestName)).ShouldBeFalse();
-
-        (await ScratchGitRepo.GitInAsync(workspace.Path, "rm", "--cached", "-f", "--",
-            Path.GetRelativePath(workspace.Path, indexedOutput))).Ok.ShouldBeTrue();
-        await service.TryBuildAsync(task, report, db: null, CancellationToken.None);
-        task.DeliverableBundleDir.ShouldBe(bundle);
-        (await File.ReadAllTextAsync(output)).ShouldBe("# 01-requirements.md\n");
-    }
-
     private static DeliverableBundleService CreateService(DeliverablesSettings? settings = null)
     {
         settings ??= new DeliverablesSettings();
@@ -569,7 +495,10 @@ public class DeliverableBundleServiceTests
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("antiphon-bundle").FullName;
-        public void Dispose() => GitFixtureCleanup.Delete(Path);
+        public void Dispose()
+        {
+            try { Directory.Delete(Path, recursive: true); } catch (IOException) { }
+        }
     }
 
     private sealed class GitRepo : IDisposable
@@ -601,7 +530,6 @@ public class DeliverableBundleServiceTests
             var path = Directory.CreateTempSubdirectory("antiphon-bundle-git").FullName;
             var repo = new GitRepo(path);
             await repo.RunAsync("init");
-            await File.AppendAllTextAsync(System.IO.Path.Combine(path, ".git", "info", "exclude"), "\n/.antiphon/\n");
             await repo.RunAsync("config", "user.email", "test@antiphon.dev");
             await repo.RunAsync("config", "user.name", "Antiphon Test");
             await File.WriteAllTextAsync(System.IO.Path.Combine(path, "README.md"), "# repo");

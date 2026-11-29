@@ -3714,61 +3714,57 @@ public sealed partial class AgentTaskReplyService
     }
 
     /// <summary>
-    /// Where the full detail lives when a report is too big to forward.
-    /// A null path directs the caller to the durable task result.
+    /// Where the full detail lives when a report is too big to forward. The delegate was told to
+    /// write one; if it did and the path exists, use it. Otherwise the server writes it, so the
+    /// head+tail excerpt always has something real to point at.
     /// </summary>
     private async Task<string?> ResolveReportFileAsync(
         IServiceProvider services, AgentTask task, string report, CancellationToken ct)
     {
-        var store = AgentReportPolicy.ShouldStore(task, _settings) ? services.GetService<IAgentReportStore>() : null;
-        if (store is not null)
+        // Canonical storage wins when available. If unavailable, the independent legacy
+        // transport backstop still runs, including target reports in non-Git workspaces.
+        if (AgentReportPolicy.ShouldStore(task, _settings))
         {
-            try
+            var store = services.GetService<IAgentReportStore>();
+            if (store is not null)
             {
-                var stored = await store.StoreAsync(task, ct);
-                if (stored.Path is { Length: <= 1000 } path) return path;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Canonical report unavailable for task {TaskId}; retaining task result", task.Id);
+                try
+                {
+                    var stored = await store.StoreAsync(task, ct);
+                    if (stored.Path is { Length: <= 1000 } path) return path;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Canonical report unavailable for task {TaskId}; retaining task result", task.Id);
+                }
             }
         }
-        if (report.Length <= ReplyInlineMaxChars || task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
-            return null;
-        return await ResolveSpillFileAsync(services.GetService<GitWorkspaceService>(), store, task, report, ct);
+        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly) return null;
+        return await ResolveSpillFileAsync(task, report, ct);
     }
 
-    private async Task<string?> ResolveSpillFileAsync(
-        GitWorkspaceService? git, IAgentReportStore? store, AgentTask task, string report, CancellationToken ct)
+    private async Task<string?> ResolveSpillFileAsync(AgentTask task, string report, CancellationToken ct)
     {
-        var directory = Path.Combine(task.WorkingDirectory, ".antiphon");
-        var name = $"task-{DelegationReportFormatter.Short(task.Id)}.md";
-        var absolute = Path.Combine(directory, name);
+        if (report.Length <= ReplyInlineMaxChars)
+            return null;
+        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly) return null;
+
+        var relative = Path.Combine(".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}.md");
+        var absolute = Path.Combine(task.WorkingDirectory, relative);
         if (absolute.Length > 1000) return null;
         try
         {
-            if (git is null || !await git.HasArtifactCustodyAsync(directory, [name], ct))
-                return null;
-
-            // A canonical report fallback must cite the settled bytes. The older,
-            // noncanonical contract also accepts a delegate's separately authored detail.
             if (File.Exists(absolute))
-                return store is null || await store.IsUsableAsync(absolute, report, ct) ? absolute : null;
+                return absolute;
 
-            Directory.CreateDirectory(directory);
-            await using (var stream = new FileStream(absolute, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 4096, FileOptions.Asynchronous))
-            await using (var writer = new StreamWriter(stream))
-            {
-                await writer.WriteAsync(report.AsMemory(), ct);
-                await writer.FlushAsync(ct);
-            }
+            Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
+            await File.WriteAllTextAsync(absolute, report, ct);
             _logger.LogInformation(
                 "Task {ShortId} reported {Chars:N0} chars without spilling; wrote {Path} as the backstop",
                 DelegationReportFormatter.Short(task.Id), report.Length, absolute);
             return absolute;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A read-only or vanished workspace must not lose the result — it is on the task row.
             _logger.LogWarning(ex, "Could not write the spill file for task {ShortId}",

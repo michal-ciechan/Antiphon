@@ -467,7 +467,7 @@ public sealed class DelegateCheckProbe
         var directory = task.WorktreePath ?? task.WorkingDirectory;
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
             return null;
-        if (!await _git.IsRepositoryAsync(directory, ct))
+        if (!await _git.DiscoverGitRepositoryAsync(directory, ct))
             return null;
 
         if (task.Workspace != WorkspaceMode.Worktree)

@@ -44,9 +44,9 @@ internal sealed class C544DeliveryRig : IAsyncDisposable
     /// </param>
     public static async Task<C544DeliveryRig> CreateAsync(bool busy, bool spill = false, bool distill = false,
         int replyInlineMaxChars = 20_000, bool reportStore = false, bool privateReportGate = false,
-        int? postEvidenceSettleMs = null, GitWorkspaceService? reportGit = null)
+        int? postEvidenceSettleMs = null)
     {
-        var rig = new C544DeliveryRig { Busy = busy, _reportStore = reportStore || privateReportGate, _reportGit = reportGit };
+        var rig = new C544DeliveryRig { Busy = busy, _reportStore = reportStore || privateReportGate };
         if (rig._reportStore)
         {
             // The store refuses TEMP roots; the CARD-0419 fixture is a persistent, owned Git checkout.
@@ -72,7 +72,6 @@ internal sealed class C544DeliveryRig : IAsyncDisposable
         return rig;
     }
 
-    private GitWorkspaceService? _reportGit;
     private bool _reportStore;
     public ReportWorkspace? Reports { get; private set; }
     public C544ReportStoreWatch? ReportWatch { get; private set; }
@@ -80,7 +79,6 @@ internal sealed class C544DeliveryRig : IAsyncDisposable
 
     private void Configure(IServiceCollection services)
     {
-        if (_reportGit is not null) services.AddSingleton(_reportGit);
         services.AddLogging(b => b.AddProvider(new C1940ReportLog()));
         // The production canonical report store (repo-local .antiphon/reports), for report regeneration rows.
         // A private gate registers one observing store around production defaults. Later registrations win.

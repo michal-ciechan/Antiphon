@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Security.Cryptography;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
@@ -31,6 +32,13 @@ public sealed class WorktreeNoFollowDeleteTests
             WorktreeNoFollowDelete.ReadPathAttributes(marker).ShouldBeNull("an actually missing marker is absent");
 
             const int errorNotReady = 21;
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(child.FullName)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Available);
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(marker)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Missing);
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(marker, _ => errorNotReady)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Unavailable);
+
             var nativeMarker = WorktreePathLimit.ExtendedWindowsPath(marker);
             var reached = 0;
             WorktreeNoFollowDelete.WindowsAttributeError.Value = path =>

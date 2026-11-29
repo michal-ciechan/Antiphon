@@ -5525,7 +5525,7 @@ public sealed class AgentTaskService
         if (string.IsNullOrWhiteSpace(target))
             return new AreaMapDto(string.Empty, null, []);
 
-        var repoPath = await _workspace.GetRepoToplevelAsync(target, ct) ?? target;
+        var repoPath = await _workspace.DiscoverGitRootAsync(target, ct) ?? target;
         var map = _areas?.Load(repoPath) ?? AreaMap.Empty;
         return new AreaMapDto(
             repoPath,

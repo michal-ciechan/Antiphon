@@ -37,9 +37,8 @@ public sealed class GitRepositoryProbeBoundaryTests
                 var method = token.Parent?.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText;
                 var allowed = discovery.Contains(path) && (path switch
                 {
-                    "Application/Services/AgentFilesService.cs" => method is "ProbeProgressAsync" or "GetChangesAsync"
-                        or "GetCommitsAsync" or "GetCommitDiffAsync" or "PreviewIgnoreAsync" or "GetDirectoryTreeAsync"
-                        or "ResolveBaselineForFilesAsync",
+                    "Application/Services/AgentFilesService.cs" => method is "ProbeProgressAsync" or "GetFilesAsync"
+                        or "GetCommitsAsync" or "GetTreeAsync" or "PreviewIgnoreAsync" or "GetContentAsync" or "GetDiffAsync",
                     "Application/Services/AgentTaskService.cs" => method == "ListAreasAsync",
                     "Application/Services/ProjectSetupService.cs" => method == "GitRepositoryCheckAsync",
                     _ => true,

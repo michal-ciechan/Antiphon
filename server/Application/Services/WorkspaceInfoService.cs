@@ -101,7 +101,7 @@ public sealed class WorkspaceInfoService : IResettableCache
     private async Task<WorkspaceGitInfoDto> ComputeWorkspaceAsync(string path)
     {
         var info = Directory.Exists(path)
-            ? await _git.GetWorkspaceInfoAsync(path, CancellationToken.None)
+            ? await _git.DiscoverWorkspaceGitInfoAsync(path, CancellationToken.None)
             : new WorkspaceGitInfoDto(path, false, null, null, false);
         _infoCache[Normalize(path)] = (DateTime.UtcNow, info);
         return info;

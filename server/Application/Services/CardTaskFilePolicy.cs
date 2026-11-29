@@ -38,7 +38,7 @@ public sealed partial class CardTaskFileService
                 try
                 {
                     _repository.ValidatePath(path, path);
-                    var root = await _git.GetRepoToplevelAsync(path, refresh: true, ct);
+                    var root = await _git.GetRepoToplevelAsync(path, ct);
                     if (root is not null) roots.Add(Path.GetFullPath(root));
                 }
                 catch (OperationCanceledException) { throw; }
@@ -187,7 +187,7 @@ public sealed partial class CardTaskFileService
         }
         root = Path.GetFullPath(root);
         _repository.ValidatePath(root, root);
-        if (!Directory.Exists(root) || await _git.InspectRepositoryAsync(root, ct) != GitWorkspaceService.RepositoryInspection.Worktree)
+        if (!Directory.Exists(root) || !await _git.IsRepositoryAsync(root, ct))
         {
             warnings.UnionWith(["card_file_cleanup_status_unknown", "card_file_cleanup_required"]);
             status = status with { Reason = _syncSettings.Enabled ? "not_a_git_repository" : "card_file_sync_disabled", Warnings = Codes(warnings) };
@@ -346,7 +346,7 @@ public sealed partial class CardTaskFileService
         {
             var root = Path.GetFullPath(project.LocalRepositoryPath);
             _repository.ValidatePath(root, root);
-            if (!Directory.Exists(root) || await _git.InspectRepositoryAsync(root, ct) != GitWorkspaceService.RepositoryInspection.Worktree) return ["card_files_ignore_missing"];
+            if (!Directory.Exists(root) || !await _git.IsRepositoryAsync(root, ct)) return ["card_files_ignore_missing"];
             var enabledOwners = (await LookupBoardsAsync(ct)).Where(b => b.SyncCardFiles &&
                     !string.IsNullOrWhiteSpace(b.CardFilesRepositoryPath ?? b.Project.LocalRepositoryPath)
                     && string.Equals(Path.GetFullPath(b.CardFilesRepositoryPath ?? b.Project.LocalRepositoryPath!), root, StringComparison.OrdinalIgnoreCase)).ToList();

@@ -29,9 +29,9 @@ public sealed class GitWorkspaceRepositoryProbeTests
             var git = new NegativeGit();
             for (var i = 0; i < 10; i++)
             {
-                (await git.IsRepositoryAsync(directory.FullName, CancellationToken.None)).ShouldBeFalse();
-                (await git.GetRepoToplevelAsync(directory.FullName, CancellationToken.None)).ShouldBeNull();
-                (await git.GetWorkspaceInfoAsync(directory.FullName, CancellationToken.None)).IsGitRepository.ShouldBeFalse();
+                (await git.DiscoverGitRepositoryAsync(directory.FullName, CancellationToken.None)).ShouldBeFalse();
+                (await git.DiscoverGitRootAsync(directory.FullName, CancellationToken.None)).ShouldBeNull();
+                (await git.DiscoverWorkspaceGitInfoAsync(directory.FullName, CancellationToken.None)).IsGitRepository.ShouldBeFalse();
             }
 
             git.Calls.ShouldBe(1);
@@ -68,8 +68,8 @@ public sealed class GitWorkspaceRepositoryProbeTests
                 {
                     foreach (var path in new[] { child.FullName, missing })
                     {
-                        (await git.GetRepoToplevelAsync(path, CancellationToken.None)).ShouldBeNull();
-                        (await git.IsRepositoryAsync(path, CancellationToken.None)).ShouldBeFalse();
+                        (await git.DiscoverGitRootAsync(path, CancellationToken.None)).ShouldBeNull();
+                        (await git.DiscoverGitRepositoryAsync(path, CancellationToken.None)).ShouldBeFalse();
                         (await worktrees.ScanDelegateWorktreesAsync(path, CancellationToken.None)).ShouldBeEmpty();
                         cardFiles.ValidatePath(directory.FullName, Path.Combine(path, "new.md"));
                     }
@@ -95,13 +95,13 @@ public sealed class GitWorkspaceRepositoryProbeTests
             var clock = new FakeTimeProvider();
             var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: clock);
             var child = directory.CreateSubdirectory("child").FullName;
-            (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBeNull();
+            (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
 
             await InitAsync(directory.FullName, "init");
             // Init changed the parent directory, leaving the queried directory's mtime intact.
-            (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBeNull();
+            (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
             clock.Advance(GitRepositoryProbeCache.Lifetime);
-            (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBe(directory.FullName, StringCompareShould.IgnoreCase);
+            (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBe(directory.FullName, StringCompareShould.IgnoreCase);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -114,12 +114,12 @@ public sealed class GitWorkspaceRepositoryProbeTests
         {
             var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
             var child = directory.CreateSubdirectory("child").FullName;
-            (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBeNull();
+            (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
 
             await InitAsync(directory.FullName, "init");
-            (await git.GetRepoToplevelAsync(child, refresh: true, CancellationToken.None))
+            (await git.DiscoverGitRootAsync(child, refresh: true, CancellationToken.None))
                 .ShouldBe(directory.FullName, StringCompareShould.IgnoreCase);
-            (await git.IsRepositoryAsync(child, CancellationToken.None)).ShouldBeTrue();
+            (await git.DiscoverGitRepositoryAsync(child, CancellationToken.None)).ShouldBeTrue();
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -129,18 +129,18 @@ public sealed class GitWorkspaceRepositoryProbeTests
     {
         using var fixture = new ProbeDirectory();
         var git = new DelayedNegativeGit(fixture.Directory.FullName);
-        var stale = git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None);
+        var stale = git.DiscoverGitRepositoryAsync(fixture.Directory.FullName, CancellationToken.None);
         try
         {
             await git.StaleStarted.WaitAsync(TimeSpan.FromSeconds(10));
             git.Calls.ShouldBe(1, "the stale probe reached Git before the refresh");
-            (await git.GetRepoToplevelAsync(fixture.Directory.FullName, refresh: true, CancellationToken.None))
+            (await git.DiscoverGitRootAsync(fixture.Directory.FullName, refresh: true, CancellationToken.None))
                 .ShouldBe(fixture.Directory.FullName);
         }
         finally { git.CompleteStaleProbe(); }
 
         (await stale).ShouldBeFalse();
-        (await git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None)).ShouldBeTrue();
+        (await git.DiscoverGitRepositoryAsync(fixture.Directory.FullName, CancellationToken.None)).ShouldBeTrue();
         git.Calls.ShouldBe(3);
     }
 
@@ -155,12 +155,12 @@ public sealed class GitWorkspaceRepositoryProbeTests
         var child = fixture.Directory.CreateSubdirectory("MixedCase");
         var alias = Path.Combine(fixture.Directory.FullName, "mixedcase");
         Directory.Exists(alias).ShouldBeTrue("this fixture requires a case-insensitive parent");
-        (await git.IsRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeFalse();
+        (await git.DiscoverGitRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeFalse();
 
         await InitAsync(fixture.Directory.FullName, "init");
-        (await git.GetRepoToplevelAsync(alias, refresh: true, CancellationToken.None))
+        (await git.DiscoverGitRootAsync(alias, refresh: true, CancellationToken.None))
             .ShouldBe(fixture.Directory.FullName, StringCompareShould.IgnoreCase);
-        (await git.IsRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeTrue();
+        (await git.DiscoverGitRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeTrue();
     }
 
     [Test]
@@ -200,8 +200,8 @@ public sealed class GitWorkspaceRepositoryProbeTests
         // Equal mtimes ensure a comparer that folds case would let a negative mask the real repo.
         var writeTime = DateTime.UtcNow.AddDays(-1);
         nested.LastWriteTimeUtc = otherNested.LastWriteTimeUtc = writeTime;
-        (await git.GetRepoToplevelAsync(otherNested.FullName, CancellationToken.None)).ShouldBeNull();
-        (await git.GetRepoToplevelAsync(nested.FullName, CancellationToken.None)).ShouldBe(root.FullName);
+        (await git.DiscoverGitRootAsync(otherNested.FullName, CancellationToken.None)).ShouldBeNull();
+        (await git.DiscoverGitRootAsync(nested.FullName, CancellationToken.None)).ShouldBe(root.FullName);
     }
 
     [Test]
@@ -222,7 +222,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
             },
         };
 
-        var probe = Task.Run(() => git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None));
+        var probe = Task.Run(() => git.DiscoverGitRepositoryAsync(fixture.Directory.FullName, CancellationToken.None));
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -241,16 +241,18 @@ public sealed class GitWorkspaceRepositoryProbeTests
     }
 
     [Test]
-    public async Task C2137_Windows_fresh_custody_skips_cache_key_lookup()
+    public async Task Direct_git_read_bypasses_an_unexpired_discovery_miss()
     {
         using var fixture = new ProbeDirectory();
-        var lookups = 0;
-        var git = new NegativeGit { WindowsProbeIdentityResolver = path => { lookups++; return path; } };
+        var clock = new FakeTimeProvider();
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: clock);
+        var child = fixture.Directory.CreateSubdirectory("child").FullName;
 
-        (await git.InspectRepositoryRootAsync(fixture.Directory.FullName, CancellationToken.None))
-            .Inspection.ShouldBe(GitWorkspaceService.RepositoryInspection.NotWorktree);
-        git.Calls.ShouldBe(1);
-        lookups.ShouldBe(0, "fresh custody must reach Git without resolving a cache key");
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
+        await InitAsync(fixture.Directory.FullName, "init");
+        (await git.GetRepoToplevelAsync(child, CancellationToken.None))
+            .ShouldBe(fixture.Directory.FullName, StringCompareShould.IgnoreCase);
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
     }
 
     [Test]
@@ -263,11 +265,11 @@ public sealed class GitWorkspaceRepositoryProbeTests
             var admin = Path.Combine(directory.FullName, "admin");
             Directory.SetLastWriteTimeUtc(checkout, DateTime.UtcNow.AddDays(-1));
             var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
-            (await git.IsRepositoryAsync(checkout, CancellationToken.None)).ShouldBeFalse();
+            (await git.DiscoverGitRepositoryAsync(checkout, CancellationToken.None)).ShouldBeFalse();
 
             await InitAsync(checkout, "init", "--separate-git-dir", admin);
-            (await git.IsRepositoryAsync(checkout, CancellationToken.None)).ShouldBeTrue();
-            (await git.GetRepoToplevelAsync(checkout, CancellationToken.None)).ShouldBe(checkout, StringCompareShould.IgnoreCase);
+            (await git.DiscoverGitRepositoryAsync(checkout, CancellationToken.None)).ShouldBeTrue();
+            (await git.DiscoverGitRootAsync(checkout, CancellationToken.None)).ShouldBe(checkout, StringCompareShould.IgnoreCase);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -339,7 +341,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
 
         public void CompleteStaleProbe() => _stale.SetResult((128, "", GitRepositoryProbeCache.AbsentMessage));
 
-        protected internal override Task<(int Code, string Stdout, string Stderr)> RunAsync(
+        internal override Task<(int Code, string Stdout, string Stderr)> RunDiscoveryGitAsync(
             string workingDirectory, CancellationToken ct, params string[] args)
         {
             if (++Calls == 1)
@@ -355,7 +357,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
     {
         public int Calls { get; private set; }
 
-        protected internal override Task<(int Code, string Stdout, string Stderr)> RunAsync(
+        internal override Task<(int Code, string Stdout, string Stderr)> RunDiscoveryGitAsync(
             string workingDirectory, CancellationToken ct, params string[] args)
         {
             Calls++;

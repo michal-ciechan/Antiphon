@@ -456,7 +456,7 @@ public sealed class ProjectSetupService
                 null);
         }
 
-        var toplevel = await _git.GetRepoToplevelAsync(project.LocalRepositoryPath, ct);
+        var toplevel = await _git.DiscoverGitRootAsync(project.LocalRepositoryPath, ct);
         if (toplevel is null)
         {
             return Check(

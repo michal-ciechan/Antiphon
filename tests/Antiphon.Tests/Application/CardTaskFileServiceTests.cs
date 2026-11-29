@@ -151,11 +151,11 @@ public class CardTaskFileServiceTests
         var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
         await using var db = world.CreateContext();
         var service = world.CreateService(db, autoCommit: false, git);
-        (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBeNull();
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
 
         var init = await ScratchGitRepo.GitInAsync(root, "init", "-b", "main");
         init.Ok.ShouldBeTrue(init.StdErr);
-        (await git.GetRepoToplevelAsync(child, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
 
         using (var externalLease = (await world.TryHoldRepositoryAsync(root)).ShouldNotBeNull())
         {
