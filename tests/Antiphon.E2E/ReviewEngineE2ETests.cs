@@ -73,10 +73,12 @@ public class ReviewEngineE2ETests
         var passed = false;
         try
         {
-            // 1. Intake: New review, Local git, the repo and both refs; the title defaults to the head commit's subject.
+            // 1. Intake: New review opens on the text box; "review-intake-manual" leads to the fields form. There: Local git,
+            //    the repo and both refs; the title defaults to the head commit's subject.
             await author.GotoAsync($"{_app.PlaywrightAddress}/reviews");
             await Expect(author.GetByTestId("review-runs-empty")).ToBeVisibleAsync(new() { Timeout = 15_000 });
             await author.GetByTestId("review-runs-new").ClickAsync();
+            await author.GetByTestId("review-intake-manual").ClickAsync();
             var form = author.GetByTestId("review-intake-form");
             await Expect(form).ToBeVisibleAsync();
             await form.GetByText("Local git", new() { Exact = true }).ClickAsync();

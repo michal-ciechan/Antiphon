@@ -236,6 +236,7 @@ try
         .ValidateOnStart();
     builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
     builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
+    builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
     builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
     builder.Services.AddSingleton<IValidateOptions<StaleWorkingTranscriptSettings>, StaleWorkingTranscriptSettingsValidator>();
     builder.Services.AddOptions<StaleWorkingTranscriptSettings>()
@@ -1086,6 +1087,10 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     builder.Services.AddSingleton<ICodeHost, LocalGitCodeHost>();
     builder.Services.AddScoped<CodeHostRouter>();
     builder.Services.AddScoped<ReviewIntake>();
+    // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
+    builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
+    builder.Services.AddScoped<ReviewIntakeResolver>();
+    builder.Services.AddScoped<ReviewIntakeResolutionService>();
     builder.Services.AddScoped<Antiphon.Server.Application.Review.Checks.ReviewCheckCatalogue>();
     builder.Services.AddScoped<ReviewFindingSync>();
     builder.Services.AddSingleton<ReviewExecutorSignal>();

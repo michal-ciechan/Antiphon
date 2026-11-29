@@ -29,6 +29,11 @@ public static class ReviewRunEndpoints
             return Results.Created($"/api/review-runs/{run.Id}", run);
         });
 
+        // The "New review" text box: what the typed text is (a PR link, a shorthand, a local folder, or a cheap model's
+        // reading of anything else) and how it was read. Creates nothing; the client posts the answer's request to "/".
+        runs.MapPost("/resolve", async (ResolveReviewIntakeRequest request, ReviewIntakeResolutionService service, CancellationToken ct) =>
+            Results.Ok(await service.ResolveAsync(request.Text, ct)));
+
         // Demo data for the UI's http mode; off unless Review:DemoSeedEnabled (on by default in Development).
         runs.MapPost("/demo", async (IOptions<ReviewSettings> settings, ReviewDemoSeeder seeder, ReviewService service, CancellationToken ct) =>
         {

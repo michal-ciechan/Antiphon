@@ -32,26 +32,13 @@ public sealed class GitHubReviewGitCredentials(
     }
 }
 
-/// <summary>The web (git) root of a GitHub host, from its REST API root.</summary>
+/// <summary>
+/// The web (git) root of a GitHub host, from its REST API root. The rule lives with the settings
+/// (<see cref="ReviewCodeHostSettings.GitHubWebRoot"/>), where intake reads it too.
+/// </summary>
 public static class GitHubWebRoot
 {
-    public static readonly Uri Default = new("https://github.com/");
+    public static readonly Uri Default = ReviewCodeHostSettings.DefaultGitHubWebRoot;
 
-    /// <summary>
-    /// None or <c>api.github.com</c>: <c>https://github.com/</c>. Enterprise Server's <c>https://h/api/v3</c>:
-    /// <c>https://h/</c>. An <c>api.</c> host (GHE.com, <c>https://api.acme.ghe.com</c>): the host without
-    /// <c>api.</c>. Anything else: its scheme, host and port.
-    /// </summary>
-    public static Uri FromApiBaseUrl(string? baseUrl)
-    {
-        if (string.IsNullOrWhiteSpace(baseUrl) || !Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var api))
-            return Default;
-        var host = api.Host.StartsWith("api.", StringComparison.OrdinalIgnoreCase) ? api.Host[4..] : api.Host;
-        var path = api.AbsolutePath.TrimEnd('/');
-        if (path.EndsWith("/api/v3", StringComparison.OrdinalIgnoreCase))
-            path = path[..^"/api/v3".Length];
-        else
-            path = "";
-        return new UriBuilder(api.Scheme, host, api.IsDefaultPort ? -1 : api.Port, path + "/").Uri;
-    }
+    public static Uri FromApiBaseUrl(string? baseUrl) => ReviewCodeHostSettings.GitHubWebRoot(baseUrl);
 }

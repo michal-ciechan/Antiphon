@@ -1235,6 +1235,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | GET | `/api/review-runs` | Optional query `status`, `repo`, `stage`, `q` (title, repo, author or PR number) | `{ items: ReviewRunSummaryDto[], total }`, newest update first |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` with counts, rounds, cost and model usage |
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for the new run. GitHub intake will include an `existing` flag (pending GH-56). |
+| POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. 422 for empty text. |
 | POST | `/api/review-runs/demo` | No body | `{ items: ReviewRunSummaryDto[], total }` for seeded runs. 404 when `Review:DemoSeedEnabled` is false. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` with iterations, node executions and gates |
 | GET | `/api/review-runs/{id}/findings` | Optional query `status` | `{ items: ReviewFindingDto[], total }`, including response history |

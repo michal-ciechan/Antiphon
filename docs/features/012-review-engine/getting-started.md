@@ -232,6 +232,21 @@ user-secrets, and are JSON arrays in appsettings.
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none) | Which PRs get a review |
 
+**`Review:Intake`** (the "New review" text box)
+
+The text box reads a pull request link, `owner/repo#N` or a folder of a `Review:CodeHosts:Repos` repo
+with no model. A link is recognised on the web root of each `Review:CodeHosts:Hosts` GitHub host,
+which the server works out from its `BaseUrl`: `https://github.com` by default, and `https://<host>`
+for `https://<host>/api/v3`. A repo on Enterprise Server also needs a `Repos` row naming that host.
+For a folder, git runs only in a configured `LocalPath` or one of its worktrees, and the branch there
+is compared with origin's default branch as last fetched.
+
+| Key | Meaning |
+|---|---|
+| `Chain` (`completions-cheap`) | The model for everything else: the completion chain (section 5.2) that reads free text and writes the title of a change with no pull request title. Name a chain of your own here to give intake a different model. With no such chain, no model is called: free text is reported as not read, and a local change takes its head commit's subject as the title. |
+| `TimeoutSeconds` (45) | How long one model call may take before the text is reported as not read |
+| `RecentRuns` (30, at most 100) | How many of the latest runs (repo, PR number, title, head branch, author) the model is shown, beside the known hosts and repos |
+
 **`Review:Executor`**: `Enabled` (true), `PollSeconds` (10), `LeaseSeconds` (300).
 
 **`Review:Policy`**: see section 8.

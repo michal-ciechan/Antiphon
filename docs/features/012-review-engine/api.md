@@ -39,6 +39,10 @@ type GateKind = 'ReviewGate' | 'ApprovalGate' | 'DisputedFindings' | 'LearnPropo
 type GateDecision = 'Approve' | 'AnotherRound' | 'Close'
 type QueueItemStatus = 'Unassigned' | 'Assigned' | 'InProgress' | 'Done'
 type Transport = 'Http' | 'Seat' | 'OneShot'
+type ReviewIntakeStatus = 'Resolved' | 'Ambiguous' | 'Unresolved'
+type ReviewIntakeSource = 'Pattern' | 'Ai' // how the "New review" text was read
+type ReviewIntakeKind = 'GitHubPullRequest' | 'LocalFolder' | 'Unknown'
+type ReviewIntakeTitleSource = 'PullRequest' | 'Ai' | 'HeadCommit' | 'None'
 ```
 
 ## DTOs
@@ -163,6 +167,36 @@ interface ReviewPollingPassDto {
 }
 
 interface WorkflowValidationDto { valid: boolean; diagnostics: { severity: 'Error' | 'Warning'; code: string; message: string; nodeIds: string[]; edge: { from: string; to: string } | null; field?: string }[] }
+
+// POST /api/review-runs/resolve: what the "New review" text is, and how it was read.
+interface ReviewIntakeStepDto { name: string; outcome: 'Matched' | 'NoMatch' | 'Failed' | 'Info'; detail: string }
+interface ReviewIntakeLocalDto { folder: string; branch: string /* the short commit on a detached HEAD */; compareTo: string /* origin's default branch, e.g. origin/master */
+  ahead: number; behind: number; uncommittedFiles: number }
+interface ReviewIntakeAiDto { model: string; reason: string; confidence: 'High' | 'Medium' | 'Low'; costUsd: number }
+interface ReviewIntakeCandidateDto { text: string /* canonical input that resolves by pattern when sent again: owner/repo#612, repo@branch */; label: string; reason: string }
+interface ReviewIntakeResolutionDto {
+  status: ReviewIntakeStatus
+  source: ReviewIntakeSource
+  kind: ReviewIntakeKind /* when Ambiguous: the candidates' kind when they all share one, else Unknown */
+  request: CreateReviewRunRequest | null /* exactly what to POST to /api/review-runs; null unless Resolved */
+  repo: string | null /* set whenever it was parsed or picked, also when Unresolved: a link whose PR was not found, a local repo with nothing ahead */
+  prNumber: number | null /* likewise */
+  hostUrl: string | null /* the web root: https://github.com, or the Enterprise Server URL */
+  enterprise: boolean /* a configured GitHub host other than github.com */
+  title: string | null
+  titleSource: ReviewIntakeTitleSource /* Ai and HeadCommit titles are also in request.title; a PR title is not */
+  authorLogin: string | null /* a pull request's author; null for a local folder */
+  state: 'Open' | 'Draft' | 'Merged' | 'Closed' | null
+  baseRef: string | null /* a local folder: the same as local.compareTo */
+  headRef: string | null /* a local folder: the same as local.branch */
+  local: ReviewIntakeLocalDto | null
+  ai: ReviewIntakeAiDto | null /* set when a model read the text (source Ai) */
+  titleAi: ReviewIntakeAiDto | null /* set when a model wrote the title (titleSource Ai); its confidence is always Medium */
+  existingRunId: string | null /* information only: a run already exists for the same repo and PR, or the same local repo and head commit. Resolve never refuses because of it, and POST /api/review-runs behaves as before. */
+  steps: ReviewIntakeStepDto[] /* "how we read it", in order */
+  problem: string | null /* why, when Unresolved; a warning when Resolved (closed PR, uncommitted files) */
+  candidates: ReviewIntakeCandidateDto[] /* when Ambiguous; else empty */
+}
 ```
 
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
@@ -195,6 +229,7 @@ on the `kind` field. See the
 | GET | `/api/review-runs` | `?status=&repo=&stage=&q=` | `{ items: ReviewRunSummaryDto[], total }` |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` |
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }` (manual intake through `ICodeHost`). `GitHub` needs `prNumber`. `Local` needs `baseSha` (any ref); `headSha` defaults to `HEAD`. The title defaults to the PR or commit title. | `ReviewRunDetailDto` (201). GitHub intake will include an `existing` flag (pending GH-56). |
+| POST | `/api/review-runs/resolve` | `{ text }`: what was typed into "New review". | `ReviewIntakeResolutionDto` (200). Creates nothing. Read in order: (1) a pull request link under a configured GitHub host's web root (trailing `/files`, `/commits`, a query and a fragment are ignored), `owner/repo#N`, or `repo#N` when one known repo has that name, then the PR is read through its code host; (2) a full path inside a repo of `Review:CodeHosts:Repos` or one of its worktrees, that repo's name, or `repo@branch`, compared with origin's default branch; (3) anything else goes to the `Review:Intake:Chain` model, whose pick is accepted only for a repo it was offered and then read as in (1) or (2). A missing PR, a path outside every configured repo, a branch with nothing ahead, no model or a failed model call is `Unresolved` with `problem` set, never an error. 422 with `errors.text` when the text is empty or longer than 4,000 characters. |
 | POST | `/api/review-runs/demo` | | `{ items: ReviewRunSummaryDto[], total }`. Seeds about 10 realistic runs. Enabled only when `Review:DemoSeedEnabled` is true (on in Development); otherwise 404, which the UI uses to hide "Load demo data". The executor never picks up demo runs. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }` |
@@ -263,6 +298,8 @@ curl -fsS "$api/api/review-runs/$run_id/packs/1/security" -o review-pack.md
 | v0.5 | Polling and manual rounds:<br>- `POST /api/review-runs/{id}/rounds` and `ReviewRoundRequest`<br>- `GET /api/review-polling`, `POST /api/review-polling/poll` and `ReviewPollingDto`<br>- the `opened` trigger for a run polling started, and `comment:<id>` for one a PR comment command started or re-rounded |
 
 | v0.6 | Sign-in with GitHub (`Review:Auth`):<br>- `/api/review-auth/status`, `login`, `callback` and `logout`<br>- 401 `sign_in_required` on every other route while sign-in is on<br>- `viewerCanDecide` also needs repo access while sign-in is on |
+
+| v0.7 | The "New review" text box:<br>- `POST /api/review-runs/resolve` and `ReviewIntakeResolutionDto`<br>- settings `Review:Intake` ([getting-started](getting-started.md), section 4.3) |
 
 ## Not in this slice
 

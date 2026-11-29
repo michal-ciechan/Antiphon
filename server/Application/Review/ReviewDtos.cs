@@ -195,6 +195,103 @@ public sealed record CreateReviewRunRequest(
     string? HeadSha = null,
     string? Title = null);
 
+/// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
+public sealed record ResolveReviewIntakeRequest(string? Text);
+
+public enum ReviewIntakeStatus
+{
+    Resolved,
+    Ambiguous,
+    Unresolved,
+}
+
+/// <summary>How the text was read: by a known pattern, or by a model.</summary>
+public enum ReviewIntakeSource
+{
+    Pattern,
+    Ai,
+}
+
+public enum ReviewIntakeKind
+{
+    GitHubPullRequest,
+    LocalFolder,
+    Unknown,
+}
+
+public enum ReviewIntakeTitleSource
+{
+    PullRequest,
+    Ai,
+    HeadCommit,
+    None,
+}
+
+public enum ReviewIntakeStepOutcome
+{
+    Matched,
+    NoMatch,
+    Failed,
+    Info,
+}
+
+public enum ReviewIntakeConfidence
+{
+    High,
+    Medium,
+    Low,
+}
+
+public enum ReviewIntakePullRequestState
+{
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+/// <summary>One line of "how we read it": a short name, what came of it, and a plain sentence.</summary>
+public sealed record ReviewIntakeStepDto(string Name, ReviewIntakeStepOutcome Outcome, string Detail);
+
+/// <summary>A local folder as git reports it: its branch against origin's default branch (<c>CompareTo</c>).</summary>
+public sealed record ReviewIntakeLocalDto(string Folder, string Branch, string CompareTo, int Ahead, int Behind, int UncommittedFiles);
+
+public sealed record ReviewIntakeAiDto(string Model, string Reason, ReviewIntakeConfidence Confidence, decimal CostUsd);
+
+/// <summary><c>Text</c> is canonical input (<c>owner/repo#612</c>) that resolves by pattern when sent again.</summary>
+public sealed record ReviewIntakeCandidateDto(string Text, string Label, string Reason);
+
+/// <summary>
+/// What the "New review" text was read as. <c>Request</c> is exactly what the client then posts to
+/// <c>POST /api/review-runs</c>, and is null unless <c>Status</c> is <c>Resolved</c>. <c>Problem</c> says why
+/// when <c>Unresolved</c>, or warns when <c>Resolved</c> (the pull request is closed). <c>Repo</c> and
+/// <c>PrNumber</c> are set whenever they were parsed or picked, also when <c>Unresolved</c> (a link whose
+/// pull request was not found). For a local folder <c>BaseRef</c> is <c>Local.CompareTo</c> and
+/// <c>HeadRef</c> is <c>Local.Branch</c>. <c>ExistingRunId</c> is information only. Resolving creates nothing.
+/// </summary>
+public sealed record ReviewIntakeResolutionDto(
+    ReviewIntakeStatus Status,
+    ReviewIntakeSource Source,
+    ReviewIntakeKind Kind,
+    CreateReviewRunRequest? Request,
+    string? Repo,
+    int? PrNumber,
+    string? HostUrl,
+    bool Enterprise,
+    string? Title,
+    ReviewIntakeTitleSource TitleSource,
+    string? AuthorLogin,
+    ReviewIntakePullRequestState? State,
+    string? BaseRef,
+    string? HeadRef,
+    ReviewIntakeLocalDto? Local,
+    ReviewIntakeAiDto? Ai,
+    ReviewIntakeAiDto? TitleAi,
+    Guid? ExistingRunId,
+    IReadOnlyList<ReviewIntakeStepDto> Steps,
+    string? Problem,
+    IReadOnlyList<ReviewIntakeCandidateDto> Candidates);
+
 /// <summary>
 /// The workflow graph. <c>overflow</c> and <c>description</c> on edges are additions to the v0.1
 /// contract: the over-limit gate of D-2 has nowhere else to live.
