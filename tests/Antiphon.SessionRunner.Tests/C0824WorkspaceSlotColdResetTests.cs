@@ -1,5 +1,8 @@
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -131,6 +134,39 @@ public sealed class C0824WorkspaceSlotColdResetTests
         var slot = pool.Ledger().Slot("ws-01")!;
         slot.ColdResetPending.ShouldBeNull();
         slot.LastResetKind.ShouldBe("cold");
+    }
+
+    [Test]
+    public async Task C2126_Bound_slot_schedule_requires_execution_opt_in(CancellationToken ct)
+    {
+        foreach (var execute in new[] { false, true })
+        {
+            var values = new Dictionary<string, string?> { ["PhoneHome:WorkspaceSlots:Enabled"] = "true" };
+            if (execute)
+                values["PhoneHome:WorkspaceSlots:ScheduledExecute"] = "true";
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+            using var services = new ServiceCollection().Configure<PhoneHomeSettings>(configuration.GetSection("PhoneHome"))
+                .BuildServiceProvider();
+            var options = services.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.WorkspaceSlots;
+            options.Enabled.ShouldBeTrue();
+
+            using var scratch = Create();
+            var pool = scratch.Pool(options);
+            await pool.MaintainAsync(ct);
+            var eligible = await pool.LeaseAsync(scratch.RequestA(), ct);
+            var stillLeased = await pool.LeaseAsync(scratch.RequestB(), ct);
+            PlantNative(eligible.Path);
+            PlantNative(stillLeased.Path);
+            scratch.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 8, 2, 0, 1, TimeSpan.Zero));
+            await pool.MaintainAsync(ct);
+            await Release(pool, eligible, TaskA);
+
+            if (execute)
+                NativeAbsent(eligible.Path);
+            else
+                NativePresent(eligible.Path);
+            NativePresent(stillLeased.Path);
+        }
     }
 
     [Test]
