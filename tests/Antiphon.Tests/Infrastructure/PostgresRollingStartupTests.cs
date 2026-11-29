@@ -12,11 +12,12 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure;
 
 [Category("Integration")]
+[Category("Slow")]
 [ParallelLimiter<ProcessSpawnLimit>]
+[Timeout(120_000)]
 public sealed class PostgresRollingStartupTests
 {
     [Test]
-    [Timeout(120_000)]
     public async Task two_server_processes_serialize_on_migration_history_and_both_serve_healthy(CancellationToken ct)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
