@@ -121,6 +121,7 @@ export const NODE_STATUS_META: Record<NodeStatus, { label: string; hex: string }
   Waiting: { label: 'parked', hex: '#ffa92e' },
   NotReached: { label: 'not reached', hex: '#373a40' },
   FailedContinued: { label: 'failed, continued', hex: '#e8590c' },
+  Superseded: { label: 'superseded', hex: '#868e96' },
 }, (value) => ({ label: value, hex: '#5c5f66' }))
 
 export const NODE_KIND_META: Record<NodeKind, { label: string; color: string }> = tolerant({

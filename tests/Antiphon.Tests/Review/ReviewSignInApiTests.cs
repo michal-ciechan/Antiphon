@@ -639,6 +639,87 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         await AssertMaskedAsync(expired, missing, packRoute);
     }
 
+    [Test]
+    public async Task Refresh_retires_the_old_reviewer_and_accepts_only_the_current_pack_credential()
+    {
+        const int number = 670;
+        const string group = "refresh-fixture";
+        var pr = factory.PollingHost.Open(number, "Review fixture", "tester", new string('a', 40), new string('b', 40), [], "");
+        using var operatorClient = NewClient();
+        await SignInAsync(operatorClient, "boss-code", "/reviews");
+        using var created = await operatorClient.PostAsJsonAsync("/api/review-runs",
+            new CreateReviewRunRequest(ReviewHost.GitHub, WritableRepo, number));
+        created.EnsureSuccessStatusCode();
+        var runId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var (oldNode, oldToken) = await AddReviewerAsync(1, "first iteration");
+        using var oldReviewer = Reviewer(oldToken);
+        using var original = await oldReviewer.GetAsync(PackRoute(1));
+        original.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await original.Content.ReadAsStringAsync()).ShouldBe("first iteration");
+
+        pr.Push(new string('c', 40), [], "");
+        using var refreshed = await operatorClient.PostAsync($"/api/review-runs/{runId:D}/refresh", null);
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var retired = await db.ReviewNodeExecutions.SingleAsync(node => node.Id == oldNode);
+            retired.Status.ShouldBe(ReviewNodeStatus.Superseded);
+            retired.CompletedAt.ShouldNotBeNull();
+        }
+
+        var (_, currentToken) = await AddReviewerAsync(2, "second iteration");
+        using var currentReviewer = Reviewer(currentToken);
+        using var currentPack = await currentReviewer.GetAsync(PackRoute(2));
+        currentPack.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await currentPack.Content.ReadAsStringAsync()).ShouldBe("second iteration");
+        using var retiredPack = await oldReviewer.GetAsync(PackRoute(1));
+        using var missing = await oldReviewer.GetAsync(PackRoute(1) + "-missing");
+        await AssertMaskedAsync(retiredPack, missing, PackRoute(1));
+
+        string PackRoute(int iteration) => $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
+
+        HttpClient Reviewer(string token)
+        {
+            var client = NewClient();
+            client.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
+            client.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+            return client;
+        }
+
+        async Task<(Guid Node, string Token)> AddReviewerAsync(int iteration, string content)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (token, hash) = AgentTaskService.NewToken();
+            var (nodeId, taskId, sessionId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var now = DateTime.UtcNow;
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = nodeId, RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
+                Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting, StartedAt = now,
+            });
+            db.ReviewContextPacks.Add(new ReviewContextPack
+            {
+                Id = Guid.NewGuid(), RunId = runId, Iteration = iteration, GroupKey = group, Content = content,
+            });
+            db.AgentSessions.Add(new AgentSession
+            {
+                Id = sessionId, DefinitionName = "review-fixture", Cwd = Path.GetTempPath(), Status = SessionStatus.Running,
+                CreatedAt = now, StartedAt = now, LastSeenAt = now,
+            });
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Status = AgentTaskStatus.Working,
+                Goal = "Review fixture", Title = "Review fixture", TokenHash = hash, WorkingDirectory = Path.GetTempPath(),
+                CreatedAt = now, ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+            });
+            await db.SaveChangesAsync();
+            return (nodeId, token);
+        }
+    }
+
     private async Task<(Guid AllowedRun, Guid OtherRun, Guid SharedRevision, Guid OtherRevision)> PinOtherRevisionAsync()
     {
         await using var scope = factory.Services.CreateAsyncScope();

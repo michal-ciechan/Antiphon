@@ -498,30 +498,22 @@ public sealed class ReviewWorkflowExecutor(
         if (current.Latest <= walk.Iteration.Iteration && current.Status is ReviewRunStatus.Running or ReviewRunStatus.Approved)
             return false;
 
-        var running = walk.Run.Nodes.Where(n => n.Iteration == walk.Iteration.Iteration && n.Status == ReviewNodeStatus.Running).ToList();
-        if (running.Count > 0)
-        {
-            foreach (var execution in running)
-            {
-                execution.Status = ReviewNodeStatus.Skipped;
-                execution.CompletedAt = Now();
-                execution.Summary = current.Latest > walk.Iteration.Iteration
-                    ? $"superseded by iteration {current.Latest}"
-                    : $"stopped: the run is {current.Status}";
-            }
-
-            // Only the executions are saved: the run row and the rest now belong to whoever moved it on.
-            foreach (var entry in walk.Db.ChangeTracker.Entries().Where(e => e.Entity is not ReviewNodeExecution))
-            {
-                if (entry.State == EntityState.Modified)
-                    entry.State = EntityState.Unchanged;
-                else if (entry.State == EntityState.Added)
-                    entry.State = EntityState.Detached;
-            }
-
-            await walk.Db.SaveChangesAsync(ct);
+        var advanced = current.Latest > walk.Iteration.Iteration;
+        var summary = advanced ? $"superseded by iteration {current.Latest}" : $"stopped: the run is {current.Status}";
+        var now = Now();
+        // Use the persisted status so a stale executor cannot replace a refresh's retirement.
+        var updated = await walk.Db.ReviewNodeExecutions
+            .Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
+                && (node.Status == ReviewNodeStatus.Running
+                    || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(node => node.Status, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    ? ReviewNodeStatus.Superseded : ReviewNodeStatus.Skipped)
+                .SetProperty(node => node.CompletedAt, now)
+                .SetProperty(node => node.Summary, summary), ct);
+        if (updated > 0)
             await PublishAsync(walk, ct);
-        }
 
         return true;
     }

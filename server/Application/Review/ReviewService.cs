@@ -289,6 +289,14 @@ public sealed class ReviewService(
             }
 
             var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
+            foreach (var reviewer in run.Nodes.Where(node => node.Iteration < number && node.Kind == ReviewNodeKind.Agent
+                         && node.ItemKey != null && node.Status is ReviewNodeStatus.Pending or ReviewNodeStatus.Running or ReviewNodeStatus.Waiting))
+            {
+                reviewer.Status = ReviewNodeStatus.Superseded;
+                reviewer.CompletedAt = now;
+                reviewer.Summary = $"superseded by iteration {number}";
+            }
+
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,

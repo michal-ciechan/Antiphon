@@ -306,7 +306,10 @@ public sealed class AgentTaskService
         if (taskId != ReviewPackTaskIdentity.ForAttempt(binding.RunId, binding.Iteration, binding.Group, binding.NodeId, binding.Attempt)
             || !await _db.ReviewNodeExecutions.AnyAsync(node => node.Id == binding.NodeId && node.RunId == binding.RunId
                 && node.Iteration == binding.Iteration && node.ItemKey == binding.Group && node.Kind == ReviewNodeKind.Agent
-                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting), ct))
+                && (node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting)
+                && _db.ReviewRuns.Any(run => run.Id == node.RunId
+                    && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                    && node.Iteration == run.Iterations.Max(iteration => (int?)iteration.Iteration)), ct))
             throw new ConflictException("The reviewer task requires a current review execution.", "review_reviewer_closed");
 
         return await CreateCoreAsync(request, caller, null, ct, admissionWait, reservedTaskId: taskId, reviewerBinding: binding);

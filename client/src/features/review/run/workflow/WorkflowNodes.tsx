@@ -37,6 +37,7 @@ const OUTCOME_BADGES: Partial<Record<NodeStatus, { label: string; color: string 
   Failed: { label: 'Failed', color: 'danger' },
   Skipped: { label: 'Skipped', color: 'gray' },
   FailedContinued: { label: 'Failed, continued', color: 'warning' },
+  Superseded: { label: 'Superseded', color: 'dimmed' },
 }
 
 /** Every handle the layout routes through; side handles flip with the band's direction. */

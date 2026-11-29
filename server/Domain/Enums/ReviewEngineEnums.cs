@@ -63,6 +63,9 @@ public enum ReviewNodeStatus
 
     /// <summary>The step failed, and its <c>onFailure: continue</c> policy let the run go on (with a fallback where it has one).</summary>
     FailedContinued,
+
+    /// <summary>A newer iteration retired this reviewer obligation.</summary>
+    Superseded,
 }
 
 public enum ReviewSeverity
