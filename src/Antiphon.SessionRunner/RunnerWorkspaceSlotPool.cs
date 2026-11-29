@@ -452,7 +452,8 @@ public sealed class RunnerWorkspaceSlotPool
                 attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        if (await UnpushedAsync(slot.Path, slot.Branch, ct) is { } unpushed)
+        var fetchedPublished = new System.Runtime.CompilerServices.StrongBox<string>();
+        if (await UnpushedAsync(slot.Path, slot.Branch, ct, fetchedPublished: fetchedPublished) is { } unpushed)
         {
             await QuarantineAndRehomeAsync(slot, "custody", "unpushed", unpushed, ct);
             return quarantined;
@@ -478,7 +479,8 @@ public sealed class RunnerWorkspaceSlotPool
         PhaseCut?.Invoke("before-clean");
         // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
         var cold = slot.ColdResetPending is not null && !_fence.Held();
-        var published = await PublishedShaAsync(ct);
+        // Fetched moments ago by the unpushed check above (same lease, same repository lock order).
+        var published = fetchedPublished.Value ?? await PublishedShaAsync(ct);
         var error = await ResetForFreeAsync(slot, published, cold, ct);
         if (error is null && await CheckFreeAsync(slot, ct) is not null)
         {
@@ -818,13 +820,18 @@ public sealed class RunnerWorkspaceSlotPool
     /// entries all belong to this lease.
     /// </summary>
     private async Task<string?> UnpushedAsync(
-        string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null)
+        string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null,
+        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null)
     {
         // Without a fetch the origin heads are older, never newer: the check can only grow stricter.
         if (fetch && branch is not null)
             await RepositoryGitAsync(ct, "fetch", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
         if (fetch)
-            await PublishedShaAsync(ct);
+        {
+            // The release reuses this tip for its reset instead of fetching the published branch again.
+            var publishedTip = await PublishedShaAsync(ct);
+            if (fetchedPublished is not null) fetchedPublished.Value = publishedTip;
+        }
         var shas = new HashSet<string>(StringComparer.Ordinal);
         var reflog = await SlotGitAsync(path, ct, "reflog", "show", "--format=%H", "HEAD");
         if (reflog.ExitCode == 0)

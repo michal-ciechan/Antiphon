@@ -385,20 +385,20 @@ public sealed class RunnerWorkspaceServiceTests
     {
         var policy = new RunnerRepositoryPolicy(scratch.Clone, scratch.Origin, root,
             [scratch.Root + Path.DirectorySeparatorChar], probe);
-        return new RunnerWorkspaceService(policy, scratch.Work, psi =>
+        // Every command is recorded, whether git or libgit2 answers it (HookedGitStarter).
+        Action<ProcessStartInfo>? refusePush = !failProbe ? null : psi =>
+        {
+            if (psi.ArgumentList.FirstOrDefault() != "push") return;
+            // The local bare origin remains readable, but this transport refuses push.
+            psi.Environment["GIT_CONFIG_COUNT"] = "1";
+            psi.Environment["GIT_CONFIG_KEY_0"] = "protocol.file.allow";
+            psi.Environment["GIT_CONFIG_VALUE_0"] = "never";
+        };
+        return new RunnerWorkspaceService(policy, scratch.Work, new HookedGitStarter(psi =>
         {
             psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
             psi.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(scratch.Root, "empty.gitconfig");
-            starts?.Add(psi);
-            if (failProbe && psi.ArgumentList.FirstOrDefault() == "push")
-            {
-                // The local bare origin remains readable, but this transport refuses push.
-                psi.Environment["GIT_CONFIG_COUNT"] = "1";
-                psi.Environment["GIT_CONFIG_KEY_0"] = "protocol.file.allow";
-                psi.Environment["GIT_CONFIG_VALUE_0"] = "never";
-            }
-            return Process.Start(psi);
-        });
+        }, psi => starts?.Add(psi), () => refusePush).Start);
     }
 
     [Test]
@@ -1087,13 +1087,12 @@ public sealed class RunnerWorkspaceServiceTests
                 File.WriteAllText(emptyConfig, "");
             var workPath = Path.Combine(Root, work).Replace('\\', '/');
             Directory.CreateDirectory(workPath);
-            return new RunnerWorkspaceService(repository, workPath, cloneSource ?? Origin, psi =>
+            // Every command is recorded, whether git or libgit2 answers it (HookedGitStarter).
+            return new RunnerWorkspaceService(repository, workPath, cloneSource ?? Origin, new HookedGitStarter(psi =>
             {
                 psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
                 psi.Environment["GIT_CONFIG_GLOBAL"] = emptyConfig;
-                starts?.Add(psi);
-                return Process.Start(psi);
-            });
+            }, psi => starts?.Add(psi), () => null).Start);
         }
 
         public void Dispose()

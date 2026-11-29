@@ -44,9 +44,10 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
     /// <summary>
     /// Which answers must stay with git: none; Conversion, every status form (a work-tree conversion libgit2 lacks,
     /// <see cref="WorkTreeConversion"/>; ls-files --others compares no content and stays); WorkTree, every status
-    /// form and ls-files --others; or every command.
+    /// form and ls-files --others; Untracked, the status forms that list untracked files and ls-files --others
+    /// without --ignored (a nested repository libgit2 misreads); or every command.
     /// </summary>
-    private enum Falls { None, Conversion, WorkTree, All, KnownRacyDivergence }
+    private enum Falls { None, Conversion, WorkTree, Untracked, All, KnownRacyDivergence }
 
     private sealed record Scenario(string Name, Func<Repo, Task> Arrange, Falls Fallback = Falls.None, bool Linked = false,
         string? AllowedGitWarning = null);
@@ -122,6 +123,15 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
         }),
         new("tracked-file-matching-ignore", async r => { await r.WriteAsync(".gitignore", "a.txt\n"); await r.CommitAllAsync(); await r.WriteAsync("a.txt", "changed\n"); }),
         new("nested-repository-untracked", r => InitNestedAsync(r, "nested")),
+        // Its own work tree empty: git still lists "nested/", where libgit2 skips the directory as empty.
+        new("nested-repository-untracked-empty-work-tree", r => Repo.RunGitAsync(r.Root, "init", "-q", "-b", "master", r.Full("nested")),
+            Fallback: Falls.Untracked),
+        new("nested-repository-empty-work-tree-under-tracked-directory", async r =>
+        {
+            await r.WriteAsync("dir/a.txt", "a\n");
+            await r.CommitAllAsync();
+            await Repo.RunGitAsync(r.Root, "init", "-q", "-b", "master", r.Full("dir/sub"));
+        }, Fallback: Falls.Untracked),
         new("nested-repository-ignored", async r => { await r.WriteAsync(".gitignore", "nested/\n"); await r.CommitAllAsync(); await InitNestedAsync(r, "nested"); }),
         new("nested-bare-repository-ignored", async r =>
         {
@@ -430,7 +440,8 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
                 break;
             }
             var git = await Repo.RunGitAsync(checkout, args);
-            Check(mismatches, scenario.Fallback is Falls.All or Falls.WorkTree or Falls.Conversion,
+            Check(mismatches, scenario.Fallback is Falls.All or Falls.WorkTree or Falls.Conversion
+                    || scenario.Fallback == Falls.Untracked && untracked,
                 "status " + form, mine, git, StatusPaths, scenario.AllowedGitWarning);
             var rows = InProcessGitStatus.StatusRows(checkout, untracked, ignored, childEnvironment: ChildEnvironment());
             if (rows is null != mine is null) mismatches.Add($"status {form}: rows {(rows is null ? "fell back" : "answered")}, paths did not");
@@ -446,7 +457,7 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
             var mine = InProcessGitStatus.OtherPaths(checkout, ignored);
             string[] args = ignored ? ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"] : ["ls-files", "--others", "--exclude-standard", "-z"];
             var git = await Repo.RunGitAsync(checkout, args);
-            Check(mismatches, scenario.Fallback is Falls.All or Falls.WorkTree,
+            Check(mismatches, scenario.Fallback is Falls.All or Falls.WorkTree || scenario.Fallback == Falls.Untracked && !ignored,
                 string.Join(' ', args), mine, git, Records, scenario.AllowedGitWarning);
         }
         // Every listing a runner gets in process is git's bytes, clean or dirty (libgit2's codes, git's layout); the
@@ -456,6 +467,7 @@ public sealed class LibGit2VsGitWorkingTreeVerdictTests
             {
                 var status = args.Contains("status");
                 var falls = scenario.Fallback is Falls.All or Falls.WorkTree || (status && scenario.Fallback == Falls.Conversion)
+                    || (scenario.Fallback == Falls.Untracked && (args.Contains("--untracked-files=all") || args.Contains("--others") && !args.Contains("--ignored")))
                     || (status && ListingFallbacks.Contains(name))
                     || (status && args.Contains("--ignored") && IgnoredListingFallbacks.Contains(name))
                     || (status && !args.Contains("-z") && args.Contains("--untracked-files=all") && UnquotedFallbacks.Contains(name));

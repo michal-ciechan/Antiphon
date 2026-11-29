@@ -109,6 +109,10 @@ internal static class GitRemoteConfigView
         var branch = key.StartsWith("branch.", StringComparison.OrdinalIgnoreCase);
         if (!remote && !branch) return null;
         var variable = key[(key.IndexOf('.') + 1)..];
+        // remote.<name>.uploadpack with a value (the inspection child's hardening sets it for origin): the program a
+        // fetch runs, which remote.c stores and get-url never prints. Valueless, git dies: refused below.
+        if (remote && variable.EndsWith(".uploadpack", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(entry.Value))
+            return null;
         if (variable.Contains('.')) return $"{entry.Scope} {key}"; // remote.<name>.* or branch.<name>.*
         var value = entry.Value;
         var allowed = remote
@@ -236,12 +240,40 @@ internal static class GitRemoteConfigView
     private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     /// <summary>
+    /// The view of a child whose system level is off and whose global level is the null device (the inspection child's
+    /// isolation): it reads no file outside the repository, so its only such entries are the GIT_CONFIG_COUNT pairs in
+    /// its environment, listed here as git would (section and variable lowercased) without starting git. Null for any
+    /// other environment, or for pairs git would refuse (then git is asked, and dies, as the child would).
+    /// </summary>
+    private static View? CommandLevelOnly(Func<string, string?> env)
+    {
+        if (env("GIT_CONFIG_NOSYSTEM") is not { } noSystem || GitBool(noSystem) is not true) return null;
+        if (env("GIT_CONFIG_GLOBAL") is not { } global || !IsNullDevice(global)) return null;
+        var entries = new List<Entry>();
+        var rawCount = env("GIT_CONFIG_COUNT");
+        if (string.IsNullOrEmpty(rawCount)) return new View(entries, [], 0);
+        if (!int.TryParse(rawCount, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out var count) || count > 64) return null;
+        for (var i = 0; i < count; i++)
+        {
+            if (env("GIT_CONFIG_KEY_" + i) is not { Length: > 0 } key || env("GIT_CONFIG_VALUE_" + i) is not { } value) return null;
+            var (first, last) = (key.IndexOf('.'), key.LastIndexOf('.'));
+            if (first <= 0 || last == key.Length - 1) return null;
+            var canonical = key[..first].ToLowerInvariant() + key[first..(last + 1)] + key[(last + 1)..].ToLowerInvariant();
+            if (canonical.Split('.')[0] is "remote" or "branch" or "url" or "include" or "includeif" or "safe")
+                entries.Add(new Entry("command", canonical, value));
+        }
+        return new View(entries, [], 0);
+    }
+
+    /// <summary>
     /// git's own system, global and command entries for the remote, branch, url, include and safe sections, under the
     /// child's environment, with the stamps the view rests on; null (and nothing cached) when the system file cannot
     /// be located, a candidate cannot be read, git cannot list, or a stamp changed while git listed.
     /// </summary>
     private static View? Ask(Func<string, string?> env, IEnumerable<string> previous)
     {
+        if (CommandLevelOnly(env) is { } commandOnly) return commandOnly;
         if (HomeCandidates(env) is not { } homes) return null;
         var files = new List<string>();
         if (env("GIT_CONFIG_NOSYSTEM") is not { } noSystem || GitBool(noSystem) is not true)
@@ -341,8 +373,9 @@ internal static class GitRemoteConfigView
         {
             using var process = Process.Start(start)!;
             process.StandardInput.Close();
-            var read = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            // Dedicated reader threads, as in GitStatusConfigAgreement.Run: this probe blocks its (often pool) caller.
+            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
+            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
             if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
             return (read.GetAwaiter().GetResult(), process.ExitCode);
         }

@@ -88,7 +88,7 @@ internal static class InProcessGitStatus
         {
             Func<Configuration, bool> listable = config => agrees(config) && !CopyDetection(config, childEnvironment, overrides)
                 && GitStatusConfigAgreement.ChildValue(config, childEnvironment, overrides, "attr.tree") is (true, null);
-            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment) is not { } entries) return null;
+            if (StatusEntries(checkout, form.Untracked, form.Ignored, listable, childEnvironment, form.Matching) is not { } entries) return null;
             if (entries.Count == 0) return Ok("");
             // A tree with changes is libgit2's listing in git's porcelain v1 layout (operator, 2026-11-25): the
             // same path set git lists (pinned by LibGit2VsGitWorkingTreeVerdictTests), each row's code from
@@ -164,7 +164,7 @@ internal static class InProcessGitStatus
     /// <c>status --porcelain[=v1] [-z] --untracked-files=(all|no) [--ignore-submodules=none] [--ignored]</c>.
     /// Without --ignore-submodules=none git applies submodule ignore config, but any gitlink falls back.
     /// </summary>
-    private static (bool Untracked, bool Ignored, bool Nul)? StatusForm(string[] a)
+    private static (bool Untracked, bool Ignored, bool Nul, bool Matching)? StatusForm(string[] a)
     {
         if (a.Length < 3 || a[0] != "status" || a[1] is not ("--porcelain" or "--porcelain=v1")) return null;
         var nul = a[2] == "-z";
@@ -175,11 +175,16 @@ internal static class InProcessGitStatus
         else if (a[at] == "--untracked-files=no") untracked = false;
         else return null;
         var ignored = false;
+        var matching = false;
         foreach (var extra in a.Skip(at + 1))
             if (extra == "--ignore-submodules=none") continue;
-            else if (extra == "--ignored" && untracked && !ignored) ignored = true;
+            else if (extra is "--ignored" or "--ignored=matching" && untracked && !ignored)
+            {
+                ignored = true;
+                matching = extra == "--ignored=matching";
+            }
             else return null;
-        return (untracked, ignored, nul);
+        return (untracked, ignored, nul, matching);
     }
 
     private static LandingGitResult Ok(string output) => new(0, output, "");
@@ -211,7 +216,7 @@ internal static class InProcessGitStatus
     /// null: this processs).
     /// </summary>
     private static List<(string Path, FileStatus State)>? StatusEntries(string checkout, bool untracked, bool ignored,
-        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null)
+        Func<Configuration, bool>? agrees, IReadOnlyDictionary<string, string?>? childEnvironment = null, bool matching = false)
         => Read(checkout, agrees, workTreeContent: true, childEnvironment: childEnvironment, answer: repo =>
         {
             var options = new StatusOptions
@@ -227,15 +232,86 @@ internal static class InProcessGitStatus
                 IncludeUnaltered = false,
             };
             var entries = new SortedDictionary<string, FileStatus>(StringComparer.Ordinal);
+            // Directories that hold a tracked path: git never collapses one of them into a "dir/" row (it recurses
+            // into a directory the index knows), so an ignored path below an ignored tracked directory is git's.
+            HashSet<string>? trackedDirectories = null;
             foreach (var entry in repo.RetrieveStatus(options))
             {
                 if (entry.State == FileStatus.Unaltered) continue;
                 if (entry.State == FileStatus.Ignored && !ignored) continue;
                 var path = Slashes(entry.FilePath);
+                if (matching && entry.State == FileStatus.Ignored)
+                {
+                    // --ignored=matching: a directory that itself matches an ignore pattern is one "dir/" row (its
+                    // contents are not listed); a file under a directory that does not match is its own row. The
+                    // shallowest ignored ancestor is the one a pattern matched (any deeper one is ignored through it).
+                    for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
+                    {
+                        var directory = path[..(slash + 1)];
+                        if (!repo.Ignore.IsPathIgnored(directory)) continue;
+                        trackedDirectories ??= TrackedDirectories(repo);
+                        if (trackedDirectories.Contains(directory)) return null;
+                        path = directory;
+                        break;
+                    }
+                }
                 entries[path] = entries.TryGetValue(path, out var seen) ? seen | entry.State : entry.State;
             }
+            if (untracked && NestedRepositoryMisread(repo, (path, isIgnored) =>
+                    isIgnored && !ignored ? !entries.ContainsKey(path)
+                    : entries.TryGetValue(path, out var state) && state == (isIgnored ? FileStatus.Ignored : FileStatus.NewInWorkdir)))
+                return null;
             return entries.Select(e => (e.Key, e.Value)).ToList();
         });
+
+    /// <summary>
+    /// Whether libgit2's listing may misread a nested repository (a directory below the work tree holding a
+    /// <c>.git</c>, not a gitlink in the index): git lists one as a "dir/" row, untracked or ignored, even when its own
+    /// work tree is empty, where libgit2 skips it as an empty directory or calls it ignored. <paramref name="listedRight"/>
+    /// says, for a nested repository's "dir/" path and whether it is ignored, whether the listing shows it as git
+    /// would. An ignored directory is not entered (git lists it, or leaves it out, as one row); a link is never followed.
+    /// </summary>
+    private static bool NestedRepositoryMisread(Repository repo, Func<string, bool, bool> listedRight)
+    {
+        var root = repo.Info.WorkingDirectory;
+        if (root is null) return true;
+        var pending = new Stack<(string Full, string Relative)>();
+        pending.Push((root, ""));
+        while (pending.Count > 0)
+        {
+            var (full, relative) = pending.Pop();
+            // An unreadable directory is one git cannot list either: nothing inside it is reported.
+            foreach (var child in new DirectoryInfo(full).EnumerateDirectories("*",
+                         new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
+            {
+                if (relative.Length == 0 && child.Name == ".git") continue;
+                if (child.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                var path = relative + child.Name + "/";
+                var isIgnored = repo.Ignore.IsPathIgnored(path);
+                var dotGit = Path.Combine(child.FullName, ".git");
+                if (File.Exists(dotGit) || Directory.Exists(dotGit))
+                {
+                    if (repo.Index[path.TrimEnd('/')] is null && !listedRight(path, isIgnored)) return true;
+                    continue;
+                }
+                if (!isIgnored) pending.Push((child.FullName, path));
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Every directory ("a/", "a/b/") that holds a path in the index.</summary>
+    private static HashSet<string> TrackedDirectories(Repository repo)
+    {
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in repo.Index)
+        {
+            var path = Slashes(entry.Path);
+            for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
+                directories.Add(path[..(slash + 1)]);
+        }
+        return directories;
+    }
 
     /// <summary>The porcelain v1 XY code of a libgit2 state; null for a state with no change git would show.</summary>
     private static string? Code(FileStatus state)
@@ -275,6 +351,8 @@ internal static class InProcessGitStatus
             var paths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in repo.RetrieveStatus(options))
                 if (entry.State == want) paths.Add(Slashes(entry.FilePath));
+            // A nested repository is one "dir/" row, in the untracked listing or (ignored) in the --ignored one.
+            if (NestedRepositoryMisread(repo, (path, isIgnored) => paths.Contains(path) == (isIgnored == ignored))) return null;
             return (IReadOnlySet<string>)paths;
         });
 

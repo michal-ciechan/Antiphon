@@ -1150,6 +1150,111 @@ public sealed class LibGit2VsGitDifferentialTests
         failures.ShouldBeEmpty();
     }
 
+    // The completed-card removal proof's reads under the inspection child's isolation: sparse checkout, shallow, staged.
+    [Test]
+    public async Task Removal_proof_reads_match_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var failures = new List<string>();
+        var nul = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        var env = RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul));
+        var repo = Path.Combine(fixture.Root, "removal-proof");
+        Directory.CreateDirectory(repo);
+        async Task Git(params string[] args) =>
+            (await GitInAsync(repo, env, ["-c", "user.name=t", "-c", "user.email=t@localhost", .. args])).Result.ExitCode.ShouldBe(0, string.Join(' ', args));
+        await Git("init", "--initial-branch=main");
+        await File.WriteAllTextAsync(Path.Combine(repo, "a.txt"), "a");
+        await File.WriteAllTextAsync(Path.Combine(repo, "b.txt"), "b");
+        Directory.CreateDirectory(Path.Combine(repo, "dir"));
+        await File.WriteAllTextAsync(Path.Combine(repo, "dir", "c.txt"), "c");
+        await Git("add", ".");
+        await Git("commit", "-m", "base");
+
+        string[] sparse = ["config", "--bool", "--get", "core.sparseCheckout"];
+        string[] shallow = ["rev-parse", "--is-shallow-repository"];
+        string[] staged = ["diff-index", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"];
+        async Task Same(string name, string[] args, IReadOnlyDictionary<string, string?>? child = null, bool answered = true)
+        {
+            await CaseAsync(failures, name, async () =>
+            {
+                var git = await GitInAsync(repo, child ?? env, args);
+                var mine = InProcessGitReads.TryAnswerSilently(repo, args, child ?? env);
+                if (!answered) { mine.ShouldBeNull("git's to answer"); return; }
+                mine.ShouldNotBeNull("answered in process");
+                mine.Value.ExitCode.ShouldBe(git.Result.ExitCode);
+                mine.Value.Output.ShouldBe(git.Result.Output);
+            });
+        }
+
+        await Same("sparse unset", sparse);
+        await Same("shallow", shallow);
+        await Same("staged clean", staged);
+        await Git("config", "core.sparseCheckout", "yes");
+        await Same("sparse yes", sparse);
+        await Git("config", "core.sparseCheckout", "0");
+        await Same("sparse 0", sparse);
+        await Same("sparse command level", sparse, RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", "2"),
+            ("GIT_CONFIG_KEY_0", "core.fsmonitor"), ("GIT_CONFIG_VALUE_0", "false"),
+            ("GIT_CONFIG_KEY_1", "Core.SparseCheckout"), ("GIT_CONFIG_VALUE_1", "on")));
+        await Git("config", "core.sparseCheckout", "maybe");
+        await Same("sparse not a boolean", sparse, answered: false);
+        await Git("config", "--unset", "core.sparseCheckout");
+        await Same("sparse with a global file", sparse, RemoteChild(fixture), answered: false);
+
+        await File.WriteAllTextAsync(Path.Combine(repo, "a.txt"), "changed");
+        await File.WriteAllTextAsync(Path.Combine(repo, "new.txt"), "new");
+        await Git("add", "a.txt", "new.txt");
+        await Git("rm", "-q", "--cached", "b.txt");
+        await Git("update-index", "--chmod=+x", "dir/c.txt");
+        await Same("staged changes", staged);
+        await File.WriteAllTextAsync(Path.Combine(repo, "unstaged.txt"), "");
+        await Git("add", "-N", "unstaged.txt");
+        await Same("intent to add", staged, answered: false);
+        await Git("rm", "-q", "--cached", "unstaged.txt");
+        await Same("staged after intent removed", staged);
+
+        // The mirror's tip read right after its fetch.
+        await Same("no FETCH_HEAD", ["rev-parse", "FETCH_HEAD"], answered: false);
+        await Git("fetch", "-q", ".", "main");
+        await Same("FETCH_HEAD", ["rev-parse", "FETCH_HEAD"]);
+
+        await File.WriteAllTextAsync(Path.Combine(repo, ".git", "shallow"), (await GitInAsync(repo, env, "rev-parse", "HEAD")).Result.Output);
+        await Same("shallow file", shallow, answered: false);
+        failures.ShouldBeEmpty();
+    }
+
+    // The inspection child's isolation (no system level, the null device as its global file) reads no file outside the
+    // repository: its view is its GIT_CONFIG_COUNT pairs, judged without starting git, and still agrees with git.
+    [Test]
+    public async Task Remote_get_url_with_only_command_level_config_matches_git()
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var repo = fixture.Repository;
+        var failures = new List<string>();
+        var nul = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        (string, string?)[] Isolated(params (string, string?)[] pairs) =>
+            [("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", pairs.Length == 0 ? null : pairs.Length.ToString()),
+                .. pairs.SelectMany((p, i) => new[] { ("GIT_CONFIG_KEY_" + i, p.Item1), ("GIT_CONFIG_VALUE_" + i, p.Item2) })];
+        await CaseAsync(failures, "no command keys", () =>
+            CompareRemoteUrlAsync(repo, Expect.Answered, RemoteChild(fixture, Isolated()), "origin"));
+        await CaseAsync(failures, "harmless and uploadpack keys", () => CompareRemoteUrlAsync(repo, Expect.Answered,
+            RemoteChild(fixture, Isolated(("core.fsmonitor", "false"), ("Remote.origin.UploadPack", "git-upload-pack"))), "origin"));
+        // Any injected branch.* key is refused before the view is read, even one git ignores here.
+        await CaseAsync(failures, "branch key injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("branch.sort", "-committerdate"))), "origin"));
+        await CaseAsync(failures, "remote url injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("remote.origin.url", "https://command.invalid/origin.git"))), "origin"));
+        await CaseAsync(failures, "url rewrite injected", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("url.https://mirror.invalid/.insteadOf", "/"))), "origin"));
+        await CaseAsync(failures, "uploadpack without a value", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, Isolated(("remote.origin.uploadpack", ""))), "origin"));
+        await CaseAsync(failures, "count without its key", () => CompareRemoteUrlAsync(repo, Expect.Fallback,
+            RemoteChild(fixture, ("GIT_CONFIG_GLOBAL", nul), ("GIT_CONFIG_COUNT", "1")), "origin"));
+        failures.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task A_land_scope_answers_reads_in_process_and_counts_them()
     {

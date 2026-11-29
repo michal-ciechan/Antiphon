@@ -1017,7 +1017,10 @@ public sealed class BlockedParkWireTests
     {
         public const string Branch = "feat/card-task-deadbeef";
         public const string FullRef = "refs/heads/" + Branch;
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "c1065-" + Guid.NewGuid().ToString("N"));
+        public string Root { get; }
+
+        private World(string? root = null) =>
+            Root = root ?? Path.Combine(Path.GetTempPath(), "c1065-" + Guid.NewGuid().ToString("N"));
         public string Origin => Path.Combine(Root, "origin.git");
         public string Repo => Path.Combine(Root, "repo");
         public string Work => Path.Combine(Root, "work").Replace('\\', '/');
@@ -1032,22 +1035,19 @@ public sealed class BlockedParkWireTests
             var w = new World();
             try
             {
-                Directory.CreateDirectory(w.Root);
-                Directory.CreateDirectory(w.Repo);
-                Directory.CreateDirectory(Path.GetDirectoryName(w.Mirror)!);
-                await File.WriteAllTextAsync(Path.Combine(w.Root, "empty.gitconfig"), "");
-                await w.GitAsync(w.Root, "init", "--bare", "--initial-branch=main", w.Origin);
-                await w.GitAsync(w.Repo, "init", "--initial-branch=main");
-                await w.GitAsync(w.Repo, "config", "user.name", "c1065");
-                await w.GitAsync(w.Repo, "config", "user.email", "c1065@localhost");
-                await File.WriteAllTextAsync(Path.Combine(w.Repo, "source.txt"), "base");
-                await File.WriteAllTextAsync(Path.Combine(w.Repo, ".gitignore"), "*.generated\n");
-                await w.GitAsync(w.Repo, "add", ".");
-                await w.GitAsync(w.Repo, "commit", "-m", "base");
-                w.BaseSha = (await w.GitAsync(w.Repo, "rev-parse", "HEAD")).Trim();
-                await w.GitAsync(w.Repo, "remote", "add", "origin", w.Origin);
-                await w.GitAsync(w.Repo, "push", "origin", "main", "main:" + FullRef);
-                await w.GitAsync(w.Repo, "worktree", "add", "-b", Branch, w.Mirror, w.BaseSha);
+                // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
+                // builds each with git again). Park, verification and release are the code under test on each clone.
+                if (Antiphon.Tests.TestHelpers.GitTreeTemplate.Enabled)
+                {
+                    var template = await Antiphon.Tests.TestHelpers.GitTreeTemplate.BuildOnceAsync("c1065-blocked-park-world", [],
+                        async (built, _) => new Dictionary<string, string> { ["sha"] = await new World(built).BuildAsync() });
+                    template.CloneTo(w.Root);
+                    w.BaseSha = template.Values["sha"];
+                }
+                else
+                {
+                    w.BaseSha = await w.BuildAsync();
+                }
                 w.Request = new(w.Mirror, new(Guid.NewGuid(), Guid.NewGuid(),
                     Guid.Parse("deadbeef-0000-4000-8000-000000000001"), 1, Guid.NewGuid(), Guid.NewGuid(),
                     "isolated-runner", Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, Guid.NewGuid(),
@@ -1059,36 +1059,58 @@ public sealed class BlockedParkWireTests
         }
 
         public RunnerWorkspaceParkService Publisher(Func<WorkspaceParkBoundary, CancellationToken, Task>? barrier = null) =>
-            new(new RunnerWorkspaceService(Repo, Work, Origin, psi =>
-            {
-                Isolate(psi);
-                Commands.Add(psi.ArgumentList.ToArray());
-                BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }, TimeSpan.FromSeconds(15))) { BoundaryAsync = barrier };
+            new(new RunnerWorkspaceService(Repo, Work, Origin, Starter().Start, TimeSpan.FromSeconds(15))) { BoundaryAsync = barrier };
 
-        public RunnerWorkspaceParkService LocalVerifier() => new()
+        public RunnerWorkspaceParkService LocalVerifier() => new() { StartProcess = Starter().Start };
+
+        // Commands records every git command, whether a child or libgit2 answered it; BeforeStart sees each one.
+        private HookedGitStarter Starter() =>
+            new(Isolate, psi => Commands.Add(psi.ArgumentList.ToArray()), () => BeforeStart);
+
+        private async Task<string> BuildAsync()
         {
-            StartProcess = psi =>
-            {
-                Isolate(psi);
-                Commands.Add(psi.ArgumentList.ToArray());
-                BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }
-        };
+            Directory.CreateDirectory(Root);
+            Directory.CreateDirectory(Repo);
+            Directory.CreateDirectory(Path.GetDirectoryName(Mirror)!);
+            await File.WriteAllTextAsync(Path.Combine(Root, "empty.gitconfig"), "");
+            await GitAsync(Root, "init", "--bare", "--initial-branch=main", Origin);
+            await GitAsync(Repo, "init", "--initial-branch=main");
+            await GitAsync(Repo, "config", "user.name", "c1065");
+            await GitAsync(Repo, "config", "user.email", "c1065@localhost");
+            await File.WriteAllTextAsync(Path.Combine(Repo, "source.txt"), "base");
+            await File.WriteAllTextAsync(Path.Combine(Repo, ".gitignore"), "*.generated\n");
+            await GitAsync(Repo, "add", ".");
+            await GitAsync(Repo, "commit", "-m", "base");
+            var baseSha = (await GitAsync(Repo, "rev-parse", "HEAD")).Trim();
+            await GitAsync(Repo, "remote", "add", "origin", Origin);
+            await GitAsync(Repo, "push", "origin", "main", "main:" + FullRef);
+            await GitAsync(Repo, "worktree", "add", "-b", Branch, Mirror, baseSha);
+            return baseSha;
+        }
 
+        // Scenario set-up and observation through LibGit2Sharp directly (no git process, and none of the runner's
+        // in-process readers under test); SourceSnapshotAsync stays git's own view of the source.
         public async Task<string> CommitAsync(string file, string content)
         {
             await File.WriteAllTextAsync(Path.Combine(Mirror, file), content);
-            await GitAsync(Mirror, "add", file);
-            await GitAsync(Mirror, "commit", "-m", "truthful WIP");
-            return await HeadAsync();
+            using var repo = new LibGit2Sharp.Repository(Mirror);
+            LibGit2Sharp.Commands.Stage(repo, file);
+            var author = new LibGit2Sharp.Signature("c1065", "c1065@localhost", DateTimeOffset.Now);
+            return repo.Commit("truthful WIP", author, author, new LibGit2Sharp.CommitOptions()).Sha;
         }
 
         public Task<string> PushAsync() => GitAsync(Mirror, "push", "origin", FullRef + ":" + FullRef);
-        public async Task<string> HeadAsync() => (await GitAsync(Mirror, "rev-parse", "HEAD")).Trim();
-        public async Task<string> RemoteShaAsync() => (await GitAsync(Origin, "rev-parse", FullRef)).Trim();
+        public Task<string> HeadAsync()
+        {
+            using var repo = new LibGit2Sharp.Repository(Mirror);
+            return Task.FromResult(repo.Head.Tip.Sha);
+        }
+        public Task<string> RemoteShaAsync()
+        {
+            using var repo = new LibGit2Sharp.Repository(Origin);
+            return Task.FromResult(repo.Refs[FullRef]?.ResolveToDirectReference()?.TargetIdentifier
+                ?? throw new IOException("scratch Git failed: no " + FullRef + " in origin"));
+        }
         public async Task<string> SourceSnapshotAsync() =>
             await GitAsync(Mirror, "diff", "HEAD", "--binary", "--ignore-submodules=none")
             + await GitAsync(Mirror, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")

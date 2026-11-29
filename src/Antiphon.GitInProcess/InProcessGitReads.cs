@@ -45,6 +45,10 @@ internal static partial class InProcessGitReads
         // --no-optional-locks stops git refreshing (writing) the index during a read. Nothing answered
         // here writes anything, so the read is the same with or without it.
         if (arguments.Count > 0 && arguments[0] == "--no-optional-locks") arguments = arguments.Skip(1).ToArray();
+        // --no-replace-objects: libgit2 never applies replace refs, and Unusual() leaves any repository that has them
+        // (or grafts) to git, so every answer here is already the no-replace one.
+        if (arguments.Count > 0 && arguments[0] == "--no-replace-objects") arguments = arguments.Skip(1).ToArray();
+        arguments = QuietVerifyFirst(arguments);
         // --literal-pathspecs before ls-tree: the one path form answered (LsTreePath) takes only names without
         // pathspec magic or glob characters, which match the same path literally or not.
         if (arguments is ["--literal-pathspecs", "ls-tree", ..]) arguments = arguments.Skip(1).ToArray();
@@ -73,10 +77,16 @@ internal static partial class InProcessGitReads
         }
     }
 
+    /// <summary><c>rev-parse -q --verify &lt;rev&gt;</c> is the same read as <c>rev-parse --verify --quiet &lt;rev&gt;</c>.</summary>
+    private static IReadOnlyList<string> QuietVerifyFirst(IReadOnlyList<string> a) =>
+        a is ["rev-parse", "-q" or "--quiet", "--verify", var rev] ? ["rev-parse", "--verify", "--quiet", rev] : a;
+
     private static bool Handled(IReadOnlyList<string> a) => a[0] is "rev-parse" or "show-ref" or "symbolic-ref" or "merge-base"
             or "for-each-ref" or "diff-tree" or "ls-tree"
         || a is ["cat-file", "-e", _] or ["cat-file", "-s", _] or ["show", _] or ["rev-list", "--count", _]
-        || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"];
+            or ["rev-list", "--max-count=1", ..] or ["rev-list", "--count", _, "--not", _] or ["reflog", "show", "--format=%H", _]
+        || a is ["worktree", "list", "--porcelain", "-z"] or ["worktree", "list", "--porcelain"]
+        || a is ["diff-index", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "HEAD", "--"];
 
     /// <summary>
     /// Whether a git child started from <paramref name="probe"/> (after the runner's own set-up) reads the repository
@@ -87,8 +97,17 @@ internal static partial class InProcessGitReads
     internal static bool ChildReadsSameRepository(System.Diagnostics.ProcessStartInfo probe)
     {
         return probe.FileName == "git" && !RepositoryRedirects.Any(name =>
-            !string.IsNullOrEmpty(probe.Environment.TryGetValue(name, out var v) ? v : Environment.GetEnvironmentVariable(name)));
+            Redirects(name, probe.Environment.TryGetValue(name, out var v) ? v : Environment.GetEnvironmentVariable(name)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> set to <paramref name="value"/> makes git read something else than libgit2 opens.
+    /// The inspection child's GIT_NO_REPLACE_OBJECTS=1 and GIT_GRAFT_FILE on the null device do not: libgit2 never
+    /// applies replace refs or grafts, and a repository that has either is <see cref="Unusual"/> (git's to read).
+    /// </summary>
+    internal static bool Redirects(string name, string? value) =>
+        !string.IsNullOrEmpty(value) && !(name == "GIT_NO_REPLACE_OBJECTS" && value == "1")
+        && !(name == "GIT_GRAFT_FILE" && value == (OperatingSystem.IsWindows() ? "NUL" : "/dev/null"));
 
     /// <summary>
     /// Whether a git child in <paramref name="repository"/> would list the endpoint exactly as given. git rewrites a
@@ -135,14 +154,43 @@ internal static partial class InProcessGitReads
     /// <c>remote get-url [--push] [--all] &lt;name&gt;</c> only with <paramref name="childEnvironment"/>, the git child's whole environment:
     /// its answer reads config, so it is judged against what that child would read (<see cref="TryAnswerRemoteUrl"/>).
     /// </summary>
+    /// <summary>
+    /// <c>ls-remote --refs [--exit-code] [--] &lt;local path&gt; &lt;ref&gt;...</c> as a child with a null git dir and no
+    /// system or global config runs it (the runner's inspection child): no config of its own can rewrite the endpoint,
+    /// so the path is listed as given. Null to run git.
+    /// </summary>
+    /// <remarks>
+    /// With <paramref name="repository"/> (a child run in that repository, not with a null git dir), its own config
+    /// must not rewrite the endpoint either (<see cref="EndpointTakenLiterally"/>).
+    /// </remarks>
+    internal static (int ExitCode, string Output)? TryAnswerIsolatedLsRemote(IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string?> childEnvironment, string? repository = null)
+    {
+        if (!Enabled || arguments.Count == 0 || arguments[0] != "ls-remote") return null;
+        string? Env(string name) => childEnvironment.TryGetValue(name, out var v) ? v : null;
+        var nullFile = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+        if (Env("GIT_CONFIG_NOSYSTEM") != "1" || Env("GIT_CONFIG_GLOBAL") != nullFile
+            || !string.IsNullOrEmpty(Env("GIT_CONFIG_PARAMETERS")) || !string.IsNullOrEmpty(Env("GIT_CONFIG"))) return null;
+        // Injected keys: a url.* rewrite or an include would change the endpoint; protocol.* and the origin defaults are inert.
+        if (InjectedKeys(childEnvironment) is not { } injected
+            || injected.Any(key => key.StartsWith("url.", StringComparison.OrdinalIgnoreCase)
+                || key.StartsWith("include", StringComparison.OrdinalIgnoreCase))) return null;
+        if (repository is not null && !EndpointTakenLiterally(repository, arguments)) return null;
+        return LsRemote(arguments) is { ExitCode: 0 or 2 } listed ? (listed.ExitCode, listed.Output) : null;
+    }
+
     internal static (int ExitCode, string Output)? TryAnswerSilently(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?>? childEnvironment = null)
     {
         if (arguments.Count > 0 && arguments[0] == "--no-optional-locks") arguments = arguments.Skip(1).ToArray();
         if (arguments.Count == 0) return null;
+        arguments = QuietVerifyFirst(arguments);
         if (IsRemoteGetUrl(arguments))
             return childEnvironment is not null && TryAnswerRemoteUrl(repository, arguments, childEnvironment) is { } url
                 ? (url.ExitCode, url.Output) : null;
+        // config reads are judged against the child's own environment, and only an isolated one's.
+        if (arguments is ["config", "--bool", "--get", var configKey])
+            return childEnvironment is not null ? TryAnswerConfigBool(repository, configKey, childEnvironment) : null;
         // ls-remote exits 0, or 2 under --exit-code when nothing matches, without a word on stderr.
         if (arguments[0] == "ls-remote")
             return EndpointTakenLiterally(repository, arguments) && LsRemote(arguments) is { ExitCode: 0 or 2 } listed
@@ -150,12 +198,17 @@ internal static partial class InProcessGitReads
         // The runners' children inherit this process's environment (plus gc/maintenance keys no status reads), so
         // without childEnvironment the status config is checked against this process's own; with it (a test starter
         // that isolates its children's config), against that child's. Answers are all exit 0.
-        if (arguments[0] is "status" or "ls-files")
+        // Leading -c key=value pairs are command-level config, which the status reader parses and judges itself.
+        var verb = 0;
+        while (verb + 1 < arguments.Count && arguments[verb] == "-c") verb += 2;
+        if (verb < arguments.Count && arguments[verb] is "status" or "ls-files")
             return InProcessGitStatus.TryAnswer(repository, arguments, childEnvironment) is { } clean ? (clean.ExitCode, clean.Output) : null;
+        if (verb > 0) return null;
         var answer = TryAnswer(repository, arguments);
         if (answer is null) return null;
         var silent = answer.ExitCode == 0
             || answer.ExitCode == 1 && arguments is ["merge-base", "--is-ancestor", _, _] or ["symbolic-ref", "-q" or "--quiet", _]
+                or ["symbolic-ref", "-q" or "--quiet", "--short", _]
                 or ["show-ref", "--verify", "--quiet", _] or ["rev-parse", "--verify", "--quiet", _]
             // An absent object (exit 1, or 128 with the peel): every caller reads only the exit code, never git's
             // "Not a valid object name" line.
@@ -255,6 +308,11 @@ internal static partial class InProcessGitReads
                 return Commit(repo, a[3][..^"^{commit}".Length], peel: true);
             case "rev-parse" when a is [_, "--is-inside-work-tree"]:
                 return InsideWorkTree(repo, repository);
+            // Unusual() leaves any repository with a shallow file (or grafts) to git: every one answered here is not.
+            case "rev-parse" when a is [_, "--is-shallow-repository"]:
+                return Ok("false\n");
+            case "diff-index":
+                return StagedNames(repo);
             // rev-parse --show-toplevel | rev-parse --path-format=absolute --git-dir, run at a checkout root: the same
             // checks as --is-inside-work-tree (a root of a non-bare checkout git cannot see moved or bared), then the
             // work tree's or the git dir's real path as git prints it.
@@ -269,6 +327,11 @@ internal static partial class InProcessGitReads
                 return Commit(repo, a[1][..^"^{commit}".Length], peel: true);
             case "rev-parse" when a.Count == 2 && a[1] == "HEAD":
                 return Commit(repo, "HEAD", peel: false);
+            // rev-parse FETCH_HEAD: the object id that starts the first line of this git dir's FETCH_HEAD (the record a
+            // fetch just wrote), when it names an object present here; anything else (no file, another shape, a
+            // missing object) is git's.
+            case "rev-parse" when a is [_, "FETCH_HEAD"]:
+                return FetchHead(repo);
             // rev-parse --verify --quiet HEAD: HEAD's commit as rev-parse HEAD prints it; an unborn HEAD, naming a
             // branch no ref holds, packed or loose, is the silent 1. Never with another ref read as HEAD (git goes
             // on to read it after an unborn HEAD, and warns of a broken or dangling one even under --quiet).
@@ -347,6 +410,24 @@ internal static partial class InProcessGitReads
                 return repo.Refs[symbolic.TargetIdentifier] is SymbolicReference || RefFileIsLink(repo, symbolic.TargetIdentifier)
                     ? null : Ok(symbolic.TargetIdentifier + "\n");
             }
+            // symbolic-ref -q --short HEAD: the branch's short name, only for a refs/heads/ target whose short name no
+            // other ref git's rev-parse rules would read could shadow (refs/<x>, refs/tags/<x>, refs/remotes/<x>[/HEAD]);
+            // git would print a longer unambiguous name there. A detached HEAD is the silent 1.
+            case "symbolic-ref" when a is [_, "-q" or "--quiet", "--short", "HEAD"]:
+            {
+                if (RefFileIsLink(repo, "HEAD")) return null;
+                var found = repo.Refs["HEAD"];
+                if (found is DirectReference) return Exit(1);
+                if (found is not SymbolicReference { TargetIdentifier: var target } || !IsPlainRef(target)
+                    || !target.StartsWith("refs/heads/", StringComparison.Ordinal)) return null;
+                if (repo.Refs[target] is SymbolicReference || RefFileIsLink(repo, target)) return null;
+                var shortName = target["refs/heads/".Length..];
+                if (shortName is "HEAD" or "FETCH_HEAD" or "ORIG_HEAD" or "MERGE_HEAD" || shortName.Length == 0) return null;
+                foreach (var shadow in new[] { "refs/" + shortName, "refs/tags/" + shortName, "refs/remotes/" + shortName,
+                             "refs/remotes/" + shortName + "/HEAD" })
+                    if (repo.Refs[shadow] is not null || HasLooseRef(repo, shadow)) return null;
+                return Ok(shortName + "\n");
+            }
 
             // worktree list --porcelain [-z]: git's registration listing, from the files git reads.
             case "worktree" when a is ["worktree", "list", "--porcelain", "-z"]:
@@ -366,7 +447,9 @@ internal static partial class InProcessGitReads
             }
 
             case "rev-list":
-                return RevListCount(repo, repository, a);
+                return RevListCount(repo, repository, a) ?? RevListNotRemotes(repo, repository, a);
+            case "reflog":
+                return ReflogIds(repo, a);
             case "for-each-ref" or "diff-tree" or "ls-tree" or "cat-file" or "show":
                 // Path reads (ls-tree -- <path>, <rev>:./<path>) name paths relative to the working directory: only at
                 // a checkout root, where that is the repository root.

@@ -79,18 +79,18 @@
     },
     {
       "path": ".gitignore",
-      "classes": 163,
+      "classes": 166,
       "reason": "cap",
-      "owed": 138,
+      "owed": 141,
       "first": [
+        "RunnerInProcessGitTests",
+        "VolumeRetirementContentTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
         "CheckpointConfinementLedgerTests",
         "CheckpointLargeStampTests",
         "CheckpointSelectedOutputTests",
-        "CheckpointTerminalReceiptTests",
-        "MatrixChildReceiptTests",
-        "NightlyCoreGoldenTests"
+        "CheckpointTerminalReceiptTests"
       ]
     },
     {
@@ -2515,9 +2515,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
@@ -2709,11 +2709,11 @@
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
+        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "ProjectSetupServiceTests",
         "QualificationCheckoutSourceTests",
         "ReleaseImpactEvaluationTests",
-        "VolumeRetirementContentTests",
         "WorktreeDefaultCallerTests"
       ]
     },
@@ -17850,6 +17850,19 @@
       ]
     },
     {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Inspection.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.GitInProcess/InProcessGitReads.More.cs",
       "classes": [
         "GitInProcessAssemblyTests",
@@ -17864,6 +17877,19 @@
     },
     {
       "path": "src/Antiphon.GitInProcess/InProcessGitReads.RemoteUrl.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Writes.cs",
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
@@ -22628,6 +22654,15 @@
       "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalStopRegressionTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/HookedGitStarter.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "RunnerWorkspaceBindingTests",
+        "RunnerWorkspaceServiceTests",
+        "WorkspaceParkPublicationTests"
       ]
     },
     {
@@ -28013,7 +28048,8 @@
         "RunnerSettlementSyncTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
-        "TaskParkPublicationTests"
+        "TaskParkPublicationTests",
+        "WorkspaceParkPublicationTests"
       ]
     },
     {

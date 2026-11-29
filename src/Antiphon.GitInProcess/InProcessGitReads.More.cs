@@ -26,9 +26,12 @@ internal static partial class InProcessGitReads
 
     private static LandingGitResult? LsRemote(IReadOnlyList<string> a)
     {
-        if (a.Count < 5 || a[1] != "--refs" || a[2] != "--exit-code") return null;
+        if (a.Count < 4 || a[1] != "--refs") return null;
+        // Without --exit-code, no match is exit 0 and no output.
+        var exitCode = a[2] == "--exit-code";
+        var at = exitCode ? 3 : 2;
         // An optional "--" only ends the options: ls-remote --refs --exit-code -- <endpoint> <ref>... is the same read.
-        var at = a[3] == "--" ? 4 : 3;
+        if (a[at] == "--") at++;
         if (a.Count < at + 2) return null;
         var endpoint = a[at];
         var patterns = a.Skip(at + 1).ToList();
@@ -50,7 +53,7 @@ internal static partial class InProcessGitReads
                 if (reference.ResolveToDirectReference()?.TargetIdentifier is not { } sha || !GitText.IsOid(sha)) return null;
                 lines.Add((name, sha));
             }
-            if (lines.Count == 0) return Exit(2);
+            if (lines.Count == 0) return exitCode ? Exit(2) : Ok("");
             var output = new StringBuilder();
             foreach (var (name, sha) in lines.OrderBy(l => l.Name, StringComparer.Ordinal))
                 output.Append(sha).Append('\t').Append(name).Append('\n');
@@ -69,7 +72,7 @@ internal static partial class InProcessGitReads
 
     private static LandingGitResult? MoreAnswer(Repository repo, IReadOnlyList<string> a) => a[0] switch
     {
-        "for-each-ref" => ForEachRef(repo, a),
+        "for-each-ref" => ForEachRefContains(repo, a) ?? ForEachRef(repo, a),
         "diff-tree" => DiffTree(repo, a),
         "ls-tree" => a is ["ls-tree", "-z", _, "--", _] ? LsTreePath(repo, a[2], a[4]) : LsTree(repo, a),
         "cat-file" when a is ["cat-file", "-s", var spec] => BlobAt(repo, spec) is { } sized ? Ok(sized.Size + "\n") : null,
@@ -323,6 +326,112 @@ internal static partial class InProcessGitReads
             output.Append('\n');
         }
         return Ok(output.ToString());
+    }
+
+    /// <summary>
+    /// <c>for-each-ref --count=1 --contains &lt;rev&gt; --format=%(refname) &lt;prefix&gt;</c>: the first ref in byte order
+    /// under the literal prefix whose commit is rev or a descendant of it, or nothing. rev as <see cref="RangeEnd"/>
+    /// reads it; the refs as the plain listing reads them (anything that listing leaves to git, this does too).
+    /// </summary>
+    private static LandingGitResult? ForEachRefContains(Repository repo, IReadOnlyList<string> a)
+    {
+        if (a is not ["for-each-ref", "--count=1", "--contains", var rev, "--format=%(refname)", var prefix]
+            || prefix.Length == 0 || prefix.StartsWith('-') || prefix.IndexOfAny(GlobCharacters) >= 0) return null;
+        if (RangeEnd(repo, rev) is not { } sha || ById(repo, sha) is not LibGit2Sharp.Commit target) return null;
+        if (ForEachRef(repo, ["for-each-ref", "--format=%(refname) %(objectname)", prefix]) is not { ExitCode: 0, Output: var listed })
+            return null;
+        foreach (var line in listed.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var space = line.LastIndexOf(' ');
+            // git peels a tag for --contains; a ref to anything that is not a commit is left to git.
+            if (repo.Lookup(new ObjectId(line[(space + 1)..]))?.Peel<LibGit2Sharp.Commit>() is not { } tip) return null;
+            if (tip.Sha == target.Sha || repo.ObjectDatabase.FindMergeBase(tip, target)?.Sha == target.Sha)
+                return Ok(line[..space] + "\n");
+        }
+        return Ok("");
+    }
+
+    /// <summary>
+    /// <c>rev-list --max-count=1 &lt;id&gt;... --not --remotes=&lt;remote&gt;</c>, each id a full commit id (optionally
+    /// <c>^{commit}</c>): a commit reachable from the ids and from no ref under <c>refs/remotes/&lt;remote&gt;/</c>, or
+    /// nothing. git prints the newest such commit by its own walk; this prints the newest by commit time, which can
+    /// differ on ties or clock skew. Callers ask only whether one exists. A ref there that is not a readable commit is
+    /// git's.
+    /// </summary>
+    private static LandingGitResult? RevListNotRemotes(Repository repo, string repository, IReadOnlyList<string> a)
+    {
+        if (a.Count < 5 || a[0] != "rev-list" || a[1] is not ("--max-count=1" or "--count") || a[^2] != "--not") return null;
+        var count = a[1] == "--count";
+        if (!a[^1].StartsWith("--remotes=", StringComparison.Ordinal)) return null;
+        var remote = a[^1]["--remotes=".Length..];
+        if (remote.Length == 0 || remote.IndexOfAny(GlobCharacters) >= 0 || remote.StartsWith('/') || remote.EndsWith('/')) return null;
+        var include = new List<LibGit2Sharp.Commit>();
+        foreach (var arg in a.Skip(2).Take(a.Count - 4))
+        {
+            var id = arg.EndsWith("^{commit}", StringComparison.Ordinal) ? arg[..^"^{commit}".Length] : arg;
+            LibGit2Sharp.Commit? commit;
+            if (GitText.IsOid(id)) commit = ById(repo, id) as LibGit2Sharp.Commit;
+            // --count <rev> --not --remotes=<remote> (the retention inspection's unpushed count): a rev read as
+            // rev-parse --verify <rev>^{commit} reads it. Without "--" git also reads it as a path: a file or directory
+            // of that name is its fatal ambiguity.
+            else if (count && !id.StartsWith('-') && !File.Exists(Path.Combine(repository, id)) && !Directory.Exists(Path.Combine(repository, id))
+                && RangeEnd(repo, id) is { } sha) commit = ById(repo, sha) as LibGit2Sharp.Commit;
+            else return null;
+            if (commit is null) return null;
+            include.Add(commit);
+        }
+        // --remotes=<name> is refs/remotes/<name>/* with no glob characters: every ref below that prefix.
+        if (ForEachRef(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/" + remote + "/"])
+            is not { ExitCode: 0, Output: var listed }) return null;
+        var exclude = new List<LibGit2Sharp.Commit>();
+        foreach (var line in listed.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (repo.Lookup(new ObjectId(line[..40]))?.Peel<LibGit2Sharp.Commit>() is not { } tip) return null;
+            exclude.Add(tip);
+        }
+        var filter = new CommitFilter
+        {
+            IncludeReachableFrom = include,
+            ExcludeReachableFrom = exclude,
+            SortBy = CommitSortStrategies.Time,
+        };
+        if (count)
+        {
+            filter.SortBy = CommitSortStrategies.None;
+            return Ok(repo.Commits.QueryBy(filter).Count() + "\n");
+        }
+        return repo.Commits.QueryBy(filter).FirstOrDefault() is { } first ? Ok(first.Sha + "\n") : Ok("");
+    }
+
+    /// <summary>
+    /// <c>reflog show --format=%H &lt;ref&gt;</c> for HEAD or a full ref: each entry's new commit id, newest first.
+    /// With HEAD's log empty or missing, git walks the log of the branch HEAD names (this does too), and prints nothing
+    /// for a detached HEAD. Any other empty log, a zero id or an id that is not a commit here is git's.
+    /// </summary>
+    private static LandingGitResult? ReflogIds(Repository repo, IReadOnlyList<string> a)
+    {
+        if (a is not ["reflog", "show", "--format=%H", var name] || name != "HEAD" && !IsPlainRef(name)) return null;
+        if (LogIds(repo, name) is not { } ids) return null;
+        if (ids.Length > 0 || name != "HEAD") return ids.Length > 0 ? Ok(ids) : null;
+        if (HeadReadOtherwise(repo) || RefFileIsLink(repo, "HEAD")) return null;
+        return repo.Refs["HEAD"] switch
+        {
+            DirectReference => Ok(""),
+            SymbolicReference { TargetIdentifier: var branch } when IsPlainRef(branch) && !RefFileIsLink(repo, branch)
+                && LogIds(repo, branch) is { Length: > 0 } branchIds => Ok(branchIds),
+            _ => null,
+        };
+    }
+
+    private static string? LogIds(Repository repo, string name)
+    {
+        var output = new StringBuilder();
+        foreach (var entry in repo.Refs.Log(name))
+        {
+            if (entry.To is not { } to || to.Sha.All(c => c == '0') || repo.Lookup<LibGit2Sharp.Commit>(to) is null) return null;
+            output.Append(to.Sha).Append('\n');
+        }
+        return output.ToString();
     }
 
     private enum RefFormat { NameSha, ShaName, Name, NameShaSymref }

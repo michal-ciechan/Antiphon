@@ -132,11 +132,23 @@ internal static class GitStatusConfigAgreement
 
     private static bool Same(string key, string? wanted, string? seen)
     {
+        // The inspection child's hardening spells two defaults out: core.fsmonitor=false is git's unset value, and an
+        // excludes or attributes file on the null device reads no patterns, as libgit2's unset one does where its
+        // default file beside the XDG config does not exist.
+        if (seen is null && wanted is not null)
+        {
+            if (key == "core.fsmonitor" && Bool(wanted) is false) return true;
+            if (key is "core.attributesfile" or "core.excludesfile" && IsNullDevice(wanted))
+                return SameDefault(null, key == "core.attributesfile" ? "attributes" : "ignore");
+        }
         if (wanted is null || seen is null) return wanted is null && seen is null;
         if (wanted.StartsWith('~') || seen.StartsWith('~')) return false; // expanded against different homes
         if (BoolKeys.Contains(key)) return Bool(wanted) is { } w && Bool(seen) is { } s && w == s;
         return string.Equals(wanted.Trim(), seen.Trim(), StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsNullDevice(string value) =>
+        OperatingSystem.IsWindows() ? string.Equals(value.Trim(), "NUL", StringComparison.OrdinalIgnoreCase) : value.Trim() == "/dev/null";
 
     private static bool? Bool(string value) => value.Trim().ToLowerInvariant() switch
     {
@@ -269,8 +281,10 @@ internal static class GitStatusConfigAgreement
         {
             using var process = Process.Start(start)!;
             process.StandardInput.Close();
-            var read = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            // Read on dedicated threads: this probe blocks its caller (often a pool thread) until git exits, and an async
+            // read's continuation then waits for the pool to grow, which took ~15 s in a busy process.
+            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
+            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
             if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
             return (read.GetAwaiter().GetResult(), process.ExitCode);
         }
