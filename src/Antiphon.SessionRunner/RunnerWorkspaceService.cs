@@ -1078,14 +1078,12 @@ public sealed partial class RunnerWorkspaceService
     /// <summary>
     /// A single-branch fetch made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>),
     /// under the same budget as the git child it replaces (and git, if it then runs, gets only what is left): a budget
-    /// spent is git's "timed out" admission, a caller cancellation is thrown. Once cancelled, libgit2 writes no ref
-    /// (its update-tips callback refuses) and stops at its next progress callback; the caller is answered after the
-    /// fetch has let go of the repository, or after <see cref="AbandonedFetchWait"/> for one stuck where libgit2 calls
-    /// nothing back (a connect that never answers), which then can no longer write a ref. Null when libgit2 declines
-    /// or fails, and git runs the fetch; the reason is tagged on the command's span (<c>git.inprocess.declined</c>).
+    /// spent is git's "timed out" admission, a caller cancellation is thrown. Only a local-path remote is fetched in
+    /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly; the caller is
+    /// answered once it has (restoring FETCH_HEAD, writing no ref), never while it still holds the repository. Null when
+    /// libgit2 declines or fails, and git runs the fetch; the reason is tagged on the command's span
+    /// (<c>git.inprocess.declined</c>).
     /// </summary>
-    private static readonly TimeSpan AbandonedFetchWait = TimeSpan.FromSeconds(10);
-
     private static async Task<(int ExitCode, string Stdout, string Stderr)?> InProcessFetchAsync(string workingDirectory,
         ProcessStartInfo psi, string[] args, TimeSpan budget, CancellationToken ct)
     {
@@ -1103,16 +1101,14 @@ public sealed partial class RunnerWorkspaceService
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            var done = await work.WaitAsync(token);
+            var done = await work;
             if (done is null && declined is not null) System.Diagnostics.Activity.Current?.SetTag("git.inprocess.declined", declined);
             return done is { } fetched ? (fetched.ExitCode, fetched.Output, "") : null;
         }
         catch (OperationCanceledException)
         {
-            _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            try { await work.WaitAsync(AbandonedFetchWait, CancellationToken.None); }
-            catch (Exception) { /* cancelled, failed, or still stuck: it can write no ref now */ }
+            System.Diagnostics.Activity.Current?.SetTag("git.spawned", false);
+            System.Diagnostics.Activity.Current?.SetTag("git.inprocess.cancelled", true);
             if (ct.IsCancellationRequested) throw;
             throw new PhoneHomeAdmissionException(
                 PhoneHomeProblemTypes.UnsupportedTarget, "git " + string.Join(' ', args) + " timed out.", 409);

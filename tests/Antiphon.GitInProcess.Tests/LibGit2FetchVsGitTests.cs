@@ -109,6 +109,11 @@ public sealed class LibGit2FetchVsGitTests
         Tags(mineRefs).ShouldBe(tagsBefore, why);
         Tags(mineRefs).Except(Tags(theirRefs)).ShouldBeEmpty(why);
         FirstLine(w.Mine).ShouldBe(FirstLine(w.Theirs).Replace(w.Theirs, w.Mine), shape);
+        // The tracking ref's reflog says what git's says (storing head, fast-forward, forced-update).
+        var spec = args[^1];
+        var tracked = "refs/remotes/origin/" + (spec.StartsWith('+') ? spec[(spec.LastIndexOf('/') + 1)..] : spec);
+        (await GitAsync(w.Mine, "reflog", "show", "--format=%gs", tracked)).ShouldBe(
+            await GitAsync(w.Theirs, "reflog", "show", "--format=%gs", tracked), shape);
         var tip = (await GitAsync(w.Theirs, "rev-parse", "FETCH_HEAD")).Trim();
         (await GitAsync(w.Mine, "rev-parse", "FETCH_HEAD")).Trim().ShouldBe(tip, shape);
         // Every object the fetched refs reach is present (the connectivity check git's own fetch makes).
@@ -159,63 +164,29 @@ public sealed class LibGit2FetchVsGitTests
     }
 
     /// <summary>
-    /// Over ssh: libgit2's exec transport runs core.sshCommand as git does (the server2 runner image names its
-    /// ssh_config so), here a stand-in ssh that logs its arguments and runs the remote command (git-upload-pack)
-    /// locally. Both clones fetch through it. GIT_SSH_COMMAND, which libgit2 1.8 does not read, leaves an ssh fetch
-    /// to git.
+    /// Network remotes (ssh, https, git) are git's: libgit2's network transports cannot be timed out or killed the way
+    /// a git child is. A file:// URL is local and fetched in process.
     /// </summary>
     [Test]
-    public async Task Fetch_over_the_ssh_exec_transport_matches_git()
+    public async Task Network_remotes_are_left_to_git_and_file_urls_are_fetched()
     {
         using var w = await WorldAsync();
-        var log = Path.Combine(w.Root, "ssh.log");
-        var script = Path.Combine(w.Root, "fake-ssh.sh");
-        // The remote command is the last argument; a Windows path arrives as '/C:/...'.
-        await File.WriteAllTextAsync(script,
-            "#!/bin/sh\nfor a; do last=$a; done\nprintf '%s\\n' \"$*\" >> '" + log.Replace('\\', '/') + "'\n" +
-            "cmd=$(printf '%s' \"$last\" | sed \"s#'/\\([A-Za-z]\\):#'\\1:#\")\nexec sh -c \"$cmd\"\n");
-        string command;
-        if (OperatingSystem.IsWindows())
-        {
-            var exec = (await GitAsync(w.Root, "--exec-path")).Trim();
-            var sh = Path.GetFullPath(Path.Combine(exec, "..", "..", "..", "bin", "sh.exe"));
-            var wrapper = Path.Combine(w.Root, "fake-ssh.cmd");
-            await File.WriteAllTextAsync(wrapper, "@\"" + sh + "\" \"" + script + "\" %*\r\n");
-            command = wrapper.Replace('\\', '/'); // git runs it through sh, which drops backslashes
-        }
-        else
-        {
-            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            command = script;
-        }
-        var url = "ssh://git@fakehost/" + w.Origin.Replace('\\', '/').TrimStart('/');
-        await GitAsync(w.Mine, "remote", "set-url", "origin", url);
-        await GitAsync(w.Theirs, "remote", "set-url", "origin", url);
         await GitAsync(w.Origin, "checkout", "-q", "-b", "feat");
         await CommitAsync(w.Origin, "feat-1");
-        // GIT_SSH_COMMAND in the child's environment: git's (libgit2 1.8 would run plain ssh).
-        InProcessGitReads.TryFetch(w.Mine, ["fetch", "origin", "feat"],
-            new Dictionary<string, string?>(Child()) { ["GIT_SSH_COMMAND"] = command }, CancellationToken.None).ShouldBeNull();
+        string[] fetch = ["fetch", "origin", "feat"];
+        var before = await RefsAsync(w.Mine);
+        foreach (var url in new[] { "ssh://git@example.invalid/x.git", "git@example.invalid:x.git", "https://example.invalid/x.git",
+                     "git://example.invalid/x.git" })
+        {
+            using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("remote.origin.url", url, LibGit2Sharp.ConfigurationLevel.Local);
+            InProcessGitReads.TryFetch(w.Mine, fetch, Child(), CancellationToken.None).ShouldBeNull(url);
+            InProcessGitReads.LastFetchDecline.ShouldBe("network remote", url);
+        }
+        (await RefsAsync(w.Mine)).ShouldBe(before);
+        var fileUrl = "file://" + (OperatingSystem.IsWindows() ? "/" : "") + w.Origin.Replace('\\', '/');
         foreach (var clone in new[] { w.Mine, w.Theirs })
-            using (var repo = new LibGit2Sharp.Repository(clone)) repo.Config.Set("core.sshCommand", command, LibGit2Sharp.ConfigurationLevel.Local);
-        await FetchBothAsync(w, "fetch", "origin", "feat");
-        await GitAsync(w.Origin, "reset", "-q", "--hard", "HEAD~1");
-        await CommitAsync(w.Origin, "feat-rewritten");
-        await FetchBothAsync(w, "fetch", "origin", "+refs/heads/feat:refs/remotes/origin/feat");
-        // An ssh command git and libgit2 would run differently: one git's shell would read (quotes), or one git takes
-        // from the child's own global file, which libgit2 never reads.
-        using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("core.sshCommand", command + " -o 'X=1'", LibGit2Sharp.ConfigurationLevel.Local);
-        InProcessGitReads.TryFetch(w.Mine, ["fetch", "origin", "feat"], Child(), CancellationToken.None).ShouldBeNull();
-        InProcessGitReads.LastFetchDecline.ShouldBe("ssh command");
-        using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Unset("core.sshCommand", LibGit2Sharp.ConfigurationLevel.Local);
-        var global = Path.Combine(w.Root, "global.gitconfig");
-        await File.WriteAllTextAsync(global, "[core]\n\tsshCommand = " + command + "\n");
-        InProcessGitReads.TryFetch(w.Mine, ["fetch", "origin", "feat"],
-            new Dictionary<string, string?>(Child()) { ["GIT_CONFIG_GLOBAL"] = global }, CancellationToken.None).ShouldBeNull();
-        InProcessGitReads.LastFetchDecline.ShouldBe("ssh command");
-        // Both sides went through the stand-in every time.
-        var calls = (await File.ReadAllLinesAsync(log)).Where(l => l.Contains("git-upload-pack", StringComparison.Ordinal)).ToArray();
-        calls.Length.ShouldBe(4, string.Join(Environment.NewLine, calls));
+            using (var repo = new LibGit2Sharp.Repository(clone)) repo.Config.Set("remote.origin.url", fileUrl, LibGit2Sharp.ConfigurationLevel.Local);
+        await FetchBothAsync(w, fetch);
     }
 
     /// <summary>
@@ -233,10 +204,17 @@ public sealed class LibGit2FetchVsGitTests
         var fetchHead = Path.Combine(w.Mine, ".git", "FETCH_HEAD");
         InProcessGitReads.TryFetch(w.Mine, ["fetch", "origin", "release"], Child(), CancellationToken.None).ShouldNotBeNull(InProcessGitReads.LastFetchDecline);
         var before = await File.ReadAllTextAsync(fetchHead);
+        // The branch moves on and a tag of its name appears.
+        await GitAsync(w.Origin, "checkout", "-q", "release");
+        await CommitAsync(w.Origin, "release-2");
+        await GitAsync(w.Origin, "checkout", "-q", "master");
         await GitAsync(w.Origin, "tag", "release", "master");
+        var refsBefore = await RefsAsync(w.Mine);
         InProcessGitReads.TryFetch(w.Mine, ["fetch", "origin", "release"], Child(), CancellationToken.None).ShouldBeNull();
         InProcessGitReads.LastFetchDecline.ShouldBe("another remote ref of that name");
         (await File.ReadAllTextAsync(fetchHead)).ShouldBe(before);
+        // No ref moved either: git, resolving the name to the tag, does not touch refs/remotes/origin/release.
+        (await RefsAsync(w.Mine)).ShouldBe(refsBefore);
         // git indeed fetches the tag, not the branch.
         await GitAsync(w.Theirs, "fetch", "origin", "release");
         (await GitAsync(w.Theirs, "rev-parse", "FETCH_HEAD")).Trim().ShouldBe((await GitAsync(w.Origin, "rev-parse", "master")).Trim());
