@@ -90,12 +90,7 @@ internal static class WorktreeNestedRepositories
     private static string Relative(string root, string directory) =>
         Path.GetRelativePath(root, directory).Replace(Path.DirectorySeparatorChar, '/') + "/";
 
-    private static FileAttributes? Attributes(string path)
-    {
-        // Missing entries have sentinel attributes. Other metadata failures still fail closed.
-        var attributes = new FileInfo(path).Attributes;
-        return attributes == (FileAttributes)(-1) ? null : attributes;
-    }
+    private static FileAttributes? Attributes(string path) => WorktreeNoFollowDelete.ReadPathAttributes(path);
 }
 
 internal sealed class NestedRepositoryPreservedException(ImmutableArray<string> paths)

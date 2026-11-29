@@ -26,9 +26,8 @@ public sealed class CardFileRepository(
         // Include every ancestor: an alias/junction above the configured root is unsafe too.
         for (var current = fullPath; current is not null; current = Path.GetDirectoryName(current))
         {
-            // FileInfo gives a missing entry the sentinel -1 and preserves other metadata errors.
-            var attributes = new FileInfo(current).Attributes;
-            if (attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0)
+            if (WorktreeNoFollowDelete.ReadPathAttributes(current) is { } attributes
+                && (attributes & FileAttributes.ReparsePoint) != 0)
                 throw UnsafePath();
         }
     }
