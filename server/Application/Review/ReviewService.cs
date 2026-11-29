@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -287,8 +288,13 @@ public sealed class ReviewService(
         }
 
         var trigger = moved ? "push" : run.Status == ReviewRunStatus.Failed ? "recheck" : null;
+        await using var iterationWrite = trigger is null ? null : await db.Database.BeginTransactionAsync(ct);
         if (trigger is not null)
         {
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            if (await db.ReviewIterations.AnyAsync(iteration => iteration.RunId == id && iteration.Iteration > current.Iteration, ct))
+                return;
+
             if (moved)
             {
                 run.Round += 1;
@@ -296,13 +302,14 @@ public sealed class ReviewService(
             }
 
             var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
-            foreach (var reviewer in run.Nodes.Where(node => node.Iteration < number && node.Kind == ReviewNodeKind.Agent
-                         && node.ItemKey != null && node.Status is ReviewNodeStatus.Pending or ReviewNodeStatus.Running or ReviewNodeStatus.Waiting))
-            {
-                reviewer.Status = ReviewNodeStatus.Superseded;
-                reviewer.CompletedAt = now;
-                reviewer.Summary = $"superseded by iteration {number}";
-            }
+            await db.ReviewNodeExecutions.Where(node => node.RunId == id && node.Iteration < number
+                    && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
+                        || node.Status == ReviewNodeStatus.Waiting))
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(node => node.Status, ReviewNodeStatus.Superseded)
+                    .SetProperty(node => node.CompletedAt, now)
+                    .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct);
 
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
@@ -318,6 +325,8 @@ public sealed class ReviewService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (iterationWrite is not null)
+            await iterationWrite.CommitAsync(ct);
         await PublishAsync(id, ct);
         if (trigger is not null)
         {

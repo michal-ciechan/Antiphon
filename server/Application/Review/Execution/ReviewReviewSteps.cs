@@ -90,7 +90,8 @@ public static class ReviewReviewSteps
 
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            await walk.Db.SaveChangesAsync(ct);
+            if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                return NodeResult.Poll("The reviewer iteration ended.");
             var previous = ReviewWalk.Output<ReviewerOutput>(child);
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
@@ -155,7 +156,8 @@ public static class ReviewReviewSteps
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
 
-            await walk.Db.SaveChangesAsync(ct);
+            if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                return NodeResult.Poll("The reviewer iteration ended.");
             if (unchanged)
                 continue;
             var done = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);

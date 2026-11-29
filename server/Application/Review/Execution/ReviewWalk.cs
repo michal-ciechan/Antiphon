@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -121,6 +122,23 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public AppDbContext Db { get; } = db;
     public ReviewRun Run { get; } = run;
     public ReviewIteration Iteration { get; private set; } = iteration;
+
+    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
+
+    internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
+    {
+        await using var transaction = await Db.Database.BeginTransactionAsync(ct);
+        await LockIterationWriteAsync(Db, Run.Id, ct);
+        var current = await Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
+            && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
+            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
+        if (!current)
+            return false;
+        await Db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
     public WorkflowDefinition Workflow { get; } = workflow;
     public ReviewPolicySettings Policy => Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
 

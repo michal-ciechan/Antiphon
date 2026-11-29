@@ -15,6 +15,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Realtime;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -661,7 +662,9 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     }
 
     [Test]
-    public async Task Refresh_retires_the_old_reviewer_and_accepts_only_the_current_pack_credential()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Refresh_retires_the_old_reviewer_and_accepts_only_the_current_pack_credential(bool busy)
     {
         const int number = 670;
         const string group = "refresh-fixture";
@@ -673,7 +676,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var runId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
-        var (oldNode, oldToken) = await AddReviewerAsync(1, "first iteration");
+        var (oldNode, oldTask, oldSession, oldGeneration, oldToken) = await AddReviewerAsync(1, "first iteration");
+        var adapter = new FakeAgentProtocolAdapter();
+        var runtime = factory.Services.GetRequiredService<AgentSessionRuntime>();
+        runtime.Register(oldSession, adapter);
+        runtime.SetTestAcceptedStartedAt(oldSession, oldGeneration);
+        if (busy)
+            await SetWorkingAsync(oldSession, working: true);
         using var oldReviewer = Reviewer(oldToken);
         using var original = await oldReviewer.GetAsync(PackRoute(1));
         original.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -688,9 +697,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             var retired = await db.ReviewNodeExecutions.SingleAsync(node => node.Id == oldNode);
             retired.Status.ShouldBe(ReviewNodeStatus.Superseded);
             retired.CompletedAt.ShouldNotBeNull();
+            (await db.AgentTasks.SingleAsync(task => task.Id == oldTask)).Status.ShouldBe(
+                busy ? AgentTaskStatus.Working : AgentTaskStatus.Canceled);
+            (await db.AgentSessions.SingleAsync(session => session.Id == oldSession)).Status.ShouldBe(
+                busy ? SessionStatus.Running : SessionStatus.Stopped);
         }
 
-        var (_, currentToken) = await AddReviewerAsync(2, "second iteration");
+        var (_, _, _, _, currentToken) = await AddReviewerAsync(2, "second iteration");
         using var currentReviewer = Reviewer(currentToken);
         using var currentPack = await currentReviewer.GetAsync(PackRoute(2));
         currentPack.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -698,6 +711,26 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         using var retiredPack = await oldReviewer.GetAsync(PackRoute(1));
         using var missing = await oldReviewer.GetAsync(PackRoute(1) + "-missing");
         await AssertMaskedAsync(retiredPack, missing, PackRoute(1));
+
+        if (busy)
+        {
+            adapter.KillGenerationCalls.ShouldBeEmpty();
+            await using var deferred = factory.Services.CreateAsyncScope();
+            var db = deferred.ServiceProvider.GetRequiredService<AppDbContext>();
+            var node = db.ReviewNodeExecutions.Where(row => row.Id == oldNode);
+            // A pre-repair row can still be Waiting even though its iteration was superseded.
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Waiting));
+            using var legacyPack = await oldReviewer.GetAsync(PackRoute(1));
+            await AssertMaskedAsync(legacyPack, missing, PackRoute(1));
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Superseded));
+
+            await SetWorkingAsync(oldSession, working: false);
+            await deferred.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(runId, default);
+            (await db.AgentTasks.AsNoTracking().SingleAsync(task => task.Id == oldTask)).Status.ShouldBe(AgentTaskStatus.Canceled);
+            (await db.AgentSessions.AsNoTracking().SingleAsync(session => session.Id == oldSession)).Status.ShouldBe(SessionStatus.Stopped);
+        }
+        adapter.KillGenerationCalls.ShouldBe([oldGeneration]);
+        adapter.KillCount.ShouldBe(0);
 
         string PackRoute(int iteration) => $"/api/review-runs/{runId:D}/packs/{iteration}/{group}";
 
@@ -709,13 +742,20 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             return client;
         }
 
-        async Task<(Guid Node, string Token)> AddReviewerAsync(int iteration, string content)
+        async Task SetWorkingAsync(Guid sessionId, bool working)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), sessionId, working);
+        }
+
+        async Task<(Guid Node, Guid Task, Guid Session, DateTime Generation, string Token)> AddReviewerAsync(int iteration, string content)
         {
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var (token, hash) = AgentTaskService.NewToken();
             var (nodeId, taskId, sessionId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-            var now = DateTime.UtcNow;
+            var now = SessionGeneration.Normalize(DateTime.UtcNow);
             db.ReviewNodeExecutions.Add(new ReviewNodeExecution
             {
                 Id = nodeId, RunId = runId, Iteration = iteration, ItemKey = group, NodeId = "reviewer",
@@ -734,10 +774,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             {
                 Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Status = AgentTaskStatus.Working,
                 Goal = "Review fixture", Title = "Review fixture", TokenHash = hash, WorkingDirectory = Path.GetTempPath(),
-                CreatedAt = now, ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+                CreatedAt = now, DispatchedAt = now, ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
             });
             await db.SaveChangesAsync();
-            return (nodeId, token);
+            await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), sessionId, working: false);
+            return (nodeId, taskId, sessionId, now, token);
         }
     }
 
