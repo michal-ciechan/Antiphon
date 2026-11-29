@@ -4,8 +4,10 @@ using ServerProgram = server::Program;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
@@ -48,10 +50,32 @@ public sealed class PostgresJitPolicyTestsComposition
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            // Check the providers' actual connection settings, with no connection string in assertion output.
-            await AssertProtectionAsync("EF", db.Database.GetConnectionString(), ct);
-            await AssertProtectionAsync("health", HealthConnection(factory.Services), ct);
-            await AssertProtectionAsync("Hangfire", HangfireConnection(factory.Services), ct);
+            var sources = factory.Services.GetServices<PostgresConnection>().ToArray();
+            sources.ShouldNotBeEmpty();
+            sources.Select(source => source.Name).Distinct(StringComparer.Ordinal).Count().ShouldBe(sources.Length);
+            foreach (var source in sources)
+                await AssertProtectionAsync(source.Name, source.ConnectionString, ct);
+
+            // Check the actual provider wiring as well as the source inventory. Compare booleans so
+            // assertion messages cannot print either connection string.
+            IsRegistered(db.Database.GetConnectionString()).ShouldBeTrue("EF uses a registered PostgreSQL source");
+            IsRegistered(HealthConnection(factory.Services)).ShouldBeTrue("health check uses a registered PostgreSQL source");
+            IsRegistered(HangfireConnection(factory.Services)).ShouldBeTrue("Hangfire uses a registered PostgreSQL source");
+
+            // Register the optional worker profile without starting a worker in the test host.
+            var workerServices = new ServiceCollection();
+            var worker = HangfireConfiguration.RegisterPostgresConnections(workerServices, new HangfireSettings
+            {
+                Storage = HangfireSettings.PostgreSqlStorageName,
+                ServerEnabled = true
+            }, database.ConnectionString, new PostgresConnectionSettings());
+            (worker?.WorkerLease).ShouldNotBeNull();
+            await using var workerProvider = workerServices.BuildServiceProvider();
+            foreach (var source in workerProvider.GetServices<PostgresConnection>())
+                await AssertProtectionAsync(source.Name, source.ConnectionString, ct);
+
+            bool IsRegistered(string? connectionString) =>
+                sources.Any(source => string.Equals(source.ConnectionString, connectionString, StringComparison.Ordinal));
         }
         finally
         {
@@ -66,6 +90,7 @@ public sealed class PostgresJitPolicyTestsComposition
         settings.TcpKeepAlive.ShouldBeTrue(name);
         settings.TcpKeepAliveTime.ShouldBe(30, name);
         settings.TcpKeepAliveInterval.ShouldBe(5, name);
+        settings.KeepAlive.ShouldBe(0, name);
         // The startup administrative profile targets `postgres`. Only read session settings.
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(ct);
@@ -156,7 +181,7 @@ public sealed class PostgresJitPolicyTestsComposition
             throw new InvalidOperationException("mode " + mode + " " + label + " connection missing");
 
         var options = new NpgsqlConnectionStringBuilder(connectionString).Options ?? "";
-        var suppressed = options.EndsWith(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal);
+        var suppressed = options.Contains(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal);
         if (suppressed != expectSuppressed)
         {
             throw new InvalidOperationException(
@@ -190,10 +215,10 @@ public sealed class PostgresJitPolicyTestsComposition
             throw new InvalidOperationException("mode " + mode + " " + label + " password diverged");
 
         var options = actual.Options ?? "";
-        if (options.Length != 0)
+        if (options.Contains(ApplicationPostgresConnection.JitOffOption, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "mode " + mode + " " + label + " optionsLength=" + options.Length.ToString(CultureInfo.InvariantCulture));
+                "mode " + mode + " " + label + " received the application JIT setting");
         }
 
         await AssertJitAsync(mode, label, connectionString, "on", cancellationToken);

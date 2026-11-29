@@ -1,3 +1,4 @@
+using Antiphon.Postgres;
 using Antiphon.Resilience;
 using Antiphon.Server.Infrastructure.Resilience;
 using Antiphon.Tests.TestHelpers;
@@ -15,11 +16,9 @@ public sealed class PostgresIdleTransactionTests
     public async Task postgres_terminates_an_idle_transaction_and_the_failure_is_retryable(CancellationToken ct)
     {
         var raw = TestDbFixture.ConnectionString;
-        var protectedConnection = new NpgsqlConnectionStringBuilder(raw)
-        {
-            Options = "-c idle_in_transaction_session_timeout=2s"
-        }.ConnectionString;
-        await using var session = new NpgsqlConnection(protectedConnection);
+        var source = PostgresConnection.Create("idle transaction witness", raw,
+            new PostgresConnectionSettings { IdleInTransactionTimeoutSeconds = 2 });
+        await using var session = source.CreateConnection();
         await using var observer = new NpgsqlConnection(raw);
         await session.OpenAsync(ct);
         await observer.OpenAsync(ct);

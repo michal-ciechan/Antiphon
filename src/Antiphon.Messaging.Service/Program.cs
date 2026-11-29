@@ -4,6 +4,7 @@ using Antiphon.Messaging.Gateway;
 using Antiphon.Messaging.Service;
 using Antiphon.Messaging.Slack;
 using Antiphon.Messaging.Telegram;
+using Antiphon.Postgres;
 using Confluent.Kafka;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -13,8 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<TelegramSettings>(builder.Configuration.GetSection(TelegramSettings.SectionName));
 builder.Services.Configure<SlackSettings>(builder.Configuration.GetSection(SlackSettings.SectionName));
 
-builder.Services.AddDbContext<MessagingDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("Messaging")));
+builder.Services.AddMessagingDatabase(builder.Configuration);
 
 // Shared JSON options: camelCase + string enums. Used for both Kafka payloads and the HTTP API.
 builder.Services.AddSingleton(MessagingJson.Options);
@@ -59,6 +59,8 @@ builder.Services.AddSingleton<IInboundReceiptSink>(sp => sp.GetRequiredService<E
 builder.Services.AddHostedService<InboxConsumerService>();
 
 var app = builder.Build();
+foreach (var source in app.Services.GetServices<PostgresConnection>())
+    source.LogSettings(app.Logger);
 
 var registeredChannels = app.Services.GetServices<IChannelAdapter>().Select(adapter => adapter.Channel).ToArray();
 if (registeredChannels.Length == 0)

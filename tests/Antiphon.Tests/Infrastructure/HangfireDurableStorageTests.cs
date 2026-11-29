@@ -1,3 +1,4 @@
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -191,7 +192,7 @@ public sealed class HangfireStorageSelectionTests
             + password + ";Timeout=1;Pooling=false";
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 8, 0, 0, 0, TimeSpan.Zero));
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         lease.SetClock(clock);
         lease.WithinCrashExpiryWindow().ShouldBeTrue();
 
@@ -225,7 +226,7 @@ public sealed class HangfireStorageSelectionTests
         const string unreachable =
             "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused;Timeout=1;Pooling=false";
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         var inside = 0;
         var maxInside = 0;
         var entries = 0;
@@ -267,7 +268,7 @@ public sealed class HangfireStorageSelectionTests
             "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused;Timeout=1;Pooling=false";
         var clock = new SteppedClock(new DateTimeOffset(2026, 11, 9, 0, 0, 0, TimeSpan.Zero));
         using var connection = new NpgsqlConnection(unreachable);
-        using var lease = new HangfireWorkerLease(connection, unreachable);
+        using var lease = new HangfireWorkerLease(connection, PostgresConnection.Create("test worker lease", unreachable));
         lease.SetClock(clock);
 
         clock.StepWall(TimeSpan.FromHours(1));

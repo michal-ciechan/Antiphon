@@ -549,6 +549,40 @@ are configuration as well; 5 days at 40.9 MB/hour needs ~4.8 GB.
 `Antiphon` is pinned to Information explicitly, so delegation, session, orchestration and supervision
 logging survives any future turn-down of `Default`. Do not remove that override.
 
+### PostgreSQL connection safeguards (CARD-2118)
+
+Server and messaging connections apply the shared PostgreSQL policy when opening a
+physical session. Npgsql enables TCP keepalive after 30 seconds of inactivity and
+retransmits every 5 seconds. With nine to ten probes, typical Linux and Windows
+client stacks detect a dead idle TCP peer in about 75 to 80 seconds. PostgreSQL
+also probes the client with a 30-second idle threshold, a 10-second interval and
+three probes on the Linux database host, so it can release a dead client's locks
+even if traffic never reaches the client. Unix-domain sockets still receive the
+session timeouts. TCP probe settings depend on socket and operating-system support.
+Npgsql protocol pings are disabled so they cannot keep a stalled transaction active.
+[Npgsql 9 socket configuration](https://github.com/npgsql/npgsql/blob/v9.0.3/src/Npgsql/Internal/NpgsqlConnector.cs#L1036-L1058)
+and [PostgreSQL 16 TCP keepalives](https://www.postgresql.org/docs/16/runtime-config-connection.html#RUNTIME-CONFIG-CONNECTION-SETTINGS).
+
+Set `Postgres:IdleInTransactionTimeoutSeconds` (default **600**) and
+`Postgres:LockTimeoutSeconds` (default **20**) in each service's configuration, or
+use `Postgres__IdleInTransactionTimeoutSeconds` and `Postgres__LockTimeoutSeconds`
+in its process environment. PostgreSQL terminates sessions that sit idle inside
+a transaction and cancels statements that exceed the lock wait. The default 20-second
+lock wait falls below Npgsql's normal 30-second command timeout and leaves room
+for the workspace admission advisory lock's own 2-second default and 10-second
+maximum. Lower configured session limits can also shorten that wait. The
+`PostgreSQL source` startup records list the policy for every configured source
+without connection credentials. Recycle the server (including Hangfire) and
+messaging service after deployment or configuration changes to renew their pools.
+[PostgreSQL 16 session timeouts](https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-STATEMENT).
+
+Once the operator has verified the startup records and session settings on the
+new deployment, remove the temporary database-wide override with
+`ALTER DATABASE antiphon RESET idle_in_transaction_session_timeout;`.
+The reset takes effect for new sessions. To restore the incident safety net
+before rolling back to an older application, use
+`ALTER DATABASE antiphon SET idle_in_transaction_session_timeout='10min';`.
+
 ### Hangfire jobs
 
 In-process Hangfire dashboard: `http://localhost:17202/hangfire` (operator token; open it with

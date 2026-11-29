@@ -1,4 +1,5 @@
 using Antiphon.Observability;
+using Antiphon.Postgres;
 using Serilog.Extensions.Logging;
 using System.Text.Json.Serialization;
 using Hangfire;
@@ -135,13 +136,17 @@ try
             .WriteTo.Sink(Antiphon.Server.Infrastructure.Supervision.AlertingLogSink.Instance);
     }, preserveStaticLogger: false);
 
-    // Database. CARD-1886: application pools start with jit=off unless Postgres:DisableJit is false.
-    // Hangfire and CREATE DATABASE re-read the raw configuration string and stay on the server default.
-    var postgres = builder.Configuration.GetSection(PostgresSettings.SectionName).Get<PostgresSettings>()
-        ?? new PostgresSettings();
-    var connectionString = ApplicationPostgresConnection.ApplyPolicy(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        postgres.DisableJit);
+    // CARD-1886 applies JIT policy to the application pool, which also serves health checks.
+    var postgresSection = builder.Configuration.GetSection(PostgresSettings.SectionName);
+    var postgres = postgresSection.Get<PostgresSettings>() ?? new PostgresSettings();
+    var postgresConnectionSettings = postgresSection.Get<PostgresConnectionSettings>() ?? new PostgresConnectionSettings();
+    var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    var applicationPostgres = builder.Services.AddPostgresConnection("Server application and health check",
+        rawConnectionString, postgresConnectionSettings,
+        connection => ApplicationPostgresConnection.ConfigureJit(connection, postgres.DisableJit));
+    var adminPostgres = builder.Services.AddPostgresConnection("Server database creation",
+        rawConnectionString, postgresConnectionSettings, connection => connection.Database = "postgres");
+    var connectionString = applicationPostgres.ConnectionString;
     builder.Services.AddSingleton<SessionStateCommandMetrics>();
     builder.Services.AddSingleton<DbCommandMetrics>();
     builder.Services.AddSingleton<DbCallSiteMetrics>();
@@ -150,8 +155,8 @@ try
         options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),
             services.GetRequiredService<DbCommandMetrics>(),
             services.GetRequiredService<DbCallSiteMetrics>(),
-            services.GetRequiredService<DbCallSiteMetrics>().Transactions).UseNpgsql(
-            connectionString,
+            services.GetRequiredService<DbCallSiteMetrics>().Transactions).UseAntiphonPostgres(
+            applicationPostgres,
             npgsqlOptions =>
             {
                 npgsqlOptions.MigrationsAssembly("Antiphon.Server");
@@ -499,9 +504,9 @@ try
 
     // Health checks (NFR21)
     var healthChecks = builder.Services.AddHealthChecks();
-    if (!string.IsNullOrEmpty(connectionString))
+    if (!string.IsNullOrEmpty(applicationPostgres.ConnectionString))
     {
-        healthChecks.AddNpgSql(connectionString, name: "postgresql");
+        healthChecks.AddNpgSql(applicationPostgres.ConnectionString, name: "postgresql");
     }
 
     // ICurrentUser — scoped, resolved by CurrentUserMiddleware per request
@@ -1163,11 +1168,13 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     // is the dangerous bit — it must not WMI-scan or call the runner from a test Program boot.
     var hangfireSettings = builder.Configuration.GetSection("Hangfire").Get<HangfireSettings>()
         ?? new HangfireSettings();
+    var hangfirePostgres = HangfireConfiguration.RegisterPostgresConnections(
+        builder.Services, hangfireSettings, rawConnectionString, postgresConnectionSettings);
     builder.Services.AddHangfire(config =>
         HangfireConfiguration.ConfigureStorage(
             config,
             hangfireSettings,
-            builder.Configuration.GetConnectionString("DefaultConnection")));
+            hangfirePostgres?.Storage));
     if (hangfireSettings.ServerEnabled)
     {
         builder.Services.AddHangfireServer(options => { options.WorkerCount = 1; options.Queues = ["default"]; });
@@ -1217,6 +1224,8 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     // exact instance so this host can close it without touching a later host's static logger.
     ownedLogger = Log.Logger;
     ownedLoggerLifetime = app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Logging.HostLoggerLifetime>();
+    foreach (var source in app.Services.GetServices<PostgresConnection>())
+        source.LogSettings(app.Logger);
 
     if (builder.Configuration["Deliverables:BrowserPath"] is not null
         || builder.Configuration["Deliverables:RenderTimeoutSeconds"] is not null
@@ -1261,13 +1270,11 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
     // Wrapped in try-catch: in managed environments (k8s, shared postgres) the app user
     // may not have access to the postgres admin DB or CREATEDB privilege — that's fine if
     // the database already exists.
-    var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection")!;
     using var databaseCreateTiming = liveTiming.BeginStartup(StartupOperation.DatabaseCreate);
     try
     {
-        var masterConnStr = new NpgsqlConnectionStringBuilder(rawConnectionString) { Database = "postgres" }.ConnectionString;
         var targetDb = new NpgsqlConnectionStringBuilder(rawConnectionString).Database;
-        await using var adminConn = new NpgsqlConnection(masterConnStr);
+        await using var adminConn = adminPostgres.CreateConnection();
         using (var connectTiming = liveTiming.BeginStartup(StartupOperation.DatabaseConnect))
         {
             await adminConn.OpenAsync();
@@ -1350,10 +1357,10 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         var hangfire = scope.ServiceProvider.GetRequiredService<IOptions<HangfireSettings>>().Value;
         var census = scope.ServiceProvider.GetRequiredService<IOptions<ZombieCensusSettings>>().Value;
         var residue = scope.ServiceProvider.GetRequiredService<IOptions<WorktreeResidueSettings>>().Value;
-        if (hangfire.UsesPostgreSql)
-            HangfireConfiguration.PreparePostgreSqlStorage(hangfire, rawConnectionString);
-        if (hangfire.UsesPostgreSql && hangfire.ServerEnabled)
-            hangfireWorkerLease = HangfireConfiguration.AcquireSingleWorkerLease(rawConnectionString);
+        if (hangfire.UsesPostgreSql && hangfirePostgres is not null)
+            HangfireConfiguration.PreparePostgreSqlStorage(hangfire, hangfirePostgres.SchemaInstaller);
+        if (hangfire.UsesPostgreSql && hangfire.ServerEnabled && hangfirePostgres?.WorkerLease is { } workerLeasePostgres)
+            hangfireWorkerLease = HangfireConfiguration.AcquireSingleWorkerLease(workerLeasePostgres);
         if (hangfire.ServerEnabled)
         {
             var recurringJobManager = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
