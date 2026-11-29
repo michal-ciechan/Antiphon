@@ -650,7 +650,6 @@ public sealed class RunnerTempSweep
             if (depth > 0 && (info.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
                     || protectedContent && RunnerEvidenceRetention.IsProtectedName(info.Name))
                 && !(reviewClone && info.Name == ".git" && depth == cloneGitDepth))
-                && !(reviewClone && info.Name == ".git" && depth <= 2))
                 return new WalkResult("protected_content", bytes, null, false, Relative(path, info.FullName));
             var owner = _ownerUid(info.FullName);
             if (owner is null)

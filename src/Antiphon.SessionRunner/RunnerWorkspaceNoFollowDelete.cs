@@ -350,9 +350,9 @@ internal static class RunnerWorkspaceNoFollowDelete
             void CheckDirectory()
             {
                 checkParent();
-                var named = LinuxMetadata(parent, name);
-                if (named.Identity != info.Identity || !named.Directory) Changed(relative);
-                CheckMount(parent, name, named, device, mount, readMount);
+                var currentDirectory = LinuxMetadata(parent, name);
+                if (currentDirectory.Identity != info.Identity || !currentDirectory.Directory) Changed(relative);
+                CheckMount(parent, name, currentDirectory, device, mount, readMount);
             }
             foreach (var child in ListChildren("/proc/self/fd/" + childFd, ct))
             {
