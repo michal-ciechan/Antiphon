@@ -325,6 +325,8 @@ public sealed class RunnerTempSweep
                 // Hard deny regardless of family; a denied name is never measured or touched.
                 if (match is not null)
                     Keep(new TempSweepCandidate(name, match.Id, TempSweepCodes.Kept, TempSweepCodes.Denied));
+                else if (evidence is null && name.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
+                    Unregistered(name, _tempRoot + "/" + name);
                 continue;
             }
             if (match is null)

@@ -211,6 +211,21 @@
       "platform": "linux",
       "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_mutex_name_matches_production_writer",
       "reasonPrefix": "Only the Windows fixture opens the writer's named snapshot mutex."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+      "reasonPrefix": "CARD-2126 verifies POSIX FIFO type and PID liveness"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Evidence_retention_checks_each_safety_boundary",
+      "reasonPrefix": "CARD-2126 uses native Linux no-follow deletion in private fixtures"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files",
+      "reasonPrefix": "CARD-2126 tests scheduled dry-run and explicit execute using private Linux runner paths"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "86f2f1a4d6ebdd301f0a27a10d007ec3ac91680bdb5b784f0a03786ef627ed15",
+  "policyHash": "e09e61e5a3e02f00476d3e7b923d998094813333250de3cd5832ee32b8e05909",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -1019,6 +1019,27 @@
           "platform": "windows",
           "reason": "Linux-only by construction: the retention holder scan reads /proc/*/cwd and /proc/*/fd of real children and an unreadable proc root. The case remains required on Linux.",
           "owner": "CARD-1677"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2126EvidenceRetentionTests",
+          "methods": [
+            "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+            "Evidence_retention_checks_each_safety_boundary"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1677TempSweepServerTests",
+          "methods": [
+            "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: shipped options drive the real Linux temp sweep over owned fixture files.",
+          "owner": "CARD-2126"
         },
         {
           "suite": "session-runner",
