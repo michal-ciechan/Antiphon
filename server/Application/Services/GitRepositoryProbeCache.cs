@@ -11,7 +11,6 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
     [
         "Application/Interfaces/IWorktreeManager.cs",
         "Application/Services/AgentFilesService.cs",
-        "Application/Services/AgentTaskService.cs",
         "Application/Services/DelegateCheckProbe.cs",
         "Application/Services/GitRepositoryProbeCache.cs",
         "Application/Services/GitWorkspaceService.Discovery.cs",

@@ -39,7 +39,6 @@ public sealed class GitRepositoryProbeBoundaryTests
                 {
                     "Application/Services/AgentFilesService.cs" => method is "ProbeProgressAsync" or "GetFilesAsync"
                         or "GetCommitsAsync" or "GetTreeAsync" or "PreviewIgnoreAsync" or "GetContentAsync" or "GetDiffAsync",
-                    "Application/Services/AgentTaskService.cs" => method == "ListAreasAsync",
                     "Application/Services/ProjectSetupService.cs" => method == "GitRepositoryCheckAsync",
                     _ => true,
                 });
