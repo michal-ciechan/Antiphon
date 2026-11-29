@@ -88,9 +88,14 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     public async Task Polling_starts_runs_follows_pushes_acts_once_on_trusted_comments_and_finishes_closed_prs()
     {
         const int number = 301;
+        const int skippedNumber = 302;
+        const int draftNumber = 303;
+        // The cases share a host and database, with separate repositories and pull requests.
+        factory.Host.ContainsPullRequest = (target, candidate) =>
+            target.Repo == Repo && candidate is number or skippedNumber or draftNumber;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
-        factory.Host.Open(302, "Spike: do not review", "dana", BaseSha, HeadSha, Files, Diff).Labels.Add("antiphon:skip");
-        factory.Host.Open(303, "Draft: lease timeout", "dana", BaseSha, HeadSha, Files, Diff).IsDraft = true;
+        factory.Host.Open(skippedNumber, "Spike: do not review", "dana", BaseSha, HeadSha, Files, Diff).Labels.Add("antiphon:skip");
+        factory.Host.Open(draftNumber, "Draft: lease timeout", "dana", BaseSha, HeadSha, Files, Diff).IsDraft = true;
         factory.Decisions.Categorise(externalContract: 0.2);
         factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
             .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
@@ -173,6 +178,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     [Test]
     public async Task Colliding_comment_ids_keep_independent_work_and_replies_after_a_poller_restart()
     {
+        const string firstRepo = "acme/first-widgets";
         const string secondRepo = "acme/second-widgets";
         const int firstNumber = 701;
         const int secondNumber = 702;
@@ -186,8 +192,8 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         second.Labels.Add("antiphon:skip");
         var firstIdentity = new CodeHostRepositoryIdentity(new Uri("https://first.example/api/v3/"), 51);
         var secondIdentity = new CodeHostRepositoryIdentity(new Uri("https://second.example/api/v3/"), 51);
-        factory.Host.RepositoryIdentity = target => target.Repo == Repo ? firstIdentity : secondIdentity;
-        factory.Host.ContainsPullRequest = (target, number) => number == (target.Repo == Repo ? firstNumber : secondNumber);
+        factory.Host.RepositoryIdentity = target => target.Repo == firstRepo ? firstIdentity : secondIdentity;
+        factory.Host.ContainsPullRequest = (target, number) => number == (target.Repo == firstRepo ? firstNumber : secondNumber);
         factory.Decisions.Categorise(externalContract: 0.2);
         factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
             .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
@@ -199,13 +205,13 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         using var client = factory.CreateClient();
         try
         {
-            var firstRun = await PollCommandAsync(Repo, firstNumber, openingComment, "first fixture", iterations: 1);
+            var firstRun = await PollCommandAsync(firstRepo, firstNumber, openingComment, "first fixture", iterations: 1);
             var secondRun = await PollCommandAsync(secondRepo, secondNumber, openingComment, "second fixture", iterations: 1);
             firstRun.GetProperty("id").GetGuid().ShouldNotBe(secondRun.GetProperty("id").GetGuid());
             Iteration(firstRun, 1).GetProperty("trigger").GetString().ShouldBe(ReviewCommand.Marker(openingComment));
             Iteration(secondRun, 1).GetProperty("trigger").GetString().ShouldBe(ReviewCommand.Marker(openingComment));
 
-            firstRun = await PollCommandAsync(Repo, firstNumber, followUpComment, "first follow-up", iterations: 2);
+            firstRun = await PollCommandAsync(firstRepo, firstNumber, followUpComment, "first follow-up", iterations: 2);
             secondRun = await PollCommandAsync(secondRepo, secondNumber, followUpComment, "second follow-up", iterations: 2);
             Node(firstRun, 1, "await-fixes").GetProperty("summary").GetString()!.ShouldContain(ReviewCommand.Marker(followUpComment));
             Node(secondRun, 1, "await-fixes").GetProperty("summary").GetString()!.ShouldContain(ReviewCommand.Marker(followUpComment));
