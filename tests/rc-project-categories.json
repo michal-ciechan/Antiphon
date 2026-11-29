@@ -187,6 +187,16 @@
       "server",
       "shared-pty-runner"
     ],
+    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj": [
+      "git-operations",
+      "tooling"
+    ],
+    "tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj": [
+      "test-support"
+    ],
+    "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [
+      "test-support"
+    ],
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"
     ],
@@ -207,7 +217,8 @@
     "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj",
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-    "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+    "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
   ],
   "nonQualificationTests": {
     "scripts/fixtures/nightly/c1375-probe/Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",

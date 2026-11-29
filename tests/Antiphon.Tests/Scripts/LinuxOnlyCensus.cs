@@ -185,7 +185,10 @@ internal static class LinuxOnlyCensus
                 if (Word.IsMatch(scan)) problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
             }
             if (hits.Count == 0) continue;
-            var suites = suiteDirs.Where(s => rel.StartsWith(s.Dir, StringComparison.Ordinal)).Select(s => s.Id).ToArray();
+            var suitePath = KnownSuite("checkpoints") && rel.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.Ordinal)
+                ? "tests/Antiphon.Tests.Checkpoints/" + rel["tests/Antiphon.Tests/Checkpoints/".Length..]
+                : rel;
+            var suites = suiteDirs.Where(s => suitePath.StartsWith(s.Dir, StringComparison.Ordinal)).Select(s => s.Id).ToArray();
             if (suites.Length != 1)
             {
                 problems.Add("marker-outside-suite:" + rel);

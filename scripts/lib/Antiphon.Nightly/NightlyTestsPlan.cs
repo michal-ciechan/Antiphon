@@ -153,7 +153,7 @@ namespace Antiphon.Nightly
         public const string ClassCostFormat = "antiphon-nightly-class-costs-v1";
 
         // CARD-0599 D-6: the pre-existing native inventory, a fallback for a suite without project and assembly.
-        private static readonly string[] NativeGroups = { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging" };
+        private static readonly string[] NativeGroups = { "antiphon", "checkpoints", "session-runner", "pty-host", "agents-pty", "messaging" };
 
         // The boundaries a class may be mapped to (ConvertTo-NightlyBoundaryLaunchGroupsIndexed).
         private static readonly string[] Boundaries =

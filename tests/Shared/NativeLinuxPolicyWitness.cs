@@ -70,6 +70,7 @@ public static class NativeLinuxPolicyWitness
     public static readonly string[] RequiredSuiteIds =
     [
         "antiphon",
+        "checkpoints",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -86,11 +87,11 @@ public static class NativeLinuxPolicyWitness
     [
         "antiphon\nPhoneHomeMirrorJoinTests\n",
         "antiphon\nUnixDelegateLaunchArgvTests\n",
-        "antiphon\nCheckpointBoundedReaderTests\n",
-        "antiphon\nCheckpointSourceGitBoundsTests\n",
-        "antiphon\nCheckpointFixtureProcessTests\n",
-        "antiphon\nDetachedLauncherTests\n",
-        "antiphon\nSafeDeleteProcessBoundaryTests\n",
+        "checkpoints\nCheckpointBoundedReaderTests\n",
+        "checkpoints\nCheckpointSourceGitBoundsTests\n",
+        "checkpoints\nCheckpointFixtureProcessTests\n",
+        "checkpoints\nDetachedLauncherTests\n",
+        "checkpoints\nSafeDeleteProcessBoundaryTests\n",
         "antiphon\nGrokSha256PinTests\n",
         "antiphon\nGithubCredentialHelperTests\n",
         "antiphon\nGitMinimumVersionGuardTests\n",
@@ -102,16 +103,16 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nRollingVolumeRecycleDockerTests\n",
         "antiphon\nRollingVolumeRecycleCensusChurnTests\n",
         "antiphon\nRollingProductionMountTests\n",
-        "antiphon\nCheckpointRecoveryLinuxTests\n",
+        "checkpoints\nCheckpointRecoveryLinuxTests\n",
         "pty-host\nLinuxCgroupCustodyTests\n",
         "agents-pty\nUnixPtyArgvTests\n",
         "antiphon\nPhoneHomeCompletedCardTransportTests\nC1032_TransportQueueRecipientReplay",
         "antiphon\nLandGraphEvaluationTests\nC1483_S1_UnreadableLinkComponentDenies",
-        "antiphon\nCheckpointConfinementLedgerTests\nunchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted",
-        "antiphon\nCheckpointReceiptSafetyTests\nlinux_fifo_receipts_refuse_within_four_seconds",
-        "antiphon\nOutputCleanupTests\nexternal_build_payload_is_adopted_at_seal_and_removed_on_green\nfile_added_after_seal_is_refused_and_kept\nfile_modified_after_seal_is_refused_and_kept\nsymlink_in_a_build_output_is_refused_before_and_after_seal\ntracked_file_in_an_adopted_build_output_is_refused_and_kept\nadopted_build_output_over_the_entry_cap_is_unsafe_tree\nhard_linked_build_file_is_not_adopted_and_outside_bytes_stay\nindependent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it\nseal_without_driver_observed_build_exit_adopts_nothing\nhanging_git_is_refused_and_killed_within_the_bound",
-        "antiphon\nAnchoredPathDeleteWitnessTests\nlinux_colon_in_a_file_name_stays_deletable\nhard_link_sibling_survives_anchored_delete\nancestor_symlink_to_a_different_inode_is_refused",
-        "antiphon\nPlanCoverageHandleTests\nhardlinked_selected_file_is_refused\nin_repo_fifo_project_is_refused_within_15_seconds",
+        "checkpoints\nCheckpointConfinementLedgerTests\nunchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted",
+        "checkpoints\nCheckpointReceiptSafetyTests\nlinux_fifo_receipts_refuse_within_four_seconds",
+        "checkpoints\nOutputCleanupTests\nexternal_build_payload_is_adopted_at_seal_and_removed_on_green\nfile_added_after_seal_is_refused_and_kept\nfile_modified_after_seal_is_refused_and_kept\nsymlink_in_a_build_output_is_refused_before_and_after_seal\ntracked_file_in_an_adopted_build_output_is_refused_and_kept\nadopted_build_output_over_the_entry_cap_is_unsafe_tree\nhard_linked_build_file_is_not_adopted_and_outside_bytes_stay\nindependent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it\nseal_without_driver_observed_build_exit_adopts_nothing\nhanging_git_is_refused_and_killed_within_the_bound",
+        "checkpoints\nAnchoredPathDeleteWitnessTests\nlinux_colon_in_a_file_name_stays_deletable\nhard_link_sibling_survives_anchored_delete\nancestor_symlink_to_a_different_inode_is_refused",
+        "checkpoints\nPlanCoverageHandleTests\nhardlinked_selected_file_is_refused\nin_repo_fifo_project_is_refused_within_15_seconds",
         "antiphon\nCodexRootExecContractTests\nEntrypoint_heal_chowns_the_tmp_directory_once\nEntrypoint_heal_never_names_a_path_outside_tmp",
         "antiphon\nFileUseCaptureTests\nC1539_linux_holder\nC1539_absent_inputs\nC1539_budget_and_caps\nC1539_redaction_before_sinks\nC1539_persistence_fail_safe\nC1539_generation_and_ownership",
         "antiphon\nJqRunnerImageContractTests\nVersion_row_accepts_only_exact_successful_pin_without_stderr\nC1054_Jq_row_rejects_home_shadow\nC1054_Jq_row_accepts_canonical_file_and_alias\nC1054_Jq_row_rejects_canonical_leaf_symlink\nC1054_Jq_row_records_found_and_resolved_paths",
@@ -121,9 +122,9 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nBuildSlotScriptTests\nC1981_LeaseTempDirConfinesSdkScratch\nC800_WrapperInterruptKillsChildAndReleasesLease",
         "antiphon\nC1364BoundLandWaitProofTests\nC1364_Host_recycle_admission_reports_waited\nC1364_Host_recycle_post_removal_reports_waited\nC1364_Host_cleanup_reports_waited\nC1364_Host_recycle_post_removal_reports_waited_resume\nC1364_Host_recycle_post_removal_reports_waited_main_volumes\nC1364_Host_recycle_post_removal_reports_waited_temp_volumes",
         "antiphon\nRemoteScriptContractTests\nC1374_Host_census_recovers_transient_reads\nC1087_Host_census_filters_and_names_cause\nC1008_Recycle_exact_default_volumes\nC1008_Recycle_refuses_references_and_unknown_census\nC1008_Recycle_audits_work_as_1654\nC1008_Recycle_refuses_unpublished_and_dirty_work\nC1008_Recycle_refuses_uninspectable_git\nC1008_Recycle_reaps_dirty_scratch\nC1008_Recycle_audits_promisor_checkout\nC1105_Git_audit_volume_scale\nC1105_Jq_argv_limit\nC1008_Recycle_preserves_tmp_copyup\nC1105_Verify_tmp_accepts_an_absent_pty_host\nC1008_Recycle_resume_requires_matching_receipt\nC1008_Recycle_resume_requires_matching_receipt_drift\nC1008_Recycle_resume_requires_matching_receipt_recreated\nC1008_Recycle_receipt_records_disk_and_partial_failure\nC1008_Retire_temp_rechecks_absence_and_retirement\nC1008_Retire_temp_reclaims_below_cache_disk_gate\nC1008_Recycle_dry_run_never_mutates\nC1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes\nC1105_Redeploy_accepts_previous_generation_and_requires_new_bind\nC1105_Dry_run_previews_a_generation_change_without_moving_the_checkout\nC1105_V218_dry_run_reaches_the_generation_line\nC1105_Relative_dry_run_refuses_before_removal\nC1105_Generation_identity_refuses_mismatch\nC1105_Main_state_init_without_session_runner_refuses\nC1105_Compose_cmp_refuses_before_removal\nC1105_Resume_identity_refusals\nC1105_Resume_state_init_image_follows_the_journal\nC1105_Resume_foreign_leftover_is_not_an_image_mismatch\nC1105_Resume_digest_pins_previous_sha12\nC1105_Resume_post_removal_census_tracks_open_work\nC1105_Resume_post_removal_census_tracks_open_work_binding\nC1105_Resume_post_removal_census_tracks_open_work_landing\nC849_Deploy_prepares_and_verifies_before_acceptance\nC1105_Git_audit_recovery_tips\nC1105_Git_audit_seed_content\nC1105_Git_audit_index_content\nC1105_Git_audit_object_completeness\nC1105_Git_audit_overall_timeout\nC1105_Git_audit_resume_preserves_proof\nC1105_Git_audit_hidden_locations\nC1335_Mirror_owner_stamp_in_linked_admin",
-        "antiphon\nCheckpointStampSafetyTests\ntracked_stamp_shapes_are_bounded_and_leave_results_in_place",
-        "antiphon\nCheckpointTempRootSweepTests\nfifo_or_socket_root_is_reclaimed",
-        "antiphon\nPlanCoverageCommandTests\noutside_project_fifo_is_refused_without_opening",
+        "checkpoints\nCheckpointStampSafetyTests\ntracked_stamp_shapes_are_bounded_and_leave_results_in_place",
+        "checkpoints\nCheckpointTempRootSweepTests\nfifo_or_socket_root_is_reclaimed",
+        "checkpoints\nPlanCoverageCommandTests\noutside_project_fifo_is_refused_without_opening",
         "session-runner\nCompletedCardWorkspaceRemovalTests\nC1032_InspectionR3Mode\nC1032_RemovalLinuxIgnoredFifoRefuses",
         "session-runner\nHostStatsProbeLiveTests\nLinux_probe_reads_live_proc",
     ];
@@ -133,6 +134,7 @@ public static class NativeLinuxPolicyWitness
     public static readonly string[] CompiledSuiteIds =
     [
         "antiphon",
+        "checkpoints",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -141,6 +143,7 @@ public static class NativeLinuxPolicyWitness
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
     {
         "Antiphon.Tests" => "antiphon",
+        "Antiphon.Tests.Checkpoints" => "checkpoints",
         "Antiphon.SessionRunner.Tests" => "session-runner",
         "Antiphon.PtyHost.Tests" => "pty-host",
         "Antiphon.Agents.Pty.Tests" => "agents-pty",
@@ -397,7 +400,9 @@ public static class NativeLinuxPolicyWitness
     public static IReadOnlyList<WitnessDiagnostic> AttributePinDiagnostics(Assembly assembly, string suiteId)
     {
         var diagnostics = new List<WitnessDiagnostic>();
-        var attribute = typeof(NativeLinuxOnlyAttribute);
+        var attribute = PolicyAttribute(assembly);
+        if (attribute is null)
+            return [Diag("attribute-pin", suiteId, "", "", "", "", "missing")];
         if (!attribute.IsSealed || attribute.BaseType != typeof(TUnit.Core.SkipAttribute))
             diagnostics.Add(Diag("attribute-pin", suiteId, "", attribute.FullName ?? "", "", "", "shape"));
         var usage = attribute.GetCustomAttribute<AttributeUsageAttribute>();
@@ -498,11 +503,17 @@ public static class NativeLinuxPolicyWitness
         }
     }
 
-    static string IdentityOf(JsonElement item) =>
-        (item.GetProperty("Suite").GetString() ?? "")
-        + "|" + (item.GetProperty("Concrete").GetString() ?? "")
-        + "|" + (item.GetProperty("Declaring").GetString() ?? "")
-        + "|" + (item.GetProperty("Signature").GetString() ?? "");
+    static string IdentityOf(JsonElement item)
+    {
+        var suite = item.GetProperty("Suite").GetString() ?? "";
+        var concrete = item.GetProperty("Concrete").GetString() ?? "";
+        // The baseline retains the suite labels from before the Checkpoints carve-out.
+        if (suite == "antiphon" && concrete.StartsWith("Antiphon.Tests.Checkpoints.", StringComparison.Ordinal))
+            suite = "checkpoints";
+        return suite + "|" + concrete
+            + "|" + (item.GetProperty("Declaring").GetString() ?? "")
+            + "|" + (item.GetProperty("Signature").GetString() ?? "");
+    }
 
     static bool RowSelects(PolicyRow row, TestNode node)
     {
@@ -630,8 +641,13 @@ public static class NativeLinuxPolicyWitness
         return method.GetCustomAttributesData().Any(attribute => attribute.AttributeType == typeof(TUnit.Core.TestAttribute));
     }
 
+    static Type? PolicyAttribute(Assembly assembly) =>
+        KnownSuite(assembly) == "checkpoints"
+            ? assembly.GetType(typeof(NativeLinuxOnlyAttribute).FullName!)
+            : typeof(NativeLinuxOnlyAttribute);
+
     static bool HasDirectMarker(MemberInfo member) =>
-        member.GetCustomAttributesData().Any(attribute => attribute.AttributeType == typeof(NativeLinuxOnlyAttribute));
+        member.GetCustomAttributesData().Any(attribute => attribute.AttributeType == PolicyAttribute(member.Module.Assembly));
 
     static string? MarkerReason(TestNode node)
     {
@@ -643,7 +659,7 @@ public static class NativeLinuxPolicyWitness
 
     static string? ReasonOn(MemberInfo member)
     {
-        var data = member.GetCustomAttributesData().FirstOrDefault(attribute => attribute.AttributeType == typeof(NativeLinuxOnlyAttribute));
+        var data = member.GetCustomAttributesData().FirstOrDefault(attribute => attribute.AttributeType == PolicyAttribute(member.Module.Assembly));
         if (data is null)
             return null;
         if (data.ConstructorArguments.Count != 1 || data.ConstructorArguments[0].Value is not string reason || reason.Length == 0)

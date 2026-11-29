@@ -560,7 +560,7 @@ public sealed partial class ReleaseGatePlatformTests
             var dot = id.LastIndexOf('.');
             var cls = id.Substring(0, dot);
             var probe = new PlainObject(("ClassName", cls), ("Type", cls), ("Method", id.Substring(dot + 1)));
-            return NightlyPolicy.NodeExcluded(probe, Exclusions(shipped, "rc", "antiphon", platform));
+            return NightlyPolicy.NodeExcluded(probe, Exclusions(shipped, "rc", "checkpoints", platform));
         }
         var windowsMiss = ExpectedC1199Roster.Where(id => Excluded(id, "windows")).ToArray();
         var linuxMiss = ExpectedC1199Roster.Where(id => Excluded(id, "linux")).ToArray();
