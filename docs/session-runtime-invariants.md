@@ -494,6 +494,11 @@ The dispatch claim, launches, reviewer and other helper creation, settlement, pa
 publication, residue sweep and cleanup all use background admission. A durable complete
 removal record lets a later sweep finish retirement without issuing another removal.
 
+A settlement admission timeout leaves the report open for the next sweep and preserves any
+existing repository lease deadline. Direct card resume owns its new generation before publishing
+`Starting`. It checks that generation again after admission and publishes `Running` only if the
+same generation is still `Starting`.
+
 | Path reaching `(1017,459)` | Lock order |
 |---|---|
 | Card-bound Create | `Cards FOR NO KEY UPDATE` → optional handoff or verification-owner row locks → advisory lock in a separate journal transaction. |

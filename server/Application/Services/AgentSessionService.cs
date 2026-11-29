@@ -2237,34 +2237,59 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         GrokRulesRefreshService.PreflightResume(session, launchSpec.GrokRulesPayload);
 
         var now = UtcNow();
-        session.Status = SessionStatus.Starting;
-        session.StartedAt = now;
-        session.LastSeenAt = now;
-        session.EndedAt = null;
-        session.ExitCode = null;
-        session.ExitSignal = null;
-        session.ExitStopIntentJson = null;
-        session.FailureReason = null;
-        session.Cwd = cwd;
-        session.Card.OwnerSessionId = session.Id;
-        session.Card.ConcurrencyToken = Guid.NewGuid();
-        session.Card.UpdatedAt = now;
-        await _db.SaveChangesAsync(ct);
+        var generation = SessionGeneration.Next(session.StartedAt, now);
+        if (_launchOwnership?.TryRegister(sessionId, generation) == false)
+            throw new ConflictException($"Agent session '{sessionId}' is already launching.");
 
         IAgentProtocolAdapter? adapter = null;
+        WorkspaceReservationSnapshot? reservation = null;
+        var startingPublished = false;
+        var runningPublished = false;
         try
         {
-            adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
-            var spec = await BuildRuntimeLaunchSpecAsync(launchSpec, session, cwd, effectiveResumeMode, ct);
+            // Reconciliation can see the row as soon as this save commits.
+            session.Status = SessionStatus.Starting;
+            session.StartedAt = generation;
+            session.LastSeenAt = now;
+            session.EndedAt = null;
+            session.ExitCode = null;
+            session.ExitSignal = null;
+            session.ExitStopIntentJson = null;
+            session.FailureReason = null;
+            session.Cwd = cwd;
+            session.Card.OwnerSessionId = session.Id;
+            session.Card.ConcurrencyToken = Guid.NewGuid();
+            session.Card.UpdatedAt = now;
+            await _db.SaveChangesAsync(ct);
+            startingPublished = true;
+
+            var spec = await BuildRuntimeLaunchSpecAsync(launchSpec with { AcceptedStartedAt = generation },
+                session, cwd, effectiveResumeMode, ct);
             EnsureHerdrLaunchAllowed(session, spec);
-            await AdmitWorkspaceAsync(session, ct);
+            reservation = await AdmitWorkspaceAsync(session, ct);
+            if (!await IsCurrentDirectResumeAsync(sessionId, generation, SessionStatus.Starting, ct))
+                throw DirectResumeSuperseded(sessionId);
+
+            adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
             await adapter.StartAsync(spec, ct);
             await CaptureGrokRulesReceiptAsync(session, ct);
             await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
 
-            session.Status = SessionStatus.Running;
-            session.LastSeenAt = UtcNow();
-            await _db.SaveChangesAsync(ct);
+            // The runner call runs without a database lock. Recheck under the session lock
+            // before publishing Running so an exit or replacement wins over stale boot state.
+            await using (var transaction = _db.Database.CurrentTransaction is null
+                ? await _db.Database.BeginTransactionAsync(ct) : null)
+            {
+                await LockDirectResumeSessionAsync(sessionId, ct);
+                if (!await IsCurrentDirectResumeAsync(sessionId, generation, SessionStatus.Starting, ct))
+                    throw DirectResumeSuperseded(sessionId);
+                session.Status = SessionStatus.Running;
+                session.LastSeenAt = UtcNow();
+                await _db.SaveChangesAsync(ct);
+                if (transaction is not null)
+                    await transaction.CommitAsync(ct);
+            }
+            runningPublished = true;
 
             // Same truth-telling as the interactive relaunch path: a mid-turn transcript on a
             // freshly resumed process means the old turn died — record its end. No auto-continue
@@ -2288,13 +2313,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             return new AgentSessionResumeResult(session.Id, cardId);
         }
-        catch (Exception ex) when (session.Status == SessionStatus.Running && InputDeliveryUncertainException.Is(ex))
+        catch (Exception ex) when (runningPublished && InputDeliveryUncertainException.Is(ex))
         {
             _logger.LogWarning("Input delivery unknown during resume for session {SessionId}; retaining the process", session.Id);
             ct.ThrowIfCancellationRequested();
             return new AgentSessionResumeResult(session.Id, cardId);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (startingPublished && ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to resume agent session {SessionId}", session.Id);
             // Same evidence-then-teardown order as the interactive launch: read the adapter's output
@@ -2302,27 +2327,64 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // disposing alone leaks the process).
             var sessionNotFound = IsClaudeSessionNotFound(adapter, ex);
             if (adapter is not null)
-                await KillAndDisposeAsync(adapter);
+                await KillAndDisposeAsync(adapter, generation, session);
 
-            var failureReason = sessionNotFound
-                ? ClaudeSessionNotFoundFailureReason
-                : ex.Message;
-            session.Status = SessionStatus.Failed;
-            session.FailureReason = failureReason;
-            session.EndedAt = UtcNow();
-            session.LastSeenAt = session.EndedAt.Value;
-            SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-            session.Card.OwnerSessionId = null;
-            session.Card.ConcurrencyToken = Guid.NewGuid();
-            session.Card.UpdatedAt = session.EndedAt.Value;
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await using var transaction = _db.Database.CurrentTransaction is null
+                ? await _db.Database.BeginTransactionAsync(CancellationToken.None) : null;
+            await LockDirectResumeSessionAsync(sessionId, CancellationToken.None);
+            var entry = _db.Entry(session);
+            await entry.ReloadAsync(CancellationToken.None);
+            var publishedStatus = runningPublished ? SessionStatus.Running : SessionStatus.Starting;
+            if (entry.State != EntityState.Detached && SessionGeneration.Equal(session.StartedAt, generation)
+                && session.CardId == cardId
+                && (session.Status == publishedStatus || session.Status is SessionStatus.Stopped or SessionStatus.Failed))
+            {
+                var endedAt = UtcNow();
+                if (session.Status == publishedStatus)
+                {
+                    session.Status = SessionStatus.Failed;
+                    session.FailureReason = sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message;
+                    session.EndedAt = endedAt;
+                    session.LastSeenAt = endedAt;
+                    SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+                }
+                await _db.Entry(session.Card).ReloadAsync(CancellationToken.None);
+                if (session.Card.OwnerSessionId == sessionId)
+                {
+                    session.Card.OwnerSessionId = null;
+                    session.Card.ConcurrencyToken = Guid.NewGuid();
+                    session.Card.UpdatedAt = endedAt;
+                }
+                await _db.SaveChangesAsync(CancellationToken.None);
+                if (transaction is not null)
+                    await transaction.CommitAsync(CancellationToken.None);
+            }
 
             if (sessionNotFound)
                 throw new ConflictException(ClaudeSessionNotFoundFailureReason);
 
             throw;
         }
+        finally
+        {
+            _launchOwnership?.Unregister(sessionId);
+            if (adapter is null && reservation is not null)
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
+                    .ReleaseAsync(reservation, CancellationToken.None);
+            }
+        }
     }
+
+    private static ConflictException DirectResumeSuperseded(Guid sessionId) =>
+        new($"Agent session '{sessionId}' changed before resume completed.", "session_resume_superseded");
+
+    private Task<bool> IsCurrentDirectResumeAsync(Guid sessionId, DateTime generation, SessionStatus status, CancellationToken ct) =>
+        _db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.StartedAt == generation && s.Status == status, ct);
+
+    private Task LockDirectResumeSessionAsync(Guid sessionId, CancellationToken ct) =>
+        _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE", ct);
 
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         _runtime.SendInteractiveInputAsync(sessionId, input, ct);
@@ -3821,11 +3883,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await admission.ReleaseSessionConsumersAsync(sessionId, CancellationToken.None);
     }
 
-    private async Task AdmitWorkspaceAsync(AgentSession session, CancellationToken ct)
+    private async Task<WorkspaceReservationSnapshot?> AdmitWorkspaceAsync(AgentSession session, CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var admission = scope.ServiceProvider.GetService<WorkspaceUseAdmission>();
-        if (admission is null || string.IsNullOrWhiteSpace(session.Cwd)) return;
+        if (admission is null || string.IsNullOrWhiteSpace(session.Cwd)) return null;
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var path = session.Cwd;
         var branch = "";
@@ -3869,7 +3931,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
         }
 
-        await admission.RequireConsumerAsync(new WorkspaceReservationCommand(
+        return await admission.RequireConsumerAsync(new WorkspaceReservationCommand(
             WorkspaceReservationKey.For(path, branch, repo),
             WorkspaceReservationKind.Launch, null, session.Id), ct);
     }
