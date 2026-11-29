@@ -301,7 +301,11 @@ public sealed class C0824WorkspaceSlotColdResetTests
             new WorkspaceSlotFenceFile(lockPath).Held().ShouldBeTrue();
 
             using var scratch = Create();
-            var pool = scratch.Pool(Settings(settings => settings.RcFencePath = lockPath));
+            var pool = scratch.Pool(Settings(settings =>
+            {
+                settings.RcFencePath = lockPath;
+                settings.ScheduledExecute = true;
+            }));
             var a = await pool.LeaseAsync(scratch.RequestA(), ct);
             PlantNative(a.Path);
             await Release(pool, a, TaskA);

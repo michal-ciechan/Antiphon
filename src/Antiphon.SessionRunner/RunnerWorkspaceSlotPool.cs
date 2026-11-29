@@ -286,7 +286,6 @@ public sealed class RunnerWorkspaceSlotPool
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return "identity: " + broken!.Detail;
-        var path = owned.Path;
         if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, "-B", request.Branch, request.Sha) is { } refusal)
             return refusal;
         await ClearWorktreeStateAsync(owned, ct);
@@ -405,6 +404,7 @@ public sealed class RunnerWorkspaceSlotPool
                     && entry.TaskId == record.TaskId
                     && (entry.SettledLeaseGeneration is null || entry.SettledLeaseGeneration == record.LeaseGeneration));
             record.State = WorkspaceSlotStates.Releasing;
+            record.ColdResetPending = ActiveColdReset(record);
             return (Clone(record), resumingQuarantine);
         });
         PhaseCut?.Invoke("releasing");
@@ -473,7 +473,7 @@ public sealed class RunnerWorkspaceSlotPool
 
         PhaseCut?.Invoke("before-clean");
         // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
-        var cold = ActiveColdReset(slot) is not null && !_fence.Held();
+        var cold = slot.ColdResetPending is not null && !_fence.Held();
         var published = await PublishedShaAsync(ct);
         var error = await ResetForFreeAsync(slot, published, cold, ct);
         if (error is null && await CheckFreeAsync(slot, ct) is not null)
@@ -589,12 +589,9 @@ public sealed class RunnerWorkspaceSlotPool
     }
 
     /// <summary>
-    /// Aborts, then quits, each sequencer whose own state is in the slot's admin directory: a verb with no marker
-    /// has nothing to abort and starts no git process, so a clean slot (nearly every reset) starts none. Whatever
-    /// sequencer state is still there afterwards (a shape the table does not name, a git am session, a verb whose
-    /// abort failed) gets the full sweep every reset used to run: each verb's --abort, then each --quit. The
-    /// forced checkout, clean and admin-file sweep that follow clear the rest; VerifyLeaseAsync still refuses a
-    /// slot that keeps a marker.
+    /// Quits sequencers with markers in the slot's admin directory. Other markers trigger the full verb
+    /// sweep. Windows retains its abort before quit. A clean slot starts no sequencer commands, and
+    /// VerifyLeaseAsync refuses a slot that keeps a marker.
     /// </summary>
     private async Task AbortSequencersAsync(Owned owned, CancellationToken ct, bool quitOnly = false)
     {
