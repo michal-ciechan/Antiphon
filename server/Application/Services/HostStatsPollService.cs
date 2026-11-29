@@ -25,7 +25,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<string, AlertSeverity> _lastDiskAlert = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (Guid Id, AlertSeverity Severity)> _pendingDiskAlerts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Guid Id, AlertRaise Raise)> _pendingDiskAlerts = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -136,20 +136,25 @@ public sealed class HostStatsPollService : BackgroundService
             }
 
             var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
-            if (_lastDiskAlert.TryGetValue(id, out var last) && last >= severity)
-                continue;
-            if (!_pendingDiskAlerts.TryGetValue(id, out var pending) || pending.Severity != severity)
-                _pendingDiskAlerts[id] = pending = (Guid.NewGuid(), severity);
-            var disk = reading.Disk;
-            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+            if (!_pendingDiskAlerts.TryGetValue(id, out var pending))
+            {
+                if (_lastDiskAlert.TryGetValue(id, out var last) && last >= severity)
+                    continue;
+
+                var disk = reading.Disk;
+                var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+                _pendingDiskAlerts[id] = pending = (Guid.NewGuid(), new AlertRaise(
+                    severity, "workspace-disk", $"Runner {id} disk space is low",
+                    $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
+                    $"workspace-disk-low:{id}"));
+            }
+            // Intake can persist an alert before acknowledging routing. Retry the same payload and identity.
             await using var scope = _scopes.CreateAsyncScope();
-            var accepted = await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(pending.Id, new AlertRaise(
-                severity, "workspace-disk", $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                $"workspace-disk-low:{id}"), ct);
+            var accepted = await scope.ServiceProvider.GetRequiredService<IAlertService>()
+                .TryRaiseAsync(pending.Id, pending.Raise, ct);
             if (accepted)
             {
-                _lastDiskAlert[id] = severity;
+                _lastDiskAlert[id] = pending.Raise.Severity;
                 _pendingDiskAlerts.Remove(id);
             }
         }
