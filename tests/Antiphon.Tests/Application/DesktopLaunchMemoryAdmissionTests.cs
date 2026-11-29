@@ -411,7 +411,8 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddSingleton<IAgentTaskLaunchSink>(sink);
             services.AddSingleton(cache);
-            services.AddSingleton(new DesktopLaunchMemoryAdmission(cache, stats, clock));
+            services.AddSingleton(sp => new DesktopLaunchMemoryAdmission(
+                cache, stats, clock, sp.GetService<DesktopRunnerHostPollClient>()));
             services.AddDelegationWorktreeGraph(new GitSettings
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-mem-admit-wt"),

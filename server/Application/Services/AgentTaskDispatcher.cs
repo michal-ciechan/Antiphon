@@ -5781,8 +5781,9 @@ public sealed partial class AgentTaskDispatcher
         InstructionBundles.ResolveRoleToolBundles(task.Role, _settings);
         _desktopMemoryHoldDetail = null;
         // CARD-1478: a new local worker below the fresh floor never reaches auth, the lease, or the claim.
-        if (await HoldBeforeDesktopMemoryClaimAsync(task, ct) is { } memoryHold)
-            return memoryHold;
+        var (memoryHold, admissionMemory) = await CheckDesktopMemoryBeforeClaimAsync(task, ct);
+        if (memoryHold is { } heldOnMemory)
+            return heldOnMemory;
 
         // Runner RPCs share one budget and run before any row lock. A pinned profile cannot
         // change the task's kind, so the pre-claim answer is the one the claim applies.
@@ -6095,7 +6096,7 @@ public sealed partial class AgentTaskDispatcher
         // before the program resolve, the session row, and the launch sink.
         if (DesktopMemoryApplies(claimed))
         {
-            var detail = _desktopMemory!.HoldDetail(_settings.DesktopLaunchMemoryFloorMb);
+            var (detail, _) = await _desktopMemory!.CheckAsync(_settings.DesktopLaunchMemoryFloorMb, admissionMemory, ct);
             if (detail is not null)
             {
                 if (repositoryLease is not null)

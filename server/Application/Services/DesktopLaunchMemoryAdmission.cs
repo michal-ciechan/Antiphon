@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
 
@@ -5,20 +7,54 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-1478. Snapshot backpressure for a new desktop worker. The floor reads physical
-/// <see cref="RunnerHostCurrentDto.MemoryAvailableBytes"/> from the fresh cached desktop sample.
+/// <see cref="RunnerHostCurrentDto.MemoryAvailableBytes"/> from fresh desktop evidence.
 /// Windows swap fields are commit charge and limit, not available memory. A hold is not a
 /// reservation and never stops a process that is already running.
 /// </summary>
-public sealed class DesktopLaunchMemoryAdmission(HostStatsCache cache, HostStatsSettings stats, TimeProvider time)
+public sealed class DesktopLaunchMemoryAdmission(
+    HostStatsCache cache, HostStatsSettings stats, TimeProvider time, IRunnerHostPollClient? desktop = null)
 {
+    private const int RefreshTimeoutMs = 1000;
+
     /// <summary>
-    /// Null admits. A non-null value is the stable hold detail for this sample.
-    /// <paramref name="floorMb"/> of zero or less leaves admission off.
+    /// A cached hold gets one direct read before deciding. A successful admission can carry
+    /// its observation to the spawn check without updating the periodic host stats cache.
     /// </summary>
-    public string? HoldDetail(int floorMb) =>
-        floorMb <= 0
-            ? null
-            : Describe(floorMb, cache.Latest(RunnerPlatformWire.DesktopId), time.GetUtcNow(), stats.StaleAfterMs);
+    internal async Task<(string? HoldDetail, HostStatsSample? Sample)> CheckAsync(
+        int floorMb, HostStatsSample? priorAdmission, CancellationToken ct)
+    {
+        if (floorMb <= 0)
+            return (null, null);
+
+        var sample = cache.Latest(RunnerPlatformWire.DesktopId);
+        if (priorAdmission is not null && (sample is null || priorAdmission.Snapshot.At >= sample.Snapshot.At))
+            sample = priorAdmission;
+        var hold = Describe(floorMb, sample, time.GetUtcNow(), stats.StaleAfterMs);
+        if (hold is null || desktop is null)
+            return (hold, sample);
+
+        using var deadline = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(Math.Min(RefreshTimeoutMs, stats.RequestTimeoutMs)), time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        RunnerHostPollResult<RunnerHostStatsDto> result;
+        try
+        {
+            result = await desktop.PollHostStatsAsync(linked.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is (OperationCanceledException or HttpRequestException or IOException or JsonException or NotSupportedException))
+        {
+            return (hold, sample);
+        }
+        if (result.Status != RunnerHostPollStatus.Received
+            || result.Value is not { At: { } sampledAt, Current: not null } refreshed
+            || sample?.Snapshot.At >= sampledAt)
+            return (hold, sample);
+
+        var now = time.GetUtcNow();
+        var observation = new HostStatsSample(refreshed, sampledAt < now ? sampledAt : now);
+        return (Describe(floorMb, observation, now, stats.StaleAfterMs), observation);
+    }
 
     internal static string? Describe(int floorMb, HostStatsSample? sample, DateTimeOffset now, int staleAfterMs)
     {
