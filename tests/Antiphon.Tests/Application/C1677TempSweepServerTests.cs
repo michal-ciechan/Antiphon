@@ -3,8 +3,12 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -31,9 +35,11 @@ public sealed class C1677TempSweepServerTests
         public RunnerWorktreeRetentionSettings Settings { get; private init; } = null!;
         public PhoneHomeTempSweepResponse Reply { get; set; } = new(TempSweepModes.DryRun, [], []);
 
-        public static async Task<World> StartAsync(bool tempSweepV1 = true, bool evidenceRetentionV1 = false)
+        public static async Task<World> StartAsync(bool tempSweepV1 = true, bool evidenceRetentionV1 = false,
+            RunnerWorktreeRetentionSettings? bound = null)
         {
-            var settings = new RunnerWorktreeRetentionSettings { PauseBetweenSeconds = 0 };
+            var settings = bound ?? new RunnerWorktreeRetentionSettings();
+            settings.PauseBetweenSeconds = 0;
             var features = new List<string> { RunnerCapabilityFeatures.WorkspaceRetentionV1 };
             if (tempSweepV1)
                 features.Add(RunnerCapabilityFeatures.TempSweepV1);
@@ -49,7 +55,7 @@ public sealed class C1677TempSweepServerTests
                     services.AddSingleton<RunnerWorktreeRetentionTicks>();
                     services.AddScoped<RunnerWorktreeRetentionService>();
                 });
-            settings.Runners.Add(rig.RunnerId);
+            settings.Runners = [rig.RunnerId];
             var world = new World { Rig = rig, Settings = settings };
             rig.Peer.Reply = world.Answer;
             return world;
@@ -152,6 +158,60 @@ public sealed class C1677TempSweepServerTests
         w.Inventories().ShouldBe(1, "control: the tick reached the runner");
         w.Sweeps().ShouldBeEmpty();
         (await w.TempRowsAsync()).ShouldBeEmpty();
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 tests scheduled dry-run and explicit execute using private Linux runner paths")]
+    public async Task Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files(CancellationToken ct)
+    {
+        var path = Path.Combine(C1514Support.RepoRoot(), "server", "appsettings.json");
+        var configuration = new ConfigurationBuilder().AddJsonFile(path).Build();
+        using var configurationLifetime = (IDisposable)configuration;
+        using var options = new ServiceCollection().AddOptions<RunnerWorktreeRetentionSettings>()
+            .Bind(configuration.GetSection(RunnerWorktreeRetentionSettings.SectionName))
+            .Services.BuildServiceProvider();
+        var bound = options.GetRequiredService<IOptions<RunnerWorktreeRetentionSettings>>().Value;
+        await using var world = await World.StartAsync(evidenceRetentionV1: true, bound: bound);
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var aged = Path.Combine(root, "c487-reg-" + new string('a', 32) + ".txt");
+            var fresh = Path.Combine(root, "c487-reg-" + new string('b', 32) + ".txt");
+            var unknown = Path.Combine(root, "unregistered.txt");
+            foreach (var file in new[] { aged, fresh, unknown })
+                await File.WriteAllTextAsync(file, "fixture", ct);
+            File.SetLastWriteTimeUtc(aged, DateTime.UtcNow.AddDays(-2));
+            File.SetLastWriteTimeUtc(unknown, DateTime.UtcNow.AddDays(-2));
+            var runner = new RunnerTempSweep(root, RunnerTempSweep.RegisteredFamilies, new EmptyHolderScan(),
+                TempSweepNative.LstatUid, TempSweepNative.EffectiveUid(), TimeProvider.System,
+                new TempSweepLimits(), _ => false, Path.Combine(root, "retiring"));
+
+            await world.TickAsync();
+            var preview = await runner.SweepAsync(world.Sweeps().ShouldHaveSingleItem(), ct);
+            preview.Mode.ShouldBe(TempSweepModes.DryRun);
+            preview.Candidates.Single(candidate => candidate.Name == Path.GetFileName(aged)).Verdict
+                .ShouldBe(TempSweepCodes.WouldRemove);
+            preview.Candidates.ShouldNotContain(candidate => candidate.Verdict == TempSweepCodes.Removed);
+            File.Exists(aged).ShouldBeTrue();
+
+            bound.TempSweep.Execute = true;
+            await world.TickAsync();
+            var executed = await runner.SweepAsync(world.Sweeps()[1], ct);
+            executed.Candidates.Where(candidate => candidate.Verdict == TempSweepCodes.Removed)
+                .Select(candidate => candidate.Name).ShouldBe([Path.GetFileName(aged)]);
+            File.Exists(aged).ShouldBeFalse();
+            File.Exists(fresh).ShouldBeTrue();
+            File.Exists(unknown).ShouldBeTrue();
+        }
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
+    }
+
+    private sealed class EmptyHolderScan : IWorkspaceHolderScan
+    {
+        public HolderScan Scan(string path) => new(true, []);
     }
 
     [Test]
