@@ -1,0 +1,93 @@
+# Bracketed-paste markers follow the child's VT input mode, not the console host (2026-11-29)
+
+## Question
+
+On this machine (Windows 11 26H2, build 26300.10075), two contract tests fail:
+
+- `PtyBracketedPasteContractTests.A_modern_conpty_delivers_the_markers_unchanged`
+- `PtyBackendContractTests.The_production_write_path_delivers_the_markers_on_the_modern_backend`
+
+In both, the body arrives whole but `ESC[200~`/`ESC[201~` do not. Does this mean real Claude
+loses paste markers here, and so gets typed-input clipping back?
+
+## Answer
+
+No. The markers reach a child **if and only if the child has `ENABLE_VIRTUAL_TERMINAL_INPUT`
+(0x0200) set on its console input**. That holds on every console host measured here, including
+the inbox conhost. The tests fail because the `node.exe` on this machine's PATH (v24.0.2) predates
+the Node change that turns VT input on in raw mode. Real Claude Code (2.1.332, Bun) does set VT
+input, so it gets the markers through both backends.
+
+## Measurements
+
+The lab is a standalone C# pty host plus child. It loads any `conpty.dll` or the inbox
+`CreatePseudoConsole`, answers DA1, writes `ESC[200~` + body + `ESC[201~` in one write, and
+reports what the child read. It can also attach to a child's console and read its input mode.
+It lived in the session scratchpad, so it was not committed.
+
+### 1. Host × read API × VT input (300-byte body, child wrote `ESC[?2004h`)
+
+| Host | ReadFile, VT on | ReadFile, VT off | ReadConsoleInputW, VT on | ReadConsoleInputW, VT off |
+|---|---|---|---|---|
+| inbox conhost 10.0.26100.10068 | markers | stripped | markers | stripped |
+| shipped ConPTY 1.24.260710001 | markers | stripped | markers | stripped |
+| Windows Terminal 1.25 OpenConsole (1.25.261109001) | markers | stripped | markers | stripped |
+
+Newer NuGet packages (1.24.261001001, 1.25.261109001, 1.26.261109003-preview), swapped in with
+`ANTIPHON_CONPTY_DIR`, fail the two tests in exactly the same way as the shipped package.
+
+### 2. Real runtimes: the console mode they set, and what `stdin-probe.js` received
+
+| Runtime | Input mode after `setRawMode(true)` | inbox | shipped modern |
+|---|---|---|---|
+| Node 24.0.2 (this machine's PATH) | `0x8`, no VT | stripped | stripped |
+| Node 20.18.1, 22.12.0 | (old libuv, no VT) | stripped | stripped |
+| Node 22.17.0 | `0x208`, VT | markers | markers |
+| Node 24.22.3 | `0x208`, VT | markers | markers |
+| Claude Code 2.1.332 (Bun), TUI at startup, no input sent | `0x208`, VT | — | — |
+| This session's own Claude in Windows Terminal (live attach) | `0x208`, VT | — | — |
+
+### 3. Clipping at the runtime layer (Node 24.22.3, one write)
+
+Bodies of 1 400, 10 000, 43 200 and 100 000 bytes, typed or bracketed, through both hosts all
+arrived complete (missing 0). Each was delivered as about 1 KB `data` events, 2 to 98 events, over
+1 or 2 event-loop turns. With the markers present the TUI takes its paste path; typed-input
+clipping happens in the TUI's own handling of bursts, not in the console.
+
+## Why
+
+- microsoft/terminal #18094 (by design): VT-encoded input, bracketed paste included, is given only
+  to clients that asked for VT input. Writing `ESC[?2004h` is not enough. #15155 (2023) added
+  bracketed paste to conhost under the same rule.
+- libuv 1.51.0 added `UV_TTY_MODE_RAW_VT`. Node's `setRawMode(true)` uses it from **v24.2.0** and
+  **v22.17.0** (nodejs/node#58358). Bun's `setRawMode` goes through the same libuv mode.
+  - libuv silently retries without the VT flag if `SetConsoleMode` refuses it. A child that
+    resets the console mode can also leave VT input off (libuv#5156, oven-sh/bun#31750).
+
+## What this overturns
+
+- **ADR 0002 and the CARD-0030 premise ("the inbox conhost strips the markers").** On this build
+  the inbox conhost forwards them to a VT-input client, like OpenConsole does. The original
+  measurement never recorded the child's console mode, and the inbox test is green here only
+  because the node on PATH is too old.
+- **`The_inbox_conhost_delivers_no_bracketed_paste_markers`** goes red on any machine whose node
+  is 24.2+ or 22.17+. Its own doc calls that "a good failure": re-measure the inbox inline
+  ceilings, which were sized for a TUI that never sees a paste.
+
+## Not established
+
+- Why the two modern-backend tests passed earlier with the same node 24.0.2, if they did. Nothing
+  recorded the node version or the console mode at the time.
+- Real Claude's mode was read at its startup screen, not at the moment of a delivered brief. A
+  child process resetting the mode later would turn VT input off again (libuv#5156).
+
+## Follow-ups (not done)
+
+1. Make the node probe tests state their real precondition: require a node that sets VT input in
+   raw mode, and skip with that reason otherwise. Or put node 24.2+ on PATH for the suite.
+2. Restate the bracketed-paste contract tests as "markers iff client VT input, on both
+   backends", and drop the inbox-strips assertion.
+3. Re-measure the inbox inline brief ceiling on current Windows.
+4. Optionally, when PtyAgentRunner delivers a brief, check the child's input mode for 0x0200 and
+   record it in the delivery log, so a TUI that lost VT input shows up as a fact rather than as
+   clipping.
