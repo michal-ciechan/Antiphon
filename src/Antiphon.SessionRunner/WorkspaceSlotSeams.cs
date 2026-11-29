@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -22,7 +25,7 @@ public interface IWorkspaceSlotProcessProbe
 }
 
 /// <summary>
-/// Complete means every visible process was readable or proven gone.
+/// Complete means every visible process was observed or proven unable to hold the path.
 /// </summary>
 public sealed record HolderScan(bool Complete, IReadOnlyList<WorkspaceSlotHolder> Holders);
 
@@ -71,10 +74,12 @@ public sealed class PhysicalWorkspaceSlotFileSystem : IWorkspaceSlotFileSystem
 }
 
 /// <summary>
-/// Linux process custody scan. A process with unreadable cwd or descriptors keeps the scan incomplete.
+/// Linux process custody scan. The mixed-UID runner image supplies a read-only proc observer.
+/// Without it, an unreadable live process keeps the scan incomplete.
 /// </summary>
 public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
 {
+    private const string Observer = "/usr/local/lib/antiphon-workspace-holder-probe";
     private readonly string _procRoot;
     private readonly bool _isLinux;
     private readonly TimeProvider _time;
@@ -100,22 +105,80 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
     /// <summary>CARD-1677 D-7: the same scan, but an unreadable table or a non-Linux host is incomplete.</summary>
     public HolderScan Scan(string path) => Scan(path, CancellationToken.None);
 
-    public HolderScan Scan(string path, CancellationToken ct)
-    {
-        var root = Normalize(path);
-        return ReadTable(root, ct).For(root);
-    }
+    public HolderScan Scan(string path, CancellationToken ct) => Scan(path, ct, excludeOwnDescriptors: false);
 
-    public HolderScan ScanForUnlink(string path, CancellationToken ct)
+    public HolderScan ScanForUnlink(string path, CancellationToken ct) => Scan(path, ct, excludeOwnDescriptors: true);
+
+    private HolderScan Scan(string path, CancellationToken ct, bool excludeOwnDescriptors)
     {
         var root = Normalize(path);
-        return ReadTable(root, ct, excludeOwnDescriptors: true).For(root);
+        return HasObserver
+            ? ObserveWithCapabilities(root, ct, excludeOwnDescriptors)
+            : ReadTable(root, ct, excludeOwnDescriptors).For(root);
     }
 
     public Func<string, HolderScan> Capture(CancellationToken ct)
     {
+        if (HasObserver)
+            return path => Scan(path, ct);
         var snapshot = ReadTable(null, ct);
         return path => snapshot.For(Normalize(path));
+    }
+
+    private bool HasObserver => _isLinux && _procRoot == "/proc" && File.Exists(Observer);
+
+    private HolderScan ObserveWithCapabilities(string path, CancellationToken ct, bool excludeOwnDescriptors)
+    {
+        ct.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(Observer)
+        {
+            WorkingDirectory = "/",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        start.Environment.Clear();
+        start.ArgumentList.Add(path);
+        start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(excludeOwnDescriptors ? "1" : "0");
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is null)
+                return new(false, []);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(_budget);
+            var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            try
+            {
+                process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult();
+                var holders = new List<WorkspaceSlotHolder>();
+                var complete = process.ExitCode == 0;
+                foreach (var line in stdout.GetAwaiter().GetResult().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var fields = line.Split(' ');
+                    if (fields is not [var number, "c" or "f"] || !int.TryParse(number, out var pid) || pid <= 0)
+                    {
+                        complete = false;
+                        continue;
+                    }
+                    holders.Add(new(pid, Argv0(Path.Combine(_procRoot, number)), fields[1] == "c" ? "cwd" : "fd"));
+                }
+                return new(complete, holders);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+                // The observer has a native alarm as well and does not fork.
+                process.WaitForExit(1000);
+                try { stdout.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+                ct.ThrowIfCancellationRequested();
+                return new(false, []);
+            }
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return new(false, []);
+        }
     }
 
     private sealed record OpenPath(int Pid, string Process, string Kind, string Path);

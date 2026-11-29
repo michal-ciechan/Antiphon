@@ -1028,6 +1028,7 @@
             "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
             "Evidence_retention_checks_each_safety_boundary",
             "Expired_process_scan_keeps_the_registered_candidate",
+            "Holder_acquired_during_unlink_authority_preserves_the_entry",
             "Late_mount_boundary_keeps_the_entire_registered_tree",
             "Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
             "Registered_temp_directory_with_a_nested_git_repository_is_kept",

@@ -1095,6 +1095,15 @@ and recreate that runner to allow these automatic deletions. A previously queued
 also requires the flag when a slot is leased or released. Explicit cold requests still run
 through the slot custody checks.
 
+The Linux runner image puts the proc read capabilities on the root-owned
+`antiphon-workspace-holder-probe` executable. Its input is a candidate path and its response
+contains only holder PIDs and kinds. It performs no filesystem writes or process control. The
+probe reads the visible thread and descriptor tables, including root-owned processes, so an
+unrelated dockerd or PID 1 does not keep a slot busy. A failed or timed-out read of a live
+potential holder leaves custody unknown. The runner process and its launched tasks receive no
+new capabilities. During native unlink the probe omits the runner's own descriptor table
+because the delete already pins the entry there. Its cwd and other processes still count.
+
 The server chooses which roles lease with `Delegation:WorkspaceSlotRoles` (CARD-0824 S1c; a single string:
 `*`, `none` or `Plan,Docs`; an array is refused at startup, and `none`, not `[]`, is the soft rollback).
 The Docker server has no reloadable settings file and sets `Delegation__*` through `docker-compose.yml`,

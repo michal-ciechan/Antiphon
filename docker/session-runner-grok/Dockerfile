@@ -47,9 +47,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/*
 COPY docker/session-runner-grok/antiphon-custody-placement.c /src/antiphon-custody-placement.c
+COPY docker/session-runner-grok/antiphon-workspace-holder-probe.c /src/antiphon-workspace-holder-probe.c
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
       -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now \
       /src/antiphon-custody-placement.c -o /antiphon-custody-placement
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
+      -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now \
+      /src/antiphon-workspace-holder-probe.c -o /antiphon-workspace-holder-probe
 # CARD-2060 D-1: the unprivileged placement driver runs the same source as a test-only build.
 # It honours a private fixture root and records its exec; it is never the installed stage.
 RUN cc -std=c11 -O2 -Wall -Wextra -Werror -DANTIPHON_PLACEMENT_FIXTURE \
@@ -211,7 +215,7 @@ USER root
 # nativeDeps deps["debian12-x64"].chromium plus .tools. Keep this package set aligned with
 # tests/Antiphon.E2E's driver pin; download the matching browser separately as the test user.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tar gzip iptables iproute2 openssh-client sudo \
+ && apt-get install -y --no-install-recommends ca-certificates tar gzip iptables iproute2 openssh-client sudo libcap2-bin \
       libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 libcups2 libdbus-1-3 \
       libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
       libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
@@ -259,6 +263,7 @@ COPY docker/session-runner-grok/seed-claude-onboarding.mjs /usr/local/bin/antiph
 # targets must never carry them, which is what Default_runtime_excludes_custody_helpers guards.
 COPY docker/session-runner-grok/antiphon-custody-enter.sh /usr/local/bin/antiphon-custody-enter
 COPY --from=custody-placement-build --chown=0:0 /antiphon-custody-placement /usr/local/lib/antiphon-custody-placement
+COPY --from=custody-placement-build --chown=0:1654 /antiphon-workspace-holder-probe /usr/local/lib/antiphon-workspace-holder-probe
 COPY --from=custody-placement-build --chown=0:0 /antiphon-custody-placement-fixture /opt/antiphon-tests/antiphon-custody-placement-fixture
 COPY docker/session-runner-grok/antiphon-custody-kill.sh /usr/local/bin/antiphon-custody-kill
 COPY docker/session-runner-grok/antiphon-custody-common.sh /usr/local/lib/antiphon-custody-common.sh
@@ -271,6 +276,8 @@ RUN chmod 0755 /usr/local/bin/antiphon-dind-entrypoint.sh \
  && chown 0:0 /usr/local/bin/antiphon-custody-enter /usr/local/bin/antiphon-custody-kill \
  && chmod 0755 /usr/local/bin/antiphon-custody-enter /usr/local/bin/antiphon-custody-kill \
  && chmod 0755 /usr/local/lib/antiphon-custody-placement \
+ && chmod 0750 /usr/local/lib/antiphon-workspace-holder-probe \
+ && setcap cap_dac_read_search,cap_sys_ptrace=ep /usr/local/lib/antiphon-workspace-holder-probe \
  && chown 0:0 /usr/local/lib/antiphon-custody-common.sh \
  && chmod 0444 /usr/local/lib/antiphon-custody-common.sh \
  && chmod 0755 /usr/local/bin/antiphon-custody-containment-probe \
