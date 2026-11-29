@@ -828,6 +828,17 @@ public sealed class RunnerWorkspaceSlotPool
                 inventory.Add((candidate, leaf, entries));
             }
 
+            // Bare repositories put their Git metadata directly in the ignored directory. Include
+            // every planned path so separately reported ignored entries get the same protection.
+            var paths = inventory.SelectMany(candidate => candidate.Entries
+                    .Select(entry => Path.Combine(candidate.Path, entry.Path)).Prepend(candidate.Path))
+                .Where(path => Path.GetFileName(path) is "HEAD" or "objects" or "commondir")
+                .ToHashSet(StringComparer.Ordinal);
+            if (paths.Any(entry => Path.GetFileName(entry) == "HEAD"
+                && (paths.Contains(Path.Combine(Path.GetDirectoryName(entry)!, "objects"))
+                    || paths.Contains(Path.Combine(Path.GetDirectoryName(entry)!, "commondir")))))
+                return "clean: protected bare repository";
+
             void RequireNoHolder()
             {
                 var scan = ScanHolders(path, ct);
@@ -1534,7 +1545,7 @@ public sealed class RunnerWorkspaceSlotPool
                      && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
             await SettleAsync(slot.Id, allowDefer: true, ct);
         await RecheckSettledQuarantinesAsync(ct);
-        if (Settings.ScheduledExecute)
+        if (Settings.ScheduledExecute && !_fence.Held())
             await RetireIdleAsync(ct);
     }
 
@@ -1611,9 +1622,18 @@ public sealed class RunnerWorkspaceSlotPool
                 return;
 
             var failure = await PreflightFreeAsync(candidate, ct);
+            if (failure is null && OperatingSystem.IsLinux())
+            {
+                if (await DirtAsync(candidate.Path, ct, verifyTrackedIndex: true) is { } dirt)
+                    failure = new Failure("custody", "dirty", dirt);
+                else if (await CleanSlotAsync(candidate.Path, cold: true, ct) is { } residue)
+                    failure = new Failure("custody", "retire", residue);
+            }
             if (failure is null)
             {
-                var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", candidate.Path);
+                var remove = OperatingSystem.IsLinux()
+                    ? await RepositoryGitAsync(ct, "worktree", "remove", candidate.Path)
+                    : await RepositoryGitAsync(ct, "worktree", "remove", "--force", candidate.Path);
                 if (remove.ExitCode != 0 || Directory.Exists(candidate.Path))
                     failure = new Failure("filesystem", "retire", "worktree remove: " + Bound(remove.Stderr));
             }
