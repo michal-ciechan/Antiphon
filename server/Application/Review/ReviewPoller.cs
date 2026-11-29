@@ -214,7 +214,7 @@ public sealed class ReviewPoller(
                 continue;
             }
 
-            if (answered.Contains(comment.Id) || await HandledAsync(db, marker, ct))
+            if (answered.Contains(comment.Id) || await HandledAsync(db, repo.Host, name, marker, ct))
             {
                 memory.Remember(comment.Id);
                 continue;
@@ -286,11 +286,15 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>True when an iteration's trigger is the marker, or a wait completed for it names it.</summary>
-    private static async Task<bool> HandledAsync(AppDbContext db, string marker, CancellationToken ct)
+    private static async Task<bool> HandledAsync(AppDbContext db, ReviewHost host, string repo, string marker, CancellationToken ct)
     {
+        var lower = repo.ToLowerInvariant();
+        var runs = db.ReviewRuns.Where(run => run.Subject.Host == host
+            && EF.Functions.Collate(run.Subject.Repo, "C").ToLower() == lower);
         var token = $"({marker})";
-        return await db.ReviewIterations.AnyAsync(i => i.Trigger == marker, ct)
-            || await db.ReviewNodeExecutions.AnyAsync(n => n.Kind == ReviewNodeKind.Wait && n.Summary != null && n.Summary.Contains(token), ct);
+        return await runs.AnyAsync(run => run.Iterations.Any(i => i.Trigger == marker), ct)
+            || await runs.AnyAsync(run => run.Nodes.Any(n => n.Kind == ReviewNodeKind.Wait
+                && n.Summary != null && n.Summary.Contains(token)), ct);
     }
 
     private sealed record RunHead(Guid Id, int PrNumber, ReviewRunStatus Status, string HeadSha, DateTime StartedAt, bool Walked);
