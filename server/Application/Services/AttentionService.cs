@@ -1478,7 +1478,6 @@ public sealed partial class AttentionService
         var items = new List<AttentionItemDto>();
         var queued = await _db.AgentTasks.AsNoTracking()
             .Where(t => t.Status == AgentTaskStatus.Queued)
-            .Where(AgentTaskRoles.NotSpecialist)
             .ToListAsync(ct);
         if (queued.Count == 0)
             return items;
@@ -1486,8 +1485,9 @@ public sealed partial class AttentionService
         var admissionFaults = (await _db.AgentTaskAdmissionRetries.AsNoTracking()
             .Where(r => ids.Contains(r.TaskId) && r.TerminalReason != null)
             .ToListAsync(ct)).ToDictionary(r => (r.TaskId, r.Revision));
+        var holdIds = queued.Where(task => !AgentTaskRoles.IsSpecialist(task.Role)).Select(task => task.Id).ToList();
         var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.AgentTaskId)
+            .Where(e => holdIds.Contains(e.AgentTaskId)
                 && (e.Type == AgentTaskEventType.Held
                     || e.Type == AgentTaskEventType.HeldAged
                     || e.Type == AgentTaskEventType.Dispatched))
