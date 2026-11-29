@@ -226,6 +226,144 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         }
     }
 
+    [Test]
+    [Arguments("failure", 2)]
+    [Arguments("timeout", 5)]
+    [Arguments("cancellation", 130)]
+    public async Task C2122_real_row_cleans_up_before_releasing_slot(string mode, int expected)
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, """
+            <Target Name="DeliberateFailure" BeforeTargets="Build">
+              <Error Text="intentional fixture build failure" />
+            </Target>
+            """);
+        var sha = Commit(repo);
+        var broker = new CheckoutSlot(repo);
+        using var cancellation = new CancellationTokenSource();
+        using var output = new CheckoutLog(line =>
+        {
+            if (mode == "cancellation" && line.StartsWith("CLEAN SOURCE checkout=", StringComparison.Ordinal))
+                cancellation.Cancel();
+        });
+
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            RowArguments(repo, sha, ".antiphon/lease-row", "--clean-source", "--row-timeout", mode == "timeout" ? "0.001s" : "45s"),
+            new CheckpointApp.Runtime { Slots = broker, Output = output, CancellationToken = cancellation.Token });
+
+        exit.ShouldBe(expected, output.ToString());
+        Worktrees(repo).ShouldBe(1);
+        output.Checkout.ShouldNotBeNull();
+        Directory.Exists(output.Checkout).ShouldBeFalse(output.ToString());
+        (broker.CountAtGrant, broker.CountAtRelease).ShouldBe((1, 1), output.ToString());
+    }
+
+    [Test]
+    public async Task C2122_real_row_recovers_checkout_and_registration_after_owner_death()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, """
+            <Target Name="DeliberateFailure" BeforeTargets="Build">
+              <Error Text="intentional fixture build failure" />
+            </Target>
+            """);
+        var sha = Commit(repo);
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        var assembly = typeof(CheckpointCleanSourceTests).Assembly.Location;
+        foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(assembly, ".runtimeconfig.json"),
+            "--depsfile", Path.ChangeExtension(assembly, ".deps.json"), typeof(Antiphon.Checkpoints.Program).Assembly.Location }
+            .Concat(RowArguments(repo, sha, ".antiphon/owner-death", "--clean-source")))
+            start.ArgumentList.Add(arg);
+        using var owner = System.Diagnostics.Process.Start(start)!;
+        RegisterCheckpointChild(owner);
+        var stderr = owner.StandardError.ReadToEndAsync();
+        string? checkout = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (await owner.StandardOutput.ReadLineAsync(deadline.Token) is { } line)
+            {
+                if ((checkout = CheckoutPath(line)) is not null) break;
+            }
+            checkout.ShouldNotBeNull("the child must register a checkout before it is killed");
+            owner.Kill(entireProcessTree: true);
+            await owner.WaitForExitAsync(deadline.Token);
+            await stderr;
+            Directory.Exists(checkout).ShouldBeTrue();
+            Worktrees(repo).ShouldBe(2);
+
+            var next = await RealRow(repo, sha, null, "--clean-source");
+
+            next.Exit.ShouldBe(2, next.Output);
+            next.Output.ShouldContain("intentional fixture build failure");
+            Directory.Exists(checkout).ShouldBeFalse(next.Output);
+            Worktrees(repo).ShouldBe(1);
+        }
+        finally
+        {
+            if (!owner.HasExited)
+            {
+                owner.Kill(entireProcessTree: true);
+                await owner.WaitForExitAsync();
+            }
+            if (checkout is not null && Directory.Exists(checkout))
+                CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", checkout);
+        }
+    }
+
+    private static int Worktrees(string repo) => CheckpointFixtureProcess.Git(repo, "worktree", "list", "--porcelain")
+        .Split('\n').Count(line => line.StartsWith("worktree ", StringComparison.Ordinal));
+
+    private sealed class CheckoutSlot(string repo) : IBuildSlotClient
+    {
+        public int CountAtGrant { get; private set; }
+        public int CountAtRelease { get; private set; }
+
+        public Task<SlotSession> ProbeAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new SlotSession("enabled", 4));
+
+        public Task<SlotLease> AcquireAsync(SlotSession session, string label, CancellationToken cancellationToken)
+        {
+            CountAtGrant = Worktrees(repo);
+            return Task.FromResult(new SlotLease
+            {
+                State = "granted",
+                LeaseId = "c2122000-0000-4000-8000-000000000001",
+                ReleaseAsync = _ =>
+                {
+                    CountAtRelease = Worktrees(repo);
+                    return Task.CompletedTask;
+                },
+            });
+        }
+    }
+
+    private sealed class CheckoutLog(Action<string> observe) : StringWriter
+    {
+        public string? Checkout { get; private set; }
+
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value is null) return;
+            Checkout ??= CheckoutPath(value);
+            observe(value);
+        }
+    }
+
+    private static string? CheckoutPath(string line)
+    {
+        const string prefix = "CLEAN SOURCE checkout=";
+        var end = line.IndexOf(" source=", StringComparison.Ordinal);
+        return line.StartsWith(prefix, StringComparison.Ordinal) && end > prefix.Length
+            ? line[prefix.Length..end] : null;
+    }
+
     private static void WriteSdkProject(string repo, string body)
     {
         File.WriteAllText(Path.Combine(repo, Project), $"""
@@ -252,15 +390,18 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     {
         using var output = new StringWriter();
         var results = Path.Combine(repo, ".antiphon/real-row");
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(RowArguments(repo, sha, results, flags),
+            new CheckpointApp.Runtime { Driver = driver, Output = output });
+        var report = Directory.GetFiles(results, "report.json", SearchOption.AllDirectories).Single();
+        return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
+    }
+
+    private static string[] RowArguments(string repo, string sha, string results, params string[] flags) =>
         [
             "row", "--repo-root", repo, "--name", "CP-real", "--project", Project, "--output-path", "bin-clean-source/",
             "--filter", "/*/*/CustodyWitness/Passes", "--results-root", results, "--expected-source-sha", sha,
             "--slots", "off", "--row-timeout", "45s", ..flags,
-        ], new CheckpointApp.Runtime { Driver = driver, Output = output });
-        var report = Directory.GetFiles(results, "report.json", SearchOption.AllDirectories).Single();
-        return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
-    }
+        ];
 
     private sealed class DelayedCacheRead(byte[] bytes, ControlledTimeProvider clock) : MemoryStream(bytes, writable: false)
     {
