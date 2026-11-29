@@ -37,7 +37,7 @@ public sealed class C2126EvidenceRetentionTests
         if (scenario == "symlink")
             Directory.CreateSymbolicLink(target, outside);
         if (scenario == "live-holder")
-            scratch.Holders.Next = new HolderScan(true, [new WorkspaceSlotHolder(4242, "fixture", "fd")]);
+            scratch.Holders.Next = _ => new HolderScan(true, [new WorkspaceSlotHolder(4242, "fixture", "fd")]);
 
         var request = JsonSerializer.Deserialize<PhoneHomeTempSweepRequest>(JsonSerializer.Serialize(new
         {

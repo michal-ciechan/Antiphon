@@ -29,6 +29,19 @@ public sealed class C1677DiskAlarmTests
     private const long GiB = 1L << 30;
     private const string Server2 = "server2";
 
+    [Test]
+    public async Task C2126_default_watchdog_fires_below_40_GiB_on_a_large_volume()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = new World();
+        world.Settings.MinFreeGiB = new WorkspaceDiskAlarmSettings().MinFreeGiB;
+        world.Record(Server2, ("/work", 39 * GiB, 200 * GiB));
+
+        var row = (await world.ReadAsync(schema)).ShouldHaveSingleItem();
+        row.Severity.ShouldBe(AlertSeverity.Error);
+        row.Headline.ShouldContain("40 GiB");
+    }
+
     // V-60. The S-7 integer boundary: 100 * (100 - 15) >= 85 * 100 exactly.
     [Test]
     public async Task Work_at_85_percent_raises_one_warning()
@@ -415,7 +428,7 @@ public sealed class C1677DiskAlarmTests
     }
 
     private static WorkspaceDiskAlarmSettings Listed() =>
-        new() { Runners = new Dictionary<string, string>(StringComparer.Ordinal) { [Server2] = "/work" } };
+        new() { MinFreeGiB = 10, Runners = new Dictionary<string, string>(StringComparer.Ordinal) { [Server2] = "/work" } };
 
     private sealed class World
     {

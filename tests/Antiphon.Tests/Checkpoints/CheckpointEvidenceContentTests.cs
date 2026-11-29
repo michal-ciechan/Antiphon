@@ -14,20 +14,27 @@ public sealed class CheckpointEvidenceContentTests
     [Arguments("Program.cs", "evidence_file_type")]
     public async Task Guard_rejects_disallowed_evidence(string leaf, string reason)
     {
-        using var root = new OwnedTempRoot();
-        var path = Path.Combine(root.Path, leaf);
-        if (leaf == "bin-x")
-            Directory.CreateDirectory(path);
-        else
+        var root = OwnedTempRoot.CreateOwned();
+        try
         {
-            using var file = File.Create(path);
-            if (leaf == "large.log")
-                file.SetLength(30L << 20);
+            var path = Path.Combine(root, leaf);
+            if (leaf == "bin-x")
+                Directory.CreateDirectory(path);
+            else
+            {
+                using var file = File.Create(path);
+                if (leaf == "large.log")
+                    file.SetLength(30L << 20);
+            }
+            using var log = new StringWriter();
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(["guard-evidence", "--evidence", root, "--repo-root", root],
+                new CheckpointApp.Runtime { Output = log });
+            exit.ShouldBe(2);
+            log.ToString().ShouldContain(reason);
         }
-        using var log = new StringWriter();
-        var exit = await Program.RunAsync(["guard-evidence", "--evidence", root.Path, "--repo-root", root.Path],
-            new CheckpointApp.Runtime { Output = log });
-        exit.ShouldBe(2);
-        log.ToString().ShouldContain(reason);
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
     }
 }
