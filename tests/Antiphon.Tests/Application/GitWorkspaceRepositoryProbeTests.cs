@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -120,6 +121,84 @@ public sealed class GitWorkspaceRepositoryProbeTests
     }
 
     [Test]
+    public async Task C2137_Refresh_fences_a_probe_that_finishes_late()
+    {
+        using var fixture = new ProbeDirectory();
+        var git = new DelayedNegativeGit(fixture.Directory.FullName);
+        var stale = git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None);
+        try
+        {
+            git.Calls.ShouldBe(1, "the stale probe reached Git before the refresh");
+            (await git.GetRepoToplevelAsync(fixture.Directory.FullName, refresh: true, CancellationToken.None))
+                .ShouldBe(fixture.Directory.FullName);
+        }
+        finally { git.CompleteStaleProbe(); }
+
+        (await stale).ShouldBeFalse();
+        (await git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None)).ShouldBeTrue();
+        git.Calls.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task C2137_Refresh_through_a_Windows_case_alias_clears_the_original_key()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var fixture = new ProbeDirectory();
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
+        var child = fixture.Directory.CreateSubdirectory("MixedCase");
+        var alias = Path.Combine(fixture.Directory.FullName, "mixedcase");
+        Directory.Exists(alias).ShouldBeTrue("this fixture requires a case-insensitive parent");
+        (await git.IsRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeFalse();
+
+        await InitAsync(fixture.Directory.FullName, "init");
+        (await git.GetRepoToplevelAsync(alias, refresh: true, CancellationToken.None))
+            .ShouldBe(fixture.Directory.FullName, StringCompareShould.IgnoreCase);
+        (await git.IsRepositoryAsync(child.FullName, CancellationToken.None)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2137_Case_distinct_directories_do_not_share_misses()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
+
+        using var fixture = new ProbeDirectory();
+        if (OperatingSystem.IsWindows())
+        {
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "fsutil.exe"))
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            foreach (var arg in new[] { "file", "setCaseSensitiveInfo", fixture.Directory.FullName, "enable" })
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start).ShouldNotBeNull();
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+                throw;
+            }
+            process.ExitCode.ShouldBe(0, (await stdout) + (await stderr));
+        }
+
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
+        var miss = fixture.Directory.CreateSubdirectory("MixedCase");
+        var root = fixture.Directory.CreateSubdirectory("mixedcase");
+        var nested = root.CreateSubdirectory("child");
+        var otherNested = miss.CreateSubdirectory("child");
+        await InitAsync(root.FullName, "init");
+        // Equal mtimes ensure a comparer that folds case would let a negative mask the real repo.
+        var writeTime = DateTime.UtcNow.AddDays(-1);
+        nested.LastWriteTimeUtc = otherNested.LastWriteTimeUtc = writeTime;
+        (await git.GetRepoToplevelAsync(otherNested.FullName, CancellationToken.None)).ShouldBeNull();
+        (await git.GetRepoToplevelAsync(nested.FullName, CancellationToken.None)).ShouldBe(root.FullName);
+    }
+
+    [Test]
     public async Task Gitfile_at_the_probe_root_is_recognized_on_directory_mtime_change()
     {
         var directory = Directory.CreateTempSubdirectory("antiphon-c2137-");
@@ -180,6 +259,29 @@ public sealed class GitWorkspaceRepositoryProbeTests
     {
         var result = await ScratchGitRepo.GitInAsync(directory, args);
         result.Ok.ShouldBeTrue(result.StdErr);
+    }
+
+    private sealed class ProbeDirectory : IDisposable
+    {
+        public DirectoryInfo Directory { get; } = System.IO.Directory.CreateTempSubdirectory("antiphon-c2137-");
+        public void Dispose() => Directory.Delete(recursive: true);
+    }
+
+    private sealed class DelayedNegativeGit(string repository)
+        : GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider())
+    {
+        private readonly TaskCompletionSource<(int, string, string)> _stale =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls { get; private set; }
+
+        public void CompleteStaleProbe() => _stale.SetResult((128, "", GitRepositoryProbeCache.AbsentMessage));
+
+        protected internal override Task<(int Code, string Stdout, string Stderr)> RunAsync(
+            string workingDirectory, CancellationToken ct, params string[] args)
+        {
+            if (++Calls == 1) return _stale.Task;
+            return Task.FromResult((0, args[1] == "--show-toplevel" ? repository : "true", ""));
+        }
     }
 
     private sealed class NegativeGit() : GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance)
