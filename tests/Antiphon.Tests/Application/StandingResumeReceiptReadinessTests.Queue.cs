@@ -59,7 +59,7 @@ public partial class StandingResumeReceiptReadinessTests
             var snapshot = new SessionRunnerTranscriptDto(id, entries.Skip((int)start).Take(1).ToArray(),
                 entries.Count, AcceptedStartedAt: generation, Stream: stream, PageStart: start,
                 Readiness: ready ? new("Ready", "binding", 100, 100) : new("Behind", "binding", 50, 100));
-            if (hold)
+            if (hold && start == 2)
             {
                 entered.TrySetResult();
                 await release.Task.WaitAsync(ct);
@@ -106,6 +106,7 @@ public partial class StandingResumeReceiptReadinessTests
         stream = "after-runner-restart";
         Add(TranscriptKinds.UserPrompt, "complete-current-prompt", note.Body, generation);
         ready = true;
+        requests.Clear();
         hold = true;
         var stale = h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
         try
@@ -126,11 +127,11 @@ public partial class StandingResumeReceiptReadinessTests
                 u.SetProperty(a => a.PersistentSessionId, h.SessionId.ToString("D")));
         }
 
-        requests.Clear();
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         requests.ShouldContain((2L, beforeRestart), "the restarted runner receives the previous committed cursor");
         requests.ShouldContain((1L, stream), "the queued row is replayed on page zero");
-        requests.ShouldContain((2L, stream), "the complete prompt is on a later page");
+        requests.Count(r => r == (2L, stream)).ShouldBe(2,
+            "the complete prompt's page is retried after the stale ownership response");
         note = await RowAsync(h, note.Id);
         note.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
         note.DeliveryAttempts.ShouldBe(1);
