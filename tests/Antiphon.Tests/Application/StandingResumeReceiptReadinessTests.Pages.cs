@@ -12,6 +12,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -72,6 +73,106 @@ public partial class StandingResumeReceiptReadinessTests
         (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
             && t.Uuid != null && t.Uuid.StartsWith("replay-")).OrderBy(t => t.Sequence)
             .Select(t => t.Uuid).ToListAsync()).ShouldBe(["replay-1", "replay-2"]);
+    }
+
+    [Test]
+    public async Task Hard_receipt_refusals_back_off_and_operator_abandon_releases_the_queue()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString, TimeProvider = time
+        });
+        var generation = await OwnAsync(h);
+        var noteId = await EnqueueNoteAsync(h, generation);
+        await using (var db = h.CreateObserverContext())
+        {
+            var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == noteId);
+            row.Status = QueuedMessageStatus.Sent;
+            row.SentAt = row.LastDeliveryStartedAt = h.Now;
+            row.LastDeliveryGeneration = generation;
+            row.LastDeliveryBaselineSequence = 0;
+            row.DeliveryAttempts = 1;
+            await db.SaveChangesAsync();
+        }
+
+        var reads = 0;
+        h.Runner.ReceiptTranscriptPull = (id, _, _, _) =>
+        {
+            reads++;
+            return Task.FromResult(new SessionRunnerTranscriptDto(id, [], 0, PageRefusal: TranscriptPage.TooLarge));
+        };
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        var expected = 1;
+        reads.ShouldBe(expected);
+        foreach (var seconds in new[] { 5, 10, 20, 40, 80, 160, 300, 300 })
+        {
+            time.Advance(TimeSpan.FromSeconds(seconds - 1));
+            await h.Queue.FlushSessionAsync(h.SessionId, default);
+            reads.ShouldBe(expected, "polling within a backoff must not read the refused page");
+            time.Advance(TimeSpan.FromSeconds(1));
+            await h.Queue.FlushSessionAsync(h.SessionId, default);
+            reads.ShouldBe(++expected, "the original page is retried when the backoff expires");
+        }
+
+        var note = await RowAsync(h, noteId);
+        note.DeliveryAttempts.ShouldBe(1);
+        note.DeliveryVerdict.ShouldBeNull();
+        h.Adapter.Inputs.ShouldBeEmpty();
+        await using (var db = h.CreateObserverContext())
+            (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
+                && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1);
+
+        await h.Queue.AbandonAsync(h.SessionId, noteId, "Reviewed the blocked receipt", "test operator", default);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        note = await RowAsync(h, noteId);
+        note.Status.ShouldBe(QueuedMessageStatus.Canceled);
+        note.DeliveryVerdict.ShouldBeNull();
+        reads.ShouldBe(expected, "after the operator decision there is no outstanding receipt read");
+    }
+
+    [Test]
+    public async Task Inflight_page_cannot_advance_a_cursor_invalidated_by_reconciliation()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        var generation = await OwnAsync(h);
+        var entered = Signal();
+        var release = Signal();
+        var requests = new List<long>();
+        h.Runner.ReceiptTranscriptPull = async (id, since, _, ct) =>
+        {
+            requests.Add(since);
+            if (requests.Count == 2)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            var next = since + 1;
+            return new(id, [new(id, next, TranscriptKinds.AssistantText, $"frontier-{next}", null,
+                new DateTimeOffset(generation), "assistant", "history", null, null, null, null, null)], next,
+                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", 100, 100),
+                Stream: "frontier-stream", PageStart: since);
+        };
+        Task<ReceiptReadinessObservation> Observe() =>
+            h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
+
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        var pending = Observe();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var lease = await h.Provider.GetRequiredService<SessionStateStore>().BeginWriteAsync(h.SessionId, default);
+            await lease.ReconcileAsync(reset: true, default);
+        }
+        finally { release.TrySetResult(); }
+        (await pending).Reason.ShouldBe("frontier_changed");
+        await using (var db = h.CreateObserverContext())
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId
+                && t.Uuid == "frontier-2")).ShouldBeFalse();
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        requests.ShouldBe([0L, 1L, 0L]);
     }
 
     [Test]

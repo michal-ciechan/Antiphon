@@ -114,6 +114,29 @@ public class TranscriptSinceReadTests
     }
 
     [Test]
+    public async Task Ambiguous_ascii_row_fits_the_actual_json_page_budget()
+    {
+        var text = new string('x', 700_000);
+        await using var world = World.Arm(rows: 0);
+        world.Tailer.Add(1, text);
+        await using var host = await Host.StartAsync(world.Runtime);
+
+        var page = await host.Transcript(world.Id, "?page=1");
+        page.PageRefusal.ShouldBeNull();
+        page.Entries.ShouldHaveSingleItem().Text.ShouldBe(text);
+        page.LastSequence.ShouldBe(1);
+
+        var dispatcher = new PhoneHomeCommandDispatcher(
+            new PhoneHomeRuntimeAdapter(world.Runtime, RunnerBuildIdentity.Resolve()),
+            new PhoneHomeSettings { Enabled = true, AllowedCwd = world.Root,
+                CapacityStatePath = Path.Combine(world.Root, "capacity") });
+        var reply = await dispatcher.DispatchAsync(Frame(world.Id, new { sessionId = world.Id, page = 1 }), default);
+        var phonePage = RunnerReadJson.ReadElement(reply.Payload, RunnerReadJson.PhoneTranscript)!;
+        phonePage.PageRefusal.ShouldBeNull();
+        phonePage.Entries.ShouldHaveSingleItem().Text.ShouldBe(text);
+    }
+
+    [Test]
     public async Task Oversized_row_is_refused_without_truncating_or_jumping_the_page()
     {
         await using var world = World.Arm(rows: 1);
