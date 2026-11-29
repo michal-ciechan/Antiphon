@@ -1,11 +1,14 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -26,9 +29,9 @@ public sealed class HostStatsPollServiceTests
     }
 
     private static HostStatsPollService Service(PhoneHomeTestHost host, FakeTimeProvider time,
-        HostStatsCache cache, RecordingHostStatsEventBus bus) =>
+        HostStatsCache cache, RecordingHostStatsEventBus bus, ILogger<HostStatsPollService>? logger = null) =>
         new(host.Directory, cache, new EmptyCounters(), bus, Options.Create(new HostStatsSettings()),
-            time, NullLogger<HostStatsPollService>.Instance,
+            time, logger ?? NullLogger<HostStatsPollService>.Instance,
             Options.Create(new DelegationSettings { MaxConcurrentTasks = DesktopSeats }));
 
     private static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
@@ -36,7 +39,8 @@ public sealed class HostStatsPollServiceTests
             JsonSerializer.SerializeToElement(dto, PhoneHomeFraming.Json));
 
     private static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
-        HostStatsCache Cache, RecordingHostStatsEventBus Bus, HostStatsPollService Poll)> SetupAsync()
+        HostStatsCache Cache, RecordingHostStatsEventBus Bus, HostStatsPollService Poll)> SetupAsync(
+        ILogger<HostStatsPollService>? logger = null)
     {
         var time = new FakeTimeProvider(Now);
         var host = await PhoneHomeTestHost.StartAsync(clock: time);
@@ -48,7 +52,7 @@ public sealed class HostStatsPollServiceTests
             : null;
         var cache = new HostStatsCache(new HostStatsSettings(), time);
         var bus = new RecordingHostStatsEventBus();
-        return (host, peer, time, cache, bus, Service(host, time, cache, bus));
+        return (host, peer, time, cache, bus, Service(host, time, cache, bus, logger));
     }
 
     [Test]
@@ -156,6 +160,135 @@ public sealed class HostStatsPollServiceTests
                 ? Reply(frame, HostStatsCacheTests.Sample(cpu: 51)) : null;
             await poll.TickOnceAsync();
             cache.Project().Single(r => r.HostId == host.AllowedRunnerId).State.ShouldBe("live");
+        }
+    }
+
+    [Test]
+    public async Task Disconnected_runner_polls_without_throwing_and_stays_ineligible()
+    {
+        var time = new FakeTimeProvider(Now);
+        await using var host = await PhoneHomeTestHost.StartAsync(clock: time);
+        var cache = new HostStatsCache(new HostStatsSettings(), time);
+        using var poll = Service(host, time, cache, new RecordingHostStatsEventBus());
+        int failures = 0;
+        var recording = new AsyncLocal<bool>();
+        EventHandler<FirstChanceExceptionEventArgs> observe = (_, args) =>
+        {
+            if (recording.Value && args.Exception is ServiceUnavailableException)
+                Interlocked.Increment(ref failures);
+        };
+        AppDomain.CurrentDomain.FirstChanceException += observe;
+        try
+        {
+            recording.Value = true;
+            for (int i = 0; i < 8; i++)
+            {
+                await poll.TickOnceAsync();
+                time.Advance(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= observe;
+        }
+
+        failures.ShouldBe(0, "a disconnected runner is a normal outcome on every background tick");
+        cache.Project().Single(row => row.HostId == host.AllowedRunnerId).State.ShouldBe("offline");
+        (await host.Directory.DescribeAsync(host.AllowedRunnerId, CancellationToken.None))!.DispatchEligible.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Unavailable_poll_grows_to_the_cap_and_resets_after_recovery()
+    {
+        var logger = new PollLogger();
+        var (host, peer, time, cache, _, poll) = await SetupAsync(logger);
+        await using (host)
+        await using (peer)
+        using (poll)
+        {
+            var unavailable = true;
+            peer.Reply = frame => frame.Operation != PhoneHomeOperation.HostStats ? null
+                : unavailable
+                    ? new PhoneHomeFrame(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                        StatusCode: 503, ErrorCode: PhoneHomeProblemTypes.Unavailable)
+                    : Reply(frame, HostStatsCacheTests.Sample(at: time.GetUtcNow()));
+            var throws = 0;
+            var recording = new AsyncLocal<bool>();
+            EventHandler<FirstChanceExceptionEventArgs> observe = (_, args) =>
+            {
+                if (recording.Value && args.Exception is ServiceUnavailableException)
+                    Interlocked.Increment(ref throws);
+            };
+            AppDomain.CurrentDomain.FirstChanceException += observe;
+            try
+            {
+                recording.Value = true;
+                await poll.TickOnceAsync();
+                for (var seconds = 5; seconds <= 60; seconds += 5)
+                {
+                    time.Advance(TimeSpan.FromSeconds(5));
+                    unavailable = seconds < 60;
+                    await poll.TickOnceAsync();
+                    var expected = seconds switch { < 10 => 1, < 30 => 2, < 60 => 3, _ => 4 };
+                    peer.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(expected, $"at {seconds}s");
+                }
+                cache.Project().Single(row => row.HostId == host.AllowedRunnerId).State.ShouldBe("live");
+                logger.Messages.Count(message => message.Contains("became unavailable")).ShouldBe(1);
+                logger.Messages.Count(message => message.Contains("recovered")).ShouldBe(1);
+
+                unavailable = true;
+                for (var seconds = 65; seconds <= 75; seconds += 5)
+                {
+                    time.Advance(TimeSpan.FromSeconds(5));
+                    await poll.TickOnceAsync();
+                    peer.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(seconds < 75 ? 5 : 6, $"at {seconds}s");
+                }
+                logger.Messages.Count(message => message.Contains("became unavailable")).ShouldBe(2);
+                throws.ShouldBe(0);
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= observe;
+            }
+        }
+    }
+
+    [Test]
+    public async Task Malformed_poll_reply_is_reported_and_the_next_tick_is_not_backed_off()
+    {
+        var logger = new PollLogger();
+        var (host, peer, _, cache, _, poll) = await SetupAsync(logger);
+        await using (host)
+        await using (peer)
+        using (poll)
+        {
+            peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                ? new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                    JsonSerializer.SerializeToElement("malformed stats"))
+                : null;
+            await poll.TickOnceAsync();
+            logger.Faults.ShouldHaveSingleItem().ShouldBeAssignableTo<JsonException>();
+            peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
+                ? Reply(frame, HostStatsCacheTests.Sample())
+                : null;
+            await poll.TickOnceAsync();
+            peer.RequestCount(PhoneHomeOperation.HostStats).ShouldBe(2);
+            cache.Project().Single(row => row.HostId == host.AllowedRunnerId).State.ShouldBe("live");
+        }
+    }
+
+    private sealed class PollLogger : ILogger<HostStatsPollService>
+    {
+        public List<string> Messages { get; } = [];
+        public List<Exception> Faults { get; } = [];
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Messages.Add(formatter(state, exception));
+            if (logLevel >= LogLevel.Warning && exception is not null)
+                Faults.Add(exception);
         }
     }
 
