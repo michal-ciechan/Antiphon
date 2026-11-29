@@ -69,7 +69,7 @@ internal static partial class InProcessGitReads
             if (TreeRefusal(commit.Tree, "", path.Length + 1) is { } tree) return Declined(tree);
             var name = Path.GetFileName(path);
             if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9._-]*$") || name.EndsWith(".lock", StringComparison.Ordinal)
-                || name.Contains("..", StringComparison.Ordinal) || IsReservedDeviceName(name))
+                || name.Contains("..", StringComparison.Ordinal) || name.EndsWith('.') || IsReservedDeviceName(name))
                 return Declined("worktree name");
             var admin = Path.Combine(common, "worktrees", name);
             if (Directory.Exists(admin) || File.Exists(admin)) return Declined("worktree name taken");
@@ -91,19 +91,27 @@ internal static partial class InProcessGitReads
             ct.ThrowIfCancellationRequested();
 
             // git's order: the admin directory (locked), the work tree's .git file, the branch, HEAD, then the reset.
-            // Each is created only if absent (a concurrent git or in-process add of the same name wins, and nothing it
-            // made is touched), and only what this call made is undone.
-            Directory.CreateDirectory(Path.Combine(common, "worktrees"));
-            try { Directory.CreateDirectory(admin); }
-            catch (IOException) { return Declined("worktree name taken"); }
-            using (var locked = new FileStream(Path.Combine(admin, "locked"), FileMode.CreateNew, FileAccess.Write))
-            {
-                createdAdmin = admin;
-                locked.Write("initializing\n"u8);
-            }
+            // The admin directory is made whole under a private name and renamed into place, which fails if the name
+            // exists: a concurrent git or in-process add of the same name wins, and nothing it made is touched. Only
+            // what this call made is undone.
+            var worktreesDir = Path.Combine(common, "worktrees");
+            Directory.CreateDirectory(worktreesDir);
+            var staging = Path.Combine(worktreesDir, ".antiphon-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
             var gitPath = Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
-            File.WriteAllText(Path.Combine(admin, "commondir"), "../..\n");
-            File.WriteAllText(Path.Combine(admin, "gitdir"), gitPath + "/.git\n");
+            try
+            {
+                File.WriteAllText(Path.Combine(staging, "locked"), "initializing\n");
+                File.WriteAllText(Path.Combine(staging, "commondir"), "../..\n");
+                File.WriteAllText(Path.Combine(staging, "gitdir"), gitPath + "/.git\n");
+                Directory.Move(staging, admin);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                try { DeleteTree(staging); } catch (Exception again) when (again is IOException or UnauthorizedAccessException) { }
+                return Declined("worktree name taken");
+            }
+            createdAdmin = admin;
             if (Directory.Exists(path) || File.Exists(path)) return Undone("path taken");
             Directory.CreateDirectory(path);
             using (var dotGit = new FileStream(Path.Combine(path, ".git"), FileMode.CreateNew, FileAccess.Write))
@@ -125,7 +133,9 @@ internal static partial class InProcessGitReads
             {
                 worktree.Reset(ResetMode.Hard, commit, new CheckoutOptions
                 {
-                    // Called for every file written: a cancellation stops the checkout there.
+                    // Called while libgit2 plans the checkout, before it writes a file: a cancellation stops it there.
+                    // Once writing it runs to the end (nothing calls back that can stop it), and the check after it
+                    // undoes the worktree.
                     CheckoutNotifyFlags = CheckoutNotifyFlags.Updated,
                     OnCheckoutNotify = (_, _) => !Stopped(),
                 });
@@ -143,7 +153,7 @@ internal static partial class InProcessGitReads
             Undo();
             if (ex is OperationCanceledException) throw;
             if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
-            return Declined("libgit2: " + ex.GetType().Name + ": " + ex.Message);
+            return Declined(Stopped() ? "cancelled" : "libgit2: " + ex.GetType().Name + ": " + ex.Message);
         }
 
         (int ExitCode, string Output)? Undone(string reason)
@@ -172,10 +182,14 @@ internal static partial class InProcessGitReads
                         else
                         {
                             repo.Refs.UpdateTarget(now, new ObjectId(branchBefore), "undone");
-                            // The branch's reflog as it was: git, running next, appends its own entry.
-                            if (branchLog is not null && branchLogLength >= 0 && File.Exists(branchLog))
-                                using (var log = new FileStream(branchLog, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
-                                    log.SetLength(branchLogLength);
+                            // The branch's reflog as it was (or none, if it had none): git, running next, appends its own.
+                            if (branchLog is not null && File.Exists(branchLog))
+                            {
+                                if (branchLogLength < 0) File.Delete(branchLog);
+                                else
+                                    using (var log = new FileStream(branchLog, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                                        log.SetLength(branchLogLength);
+                            }
                         }
                     }
                 }
@@ -194,20 +208,25 @@ internal static partial class InProcessGitReads
     private static void WriteGitReflog(Repository repo, string admin, string sha, bool branch, IReadOnlyDictionary<string, string?> child)
     {
         string? Env(string name) => child.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) ? v : null;
+        // git writes no HEAD reflog for a new worktree where reflogs are off.
+        if (repo.Config.Get<string>("core.logAllRefUpdates")?.Value is { } logSetting && GitRemoteConfigView.GitBool(logSetting) == false) return;
         var now = DateTimeOffset.Now;
-        string? FromChildGlobal()
+        // Each field in git's order, on its own: the environment, the repository's config, the child's own global
+        // file (which libgit2 never reads; the server2 runner's identity file), the global and system config libgit2
+        // reads, then git's fallback (the login name at the host).
+        string? Field(string variable, string key, string fallback)
         {
-            if (Env("GIT_CONFIG_GLOBAL") is not { } file || !Path.IsPathFullyQualified(file) || !File.Exists(file)) return null;
-            using var config = Configuration.BuildFrom(file);
-            var name = config.Get<string>("user.name", ConfigurationLevel.Local)?.Value;
-            var email = config.Get<string>("user.email", ConfigurationLevel.Local)?.Value;
-            return name is null || email is null ? null : name + " <" + email + ">";
+            if (Env(variable) is { } fromEnv) return fromEnv;
+            if (repo.Config.Get<string>(key, ConfigurationLevel.Local)?.Value is { } local) return local;
+            if (Env("GIT_CONFIG_GLOBAL") is { } file && Path.IsPathFullyQualified(file) && File.Exists(file))
+            {
+                using var config = Configuration.BuildFrom(file);
+                if (config.Get<string>(key, ConfigurationLevel.Local)?.Value is { } global) return global;
+            }
+            return repo.Config.Get<string>(key)?.Value ?? fallback;
         }
-        var who = Env("GIT_COMMITTER_NAME") is { } n && Env("GIT_COMMITTER_EMAIL") is { } e ? n + " <" + e + ">"
-            : FromChildGlobal()
-            ?? (repo.Config.BuildSignature(now) is { } signature ? signature.Name + " <" + signature.Email + ">" : null)
-            // git's own fallback shape when no identity is configured: the login name at the host.
-            ?? Environment.UserName + " <" + Environment.UserName + "@" + Environment.MachineName + ">";
+        var who = Field("GIT_COMMITTER_NAME", "user.name", Environment.UserName) + " <"
+            + Field("GIT_COMMITTER_EMAIL", "user.email", Environment.UserName + "@" + Environment.MachineName) + ">";
         var offset = now.Offset;
         var zone = (offset < TimeSpan.Zero ? "-" : "+") + offset.Duration().ToString("hhmm", System.Globalization.CultureInfo.InvariantCulture);
         var identity = who + " " + now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + zone;

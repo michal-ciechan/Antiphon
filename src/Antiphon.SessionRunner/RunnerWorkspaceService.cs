@@ -1124,6 +1124,10 @@ public sealed partial class RunnerWorkspaceService
             try { await work.WaitAsync(CancelledFetchWait, CancellationToken.None); }
             catch (Exception) { /* cancelled, failed or still running */ }
             Volatile.Write(ref abandoned.Value, true);
+            // It finished anyway (past its last cancellation check): the write happened, so the budget's caller is told
+            // so rather than that it timed out. A caller's own cancellation still wins.
+            if (!ct.IsCancellationRequested && work.IsCompletedSuccessfully && work.Result is { } late)
+                return (late.ExitCode, late.Output, "");
             _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             System.Diagnostics.Activity.Current?.SetTag("git.spawned", false);

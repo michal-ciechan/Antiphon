@@ -207,6 +207,7 @@ public sealed class LibGit2WorktreeAddVsGitTests
         // A name git would sanitize.
         await DeclinedAsync("name", "worktree name", Add("odd name"));
         await DeclinedAsync("dots", "worktree name", Add("a..b"));
+        if (!OperatingSystem.IsWindows()) await DeclinedAsync("trailing dot", "worktree name", Add("trail."));
         // A branch a linked worktree is rebasing (its HEAD detached meanwhile): git refuses -B of it.
         await GitAsync(w.Mine, "worktree", "add", "-q", "--detach", Path.Combine(root, "rebasing"), sha);
         var rebaseState = Path.Combine(w.Mine, ".git", "worktrees", "rebasing", "rebase-merge");
