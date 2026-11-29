@@ -712,6 +712,26 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 
 `repeat-proof: at most 3 normal + 2 loaded repetitions per unchanged proof selection; none required after green. Exceed only for a flake already demonstrated by Review; cite that Review, filter, reason and revised budget.` Count total executions per case across proof invocations. Changing output paths does not reset the budget. A required first V/R run or a genuine code-change/failure-driven rerun is reported separately. Loaded means recorded ambient host load. CARD-0885's named five-repetition acceptance benchmark is a one-time exception, not a reusable limit increase.
 
+#### Evidence pack content (CARD-2126)
+
+Keep evidence packs to receipts and logs. Store build outputs, dependency caches and source checkouts
+in the producer's workspace or registered scratch container. Check a pack before sharing it:
+
+```sh
+scripts/antiphon checkpoints guard-evidence --evidence /absolute/path/to/evidence
+scripts/antiphon checkpoints validate --evidence /absolute/path/to/evidence/report.json \
+  --expected-source-sha "$source_sha" --verify-pack
+```
+
+The guard admits receipt and log file types, including TRX and the generated test HTML report.
+It refuses linked entries, source and output trees such as `bin-*`, `obj`, `node_modules`,
+`.playwright` and `.git`, and unsupported artifact types. The defaults are 25 MiB per file and
+256 MiB per pack. Set `ANTIPHON_EVIDENCE_MAX_FILE_MIB` and `ANTIPHON_EVIDENCE_MAX_PACK_MIB` to
+positive integer MiB sizes for the producing and qualifying processes. Refusals use the
+`evidence_forbidden_path`, `evidence_file_type`, `evidence_link`, `evidence_file_too_large` and
+`evidence_budget_exceeded` reasons. The guard leaves the pack available to its owner for correction.
+Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126).
+
 ### Checkpoint runner tool (CARD-0723)
 
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
