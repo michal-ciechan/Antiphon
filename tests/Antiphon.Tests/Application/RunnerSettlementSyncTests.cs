@@ -981,6 +981,41 @@ public sealed class RunnerSettlementSyncTests
     }
 
     [Test]
+    public async Task ExpiredRepositoryLeaseWaitDoesNotStartAnotherBlockingAdmission()
+    {
+        await using var world = await SyncWorld.CreateAsync();
+        await world.RunnerPushAsync("wait-for-lease.txt", "runner");
+        await using var lease = await world.Leases.TryAcquireAsync(world.Desktop, CancellationToken.None);
+        lease.ShouldNotBeNull();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var probe = new WorkspaceAdmissionWaitProbe { CommandTimeoutSeconds = 2 };
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(probe).Options));
+        await using var provider = services.BuildServiceProvider();
+        var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var clock = new FakeTimeProvider();
+        var first = new LeaseBusySignal();
+        using var guard = new CancellationTokenSource(SliceReturnGuard);
+        var ct = guard.Token;
+        var service = world.Service(clock, journal, first.Observe);
+        var initial = service.SyncAsync(world.Task, ct);
+        await first.First.WaitAsync(ct);
+        clock.Advance(RemoteWorkspaceService.DefaultLeaseWaitSlice);
+        (await initial.WaitAsync(ct)).Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseWaiting);
+        clock.Advance(service.SyncBudget - RemoteWorkspaceService.DefaultLeaseWaitSlice);
+
+        await using var holder = new NpgsqlConnection(schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        probe.Reset();
+        var terminal = await service.SyncAsync(world.Task, ct);
+        terminal.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        terminal.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        probe.Entered.Task.IsCompleted.ShouldBeFalse("the original deadline has no time left for a blocking PostgreSQL call");
+    }
+
+    [Test]
     public async Task Sync_budget_is_the_runner_sync_budget_setting()
     {
         new DelegationSettings().RunnerSyncBudgetSeconds.ShouldBe(120);
