@@ -1239,7 +1239,7 @@ public sealed partial class AgentTaskReplyService
         var classified = await ClassifyReportAsync(
             services, db, task, body, verdict, turn, now, remote, ct);
         if (classified is null)
-            return remote.Result?.Reason == WorkspaceAdmissionBusyException.ProblemCode;
+            return SettlementSyncDebtPolicy.IsWaitingForAdmission(remote.Result);
 
         var (status, evidence, settledBody, failureReason) = classified.Value;
         // CARD-1472 D-2: a bare closing line after a retained report adds nothing. The classifier
@@ -1304,8 +1304,11 @@ public sealed partial class AgentTaskReplyService
             {
                 // Nobody dispatches Review against an unknown SHA.
                 task.NextStage = PipelineHandoffKind.Decide;
-                task.NextHandoff = $"Runner sync blocked ({remoteBlock}): repair the desktop checkout or the task branch "
-                    + "on origin, then reply to this task for a fresh completion report.";
+                task.NextHandoff = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+                    ? $"Runner sync blocked ({remoteBlock}): wait for workspace admission to clear, then reply "
+                      + "to this task for a fresh completion report."
+                    : $"Runner sync blocked ({remoteBlock}): repair the desktop checkout or the task branch "
+                      + "on origin, then reply to this task for a fresh completion report.";
             }
             (task.DeliverablePath, task.DeliverableRef) = await ResolveDeliverableAsync(
                 services, task, settledBody, handoff.ArtifactPath, ct, remote.Result);
@@ -1370,8 +1373,11 @@ public sealed partial class AgentTaskReplyService
                         ? $"Review the pushed tip {sync.RemoteSha} (Worktree Review with --start-ref {sync.RemoteSha}), "
                           + $"then scripts/antiphon delegate land <owner> --expected-source-sha {sync.RemoteSha} "
                           + "--review-evidence-id <guid> --recover-reviewed-source."
-                        : "The report is retained and the desktop checkout was left as found; repair it, then reply "
-                          + "to this task for a fresh completion report.");
+                        : sync.Reason == WorkspaceAdmissionBusyException.ProblemCode
+                            ? "The report is retained. Once workspace admission is available, reply to this task "
+                              + "for a fresh completion report."
+                            : "The report is retained and the desktop checkout was left as found; repair it, then reply "
+                              + "to this task for a fresh completion report.");
             db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
         }
 

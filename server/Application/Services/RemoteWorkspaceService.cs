@@ -698,17 +698,16 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             || !PathsEqual(task.WorktreePath, baseline.RegisteredCheckout))
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.IdentityMismatch, fullRef);
 
+        ct.ThrowIfCancellationRequested();
+        var now = Clock.GetUtcNow();
+        var wait = singleAttempt ? null : LeaseWaits.Start(task.Id, task.Attempt, now);
         using var budget = new CancellationTokenSource(SyncBudget, Clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
         RemoteSettlementSyncResult result;
         try
         {
-            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, deadline.Token, ct, singleAttempt, beginAttempt);
-        }
-        catch (WorkspaceAdmissionBusyException)
-        {
-            result = Outcome(RemoteSettlementSyncState.Unavailable, WorkspaceAdmissionBusyException.ProblemCode,
-                fullRef, baseline.LocalSha);
+            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, wait,
+                deadline.Token, ct, beginAttempt);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
         {
@@ -729,7 +728,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         // A pre-sync admission deferral keeps the lease window started by an earlier sweep.
         // The caller's own cancellation also leaves the wait running for a later sweep.
         if (!singleAttempt && !SettlementSyncDebtPolicy.IsWaiting(result))
-            LeaseWaits.End(task.Id);
+            LeaseWaits.End(task.Id, task.Attempt);
         return result;
     }
 
@@ -741,7 +740,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncAdmittedAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, CancellationToken ct, CancellationToken caller, bool singleAttempt,
+        bool inspectMirror, RunnerSyncLeaseWaits.Wait? wait, CancellationToken ct, CancellationToken caller,
         Func<CancellationToken, Task<bool>>? beginAttempt)
     {
         async Task<RemoteSettlementSyncResult> SyncAsync()
@@ -749,29 +748,47 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             if (beginAttempt is not null && !await beginAttempt(ct))
                 return Outcome(RemoteSettlementSyncState.Refused,
                     RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, fullRef, baseline.LocalSha);
-            return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror, ct, caller, singleAttempt);
+            return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror,
+                wait?.StartedAt ?? Clock.GetUtcNow(), ct, caller, singleAttempt: wait is null);
         }
 
         if (_reservations is null)
             return await SyncAsync();
 
+        // Durable sync debt owns its own retry policy. Ordinary settlement keeps one deadline
+        // across sweeps and spends only its remaining time waiting to enter the workspace.
+        TimeSpan Remaining() => wait is null ? SyncBudget : SyncBudget - (Clock.GetUtcNow() - wait.StartedAt);
+        var remaining = Remaining();
+        if (remaining <= TimeSpan.Zero && wait is { AdmissionDeferred: true })
+        {
+            caller.ThrowIfCancellationRequested();
+            return AdmissionBusy(true);
+        }
+        // If the last pass entered the workspace and deferred at the repository lease,
+        // give it a chance to re-enter even at expiry so Git can classify that lease.
+        using var admissionBudget = wait is not null && remaining > TimeSpan.Zero
+            ? new CancellationTokenSource(remaining, Clock) : null;
+        using var admissionDeadline = admissionBudget is null ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(ct, admissionBudget.Token);
+        var admissionToken = admissionDeadline?.Token ?? ct;
         WorkspaceReservationCommitResult admitted;
         try
         {
             admitted = await _reservations.TryAdmitConsumerAsync(new WorkspaceReservationCommand(
                 WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
-                WorkspaceReservationKind.Launch, task.Id), ct);
+                WorkspaceReservationKind.Launch, task.Id), admissionToken);
         }
-        catch (Exception ex) when (ex is TimeoutException or NpgsqlException { InnerException: TimeoutException }
+        catch (Exception ex) when (ex is WorkspaceAdmissionBusyException or TimeoutException or NpgsqlException { InnerException: TimeoutException }
             or PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.QueryCanceled }
-            || ex is OperationCanceledException && ct.IsCancellationRequested)
+            || ex is OperationCanceledException && admissionToken.IsCancellationRequested)
         {
             caller.ThrowIfCancellationRequested();
-            // Admission spent this pass before Git inspection. Leave the report open and
-            // keep any repository-lease clock from an earlier pass.
-            return Outcome(RemoteSettlementSyncState.Unavailable, WorkspaceAdmissionBusyException.ProblemCode,
-                fullRef, baseline.LocalSha);
+            if (wait is not null)
+                wait.AdmissionDeferred = true;
+            return AdmissionBusy(Remaining() <= TimeSpan.Zero);
         }
+        if (wait is not null)
+            wait.AdmissionDeferred = false;
         if (!admitted.Accepted)
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.RetirementReserved,
                 fullRef, baseline.LocalSha);
@@ -794,11 +811,15 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 }
             }
         }
+
+        RemoteSettlementSyncResult AdmissionBusy(bool expired) =>
+            Outcome(expired ? RemoteSettlementSyncState.Refused : RemoteSettlementSyncState.Unavailable,
+                WorkspaceAdmissionBusyException.ProblemCode, fullRef, baseline.LocalSha);
     }
 
     private async Task<RemoteSettlementSyncResult> SyncOwnedCheckoutAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, CancellationToken ct, CancellationToken caller, bool singleAttempt)
+        bool inspectMirror, DateTimeOffset waitStartedAt, CancellationToken ct, CancellationToken caller, bool singleAttempt)
     {
         var repo = baseline.CanonicalRepository;
         var b = baseline.LocalSha;
@@ -815,7 +836,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             task.Id, baseline.CanonicalCommonDirectory,
             () => _progressGit!.ObserveExactRefAsync(repo, fullRef, fingerprint, task.Id, ct),
             o => o.State == ProgressRemoteState.Unavailable && o.Reason == "repository_lease_busy",
-            ct, caller, singleAttempt);
+            waitStartedAt, ct, caller, singleAttempt);
 
         PhoneHomeWorkspacePublishResponse? mirror = null;
         string? mirrorInspection = null;
@@ -853,7 +874,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 var (afterPublish, spent) = await WhileLeaseBusyAsync(task.Id, baseline.CanonicalCommonDirectory,
                     () => _progressGit!.ObserveExactRefAsync(repo, fullRef, fingerprint, task.Id, ct),
                     o => o.State == ProgressRemoteState.Unavailable && o.Reason == "repository_lease_busy",
-                    ct, caller, singleAttempt);
+                    waitStartedAt, ct, caller, singleAttempt);
                 // CARD-1082 D-3. The re-observation already read the tip. The same SHA continues
                 // without a fetch; a different SHA is still a change during validation.
                 var observationBusy = afterPublish.State == ProgressRemoteState.Unavailable
@@ -953,7 +974,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             () => _leases!.TryAcquireAsync(
                 repo, new RepositoryLeaseOwnerTag(task.Id, RepositoryLeasePurposes.WorktreeSettlement), ct),
             held => held is null,
-            ct, caller, singleAttempt);
+            waitStartedAt, ct, caller, singleAttempt);
         await using var lease = acquired;
         if (lease is null)
             return WithMirror(Outcome(RemoteSettlementSyncState.Unavailable, LeaseReason(acquireSpent),
@@ -1053,21 +1074,21 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// A busy repository lease is somebody else's short mutation, not a verdict: ask again every
     /// <see cref="LeaseRetryInterval"/>. This attempt runs inside a dispatcher sweep, so it waits at
     /// most <see cref="LeaseWaitSlice"/>, cut to what is left of <see cref="SyncBudget"/> since the
-    /// task's sync FIRST found the lease busy (<see cref="LeaseWaits"/>, carried across sweeps).
+    /// task attempt's sync began (<see cref="LeaseWaits"/>, carried across sweeps).
     /// Still busy when the wait ends, the last busy answer is returned with
     /// <c>Spent</c> true only once that cumulative wait has reached the budget; the budget-linked
     /// <paramref name="ct"/> running out also ends the wait. The caller's own cancellation propagates.
     /// <para>CARD-1479: a refused ordinary sync is a real waiter in the CARD-0672 D-2 turnstile
     /// (<see cref="RepositoryLeaseWaiters"/>), keyed by the validated <paramref name="common"/>
     /// directory, so the next land admission on that repository yields to it. Its
-    /// <c>Since</c> is the cumulative wait's first-busy time; a repeat registration keeps it. Not
+    /// <c>Since</c> is the cumulative wait's start time; a repeat registration keeps it. Not
     /// verification-compatible: a sync has no preflight, so a live verification window still
     /// refuses it. The registration ends when this acquire succeeds, or with the attempt
     /// (<see cref="SyncCoreAsync"/>). A <paramref name="singleAttempt"/> never registers: a
     /// backing-off debt is not runnable demand.</para>
     /// </summary>
     private async Task<(T Result, bool Spent)> WhileLeaseBusyAsync<T>(
-        Guid taskId, string common, Func<Task<T>> attempt, Func<T, bool> busy, CancellationToken ct,
+        Guid taskId, string common, Func<Task<T>> attempt, Func<T, bool> busy, DateTimeOffset since, CancellationToken ct,
         CancellationToken caller, bool singleAttempt = false)
     {
         var result = await attempt();
@@ -1075,7 +1096,6 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             return (result, false);
         if (singleAttempt) return (result, true);
 
-        var since = LeaseWaits.FirstBusy(taskId, Clock.GetUtcNow());
         _leaseWaiters?.Register(common, taskId, RepositoryLeasePurposes.WorktreeSettlement, since);
         bool Spent() => Clock.GetUtcNow() - since >= SyncBudget;
         var left = SyncBudget - (Clock.GetUtcNow() - since);

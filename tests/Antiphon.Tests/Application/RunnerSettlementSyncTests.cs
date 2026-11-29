@@ -944,9 +944,17 @@ public sealed class RunnerSettlementSyncTests
             if (!commandTimeout)
             {
                 await probe.WaitForPostgresAsync(holder, transaction, ct);
-                clock.Advance(service.SyncBudget);
+                clock.Advance(TimeSpan.FromSeconds(5));
+                deferred = await pending.WaitAsync(ct);
+                deferred.State.ShouldBe(RemoteSettlementSyncState.Refused);
+                SettlementSyncDebtPolicy.IsWaiting(deferred).ShouldBeFalse();
             }
-            deferred = await pending;
+            else
+            {
+                deferred = await pending;
+                deferred.State.ShouldBe(RemoteSettlementSyncState.Unavailable);
+                SettlementSyncDebtPolicy.IsWaiting(deferred).ShouldBeTrue();
+            }
         }
         finally
         {
@@ -957,17 +965,16 @@ public sealed class RunnerSettlementSyncTests
         var inspectedGitDuringAdmission = world.Git.Commands.Count != 0;
         probe.CommandTimeoutSeconds = null;
 
-        var last = new LeaseBusySignal();
-        var resumed = world.Service(clock, journal, last.Observe).SyncAsync(world.Task, ct);
-        await last.First.WaitAsync(SliceReturnGuard);
-        clock.Advance(TimeSpan.FromSeconds(10));
-        // A reset clock would require a full slice. Let that path finish so it fails the
-        // verdict assertion rather than leaving a pending sync.
-        var result = await resumed.WaitAsync(SliceReturnGuard);
         deferred.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
-        SettlementSyncDebtPolicy.IsWaiting(deferred).ShouldBeTrue("the next sweep must re-hand the report");
         inspectedGitDuringAdmission.ShouldBeFalse();
-        result.Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy);
+        if (commandTimeout)
+        {
+            var last = new LeaseBusySignal();
+            var resumed = world.Service(clock, journal, last.Observe).SyncAsync(world.Task, ct);
+            await last.First.WaitAsync(SliceReturnGuard);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            (await resumed.WaitAsync(SliceReturnGuard)).Reason.ShouldBe(RemoteSettlementSyncReasons.LeaseBusy);
+        }
         (await world.HeadAsync()).ShouldBe(world.Baseline);
         await lease!.DisposeAsync();
         (await world.Service(clock, journal).SyncAsync(world.Task, ct)).Confirmed.ShouldBeTrue();

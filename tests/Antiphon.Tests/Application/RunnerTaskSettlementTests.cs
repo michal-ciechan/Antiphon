@@ -12,6 +12,8 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
@@ -698,6 +700,15 @@ public sealed class RunnerTaskSettlementTests
         await AssertNoDebtAsync(world);
         (await world.NoteAsync())!.Body.ShouldContain(body);
         world.Git.Git.Commands.ShouldNotContain(command => RunnerCompletionProgressTests.IsSyncCommand(command));
+        world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldBeEmpty();
+        await using var db = world.CreateContext();
+        var attention = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+            world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
+            world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
+            NullLogger<AttentionService>.Instance);
+        (await attention.GetAsync(ct, includeProgressProbe: false)).Items.ShouldContain(item =>
+            item.TaskId == world.TaskId && item.Kind == AttentionKind.BlockedQuestion
+            && item.Actions.Contains(AttentionAction.Reply));
     }
 
     [Test]
