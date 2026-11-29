@@ -14,7 +14,6 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class OrchestratorService
 {
-    private const string MissingRuntimeReason = "Runtime session was not found during reconciliation.";
 
     private readonly AppDbContext _db;
     private readonly AgentRegistry _agentRegistry;
@@ -766,22 +765,8 @@ public sealed class OrchestratorService
 
             if (card.BoardColumn.IsTerminal && activeStatuses.Contains(card.OwnerSession.Status))
             {
-                try
-                {
-                    await _sessionService.KillAsync(card.OwnerSession.Id, ct);
-                    ClearCardClaim(card, utcNow);
-                }
-                catch (NotFoundException ex)
-                {
-                    _logger.LogWarning(ex, "Runtime session missing while reconciling card {CardId}", card.Id);
-                    // KillAsync commits the Stopping intent before the runner can report absence.
-                    if (!await TryReconcileMissingRuntimeAsync(card, SessionStatus.Stopping, SessionStatus.Failed,
-                            utcNow, scheduleRetry: false, ct))
-                        continue;
-                }
-
-                card.TerminalReason ??= "Card reached a terminal column while an agent session was active.";
-                reconciled++;
+                if (await _sessionService.TryStopTerminalCardGenerationAsync(card, utcNow, ct))
+                    reconciled++;
                 continue;
             }
 
@@ -1119,7 +1104,7 @@ public sealed class OrchestratorService
                 .SetProperty(s => s.Status, outcome)
                 .SetProperty(s => s.EndedAt, failed ? utcNow : owner.EndedAt ?? utcNow)
                 .SetProperty(s => s.LastSeenAt, utcNow)
-                .SetProperty(s => s.FailureReason, failed ? MissingRuntimeReason : null)
+                .SetProperty(s => s.FailureReason, failed ? AgentSessionService.MissingRuntimeReason : null)
                 .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
                     ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
         if (changed != 1)
@@ -1133,11 +1118,11 @@ public sealed class OrchestratorService
             if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))
             {
                 RunAttemptStateMachine.Transition(attempt, RunPhase.Canceled, utcNow);
-                attempt.ErrorDetails = MissingRuntimeReason;
+                attempt.ErrorDetails = AgentSessionService.MissingRuntimeReason;
             }
         }
         if (scheduleRetry)
-            await _retryScheduler.ScheduleFailureAsync(_db, card.Id, MissingRuntimeReason, utcNow, ct);
+            await _retryScheduler.ScheduleFailureAsync(_db, card.Id, AgentSessionService.MissingRuntimeReason, utcNow, ct);
         ClearCardClaim(card, utcNow);
         await _db.SaveChangesAsync(ct);
         if (transaction is not null)

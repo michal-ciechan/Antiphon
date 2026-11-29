@@ -2490,13 +2490,25 @@ public sealed partial class AgentSessionRuntime
     }
 
     public async Task<bool> KillGenerationAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct) =>
+        (await RequestGenerationKillAsync(sessionId, expectedAcceptedStartedAt, timeout, ct))?.Killed == true;
+
+    internal async Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
     {
-        if (_testAdapters.TryGetValue(sessionId, out var adapter))
-            return (await adapter.KillGenerationAsync(expectedAcceptedStartedAt, timeout, ct)).Killed;
+        if (!_testAdapters.TryGetValue(sessionId, out var adapter))
+            return await _runnerClient.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
 
-        var result = await _runnerClient.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
-        return result.Killed;
+        if (_testAcceptedStartedAt.TryGetValue(sessionId, out var accepted)
+            && !SessionGeneration.Equal(accepted, expectedAcceptedStartedAt))
+            return new(sessionId, false, KillGenerationOutcomes.Mismatch, accepted);
+
+        var result = await adapter.KillGenerationAsync(expectedAcceptedStartedAt, timeout, ct);
+        if (result.Killed)
+            return new(sessionId, true, KillGenerationOutcomes.Killed, expectedAcceptedStartedAt);
+        if (adapter.Completion.IsCompletedSuccessfully)
+            return new(sessionId, false, KillGenerationOutcomes.AlreadyExited, expectedAcceptedStartedAt);
+        return null;
     }
 
     public Task<SessionRunnerSessionDto> GetSessionAsync(Guid sessionId, CancellationToken ct)

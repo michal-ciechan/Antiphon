@@ -2082,6 +2082,83 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
+    internal async Task<bool> TryStopTerminalCardGenerationAsync(Card card, DateTime observedAt, CancellationToken ct)
+    {
+        var owner = card.OwnerSession!;
+        var sessionId = owner.Id;
+        var generation = owner.StartedAt;
+        var claimToken = card.ConcurrencyToken;
+        await using var db = CreateIsolatedDbContext();
+        var claim = db.Cards.Where(c => c.Id == card.Id && c.OwnerSessionId == sessionId
+            && c.ConcurrencyToken == claimToken && c.BoardColumn.IsTerminal);
+        var generationRow = db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation
+            && s.CardId == card.Id);
+
+        // Publish intent only while the card still names the same claim and the session is
+        // the generation the sweep read. Its status can change independently of the card.
+        var changed = await generationRow.Where(s => s.Status == owner.Status && claim.Any())
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, SessionStatus.Stopping)
+                .SetProperty(s => s.LastSeenAt, observedAt)
+                .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
+                    ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
+        if (changed != 1)
+            return false;
+
+        SessionRunnerSessionDto? exited = null;
+        try
+        {
+            var result = await _runtime.RequestGenerationKillAsync(sessionId, generation,
+                TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct);
+            if (result is null || result.SessionId != sessionId)
+                return false;
+
+            if (result.Outcome != KillGenerationOutcomes.Missing)
+            {
+                if (result.Outcome is not (KillGenerationOutcomes.Killed or KillGenerationOutcomes.AlreadyExited)
+                    || !SessionGeneration.Equal(result.AcceptedStartedAt, generation))
+                    return false;
+
+                exited = await ReadAfterKillAsync(sessionId, killed: true, ct);
+                if (exited.AcceptedStartedAt is { } accepted && !SessionGeneration.Equal(accepted, generation))
+                    return false;
+                if (exited.Status != "Exited" && exited.ExitCode is null && exited.ExitSignal is not > 0)
+                    return false;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Terminal card stop of session {SessionId} remains pending", sessionId);
+            return false;
+        }
+
+        // Close the session and release its claim together. No runner call takes place under
+        // these row locks, and a replacement between the intent and this write still wins.
+        AgentSession? current;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE", ct);
+            current = await generationRow.SingleOrDefaultAsync(ct);
+            if (current is null)
+                return false;
+
+            changed = await claim.ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.OwnerSessionId, (Guid?)null)
+                .SetProperty(c => c.ConcurrencyToken, Guid.NewGuid())
+                .SetProperty(c => c.UpdatedAt, observedAt)
+                .SetProperty(c => c.TerminalReason, c => c.TerminalReason
+                    ?? "Card reached a terminal column while an agent session was active."), ct);
+            if (changed != 1)
+                return false;
+
+            await RecordKillCompletionAsync(db, current, killed: exited is not null, exited, ct);
+            await transaction.CommitAsync(ct);
+        }
+        await PublishKillCompletionAsync(db, current, exited, ct);
+        return true;
+    }
+
     private async Task KillOnAsync(
         AppDbContext db, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
@@ -2127,8 +2204,19 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
         }
 
-        var exitReason = runnerSession.ExitReason;
-        SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent);
+        await RecordKillCompletionAsync(db, session, killed, runnerSession, ct);
+        await PublishKillCompletionAsync(db, session, runnerSession, ct);
+    }
+
+    internal const string MissingRuntimeReason = "Runtime session was not found during reconciliation.";
+
+    private async Task RecordKillCompletionAsync(AppDbContext db, AgentSession session, bool killed,
+        SessionRunnerSessionDto? runnerSession, CancellationToken ct)
+    {
+        var sessionId = session.Id;
+        var exitReason = runnerSession?.ExitReason ?? AgentExitReason.Unknown;
+        if (runnerSession is not null)
+            SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent);
         await _runtime.DisposeSessionAsync(sessionId);
 
         var memoryKilled = exitReason == AgentExitReason.MemoryKilled;
@@ -2136,12 +2224,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             ? SessionStatus.Failed
             : killed ? SessionStatus.Stopped : SessionStatus.Failed;
 
-        if (exitReason == AgentExitReason.HerdrPaneLeftOpen)
-            await RaiseHerdrPaneLeftOpenAsync(sessionId, ct);
         session.EndedAt = UtcNow();
         session.LastSeenAt = session.EndedAt.Value;
         session.FailureReason = memoryKilled
             ? MemoryKilledFailureReason
+            : runnerSession is null ? MissingRuntimeReason
             : killed ? null : "Agent process did not exit within the configured grace period.";
 
         var attempt = await db.RunAttempts
@@ -2152,7 +2239,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             RunAttemptStateMachine.Transition(
                 attempt,
-                memoryKilled ? RunPhase.Failed : killed ? RunPhase.Canceled : RunPhase.Failed,
+                memoryKilled ? RunPhase.Failed : killed || runnerSession is null ? RunPhase.Canceled : RunPhase.Failed,
                 UtcNow());
             attempt.ExitCode = session.ExitCode;
             attempt.ExitSignal = session.ExitSignal;
@@ -2163,6 +2250,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    private async Task PublishKillCompletionAsync(AppDbContext db, AgentSession session,
+        SessionRunnerSessionDto? runnerSession, CancellationToken ct)
+    {
+        var sessionId = session.Id;
+        if (runnerSession?.ExitReason == AgentExitReason.HerdrPaneLeftOpen)
+            await RaiseHerdrPaneLeftOpenAsync(sessionId, ct);
         // CARD-0664 D-2/D-3: the session is Stopped or Failed and committed; its Launch rows end with it.
         await ReleaseSessionConsumersAsync(sessionId);
         await _eventBus.PublishToGroupAsync(
