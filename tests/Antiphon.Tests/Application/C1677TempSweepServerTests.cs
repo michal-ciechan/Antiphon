@@ -170,7 +170,7 @@ public sealed class C1677TempSweepServerTests
         await w.TickAsync();
         var sweep = w.Sweeps().ShouldHaveSingleItem();
         sweep.Mode.ShouldBe(TempSweepModes.DryRun);
-        sweep.MinAgeHours.ShouldBe(48);
+        sweep.MinAgeHours.ShouldBe(24);
         sweep.MaxEntries.ShouldBe(200);
         sweep.MaxBytes.ShouldBe(21_474_836_480);
         var rows = await w.TempRowsAsync();
