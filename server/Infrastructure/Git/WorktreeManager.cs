@@ -1326,7 +1326,7 @@ public sealed class WorktreeManager : IWorktreeManager
             return new GitCommandResult(-1, "", "Git working directory is unavailable.");
 
         var observed = checkAbsence ? _repositoryProbes.Observe(workingDirectory) : null;
-        if (_repositoryProbes.IsKnownAbsent(workingDirectory, observed))
+        if (_repositoryProbes.IsKnownAbsent(observed))
             return new GitCommandResult(128, "", GitRepositoryProbeCache.AbsentMessage);
 
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
@@ -1416,7 +1416,7 @@ public sealed class WorktreeManager : IWorktreeManager
         _cardFiles?.NoteServerGit(workingDirectory, arguments);
         var result = new GitCommandResult(process.ExitCode, stdout, stderr);
         if (checkAbsence && GitRepositoryProbeCache.IsAbsent(result.ExitCode, result.Stderr))
-            _repositoryProbes.Record(workingDirectory, observed);
+            _repositoryProbes.Record(observed);
 
         if (throwOnError && result.ExitCode != 0)
         {

@@ -136,11 +136,11 @@ public class ChangeDetectionService : BackgroundService
         if (!GitRepositoryProbeCache.MayOpenDirectly(repoPath))
         {
             var observed = _repositoryProbes.Observe(repoPath);
-            if (_repositoryProbes.IsKnownAbsent(repoPath, observed))
+            if (_repositoryProbes.IsKnownAbsent(observed))
                 return;
             if (await RunGitCommandAsync(repoPath, "rev-parse --git-dir", allowAbsent: true, ct) is null)
             {
-                _repositoryProbes.Record(repoPath, observed);
+                _repositoryProbes.Record(observed);
                 return;
             }
         }

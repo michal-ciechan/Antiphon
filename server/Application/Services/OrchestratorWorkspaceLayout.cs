@@ -577,7 +577,7 @@ public sealed class OrchestratorWorkspaceFactGatherer(TimeProvider? timeProvider
         if (!Directory.Exists(directory))
             return null;
         var observed = _repositoryProbes.Observe(directory);
-        if (_repositoryProbes.IsKnownAbsent(directory, observed))
+        if (_repositoryProbes.IsKnownAbsent(observed))
             return null;
         try
         {
@@ -605,7 +605,7 @@ public sealed class OrchestratorWorkspaceFactGatherer(TimeProvider? timeProvider
             await process.WaitForExitAsync(timeoutCts.Token);
             var stderr = await stderrTask;
             if (GitRepositoryProbeCache.IsAbsent(process.ExitCode, stderr))
-                _repositoryProbes.Record(directory, observed);
+                _repositoryProbes.Record(observed);
             var top = stdout.Trim();
             return process.ExitCode == 0 && top.Length > 0 ? Path.GetFullPath(top) : null;
         }

@@ -133,15 +133,13 @@ public class GitWorkspaceService
         string directory, bool refresh, CancellationToken ct, params string[] args)
     {
         ct.ThrowIfCancellationRequested();
-        var observed = _repositoryProbes.Observe(directory);
-        if (refresh)
-            _repositoryProbes.Forget(directory);
-        else if (_repositoryProbes.IsKnownAbsent(directory, observed))
+        var observed = _repositoryProbes.Observe(directory, refresh);
+        if (!refresh && _repositoryProbes.IsKnownAbsent(observed))
             return (128, "", GitRepositoryProbeCache.AbsentMessage);
 
         var result = await RunAsync(directory, ct, args);
-        if (GitRepositoryProbeCache.IsAbsent(result.Code, result.Stderr))
-            _repositoryProbes.Record(directory, observed);
+        if (!refresh && GitRepositoryProbeCache.IsAbsent(result.Code, result.Stderr))
+            _repositoryProbes.Record(observed);
         return result;
     }
 

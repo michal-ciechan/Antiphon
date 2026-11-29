@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Exceptions;
 using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.Tests.Application;
@@ -142,7 +143,8 @@ public sealed class GitWorkspaceRepositoryProbeTests
     [Test]
     public async Task C2137_Refresh_through_a_Windows_case_alias_clears_the_original_key()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            Skip.Test("CARD-2137: Windows case-insensitive directory aliases require native Windows.");
 
         using var fixture = new ProbeDirectory();
         var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
@@ -220,14 +222,20 @@ public sealed class GitWorkspaceRepositoryProbeTests
     [Test]
     public void Negative_cache_evicts_at_capacity()
     {
+        using var fixture = new ProbeDirectory();
         var cache = new GitRepositoryProbeCache(new FakeTimeProvider());
-        var stamp = new GitRepositoryProbeCache.Stamp(DateTime.UnixEpoch, 0);
+        var stamps = new List<GitRepositoryProbeCache.Stamp?>();
         for (var i = 0; i <= GitRepositoryProbeCache.MaxEntries; i++)
-            cache.Record($"repo-{i}", stamp);
+        {
+            var directory = fixture.Directory.CreateSubdirectory($"repo-{i}");
+            var stamp = cache.Observe(directory.FullName);
+            stamps.Add(stamp);
+            cache.Record(stamp);
+        }
 
-        Enumerable.Range(0, GitRepositoryProbeCache.MaxEntries + 1)
-            .Count(i => cache.IsKnownAbsent($"repo-{i}", stamp))
-            .ShouldBe(GitRepositoryProbeCache.MaxEntries);
+        stamps.Count(cache.IsKnownAbsent).ShouldBe(GitRepositoryProbeCache.MaxEntries);
+        cache.Record(stamps[0]);
+        cache.IsKnownAbsent(stamps[0]).ShouldBeFalse("an evicted generation cannot revive its miss");
     }
 
     [Test]

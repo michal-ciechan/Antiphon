@@ -1,3 +1,5 @@
+using Antiphon.GitInProcess;
+
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Memoizes Git's explicit absence verdict for read-only discovery.</summary>
@@ -7,11 +9,15 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
     internal static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(5);
     internal const string AbsentMessage = "fatal: not a git repository (or any of the parent directories): .git";
 
-    // Ordinal avoids aliasing distinct paths in case-sensitive directories, including on Windows.
-    private readonly Dictionary<string, Stamp> _absent = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Generation> _entries = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
-    internal readonly record struct Stamp(DateTime DirectoryWriteTime, long Timestamp);
+    internal sealed class Generation
+    {
+        internal Stamp? Absent;
+    }
+
+    internal readonly record struct Stamp(string Key, DateTime DirectoryWriteTime, long Timestamp, Generation Generation);
 
     internal static bool IsAbsent(int code, string stderr)
     {
@@ -26,13 +32,35 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
             && diagnostic[(lineBreak + 1)..].SequenceEqual(boundary);
     }
 
-    internal Stamp? Observe(string directory)
+    internal Stamp? Observe(string directory, bool refresh = false)
     {
         // Relative paths depend on the process cwd. Leave invalid or uninspectable paths to Git.
         if (!Path.IsPathFullyQualified(directory)) return null;
         try
         {
-            return new(Directory.GetLastWriteTimeUtc(directory), time.GetTimestamp());
+            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+            var key = directory;
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows can use case-sensitive and case-insensitive directories on the same volume.
+                // Use the filesystem's actual spelling for case aliases without folding distinct names
+                // or coalescing different lexical paths through junctions.
+                var actual = InProcessGitReads.GitRealPath(path)?.Replace('/', Path.DirectorySeparatorChar);
+                if (actual is null || !string.Equals(path, actual, StringComparison.OrdinalIgnoreCase)) return null;
+                key = actual;
+            }
+            var written = Directory.GetLastWriteTimeUtc(path);
+            var timestamp = time.GetTimestamp();
+            lock (_gate)
+            {
+                if (refresh || !_entries.TryGetValue(key, out var generation))
+                {
+                    if (_entries.Count == MaxEntries && !_entries.ContainsKey(key))
+                        _entries.Remove(_entries.Keys.First());
+                    _entries[key] = generation = new Generation();
+                }
+                return new(key, written, timestamp, generation);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -40,34 +68,31 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
         }
     }
 
-    internal bool IsKnownAbsent(string directory, Stamp? observed)
+    internal bool IsKnownAbsent(Stamp? observed)
     {
         if (observed is not { } current) return false;
         lock (_gate)
         {
-            return _absent.TryGetValue(directory, out var previous)
+            return _entries.TryGetValue(current.Key, out var generation)
+                && ReferenceEquals(generation, current.Generation)
+                && generation.Absent is { } previous
                 && previous.DirectoryWriteTime == current.DirectoryWriteTime
                 && time.GetElapsedTime(previous.Timestamp, current.Timestamp) < Lifetime;
         }
     }
 
-    internal void Record(string directory, Stamp? observed)
+    internal void Record(Stamp? observed)
     {
         if (observed is not { } current) return;
         lock (_gate)
         {
-            if (_absent.TryGetValue(directory, out var previous) && previous.Timestamp > current.Timestamp)
+            // Refresh and eviction both retire a generation. An older Git completion cannot revive it.
+            if (!_entries.TryGetValue(current.Key, out var generation)
+                || !ReferenceEquals(generation, current.Generation)
+                || (generation.Absent is { } previous && previous.Timestamp > current.Timestamp))
                 return;
-            if (_absent.Count == MaxEntries && !_absent.ContainsKey(directory))
-                _absent.Remove(_absent.Keys.First());
-            _absent[directory] = current;
+            generation.Absent = current;
         }
-    }
-
-    internal void Forget(string directory)
-    {
-        lock (_gate)
-            _absent.Remove(directory);
     }
 
     // libgit2's direct open does not discover enclosing repositories. Git still handles that
