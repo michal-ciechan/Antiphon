@@ -13,6 +13,10 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
     internal static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(5);
     internal const string AbsentMessage = "fatal: not a git repository (or any of the parent directories): .git";
 
+    private static readonly TimeSpan WindowsObservationBudget = TimeSpan.FromSeconds(1);
+    // Win32 can hold a worker after its caller's deadline. Keep that outstanding work bounded
+    // across all discovery callers and bypass the cache when all workers are occupied.
+    private static readonly SemaphoreSlim WindowsObservers = new(4, 4);
     private readonly Dictionary<string, Generation> _entries = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     internal Func<string, string?>? WindowsIdentityResolver { get; set; } =
@@ -38,35 +42,79 @@ internal sealed class GitRepositoryProbeCache(TimeProvider time)
             && diagnostic[(lineBreak + 1)..].SequenceEqual(boundary);
     }
 
-    internal Stamp? Observe(string directory, bool refresh = false)
+    internal async ValueTask<Stamp?> ObserveAsync(string directory, CancellationToken ct)
     {
-        // Relative paths depend on the process cwd. Leave invalid or uninspectable paths to Git.
+        ct.ThrowIfCancellationRequested();
+        if (LexicalPath(directory) is not { } path) return null;
+        var identity = WindowsIdentityResolver is { } resolver
+            ? await ObserveWindowsAsync(path, resolver, ct)
+            : ReadIdentity(path, null);
+        ct.ThrowIfCancellationRequested();
+        if (identity is not { } observed) return null;
+
+        var timestamp = time.GetTimestamp();
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(observed.Key, out var generation))
+            {
+                if (_entries.Count == MaxEntries) _entries.Remove(_entries.Keys.First());
+                _entries[observed.Key] = generation = new Generation();
+            }
+            return new(observed.Key, observed.WriteTime, timestamp, generation);
+        }
+    }
+
+    internal void Invalidate(string directory)
+    {
+        if (LexicalPath(directory) is not { } path) return;
+        lock (_gate)
+        {
+            if (WindowsIdentityResolver is null)
+            {
+                _entries.Remove(path);
+                return;
+            }
+
+            // Every stored Windows key differs from its input path by case at most.
+            // Retire all spelling matches without resolving the path or merging their misses.
+            foreach (var key in _entries.Keys.Where(key => key.Equals(path, StringComparison.OrdinalIgnoreCase)).ToArray())
+                _entries.Remove(key);
+        }
+    }
+
+    private static string? LexicalPath(string directory)
+    {
         if (!Path.IsPathFullyQualified(directory)) return null;
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return null; }
+    }
+
+    private static async Task<(string Key, DateTime WriteTime)?> ObserveWindowsAsync(
+        string path, Func<string, string?> resolver, CancellationToken ct)
+    {
+        if (!WindowsObservers.Wait(0)) return null;
+        var pending = Task.Run(() =>
+        {
+            try { return ct.IsCancellationRequested ? null : ReadIdentity(path, resolver); }
+            finally { WindowsObservers.Release(); }
+        });
+        try { return await pending.WaitAsync(WindowsObservationBudget, ct); }
+        catch (TimeoutException) { return null; }
+    }
+
+    private static (string Key, DateTime WriteTime)? ReadIdentity(string path, Func<string, string?>? resolver)
+    {
         try
         {
-            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-            var key = directory;
-            if (WindowsIdentityResolver is { } resolveIdentity)
+            var key = path;
+            if (resolver is not null)
             {
-                // Windows can use case-sensitive and case-insensitive directories on the same volume.
-                // Use the filesystem's actual spelling for case aliases without folding distinct names
-                // or coalescing different lexical paths through junctions.
-                var actual = resolveIdentity(path)?.Replace('/', Path.DirectorySeparatorChar);
-                if (actual is null || !string.Equals(path, actual, StringComparison.OrdinalIgnoreCase)) return null;
+                // Keep distinct names in case-sensitive directories distinct. Reject junction aliases.
+                var actual = resolver(path)?.Replace('/', Path.DirectorySeparatorChar);
+                if (actual is null || !path.Equals(actual, StringComparison.OrdinalIgnoreCase)) return null;
                 key = actual;
             }
-            var written = Directory.GetLastWriteTimeUtc(path);
-            var timestamp = time.GetTimestamp();
-            lock (_gate)
-            {
-                if (refresh || !_entries.TryGetValue(key, out var generation))
-                {
-                    if (_entries.Count == MaxEntries && !_entries.ContainsKey(key))
-                        _entries.Remove(_entries.Keys.First());
-                    _entries[key] = generation = new Generation();
-                }
-                return new(key, written, timestamp, generation);
-            }
+            return (key, Directory.GetLastWriteTimeUtc(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

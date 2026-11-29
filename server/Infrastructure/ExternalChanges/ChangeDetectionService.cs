@@ -135,7 +135,7 @@ public class ChangeDetectionService : BackgroundService
             return;
         if (!GitRepositoryProbeCache.MayOpenDirectly(repoPath))
         {
-            var observed = _repositoryProbes.Observe(repoPath);
+            var observed = await _repositoryProbes.ObserveAsync(repoPath, ct);
             if (_repositoryProbes.IsKnownAbsent(observed))
                 return;
             if (await RunGitCommandAsync(repoPath, "rev-parse --git-dir", allowAbsent: true, ct) is null)

@@ -1327,7 +1327,7 @@ public sealed class WorktreeManager : IWorktreeManager
         if (cacheAbsence && !Directory.Exists(workingDirectory))
             return new GitCommandResult(-1, "", "Git working directory is unavailable.");
 
-        var observed = cacheAbsence ? _repositoryProbes.Observe(workingDirectory) : null;
+        var observed = cacheAbsence ? await _repositoryProbes.ObserveAsync(workingDirectory, ct) : null;
         if (_repositoryProbes.IsKnownAbsent(observed))
             return new GitCommandResult(128, "", GitRepositoryProbeCache.AbsentMessage);
 

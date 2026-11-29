@@ -576,7 +576,7 @@ public sealed class OrchestratorWorkspaceFactGatherer(TimeProvider? timeProvider
         ct.ThrowIfCancellationRequested();
         if (!Directory.Exists(directory))
             return null;
-        var observed = _repositoryProbes.Observe(directory);
+        var observed = await _repositoryProbes.ObserveAsync(directory, ct);
         if (_repositoryProbes.IsKnownAbsent(observed))
             return null;
         try

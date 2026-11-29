@@ -64,14 +64,17 @@ public sealed class GitWorkspaceRepositoryProbeTests
             active.Value = true;
             try
             {
-                foreach (var path in new[] { child.FullName, missing })
+                for (var iteration = 0; iteration < 10; iteration++)
                 {
-                    (await git.GetRepoToplevelAsync(path, CancellationToken.None)).ShouldBeNull();
-                    (await git.IsRepositoryAsync(path, CancellationToken.None)).ShouldBeFalse();
-                    (await worktrees.ScanDelegateWorktreesAsync(path, CancellationToken.None)).ShouldBeEmpty();
-                    cardFiles.ValidatePath(directory.FullName, Path.Combine(path, "new.md"));
+                    foreach (var path in new[] { child.FullName, missing })
+                    {
+                        (await git.GetRepoToplevelAsync(path, CancellationToken.None)).ShouldBeNull();
+                        (await git.IsRepositoryAsync(path, CancellationToken.None)).ShouldBeFalse();
+                        (await worktrees.ScanDelegateWorktreesAsync(path, CancellationToken.None)).ShouldBeEmpty();
+                        cardFiles.ValidatePath(directory.FullName, Path.Combine(path, "new.md"));
+                    }
+                    WorktreeNestedRepositories.Find(directory.FullName).ShouldBeEmpty();
                 }
-                WorktreeNestedRepositories.Find(directory.FullName).ShouldBeEmpty();
             }
             finally
             {
@@ -129,6 +132,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
         var stale = git.IsRepositoryAsync(fixture.Directory.FullName, CancellationToken.None);
         try
         {
+            await git.StaleStarted.WaitAsync(TimeSpan.FromSeconds(10));
             git.Calls.ShouldBe(1, "the stale probe reached Git before the refresh");
             (await git.GetRepoToplevelAsync(fixture.Directory.FullName, refresh: true, CancellationToken.None))
                 .ShouldBe(fixture.Directory.FullName);
@@ -269,7 +273,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
     }
 
     [Test]
-    public void Negative_cache_evicts_at_capacity()
+    public async Task Negative_cache_evicts_at_capacity()
     {
         using var fixture = new ProbeDirectory();
         var cache = new GitRepositoryProbeCache(new FakeTimeProvider());
@@ -277,7 +281,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
         for (var i = 0; i <= GitRepositoryProbeCache.MaxEntries; i++)
         {
             var directory = fixture.Directory.CreateSubdirectory($"repo-{i}");
-            var stamp = cache.Observe(directory.FullName);
+            var stamp = await cache.ObserveAsync(directory.FullName, CancellationToken.None);
             stamps.Add(stamp);
             cache.Record(stamp);
         }
@@ -329,14 +333,20 @@ public sealed class GitWorkspaceRepositoryProbeTests
     {
         private readonly TaskCompletionSource<(int, string, string)> _stale =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Calls { get; private set; }
+        public Task StaleStarted => _started.Task;
 
         public void CompleteStaleProbe() => _stale.SetResult((128, "", GitRepositoryProbeCache.AbsentMessage));
 
         protected internal override Task<(int Code, string Stdout, string Stderr)> RunAsync(
             string workingDirectory, CancellationToken ct, params string[] args)
         {
-            if (++Calls == 1) return _stale.Task;
+            if (++Calls == 1)
+            {
+                _started.TrySetResult();
+                return _stale.Task;
+            }
             return Task.FromResult((0, args[1] == "--show-toplevel" ? repository : "true", ""));
         }
     }
