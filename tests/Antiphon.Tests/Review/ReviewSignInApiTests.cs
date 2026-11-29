@@ -857,12 +857,13 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     {
         public const string AuthorizePrefix = "https://github.test/authorize?state=";
 
+        private static readonly Uri Issuer = new("https://api.github.com/");
         private static readonly Dictionary<string, GitHubSignInUser> Users = new()
         {
-            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper"),
-            ["boss-code"] = new GitHubSignInUser(2, "boss", null),
-            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null),
-            ["orders-code"] = new GitHubSignInUser(4, "orders", null),
+            ["dev-code"] = new GitHubSignInUser(1, "dev", "Dev Eloper", Issuer),
+            ["boss-code"] = new GitHubSignInUser(2, "boss", null, Issuer),
+            ["stranger-code"] = new GitHubSignInUser(3, "stranger", null, Issuer),
+            ["orders-code"] = new GitHubSignInUser(4, "orders", null, Issuer),
         };
 
         public List<string> Exchanged { get; } = [];
@@ -887,8 +888,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     /// <summary>dev can write to acme/billing and only read the rest; nobody else has access; boss is an allowed login.</summary>
     public sealed class FakeRepoAccess : IReviewRepoAccess
     {
-        public Task<string> GetPermissionAsync(string repo, string login, CancellationToken ct) =>
-            Task.FromResult(login switch
+        public Task<string> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
+            Task.FromResult(user.Login switch
             {
                 "dev" when repo is WritableRepo or "acme/dev-polling" => "write",
                 "orders" when repo == "acme/orders-polling" => "write",

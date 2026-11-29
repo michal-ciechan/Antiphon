@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
@@ -646,16 +647,19 @@ public sealed class GitHubCodeHost(
         Text(file, "previous_filename"));
 
     /// <summary>
-    /// <paramref name="login"/>'s access to the repo, for sign-in (<c>GET repos/{o}/{r}/collaborators/{login}/permission</c>,
-    /// which a GitHub App reads with Metadata: read): <c>admin</c>, <c>write</c>, <c>read</c> or <c>none</c>. A login
-    /// GitHub does not know as a collaborator (404) has <c>none</c>.
+    /// The verified user's access to a repository on the same GitHub API issuer.
+    /// GitHub's collaborator endpoint addresses the account by login and returns its immutable id.
     /// </summary>
-    public async Task<string> GetRepoPermissionAsync(CodeHostTarget target, string login, CancellationToken ct)
+    public async Task<string> GetRepoPermissionAsync(CodeHostTarget target, GitHubSignInUser user, CancellationToken ct)
     {
+        if (user.Id <= 0 || ApiRoot(Host(target).BaseUrl) != user.Issuer)
+            return "none";
+
         string body;
         try
         {
-            body = await GetAsync(target, $"{RepoPath(target)}/collaborators/{Uri.EscapeDataString(login)}/permission", JsonMediaType, ct);
+            body = await GetAsync(target, $"{RepoPath(target)}/collaborators/{Uri.EscapeDataString(user.Login)}/permission",
+                JsonMediaType, ct, issuer: user.Issuer);
         }
         catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
         {
@@ -663,16 +667,25 @@ public sealed class GitHubCodeHost(
         }
 
         using var doc = Parse(body, "permission");
-        return doc.RootElement.ValueKind == JsonValueKind.Object && Text(doc.RootElement, "permission") is { Length: > 0 } permission
+        return doc.RootElement.ValueKind == JsonValueKind.Object
+            && doc.RootElement.TryGetProperty("user", out var collaborator) && ReadId(collaborator) == user.Id
+            && Text(doc.RootElement, "permission") is { Length: > 0 } permission
             ? permission
             : "none";
     }
 
+    internal static Uri ApiRoot(string? url) =>
+        new((string.IsNullOrWhiteSpace(url) ? DefaultApiRoot : url).TrimEnd('/') + "/");
+
+    internal static long? ReadId(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty("id", out var id)
+        && id.ValueKind == JsonValueKind.Number && id.TryGetInt64(out var result) && result > 0 ? result : null;
+
     /// <summary>One conditional GET. A 304 returns the cached body; any other non-2xx throws <see cref="CodeHostException"/>.</summary>
-    private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct)
+    private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct, Uri? issuer = null)
     {
         var host = Host(target);
-        var uri = new Uri(new Uri((string.IsNullOrWhiteSpace(host.BaseUrl) ? DefaultApiRoot : host.BaseUrl).TrimEnd('/') + "/"), path);
+        var uri = new Uri(ApiRoot(host.BaseUrl), path);
         var key = $"{target.HostId}|{accept}|{uri}";
         var cached = cache.Get(key);
 
@@ -690,6 +703,8 @@ public sealed class GitHubCodeHost(
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri)))
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub answered from outside the configured API issuer.");
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
                 return cached.Body;
             var body = await response.Content.ReadAsStringAsync(budget.Token);

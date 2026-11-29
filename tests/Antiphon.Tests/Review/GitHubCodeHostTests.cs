@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
@@ -272,6 +273,36 @@ public class GitHubCodeHostTests
         handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
     }
 
+    [Test]
+    public async Task Collaborator_grants_require_the_authenticated_issuer_and_account_id()
+    {
+        var first = new Uri("https://first.example/api/v3/");
+        var second = new Uri("https://second.example/api/v3/");
+        var firstAccount = new GitHubSignInUser(81, "reviewer", null, first);
+        var secondAccount = new GitHubSignInUser(82, "reviewer", null, second);
+        var firstRepo = Target with { HostId = "first" };
+        var secondRepo = Target with { HostId = "second" };
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["first"] = new ReviewCodeHost { BaseUrl = first.AbsoluteUri, Token = "fixture-first" };
+        settings.Hosts["second"] = new ReviewCodeHost { BaseUrl = second.AbsoluteUri, Token = "fixture-second" };
+        var handler = new FakeHandler(request => Json(HttpStatusCode.OK, request.RequestUri!.Host switch
+        {
+            "first.example" => """{"permission":"write","user":{"id":81,"login":"reviewer"}}""",
+            "second.example" => """{"permission":"read","user":{"id":82,"login":"reviewer"}}""",
+            _ => throw new InvalidOperationException("Unexpected issuer."),
+        }));
+        using var http = new HttpClient(handler);
+        var host = new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache());
+
+        (await host.GetRepoPermissionAsync(firstRepo, firstAccount, default)).ShouldBe("write");
+        (await host.GetRepoPermissionAsync(secondRepo, secondAccount, default)).ShouldBe("read");
+        (await host.GetRepoPermissionAsync(firstRepo, secondAccount, default)).ShouldBe("none");
+        (await host.GetRepoPermissionAsync(secondRepo, firstAccount, default)).ShouldBe("none");
+        handler.Requests.Count.ShouldBe(2);
+
+        (await host.GetRepoPermissionAsync(firstRepo, firstAccount with { Id = 99 }, default)).ShouldBe("none");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();
@@ -302,7 +333,9 @@ public class GitHubCodeHostTests
                 request.Headers.Authorization?.ToString(),
                 request.Headers.Accept.SingleOrDefault()?.MediaType,
                 request.Headers.TryGetValues("X-GitHub-Api-Version", out var version) ? version.Single() : null));
-            return Task.FromResult(respond(request));
+            var response = respond(request);
+            response.RequestMessage ??= request;
+            return Task.FromResult(response);
         }
     }
 }

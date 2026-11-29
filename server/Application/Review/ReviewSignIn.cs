@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using System.Diagnostics;
+using System.Security.Claims;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>A GitHub user who completed the sign-in redirect.</summary>
-public sealed record GitHubSignInUser(long Id, string Login, string? Name);
+public sealed record GitHubSignInUser(long Id, string Login, string? Name, Uri Issuer);
 
 /// <summary>GitHub's user authorization (the OAuth web flow), for sign-in (<c>Review:Auth</c>).</summary>
 public interface IGitHubSignIn
@@ -33,7 +33,7 @@ public sealed class GitHubSignInException(string message) : Exception(message);
 public interface IReviewRepoAccess
 {
     /// <summary><c>admin</c>, <c>write</c>, <c>read</c> or <c>none</c>. Throws <see cref="CodeHostException"/> when the host cannot say.</summary>
-    Task<string> GetPermissionAsync(string repo, string login, CancellationToken ct);
+    Task<string> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct);
 }
 
 /// <summary>Whether a person may sign in, and the repos they may decide gates on.</summary>
@@ -96,7 +96,7 @@ public sealed class ReviewSignInService(
                 budget.Token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (ReviewAuthSettings.Rank(await access.GetPermissionAsync(repo, user.Login, budget.Token)) >= required)
+                    if (ReviewAuthSettings.Rank(await access.GetPermissionAsync(repo, user, budget.Token)) >= required)
                         granted.Add(repo);
                 }
                 catch (CodeHostException ex)
