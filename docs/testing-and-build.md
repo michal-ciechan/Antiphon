@@ -134,6 +134,8 @@ change those defaults, live qualification, release gate credit or production tim
 <a id="review-test-quality-checklist"></a>
 ### Review test-quality checklist (CARD-1809)
 
+Apply the [threat model](project-context.md#threat-model-operator-decision-2026-11-29) and treat read-side isolation findings between signed-in users as notes.
+
 Operator direction 2026-11-09: the rc run 231f573c test-quality failures become Review checks,
 not new code guards or selector rows. These are CARD-1809 R1-R5, separate from the R-numbered
 rules in [test performance standards](test-performance-standards.md); why-missed notes are
