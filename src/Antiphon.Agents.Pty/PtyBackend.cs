@@ -1,25 +1,5 @@
 namespace Antiphon.Agents.Pty;
 
-/// <summary>Which pseudoconsole implementation serves a pty.</summary>
-public enum PtyBackend
-{
-    /// <summary>
-    /// <c>kernel32!CreatePseudoConsole</c> → <c>%SystemRoot%\System32\conhost.exe</c>, via Porta.Pty.
-    /// The historical path. Strips bracketed-paste markers, so every delivery arrives as typing and
-    /// the byte ceilings (<c>BriefInlineMaxBytes</c>, spill-and-pointer) are load-bearing.
-    /// </summary>
-    InboxConhost = 0,
-
-    /// <summary>
-    /// The shipped redistributable <c>conpty.dll</c> → its sibling <c>OpenConsole.exe</c>
-    /// (<see cref="ConPtyRedistributable"/>). Delivers the markers, so the TUI takes its paste path.
-    /// </summary>
-    ModernConPty = 1,
-
-    /// <summary>Porta's Unix PTY transport; no Windows console host is involved.</summary>
-    UnixPty = 2,
-}
-
 /// <summary>What was asked for, what was resolved, and why — kept so the log and the tests can both
 /// see whether a "modern" request actually got the modern binary or quietly fell back.</summary>
 /// <param name="Backend">The backend that will be (or was) used.</param>

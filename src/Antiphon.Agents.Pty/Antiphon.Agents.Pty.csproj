@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj" />
     <PackageReference Include="Porta.Pty" Version="1.0.7" />
     <!-- The redistributable pseudoconsole (CARD-0037), consumed as a FILE SOURCE only: we load
          CreatePseudoConsole out of its conpty.dll ourselves (ModernConPtyConnection), so none of the
