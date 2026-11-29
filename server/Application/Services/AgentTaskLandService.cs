@@ -2027,24 +2027,53 @@ public sealed class AgentTaskLandService
         buildExited?.Invoke(build);
         if (!build.Ok) return LandVerification.Failure("build", Output(build));
         if (string.IsNullOrWhiteSpace(filter)) return LandVerification.Success("build OK");
-        var results = Infrastructure.Git.LandArtifactPaths.CreateResultsDirectory(output);
-        // Reuse the capped build's artifacts; dotnet run's implicit build would run uncapped.
-        var tests = await runProcess(worktree, observer, ct, "dotnet", ["run", "--project", "tests/Antiphon.Tests",
-            "--no-build", "--artifacts-path", output, "--configuration", "Debug", "--", "--treenode-filter", filter, "--report-trx",
-            "--results-directory", results, "--report-trx-filename", "landing-verification.trx"]);
-        if (!tests.Ok) return LandVerification.Failure("tests", Output(tests));
-        var reportPath = Path.Combine(results, "landing-verification.trx");
-        if (!File.Exists(reportPath)) return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
-        Infrastructure.Git.LandArtifactPaths.RequireNoLinks(reportPath);
-        System.Xml.Linq.XDocument report;
-        try { report = System.Xml.Linq.XDocument.Load(reportPath); }
-        catch (Exception ex) when (ex is System.Xml.XmlException or IOException)
-        { return LandVerification.Failure("tests", "invalid_test_report"); }
-        var counters = report.Descendants().SingleOrDefault(e => e.Name.LocalName == "Counters");
-        if (!HasPassingTestCounters(counters, out var executed))
-            return LandVerification.Failure("tests", "no_confirmed_passing_tests");
-        return LandVerification.Success($"build OK, tests {executed}/{executed}");
+        string[] projects;
+        try { projects = LandVerificationProjects.Read(worktree); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidOperationException or KeyNotFoundException)
+        {
+            return LandVerification.Failure("tests", "invalid_verification_project_catalog");
+        }
+
+        long executed = 0;
+        foreach (var project in projects)
+        {
+            var results = Infrastructure.Git.LandArtifactPaths.CreateResultsDirectory(output);
+            // Reuse the capped build's artifacts. Run each test assembly in its own process.
+            var tests = await runProcess(worktree, observer, ct, "dotnet", ["run", "--project", project,
+                "--no-build", "--artifacts-path", output, "--configuration", "Debug", "--", "--treenode-filter", filter,
+                "--report-trx", "--results-directory", results, "--report-trx-filename", "landing-verification.trx"]);
+            // MTP uses exit 8 when the selected filter executes no cases in this assembly.
+            if (!tests.Ok && tests.ExitCode != 8)
+                return LandVerification.Failure("tests", project + ": " + Output(tests));
+            var reportPath = Path.Combine(results, "landing-verification.trx");
+            if (!File.Exists(reportPath))
+            {
+                if (tests.ExitCode == 8) continue;
+                return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
+            }
+
+            Infrastructure.Git.LandArtifactPaths.RequireNoLinks(reportPath);
+            System.Xml.Linq.XDocument report;
+            try { report = System.Xml.Linq.XDocument.Load(reportPath); }
+            catch (Exception ex) when (ex is System.Xml.XmlException or IOException)
+            { return LandVerification.Failure("tests", "invalid_test_report"); }
+
+            var counters = report.Descendants().Where(e => e.Name.LocalName == "Counters").Take(2).ToArray();
+            if (counters.Length != 1)
+                return LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous");
+            if (tests.ExitCode == 8 && (string?)counters[0].Attribute("executed") == "0"
+                && (string?)counters[0].Attribute("failed") == "0")
+                continue;
+            if (!tests.Ok || !HasPassingTestCounters(counters[0], out var count))
+                return LandVerification.Failure("tests", "no_confirmed_passing_tests");
+            executed += count;
+        }
+
+        return executed > 0 ? LandVerification.Success($"build OK, tests {executed}/{executed}")
+            : LandVerification.Failure("tests", "no_confirmed_passing_tests");
     }
+
 
     // Keep report interpretation independently testable from the child exit-code guard.
     internal static bool HasPassingTestCounters(System.Xml.Linq.XElement? counters, out int executed)

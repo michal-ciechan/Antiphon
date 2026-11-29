@@ -356,7 +356,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                 op.VerificationSkipReason = null;
                 op.VerificationCommand = decision.Skip
                     ? $"Skipped({decision.Reason}); target={op.TargetBeforeSha}; candidate={op.RebasedSourceSha}; graph={decision.Graph}; trust={decision.Trust}"
-                    : $"dotnet build; dotnet run --project tests/Antiphon.Tests; policy={decision.Reason}";
+                    : null;
                 try { logger?.LogInformation(
                     "Landing verification decision task {TaskId} operation {OperationId} request {RequestId} reason {Reason} target {TargetSha} candidate {CandidateSha}",
                     op.TaskId, op.Id, request?.Id, decision.Reason, op.TargetBeforeSha, op.RebasedSourceSha); } catch (Exception) { }
@@ -372,6 +372,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                     await RefuseKnownBrokenTargetAsync(op, ct);
                     // Another repository land may have reset the shared land worktree since this op prepared.
                     var land = await VerifiedLandWorktreeAsync(op, op.RebasedSourceSha!, ct);
+                    op.VerificationCommand = $"{LandVerificationProjects.Describe(land, op.VerificationFilter)}; policy={decision.Reason}";
+                    await SaveAsync(op, ct);
                     if (deferVerification && request is not null)
                         return new(op, null, []) { Verification = (await CaptureTicketAsync(op, request, ct)).Ticket };
                     var verification = await verifier.VerifyAsync(land, op.VerificationFilter,
