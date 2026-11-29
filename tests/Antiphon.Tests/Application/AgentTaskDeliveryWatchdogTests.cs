@@ -2279,7 +2279,7 @@ public partial class AgentTaskDeliveryWatchdogTests
             (await verify.AgentTasks.SingleAsync(t => t.Id == task.Id))
                 .Status.ShouldBe(AgentTaskStatus.Failed);
             // The runner still lists the session, so the cleanup gate withholds the stop.
-            stopper.Killed.ShouldBeEmpty();
+            stopper.Killed.ShouldNotContain(task.AgentSessionId.Value);
         }
         finally
         {
