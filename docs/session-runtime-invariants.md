@@ -224,7 +224,7 @@ Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
 and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
 coordinates. A hard page refusal records a deduplicated Attention incident while holding input and recovery.
-The outstanding note keeps the incident visible and protects it from retention. A complete matching
+The outstanding note and its incident survive queue and incident retention while the hold is active. A complete matching
 UserPrompt, cancellation of the Pending note, or the audited abandonment of the unconfirmed Sent
 attempt resolves the hold. Restored reader readiness alone leaves the hold in place.
 New launch notes carry a nonce in the queued body. Existing notes preserve their exact stored body.

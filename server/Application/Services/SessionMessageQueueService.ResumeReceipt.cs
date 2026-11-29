@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -19,10 +20,13 @@ internal static class StandingResumeNote
         && row.RuntimeActionKey?.StartsWith(KeyPrefix, StringComparison.Ordinal) == true;
 
     internal static IQueryable<SessionQueuedMessage> Unresolved(AppDbContext db) =>
-        db.SessionQueuedMessages.Where(m => m.Origin == QueuedMessageOrigin.System
+        db.SessionQueuedMessages.Where(IsUnresolved());
+
+    internal static Expression<Func<SessionQueuedMessage, bool>> IsUnresolved() =>
+        m => m.Origin == QueuedMessageOrigin.System
             && m.RuntimeActionKey != null && m.RuntimeActionKey.StartsWith(KeyPrefix)
             && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-            && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed);
+            && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed;
 
     internal static IQueryable<SessionQueuedMessage> CurrentUnresolved(AppDbContext db) =>
         Unresolved(db).Where(m => db.AgentSessions.Any(s => s.Id == m.AgentSessionId && s.StartedAt <= m.CreatedAt));
