@@ -11612,13 +11612,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/RunnerSyncLeaseWaits.cs",
-      "classes": [
-        "CapacityRecoverySupervisionTests",
-        "ProgressAwareWaitTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/RunnerWorktreeRetentionService.cs",
       "classes": [
         "C1677RetentionServerTests",
