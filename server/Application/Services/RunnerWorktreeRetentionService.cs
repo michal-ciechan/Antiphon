@@ -687,7 +687,7 @@ public sealed class RunnerWorktreeRetentionService
             failure = ex.Message;
         }
 
-        if (response is null || response.Reason is not null)
+        if (response is null || response.Reason is not null && response.Candidates.Count == 0)
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, response?.Reason ?? "unknown", null, null, null, runnerId)
                 .OperationId = request.RequestId;
@@ -720,7 +720,8 @@ public sealed class RunnerWorktreeRetentionService
                 "temp:unregistered;count=" + name.Count + ";bytes=" + name.Bytes + (name.BytesComplete ? "" : "+"), runnerId)
                 .OperationId = request.RequestId;
         if (!response.Complete)
-            Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_scan_incomplete", null, root, null, runnerId);
+            Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, response.Reason ?? "temp_scan_incomplete",
+                null, root, null, runnerId).OperationId = request.RequestId;
         if (response.Truncated)
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
         await _db.SaveChangesAsync(ct);

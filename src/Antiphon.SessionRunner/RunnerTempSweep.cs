@@ -247,8 +247,12 @@ public sealed class RunnerTempSweep
                 Detail: "invalid or unsupported evidence policy", Root: _tempRoot);
         var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
         var evidenceResult = evidence is null
-            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false)
+            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
             : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, path => holderSnapshot.Value(path), ct);
+        if (evidenceResult.AuthorityLost)
+            return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
+                Removed: evidenceResult.Count, RemovedBytes: evidenceResult.Bytes,
+                Reason: "retention_authority_unavailable", Root: _tempRoot);
         maxEntries -= evidenceResult.Count;
         maxBytes -= evidenceResult.Bytes;
         var kept = new List<TempSweepCandidate>();
@@ -446,6 +450,7 @@ public sealed class RunnerTempSweep
                 .ThenBy(f => f.Name, StringComparer.Ordinal).Select((facts, round) => (facts, round)))
             .OrderBy(item => item.round).ThenByDescending(item => item.facts.Bytes)
             .ThenBy(item => item.facts.Newest).ThenBy(item => item.facts.Name, StringComparer.Ordinal);
+        var authorityLost = false;
         foreach (var (facts, _) in ordered)
         {
             ct.ThrowIfCancellationRequested();
@@ -475,7 +480,9 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var special = await SpecialRefusalAsync(facts, evidence, ct);
+            string? special;
+            try { special = await SpecialRefusalAsync(facts, evidence, ct); }
+            catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (special is not null)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, special));
@@ -489,7 +496,9 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var failure = await DeleteAsync(facts, evidence, ct);
+            (string Reason, string? Detail)? failure;
+            try { failure = await DeleteAsync(facts, evidence, ct); }
+            catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (failure is not null)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, failure.Value.Reason) with { Detail = failure.Value.Detail });
@@ -504,10 +513,11 @@ public sealed class RunnerTempSweep
             [.. evidenceResult.Rows, .. acted, .. kept],
             unregistered.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => new TempSweepUnregistered(pair.Key, pair.Value.Count, pair.Value.Bytes, pair.Value.Complete)).ToList(),
-            Complete: true,
+            Complete: !authorityLost,
             Truncated: evidenceResult.Truncated || keptCount > kept.Count,
             Removed: evidenceResult.Count + acted.Count,
             RemovedBytes: evidenceResult.Bytes + removedBytes,
+            Reason: authorityLost ? "retention_authority_unavailable" : null,
             Root: _tempRoot);
     }
 

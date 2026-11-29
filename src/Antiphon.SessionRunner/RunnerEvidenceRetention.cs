@@ -30,7 +30,7 @@ internal sealed class RunnerEvidenceRetention(
 
     private sealed record Candidate(string Root, string Name, string Path, string Family, Guid? Owner, int? Pid = null, int IpcKind = 0);
 
-    public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated)> SweepAsync(
+    public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost)> SweepAsync(
         PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, Func<string, HolderScan> inspectHolders,
         CancellationToken ct)
     {
@@ -54,7 +54,12 @@ internal sealed class RunnerEvidenceRetention(
                 break;
             }
 
-            var row = await EvaluateAsync(candidate);
+            TempSweepCandidate row;
+            try { row = await EvaluateAsync(candidate); }
+            catch (RetentionAuthorityUnavailableException)
+            {
+                return (rows, count, bytes, truncated, true);
+            }
             if (row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
             {
                 count++;
@@ -66,7 +71,7 @@ internal sealed class RunnerEvidenceRetention(
                 truncated = true;
         }
 
-        return (rows, count, bytes, truncated);
+        return (rows, count, bytes, truncated, false);
 
         IEnumerable<Candidate> Inventory()
         {

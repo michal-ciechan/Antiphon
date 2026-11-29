@@ -22,7 +22,10 @@ internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSetting
         catch (Exception ex) when (ex is HttpRequestException or JsonException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            return false;
+            throw new RetentionAuthorityUnavailableException(ex);
         }
     }
 }
+
+internal sealed class RetentionAuthorityUnavailableException(Exception cause)
+    : Exception("Retention authority is unavailable.", cause);
