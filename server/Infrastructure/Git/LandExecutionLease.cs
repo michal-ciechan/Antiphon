@@ -9,7 +9,7 @@ public sealed class LandExecutionLease(ILandingGit git) : ILandExecutionLease
     {
         var common = await git.CommonDirectoryAsync(repository, ct);
         var path = Path.Combine(common, "antiphon", "land-execution.lock");
-        LandVerificationArtifacts.RequireNoLinks(path);
+        LandArtifactPaths.RequireNoLinks(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         ct.ThrowIfCancellationRequested();
         try

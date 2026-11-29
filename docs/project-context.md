@@ -2,6 +2,20 @@
 
 This document is the project constitution. All AI coding agents and human developers MUST follow these conventions.
 
+## Threat model (operator decision 2026-11-29)
+
+> Antiphon runs in a HIGH-TRUST environment: a private network, a small number of known operators and users, NOT exposed to the public internet; most Antiphon data (task goals, results, transcripts, review packs, repository names, PR titles/authors/branches, run ids, timestamps) is not treated as secret between signed-in users.
+
+Classify findings by their worst-case harm. If the worst outcome is “a signed-in colleague can see something,” record at most one **NOTE** or follow-up card. This covers read-side confidentiality and isolation across signed-in users, repositories, grants and identity issuers. Examples include disclosed names, titles, IDs and counts, timing or size differences that reveal existence, lack of byte-identical masking of “missing” and “denied,” identifiers in SignalR or other events, and overbroad read endpoints for signed-in callers. These findings never trigger another review round or require new masking layers, witnesses or mutants.
+
+The following remain blocker classes:
+
+- **Data loss or destructive actions**, including wrong files, databases or worktrees, cross-mount deletes and stale-generation overwrites.
+- **Integrity**, including wrong or forged receipts, false delivery or confirmation, duplicate or lost prompts, lost tasks, double dispatch and corrupted state.
+- **Availability**, including stalls, hangs, unbounded waits, stranded queues and leaked seats or processes.
+- **Secrets, credentials and authentication**. Never print, log or commit secrets or credentials. Reject unauthenticated callers.
+- **Write-side authorization** when a write can cause data loss or integrity damage.
+
 ## Tech Stack
 
 | Layer | Technology | Version |

@@ -283,7 +283,7 @@ public class ApiKeyEnvResolverTests
     private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
 
     private static ApiKeyEnvResolver NewResolver(AppDbContext db) =>
-        new(db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+        new(db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
     private static IReadOnlyDictionary<string, string> Env(params (string Name, string Value)[] pairs) =>
         pairs.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
@@ -298,7 +298,7 @@ public class ApiKeyEnvResolverTests
             Id = id,
             Name = keyName,
             ProjectId = projectId,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(id, value),
+            Ciphertext = new FakeApiKeyProtector().Protect(id, value),
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,

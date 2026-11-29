@@ -55,6 +55,8 @@ concurrency token by default.
 
 ## Immediate safety triggers
 
+- Apply the [threat model](docs/project-context.md#threat-model-operator-decision-2026-11-29) and treat read-side isolation findings between signed-in users as notes.
+
 ### Local stack
 
 - **Orchestrator operational autonomy:** An orchestrator may pull the canonical checkout, restart/upgrade AppHost or session runners, and run the approved server2 rolling phases without human confirmation, including the `retire-temp` preview and token apply at every rollout end (stop only on `RecycleUnpublishedWork`/`RecycleWorktreeDirty`, or on `RecycleGitAuditUnknown reason=registry-missing`, which only the operator can fix), subject to the checks and human-only exclusions in [the owner policy](docs/orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout); never use `-AllowWorktree`. For a desktop runner restart use `scripts/antiphon restart-session-runner` (`--hard` only for a planned supervisor refresh; `--kill-sessions` is human-only); check `logs/apphost.restart.lock` and `logs/apphost.launch.lock` first, and inspect AppHost exit 3 before retrying. During a server2 rolling rollout keep dispatching under [continuous dispatch](docs/docker-stack.md#continuous-dispatch-during-rollout).

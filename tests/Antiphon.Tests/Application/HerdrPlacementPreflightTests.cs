@@ -25,7 +25,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             harness.Runner.PlacementCheck = _ =>
                 throw new ConflictException("pane occupied", HerdrProblemTypes.PaneOccupied);
@@ -67,7 +67,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(
@@ -99,7 +99,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest("Unpinned", workspace, SessionBackend: SessionBackend.Herdr),
@@ -124,7 +124,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(
@@ -155,7 +155,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             adapter.ThrowOnStartFactory = () =>
                 new ConflictException("pane occupied by foreign", HerdrProblemTypes.PaneOccupied);
@@ -203,7 +203,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             harness.Runner.AdvertiseHerdrNamedTabPlacement = false;
             var agent = await harness.AgentService.CreateAsync(
@@ -236,7 +236,7 @@ public class HerdrPlacementPreflightTests
             var workspace = Path.Combine(tempRoot, "ws");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], defaultKind: "ClaudeCode");
             harness.Runner.AdvertiseHerdrNamedTabPlacement = false;
             var agent = await harness.AgentService.CreateAsync(

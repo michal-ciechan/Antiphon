@@ -62,7 +62,7 @@ public class AgentTaskWorktreeContinuityTests
             MergeTargetRef: scenario == "explicit_master" ? "master" : null);
         var caller = new AgentTaskService.Caller(parent, null, repo.Path);
         AgentTaskCreatedDto created;
-        await using (var createProvider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using (var createProvider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot))
         await using (var scope = createProvider.CreateAsyncScope())
             created = await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
@@ -70,7 +70,7 @@ public class AgentTaskWorktreeContinuityTests
         created.WorktreeBase!.Decision.ShouldBe(CardWorktreeBaseDecision.Continue);
         created.WorktreeBase.SourceTaskId.ShouldBe(source.Id);
         created.WorktreeBase.SourceSha.ShouldBe(sourceSha);
-        await using (var dispatchProvider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using (var dispatchProvider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot))
         await using (var scope = dispatchProvider.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(ct);
@@ -91,7 +91,7 @@ public class AgentTaskWorktreeContinuityTests
         brief.ShouldContain($"Worktree source: task {DelegationReportFormatter.Short(source.Id)}");
         brief.ShouldContain(sourceSha);
         brief.ShouldContain("Landing target: master");
-        await using (var detailProvider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using (var detailProvider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot))
         await using (var scope = detailProvider.CreateAsyncScope())
         {

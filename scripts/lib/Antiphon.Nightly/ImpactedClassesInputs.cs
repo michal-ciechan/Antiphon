@@ -530,6 +530,10 @@ namespace Antiphon.Nightly
         /// <summary>The longest project directory the path is under, else tests/Antiphon.Tests.</summary>
         public static string Of(IReadOnlyList<string> dirs, string relative)
         {
+            // During the Checkpoints carve-out, source stays under the main test project.
+            const string checkpoints = "tests/Antiphon.Tests.Checkpoints";
+            if (dirs.Contains(checkpoints) && relative.StartsWith(Default + "/Checkpoints/", StringComparison.Ordinal))
+                return checkpoints;
             var best = "";
             foreach (var dir in dirs)
                 if (relative.StartsWith(dir + "/", StringComparison.Ordinal) && dir.Length > best.Length) best = dir;

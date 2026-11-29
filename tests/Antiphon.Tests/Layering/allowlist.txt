@@ -1,117 +1,35 @@
-strict: false
+strict: true
 
 # slice P0-A1
 
 # slice P0-A2-residual
-server/Application/Core/CardFilePreCommitSweep.cs -> CardTaskFileService @ server/Application/Services/CardTaskFileService.cs
-server/Application/Core/CardTaskFileRenderer.cs -> BoardService @ server/Application/Services/BoardService.cs
-server/Application/Core/CardTaskFileRenderer.cs -> CardFilePublicCard @ server/Application/Services/CardFilePublicCard.cs
-server/Application/Core/CardTaskFileRenderer.cs -> CardRanking @ server/Application/Services/CardRanking.cs
-server/Application/Core/DelegationReportFormatter.cs -> AgentTaskInputService @ server/Application/Services/AgentTaskInputService.cs
-server/Application/Core/DelegationReportFormatter.cs -> BlockedNote @ server/Application/Services/BlockedNote.cs
-server/Application/Core/DelegationReportFormatter.cs -> InstructionBundles @ server/Application/Services/InstructionBundles.cs
-server/Application/Core/DelegationReportFormatter.cs -> LandCompletionFacts @ server/Application/Services/LandCompletionFacts.cs
-server/Application/Core/DelegationReportFormatter.cs -> ModelLevelAliases @ server/Application/Services/ModelLevelAliases.cs
-server/Application/Core/DelegationReportFormatter.cs -> OutputDistillation @ server/Application/Services/OutputDistillation.cs
-server/Application/Core/DelegationReportFormatter.cs -> RemoteWorkspaceService @ server/Application/Services/RemoteWorkspaceService.cs
-server/Application/Core/DelegationReportFormatter.cs -> ReviewEvidence @ server/Application/Services/ReviewEvidence.cs
-server/Application/Core/DelegationReportFormatter.cs -> ReviewEvidenceFacts @ server/Application/Services/LandCompletionFacts.cs
-server/Application/Core/DelegationReportFormatter.cs -> TaskCompletionProgressService @ server/Application/Services/TaskCompletionProgressService.cs
-server/Application/Core/DelegationReportFormatter.cs -> VerificationAdmission @ server/Application/Services/InterimVerificationPolicy.cs
-server/Application/Core/GrokRulesLaunchValidation.cs -> DollarEnvArg @ server/Application/Services/DollarEnvArg.cs
-server/Application/Core/GrokRulesLaunchValidation.cs -> GrokLaunchArgs @ server/Application/Services/GrokLaunchArgs.cs
 
 # slice P0-B
-server/Application/Settings/DelegationSettings.cs -> AgentTaskService @ server/Application/Services/AgentTaskService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelContracts @ server/Application/Services/ChannelContracts.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelOutboundService @ server/Application/Services/ChannelOutboundService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelPromptCorrelation @ server/Application/Services/ChannelPromptCorrelation.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChannelReplyDispatcher @ server/Application/Services/ChannelReplyDispatcher.cs
-server/Application/Core/ChannelReplyPreparation.cs -> ChatChannelService @ server/Application/Services/ChatChannelService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> DeliverableBundleService @ server/Application/Services/DeliverableBundleService.cs
-server/Application/Core/ChannelReplyPreparation.cs -> SourceManifest @ server/Application/Services/DeliverableBundleService.cs
-server/Application/Core/DispatchConcurrencyPolicy.cs -> DelegationOpenGate @ server/Application/Services/DelegationOpenGate.cs
-server/Application/Core/PipelineStagesJson.cs -> PipelineHandoff @ server/Application/Services/PipelineHandoff.cs
-server/Application/Core/SubscriptionQuotaPolicy.cs -> SubscriptionUsageSnapshot @ server/Application/Services/SubscriptionUsageReader.cs
 
 # slice P0-C1
-server/Application/Services/AgentFilesService.cs -> GitFileStatus @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentFilesService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentReviewCheckpointService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitChange @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitIgnoreMatch @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitStrictList @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> RepositoryInspection @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskReplyService.cs -> UpstreamSnapshot @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/AgentTaskService.cs -> UpstreamSnapshot @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/CardTaskFileService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/CardThreadService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegateBindRefusalRecovery.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegateCheckProbe.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DelegationWorktreeService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DeliverableBundleService.cs -> GitFileStatus @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/DeliverableBundleService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/GatedCommitService.cs -> GitStrictList @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/GatedCommitService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/PlanCatalogService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/ProjectSetupService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Application/Services/WorkspaceInfoService.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
-server/Infrastructure/Files/AgentReportStore.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs
 
 # slice P0-C2
-server/Application/Services/GitWorkspaceService.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Agents/ToolRegistry.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Agents/Tools/GitTool.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/GitService.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/LandingGit.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
-server/Infrastructure/Git/WorktreeManager.cs -> CardFileBoardLookup @ server/Application/Services/CardFileBoardLookup.cs
 
 # slice P0-C3
-server/Application/Services/AgentTaskPipelineStatusService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/PhoneHomeRunnerMirrorPublisher.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RemoteWorkspaceService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RunnerRetireService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/RunnerRetireService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerSlotService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateAlarmExclusion.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateLoader.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerStateService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerWorktreeRetentionService.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/SessionRunnerCatalogue.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Infrastructure/Agents/ExpectationObservationAdapter.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/HostStatsPollService.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeRunnerClient @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
-server/Application/Services/RunnerSlotReconcileJob.cs -> PhoneHomeRunnerDirectory @ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs
 
 # slice P0-C4-residual
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceDirectoryFacts @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Interfaces/IOrchestratorWorkspaceProbe.cs -> OrchestratorWorkspaceHomeState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/AgentTaskService.cs -> OrchestratorWorkspaceFactGatherer @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceLayout @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/OrchestratorWorkspaceWarningService.cs -> OrchestratorWorkspaceState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceCli @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceFactGatherer @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceLayout @ server/Application/Services/OrchestratorWorkspaceLayout.cs
-server/Application/Services/ProjectSetupService.cs -> OrchestratorWorkspaceState @ server/Application/Services/OrchestratorWorkspaceLayout.cs
 
 # slice P0-C5
-server/Application/Services/LandingVerifier.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandService.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandService.cs -> LandWorkspace @ server/Infrastructure/Git/LandWorkspace.cs
-server/Application/Services/AgentTaskLandingProtocol.cs -> LandVerificationArtifacts @ server/Infrastructure/Git/LandVerificationArtifacts.cs
-server/Application/Services/AgentTaskLandingProtocol.cs -> LandWorkspace @ server/Infrastructure/Git/LandWorkspace.cs
 
 # slice P0-E
 
 # slice P0-F1
 
 # slice later-phase
+server/Infrastructure/Review/ClaudeCliProcess.cs -> DiagnosticsRedactor @ server/Application/Services/DiagnosticsRedactor.cs
+server/Infrastructure/Review/GitHubCodeHost.cs -> GitHubSignInUser @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubCodeHost.cs -> ReviewRepositoryPermission @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> CodeHostRouter @ server/Application/Review/CodeHostRouter.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> GitHubSignInException @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> GitHubSignInUser @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> IGitHubSignIn @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> IReviewRepoAccess @ server/Application/Review/ReviewSignIn.cs
+server/Infrastructure/Review/GitHubSignIn.cs -> ReviewRepositoryPermission @ server/Application/Review/ReviewSignIn.cs
 server/Application/Services/AgentTuiMetrics.cs -> AgentTuiKeyProtectionReadiness @ server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs
 server/Application/Services/LandingVerifier.cs -> RepositoryChildJournal @ server/Infrastructure/Git/RepositoryChildJournal.cs
 server/Application/Dtos/AgentLaunchSpec.cs -> ProviderEndpoint @ server/Application/Services/ProviderEndpoint.cs
@@ -124,7 +42,6 @@ server/Application/Services/DelegationWorktreeService.cs -> WorktreeRoots @ serv
 server/Application/Services/ExpectationWatchdogStatusService.cs -> ExpectationObservationAdapter @ server/Infrastructure/Agents/ExpectationObservationAdapter.cs
 server/Application/Services/GitWorkspaceService.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Application/Services/LandRequestSourceIdentity.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
-server/Application/Services/OrchestratorWorkspaceLayout.cs -> DelegationWorkspaceResolver @ server/Application/Services/DelegationWorkspaceResolver.cs
 server/Application/Services/ReviewEvidenceCorrectionService.cs -> CheckpointReceiptValidator @ server/Infrastructure/Verification/CheckpointReceiptValidator.cs
 server/Application/Services/RunnerAlarmCoordinator.cs -> JournalInspection @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
 server/Application/Services/RunnerAlarmCoordinator.cs -> RepositoryChildJournalInspector @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
@@ -157,7 +74,6 @@ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> AppDbC
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> RemoteSpillCourier @ server/Application/Services/RemoteSpillCourier.cs
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogInputRefusedException @ server/Application/Services/ProviderDialogObservationService.cs
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogObservationService @ server/Application/Services/ProviderDialogObservationService.cs
-server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
 server/Infrastructure/Git/CardFileRepository.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Infrastructure/Git/FileSystemEvidenceRetention.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
@@ -167,16 +83,9 @@ server/Infrastructure/Git/RepositoryVerificationWindows.cs -> DelegationWorkspac
 server/Infrastructure/Git/WorktreeGuardedCleanup.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
 server/Infrastructure/Git/WorktreeIgnoredContentGate.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
 server/Infrastructure/GitHub/GitHubService.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
-server/Infrastructure/GitHub/GitHubService.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
-server/Infrastructure/IssueTrackers/GitHubIssuesTracker.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
-server/Infrastructure/IssueTrackers/JiraTracker.cs -> ResilienceReadClients @ server/Application/Services/ResilienceReadClients.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ChannelReplyAttachmentReader @ server/Infrastructure/Files/ChannelReplyAttachmentReader.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> InterimVerificationPolicy @ server/Application/Services/InterimVerificationPolicy.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ReviewEvidenceCorrectionService @ server/Application/Services/ReviewEvidenceCorrectionService.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeEventScheduler @ server/Infrastructure/Agents/SessionRunner/PhoneHomeEventScheduler.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeLiveConnection @ server/Infrastructure/Agents/SessionRunner/PhoneHomeLiveConnection.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> PhoneHomeQueuedEvent @ server/Infrastructure/Agents/SessionRunner/PhoneHomeEventDiagnostics.cs
-server/Application/Services/PhoneHomeRecoveryPump.cs -> TranscriptIncidentReplayGuard @ server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs
 server/Application/Services/RunnerAlarmState.cs -> JournalRecordState @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
 server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ server/Infrastructure/Git/WorktreeSetAside.cs
 
@@ -184,8 +93,6 @@ server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ serve
 
 # slice S4a
 server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeReflogSalvage @ server/Infrastructure/Git/WorktreeReflogSalvage.cs
-server/Application/Services/RemoteWorkspaceService.cs -> PhoneHomeRequestRefusedException @ server/Infrastructure/Agents/SessionRunner/PhoneHomeLiveConnection.cs
 server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> TaskWorktreeRetirementService @ server/Application/Services/TaskWorktreeRetirementService.cs
 
 # slice S5b-2
-server/Application/Services/RefOnlyCommittedSource.cs -> GitWorkspaceService @ server/Application/Services/GitWorkspaceService.cs

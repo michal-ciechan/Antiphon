@@ -38,7 +38,7 @@ public sealed partial class C0824RefOnlyProducerLifecycleTests
         preparing.Status.ShouldBe(AgentTaskStatus.Queued,
             "a published owned ref is a repair source without a registered checkout: " + preparing.FailureReason);
         var request = await f.WaitForMirrorAsync(repairId, next);
-        await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, "/runner/repair/" + repairId.ToString("N")));
+        await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, "/runner/repair/" + repairId.ToString("N")));
         await f.Rig.Preparer.WhenIdleAsync();
         await f.Rig.TickAsync();
         var repair = await f.Rig.ReadTaskAsync(repairId);

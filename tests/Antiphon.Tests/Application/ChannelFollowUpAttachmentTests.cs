@@ -627,10 +627,10 @@ public class ChannelFollowUpAttachmentTests
         if (mode == "valid")
         {
             var bytes = File.ReadAllBytes(files[1]);
-            var member = new DeliverableBundleService.SourceMember("docs/one.md",
+            var member = new SourceMember("docs/one.md",
                 Path.GetFileName(files[1]), null, bytes.Length,
                 Convert.ToHexString(SHA256.HashData(bytes)));
-            var manifest = new DeliverableBundleService.SourceManifest(1, true, [member], []);
+            var manifest = new SourceManifest(1, true, [member], []);
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         }
@@ -814,11 +814,11 @@ public class ChannelFollowUpAttachmentTests
             .Select(f =>
             {
                 var bytes = File.ReadAllBytes(f);
-                return new DeliverableBundleService.SourceMember(Path.GetFileName(f), Path.GetFileName(f),
+                return new SourceMember(Path.GetFileName(f), Path.GetFileName(f),
                     null, bytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
             }).ToArray();
         File.WriteAllText(Path.Combine(bundleDir, DeliverableBundleService.SourceManifestName),
-            System.Text.Json.JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+            System.Text.Json.JsonSerializer.Serialize(new SourceManifest(1, true,
                 sourceMembers, []), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
 
         File.WriteAllText(Path.Combine(bundleDir, "render.log"), "ok\n");

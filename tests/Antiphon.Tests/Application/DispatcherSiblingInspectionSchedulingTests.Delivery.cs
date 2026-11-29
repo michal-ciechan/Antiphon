@@ -58,8 +58,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         Guid firstId;
         await using (var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            var card = await DispatchSiblingInspectionTests.CardAsync(seed);
-            var source = await DispatchSiblingInspectionTests.SourceAsync(seed, repo, card.Id, "source", "master");
+            var card = await DispatchSiblingSeed.CardAsync(seed);
+            var source = await DispatchSiblingSeed.SourceAsync(seed, repo, card.Id, "source", "master");
             source.Status = AgentTaskStatus.Blocked;
             var first = QueueTask(repo, card.Id); firstId = first.Id;
             first.CreatedAt = DateTime.UtcNow.AddMinutes(-2);

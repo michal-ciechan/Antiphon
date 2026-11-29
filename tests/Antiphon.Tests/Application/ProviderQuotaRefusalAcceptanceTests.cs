@@ -219,7 +219,7 @@ public class ProviderQuotaRefusalAcceptanceTests
         (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == s.H.SessionId
             && m.Origin == QueuedMessageOrigin.Supervision
             && m.Status != QueuedMessageStatus.Canceled)).ShouldBe(0);
-        var attention = await AttentionServiceTests.BuildService(s.H.Runner, db: db, timeProvider: s.Clock)
+        var attention = await AttentionServiceFixture.BuildService(s.H.Runner, db: db, timeProvider: s.Clock)
             .GetAsync(CancellationToken.None, includeProgressProbe: false);
         var item = attention.Items.Single(i => i.TaskId == s.TaskId && i.Kind == AttentionKind.BlockedQuestion);
         item.Headline.ShouldContain("quota");

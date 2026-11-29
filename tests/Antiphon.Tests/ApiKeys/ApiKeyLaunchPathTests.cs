@@ -408,7 +408,7 @@ public class ApiKeyLaunchPathTests
             Definitions = { ["test"] = new AgentDefinition { Kind = nameof(AgentKind.Raw), Exe = "cmd.exe" } },
         }));
         var apiKeys = new ApiKeyEnvResolver(
-            db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+            db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
         return await AgentLaunchResolution.ResolveForAgentAsync(
             agent,
@@ -450,7 +450,7 @@ public class ApiKeyLaunchPathTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddSingleton<IAgentTuiSecretProtector, NoOpSecretProtector>();
-        services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+        services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.AddSingleton<AgentTuiMetrics>();
         services.AddSingleton<AgentTuiRunnerCatalog>();
         services.AddScoped<ApiKeyEnvResolver>();
@@ -522,7 +522,7 @@ public class ApiKeyLaunchPathTests
             Id = id,
             Name = keyName,
             ProjectId = projectId,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(id, value),
+            Ciphertext = new FakeApiKeyProtector().Protect(id, value),
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,

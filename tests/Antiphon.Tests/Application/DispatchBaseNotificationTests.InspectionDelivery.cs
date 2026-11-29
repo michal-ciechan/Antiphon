@@ -50,10 +50,10 @@ public partial class DispatchBaseNotificationTests
         {
             await using (var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
             {
-                var card = await DispatchSiblingInspectionTests.CardAsync(seed);
-                var a = await DispatchSiblingInspectionTests.SourceAsync(seed, repo, card.Id, "a", "master");
-                var b = await DispatchSiblingInspectionTests.SourceAsync(seed, repo, card.Id, "b", "master");
-                var alias = await DispatchSiblingInspectionTests.SourceAsync(seed, repo, card.Id, "alias", a.WorktreeBranch!, false);
+                var card = await DispatchSiblingSeed.CardAsync(seed);
+                var a = await DispatchSiblingSeed.SourceAsync(seed, repo, card.Id, "a", "master");
+                var b = await DispatchSiblingSeed.SourceAsync(seed, repo, card.Id, "b", "master");
+                var alias = await DispatchSiblingSeed.SourceAsync(seed, repo, card.Id, "alias", a.WorktreeBranch!, false);
                 siblings = [a, b, alias]; foreach (var sibling in siblings) sibling.Status = AgentTaskStatus.Blocked;
                 var task = DispatcherSiblingInspectionSchedulingTests.QueueTask(repo, card.Id);
                 task.ParentSessionId = parent; task.ReplyTo = AgentTaskReplyTo.Session; taskId = task.Id;

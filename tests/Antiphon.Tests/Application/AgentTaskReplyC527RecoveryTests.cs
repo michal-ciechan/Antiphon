@@ -32,7 +32,7 @@ public partial class AgentTaskReplyIntegrationTests
         {
             var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.Task.Id);
             task.CommitBaselineSha = baseline;
-            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             await db.SaveChangesAsync();
         }
         var factory = C527Factory(repo.WorktreeRoot);
@@ -122,7 +122,7 @@ public partial class AgentTaskReplyIntegrationTests
         {
             var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.Task.Id);
             task.CommitBaselineSha = baseline;
-            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             await db.SaveChangesAsync();
         }
         var spy = new RecordingGitWorkspaceService();
@@ -180,7 +180,7 @@ public partial class AgentTaskReplyIntegrationTests
             await using var seed = CreateContext();
             var task = await seed.AgentTasks.SingleAsync(t => t.Id == seeded.Task.Id);
             task.CommitBaselineSha = baseline;
-            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            task.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             await seed.SaveChangesAsync();
         }
         else
@@ -352,7 +352,7 @@ public partial class AgentTaskReplyIntegrationTests
         await CreateService(factory).OnTurnEndAsync(seeded.SessionId, CancellationToken.None);
         await using var db = CreateContext();
         var child = await db.AgentTasks.SingleAsync(t => t.ParentTaskId == seeded.Task.Id);
-        var snapshot = JsonSerializer.Deserialize<GitWorkspaceService.UpstreamSnapshot>(child.CommitUpstreamBaselineJson!)!;
+        var snapshot = JsonSerializer.Deserialize<UpstreamSnapshot>(child.CommitUpstreamBaselineJson!)!;
         snapshot.Succeeded.ShouldBeTrue();
         if (variant is "ahead" or "behind") snapshot.Sha.ShouldNotBe(child.CommitBaselineSha);
         if (variant == "moved-to-old-head") await repo.GitAsync("update-ref", "refs/remotes/origin/master", advanced);

@@ -14,7 +14,7 @@ namespace Antiphon.Server.Infrastructure.Agents;
 /// <summary>Read-only, current observations used by the expectation sweep.</summary>
 public sealed class ExpectationObservationAdapter(
     AppDbContext db,
-    PhoneHomeRunnerDirectory directory,
+    ISessionRunnerDirectory directory,
     SubscriptionUsageReader usage,
     IModelAvailability models,
     AgentTuiRunnerCatalog tui,

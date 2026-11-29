@@ -413,7 +413,7 @@ public class TrackerCardStatePushServiceTests
         TrackerSettings? settings = null)
     {
         var tokens = new TrackerTokenResolver(
-            db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+            db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
         return new TrackerCardStatePushService(
             db,
             tokens,

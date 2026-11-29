@@ -28,13 +28,13 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         [".git", "node_modules", "bin", "obj", "dist", ".vite", ".next", "coverage", "__pycache__"];
 
     private readonly AppDbContext _db;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly AgentReviewCheckpointService _checkpoints;
     private readonly ILogger<AgentFilesService> _logger;
 
     public AgentFilesService(
         AppDbContext db,
-        GitWorkspaceService git,
+        IGitWorkspace git,
         AgentReviewCheckpointService checkpoints,
         ILogger<AgentFilesService> logger)
     {

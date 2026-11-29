@@ -1201,8 +1201,8 @@ public sealed class ChannelOutboundRecoveryTests
         {
             Directory.CreateDirectory(bundleDir);
             await File.WriteAllBytesAsync(sourcePath, sourceBytes);
-            var sourceManifest = new DeliverableBundleService.SourceManifest(1, true,
-                [new DeliverableBundleService.SourceMember("docs/source.md", "source.md", null,
+            var sourceManifest = new SourceManifest(1, true,
+                [new SourceMember("docs/source.md", "source.md", null,
                     sourceBytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sourceBytes))
                         .ToLowerInvariant())], []);
             await File.WriteAllTextAsync(Path.Combine(bundleDir, DeliverableBundleService.SourceManifestName),
@@ -1458,7 +1458,7 @@ public sealed class ChannelOutboundRecoveryTests
         Guid? channelId = null, Guid? taskId = null)
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
-        var attention = await AttentionServiceTests.BuildService(
+        var attention = await AttentionServiceFixture.BuildService(
             new AttentionServiceTests.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
         var rows = attention.Items.Where(i =>
             i.ConditionKey == $"channel-outbound:{deliveryId:N}").ToList();
@@ -1703,8 +1703,7 @@ public sealed class ChannelOutboundRecoveryTests
             var attempt = Attempts.TryGetValue(body, out var previous) ? previous + 1 : 1;
             Attempts[body] = attempt;
             if (body == "retry-exhaust" || body == "retry-success" && attempt < 3)
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "synthetic pre-acceptance queue refusal"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("synthetic pre-acceptance queue refusal");
             if (body == "ambiguous")
                 throw new IOException("synthetic ambiguous broker result");
             Accepted.Add(reply);

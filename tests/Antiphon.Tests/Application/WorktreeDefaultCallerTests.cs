@@ -358,7 +358,7 @@ public sealed class WorktreeDefaultCallerTests
         var channel = new FakeAgentProtocolAdapter { PromptOutput = "CHANNEL", TurnCompleted = true };
         try
         {
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [scheduled, channel], connectionString: schema.ConnectionString);
             var now = DateTime.UtcNow;
             await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))

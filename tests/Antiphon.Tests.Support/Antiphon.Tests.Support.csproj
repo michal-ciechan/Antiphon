@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../../server/Antiphon.Server.csproj" Aliases="global,server" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.21" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs" Link="TestHelpers/ProductionRunnerGuard.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/AttentionServiceFixture.cs" Link="TestHelpers/AttentionServiceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LandReceiptFixture.cs" Link="TestHelpers/LandReceiptFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ReceiptForwardingRunnerClient.cs" Link="TestHelpers/ReceiptForwardingRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RequestedModelAliasSchema.cs" Link="TestHelpers/RequestedModelAliasSchema.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs" Link="TestHelpers/SharedStoreWarmup.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbBakedImages.cs" Link="TestHelpers/TestDbBakedImages.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbClonePool.cs" Link="TestHelpers/TestDbClonePool.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbContainerOwnership.cs" Link="TestHelpers/TestDbContainerOwnership.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbFailureEvidence.cs" Link="TestHelpers/TestDbFailureEvidence.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbFixture.cs" Link="TestHelpers/TestDbFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs" Link="TestHelpers/TestDbFixtureLifecycle.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestDbServerSettings.cs" Link="TestHelpers/TestDbServerSettings.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestMigrationFingerprint.cs" Link="TestHelpers/TestMigrationFingerprint.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestSchemaCache.cs" Link="TestHelpers/TestSchemaCache.cs" />
+    <Compile Include="../Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" Link="ApiKeys/FakeApiKeyProtector.cs" />
+  </ItemGroup>
+</Project>

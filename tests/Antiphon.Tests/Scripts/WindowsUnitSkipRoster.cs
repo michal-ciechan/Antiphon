@@ -9,6 +9,8 @@ internal static class WindowsUnitSkipRoster
         internal string Identity => Namespace + "." + Class + "." + Method;
     }
 
+    internal const string VolumeRetirementNativeLinuxReason = "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly.";
+
     internal const string ExistingReason = "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.";
     internal static readonly Entry[] Native =
     [
@@ -167,7 +169,7 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Private_origin_advanced_head_uses_real_host_proof", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Every_ref_recovery_tip_and_tag_object_requires_publication", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Worktree_content_and_admin_closure_are_complete", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Linked_worktree_requires_exact_content_for_explicit_crlf_checkout", 15, VolumeRetirementContentTests.NativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Linked_worktree_requires_exact_content_for_explicit_crlf_checkout", 15, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Evidence_names_and_filesystem_shapes_fail_closed", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "All_target_roles_are_classified", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Read_failures_and_incomplete_inventory_refuse", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
@@ -193,9 +195,9 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Claude_session_keys_are_disposable_state_bound_into_the_inventory", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Pristine_inner_docker_layout_is_disposable_and_bound_into_the_inventory", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_status_failure_reports_safe_stderr", 2, VolumeRetirementContentTests.NativeLinuxReason),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_audit_does_not_execute_repository_commands", 2, VolumeRetirementContentTests.NativeLinuxReason),
-        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_requires_clean_content_and_published_recovery_tips", 4, VolumeRetirementContentTests.NativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_status_failure_reports_safe_stderr", 2, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_audit_does_not_execute_repository_commands", 2, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Nested_scratch_requires_clean_content_and_published_recovery_tips", 4, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent", 8, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Selector_fixture_cannot_use_disposable_seed_parent_as_publication_proof", 1, "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementDockerTests", "Read_only_namespace_and_host_proof_are_real", 1, "CARD-1609: native Docker retirement witnesses require Linux inside the owned daemon; Windows skips explicitly."),

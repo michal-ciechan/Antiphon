@@ -68,7 +68,7 @@ internal sealed class PhoneHomeHostedRunner : IAsyncDisposable
                     services.AddSingleton(Options.Create(new ScheduleSettings()));
                     services.AddSingleton(Options.Create(new DigestSettings { TimeZone = "Europe/London" }));
                     services.AddSingleton<ScheduleFireQueue>();
-                    services.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueTests.UnusedScheduledCardActions());
+                    services.AddSingleton<IScheduledCardActions>(new PhoneHomeStrandedQueueFixture.UnusedScheduledCardActions());
                     services.AddScoped<ScheduleService>();
                     services.AddScoped<AgentChannelService>();
                     services.AddSingleton<MentionScanner>();
@@ -143,8 +143,8 @@ internal sealed class PhoneHomeHostedRunner : IAsyncDisposable
 
     public async Task PrepareMentionAsync()
     {
-        var (card, _) = await PhoneHomeStrandedQueueTests.ClaimCardAsync(Bridge, Bridge.ConnectionString);
-        _sourceSession = await PhoneHomeStrandedQueueTests.InsertMentionSourceAsync(Bridge.ConnectionString, card);
+        var (card, _) = await PhoneHomeStrandedQueueFixture.ClaimCardAsync(Bridge, Bridge.ConnectionString);
+        _sourceSession = await PhoneHomeStrandedQueueFixture.InsertMentionSourceAsync(Bridge.ConnectionString, card);
         await using var db = Db();
         var source = await db.AgentSessions.SingleAsync(s => s.Id == SessionId);
         source.RunnerId = Host.AllowedRunnerId;

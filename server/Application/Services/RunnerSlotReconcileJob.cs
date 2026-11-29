@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Hangfire;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Data;
@@ -14,13 +15,13 @@ public sealed class RunnerSlotReconcileJob
     public const string RecurringJobId = "antiphon:runner-slot-reconcile";
     public const string LocalCustodyJobId = "antiphon:local-custody-release-reconcile";
 
-    private readonly PhoneHomeRunnerDirectory _directory;
+    private readonly ISessionRunnerDirectory _directory;
     private readonly AppDbContext _db;
     private readonly ILogger<RunnerSlotReconcileJob> _logger;
     private readonly TerminalRunnerSeatReleaseService? _terminalSeats;
 
     public RunnerSlotReconcileJob(
-        PhoneHomeRunnerDirectory directory, AppDbContext db, ILogger<RunnerSlotReconcileJob> logger,
+        ISessionRunnerDirectory directory, AppDbContext db, ILogger<RunnerSlotReconcileJob> logger,
         TerminalRunnerSeatReleaseService? terminalSeats = null)
     {
         _directory = directory;

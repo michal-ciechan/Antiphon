@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -14,11 +15,11 @@ namespace Antiphon.Server.Application.Services;
 public sealed class AgentReviewCheckpointService
 {
     private readonly AppDbContext _db;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly ILogger<AgentReviewCheckpointService> _logger;
 
     public AgentReviewCheckpointService(
-        AppDbContext db, GitWorkspaceService git, ILogger<AgentReviewCheckpointService> logger)
+        AppDbContext db, IGitWorkspace git, ILogger<AgentReviewCheckpointService> logger)
     {
         _db = db;
         _git = git;

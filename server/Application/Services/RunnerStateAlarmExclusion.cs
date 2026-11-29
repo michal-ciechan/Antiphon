@@ -11,7 +11,7 @@ namespace Antiphon.Server.Application.Services;
 /// <c>SessionRunnerStates</c> row: a retired or draining runner raises no outage alarm.
 /// CARD-1666: a drain is excluded only up to <c>Alarms:RunnerDrainMaxMinutes</c>; retirement has no bound.
 /// </summary>
-public sealed class RunnerStateAlarmExclusion(PhoneHomeRunnerDirectory directory, IOptions<AlarmSettings> settings)
+public sealed class RunnerStateAlarmExclusion(IPhoneHomeRunnerDirectory directory, IOptions<AlarmSettings> settings)
     : IRunnerAlarmExclusion
 {
     public string? Excluded(string runnerId) => Reason(directory.DrainState(runnerId));

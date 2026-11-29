@@ -61,7 +61,7 @@ public sealed class GrokRulesLaunchRefusalTests
             var workspace = Path.Combine(tempRoot, "grok-safe-workspace");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], includeLaunchResolver: true);
             var grok = await SeedGrokProfileAsync(db);
             var sentinel = "card0382-sentinel-" + Guid.NewGuid().ToString("N");
@@ -109,7 +109,7 @@ public sealed class GrokRulesLaunchRefusalTests
             var workspace = Path.Combine(tempRoot, $"grok-refuse-{backend}");
             Directory.CreateDirectory(workspace);
             var adapter = new FakeAgentProtocolAdapter();
-            await using var harness = AgentControlServiceIntegrationTests.BuildHarness(
+            await using var harness = AgentControlServiceFixture.BuildHarness(
                 tempRoot, [adapter], includeLaunchResolver: true);
             var grok = await SeedGrokProfileAsync(db);
             var sentinel = "card0382-sentinel-" + Guid.NewGuid().ToString("N");

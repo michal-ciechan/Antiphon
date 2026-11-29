@@ -57,7 +57,7 @@ public class DelegateScriptWorktreeBaseTests
         Card card, AgentTask source, string sourceSha, string scenario, LandingGit? git,
         TimeProvider? clock)
     {
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot, git: git, clock: clock);
         using var relay = new ServiceRelay(provider, repo.Path);
         var args = new List<string>

@@ -7,7 +7,7 @@ namespace Antiphon.TestSupport.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-public sealed class TestClassificationGuardTests
+public sealed partial class TestClassificationGuardTests
 {
     [Test]
     public void Registry_matches_compiled_metadata()
@@ -23,6 +23,14 @@ public sealed class TestClassificationGuardTests
             }
         }
 
+        AssertRegistry(assembly);
+        AssertLinkedAssemblies();
+    }
+
+    static partial void AssertLinkedAssemblies();
+
+    private static void AssertRegistry(Assembly assembly)
+    {
         var path = TestClassificationMetadata.FindRegistryPath(assembly);
         var errors = TestClassificationMetadata.AssertRegistryMatches(assembly, path, repositoryMode: true);
         // string.ShouldBeEmpty enumerates characters, so a long mismatch truncates before the class names.

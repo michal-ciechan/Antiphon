@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.GitApi;
 using Antiphon.GitInProcess;
 using System.Diagnostics;
@@ -17,7 +18,7 @@ namespace Antiphon.Server.Application.Services;
 /// every call is best-effort: a non-repo workspace or a git failure degrades to "no git info",
 /// never an error surfaced to the files UI.
 /// </summary>
-public class GitWorkspaceService
+public class GitWorkspaceService : IGitWorkspace
 {
     // The direct-construction test seam needs a process-wide default, while DI supplies the
     // configured singleton gate in production.
@@ -25,14 +26,14 @@ public class GitWorkspaceService
     private readonly ILogger<GitWorkspaceService> _logger;
     private readonly GitProcessGate _gate;
     private readonly GitSettings _settings;
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
     private readonly CardFilePreCommitSweep? _preCommit;
 
     public GitWorkspaceService(
         ILogger<GitWorkspaceService> logger,
         GitProcessGate? gate = null,
         IOptions<GitSettings>? settings = null,
-        CardFileBoardLookup? cardFiles = null,
+        ICardFileBoardLookup? cardFiles = null,
         CardFilePreCommitSweep? preCommit = null)
     {
         _logger = logger;
@@ -42,10 +43,8 @@ public class GitWorkspaceService
         _preCommit = preCommit;
     }
 
-    public sealed record GitChange(string Path, GitFileStatus Status, string? OldPath);
-
     /// <summary>Exact read-only remote advertisement; never imports objects or writes a pin.</summary>
-    internal async Task<string?> ObserveRefReadOnlyAsync(string repository, string fullRef, string? fingerprint, CancellationToken ct)
+    public async Task<string?> ObserveRefReadOnlyAsync(string repository, string fullRef, string? fingerprint, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(fingerprint) || !fullRef.StartsWith("refs/heads/", StringComparison.Ordinal)) return null;
         var (code, output, _) = await RunReadOnlyAsync(repository, ct, "remote", "get-url", "--push", "--all", "origin");
@@ -62,7 +61,7 @@ public class GitWorkspaceService
         return after == 0 && afterOutput.TrimEnd('\r', '\n') == urls[0] ? fields[0] : null;
     }
 
-    internal async Task<IReadOnlyList<GitChange>?> GetCommittedChangesAsync(string repository, string baseline,
+    public async Task<IReadOnlyList<GitChange>?> GetCommittedChangesAsync(string repository, string baseline,
         string sha, CancellationToken ct)
     {
         if (!GitObjectId.IsFull(baseline) || !GitObjectId.IsFull(sha)) return null;
@@ -85,7 +84,7 @@ public class GitWorkspaceService
         return changes;
     }
 
-    internal async Task<string?> GetCommittedModeAsync(string repository, string relative, string sha, CancellationToken ct)
+    public async Task<string?> GetCommittedModeAsync(string repository, string relative, string sha, CancellationToken ct)
     {
         if (!GitObjectId.IsFull(sha)) return null;
         var (code, output, _) = await RunReadOnlyAsync(repository, ct, "--literal-pathspecs", "ls-tree", "-z", sha, "--", relative);
@@ -103,8 +102,6 @@ public class GitWorkspaceService
         var (code, stdout, _) = await RunAsync(workingDirectory, ct, "rev-parse", "--is-inside-work-tree");
         return code == 0 && stdout.Trim() == "true";
     }
-
-    public enum RepositoryInspection { Worktree, NotWorktree, Unavailable }
 
     /// <summary>Distinguishes Git's explicit negative from a failed prerequisite inspection.</summary>
     public async Task<RepositoryInspection> InspectRepositoryAsync(string workingDirectory, CancellationToken ct)
@@ -132,8 +129,6 @@ public class GitWorkspaceService
         var origin = stdout.Trim();
         return code == 0 && origin.Length > 0 ? origin : null;
     }
-
-    public sealed record GitStrictList<T>(bool Succeeded, IReadOnlyList<T> Items, int ExitCode, string? Error = null);
 
     /// <summary>Working tree + index changes vs HEAD (porcelain v1 -z), untracked included.</summary>
     public async Task<IReadOnlyList<GitChange>> GetChangesAsync(string workingDirectory, CancellationToken ct)
@@ -401,8 +396,6 @@ public class GitWorkspaceService
             : null;
     }
 
-    public sealed record GitCommit(string Sha, string ShortSha, string Author, DateTime Date, string Subject);
-
     /// <summary>Recent commits on HEAD, newest first.</summary>
     public async Task<IReadOnlyList<GitCommit>> GetRecentCommitsAsync(
         string workingDirectory, int limit, CancellationToken ct)
@@ -560,8 +553,6 @@ public class GitWorkspaceService
     }
 
     /// <summary>How much uncommitted work is sitting in a workspace. Null when git could not answer.</summary>
-    public sealed record WorkingTreeCounts(int Changed, int Untracked);
-
     /// <summary>
     /// <c>git status --porcelain</c> reduced to two counts — the "has it written anything" signal,
     /// without dragging every path into a model prompt.
@@ -644,7 +635,7 @@ public class GitWorkspaceService
     /// which matters when the caller has promised not to touch the workspace it is inspecting
     /// (CARD-0047 §1.6). It is a git-level option, so it goes BEFORE the subcommand.
     /// </summary>
-    internal Task<(int Code, string Stdout, string Stderr)> RunReadOnlyAsync(
+    public Task<(int Code, string Stdout, string Stderr)> RunReadOnlyAsync(
         string workingDirectory, CancellationToken ct, params string[] args) =>
         RunAsync(workingDirectory, ct, ["--no-optional-locks", .. args]);
 
@@ -887,11 +878,6 @@ public class GitWorkspaceService
         return GitFileStatus.Modified;
     }
 
-    public sealed record GitIgnoreMatch(string Path, string Source, int Line, string Pattern)
-    {
-        public string Rule => $"{Source}:{Line}:{Pattern}";
-    }
-
     /// <summary>
     /// <c>git check-ignore --no-index -v -z --stdin</c> over <paramref name="paths"/>.
     /// Verbose output includes effective negation rules; only exclusion records are returned.
@@ -1102,8 +1088,6 @@ public class GitWorkspaceService
     public Task<string?> UpstreamShaAsync(string workingDirectory, CancellationToken ct) =>
         RevParseAsync(workingDirectory, "@{u}", ct);
 
-    public sealed record UpstreamSnapshot(bool Succeeded, string? Ref, string? Sha);
-
     public async Task<UpstreamSnapshot> InspectUpstreamAsync(string repo, CancellationToken ct)
     {
         var branch = await RunAsync(repo, ct, "symbolic-ref", "--quiet", "HEAD");
@@ -1175,8 +1159,8 @@ public class GitWorkspaceService
             var trailers = await ReadTrailersAsync(repo, sha, ct);
             if (!trailers.Succeeded) return new(false, [], trailers.ExitCode, trailers.Error);
             var pairs = trailers.Items;
-            if (HasExactTrailer(pairs, "antiphon", "true") && HasExactTrailer(pairs, "antiphon-task", taskId.ToString("D"))
-                && HasExactTrailer(pairs, "antiphon-commit", "gated") && HasExactTrailer(pairs, identityKey, identity))
+            if (GitTrailers.HasExactTrailer(pairs, "antiphon", "true") && GitTrailers.HasExactTrailer(pairs, "antiphon-task", taskId.ToString("D"))
+                && GitTrailers.HasExactTrailer(pairs, "antiphon-commit", "gated") && GitTrailers.HasExactTrailer(pairs, identityKey, identity))
                 matches.Add(sha);
         }
         return new(true, matches, 0);
@@ -1184,8 +1168,6 @@ public class GitWorkspaceService
 
     private static IEnumerable<string> SplitShas(string stdout) =>
         stdout.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-
-    public sealed record GitTrailer(string Key, string Value);
 
     /// <summary>
     /// Reads one commit's trailer block through Git's own parser, so every configured
@@ -1203,12 +1185,6 @@ public class GitWorkspaceService
         return new(true, fields.Chunk(2).Select(p => new GitTrailer(p[0], p[1])).ToArray(), 0);
     }
 
-    /// <summary>Exactly one occurrence of the key (case-insensitive), and its value ordinal-equal.</summary>
-    public static bool HasExactTrailer(IReadOnlyList<GitTrailer> trailers, string key, string value)
-    {
-        var matches = trailers.Where(t => t.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
-        return matches.Length == 1 && matches[0].Value == value;
-    }
 
     private bool? _inProcessReads;
     private IReadOnlyDictionary<string, string?>? _childEnvironment;
@@ -1371,29 +1347,4 @@ public class GitWorkspaceService
         }
     }
 
-}
-
-public enum GitFileStatus
-{
-    None = 0,
-    Modified = 1,
-    Added = 2,
-    Deleted = 3,
-    Renamed = 4,
-    Untracked = 5,
-}
-
-/// <summary>
-/// What a candidate .gitignore pattern would catch, split by what git will actually do about it.
-/// </summary>
-/// <param name="Disappears">Untracked paths that would leave the file listing.</param>
-/// <param name="TrackedMatches">
-/// Tracked paths the pattern covers. These do NOT disappear — gitignore has no effect on tracked
-/// files — so a dialog that lumped them in with the rest would promise something git will not do.
-/// </param>
-public sealed record IgnoreMatchSets(
-    IReadOnlyList<string> Disappears,
-    IReadOnlyList<string> TrackedMatches)
-{
-    public static readonly IgnoreMatchSets Empty = new([], []);
 }

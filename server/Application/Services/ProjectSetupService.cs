@@ -21,7 +21,7 @@ public sealed class ProjectSetupService
     private readonly AppDbContext _db;
     private readonly CardTaskFileService? _cardFiles;
     private readonly DelegationWorkspaceResolver _resolver;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly ProjectReadinessCache _readinessCache;
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly DelegationSettings _delegation;
@@ -38,21 +38,21 @@ public sealed class ProjectSetupService
         DelegationWorkspaceResolver resolver,
         IOptions<DelegationSettings> delegation,
         ILogger<ProjectSetupService> logger,
+        IGitWorkspace git,
+        IOrchestratorWorkspaceProbe workspaceGatherer,
         ProjectService? projectService = null,
         BoardService? boardService = null,
         AgentService? agentService = null,
         AgentControlService? agentControlService = null,
         IDirectoryWriter? directoryWriter = null,
-        GitWorkspaceService? git = null,
         ProjectReadinessCache? readinessCache = null,
         IServiceScopeFactory? scopeFactory = null,
-        IOrchestratorWorkspaceProbe? workspaceGatherer = null,
         CardTaskFileService? cardFiles = null)
     {
         _db = db;
         _cardFiles = cardFiles;
         _resolver = resolver;
-        _git = git ?? new GitWorkspaceService(Microsoft.Extensions.Logging.Abstractions.NullLogger<GitWorkspaceService>.Instance);
+        _git = git;
         _readinessCache = readinessCache ?? new ProjectReadinessCache(
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             Options.Create(new ProjectsSettings()));
@@ -64,7 +64,7 @@ public sealed class ProjectSetupService
         _agentService = agentService;
         _agentControlService = agentControlService;
         _directoryWriter = directoryWriter;
-        _workspaceGatherer = workspaceGatherer ?? new OrchestratorWorkspaceFactGatherer();
+        _workspaceGatherer = workspaceGatherer;
     }
 
     public Task<ProjectReadinessDto> GetReadinessAsync(Guid projectId, CancellationToken ct) =>

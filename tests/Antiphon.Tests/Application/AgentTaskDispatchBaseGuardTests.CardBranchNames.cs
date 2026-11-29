@@ -35,7 +35,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             task.RunnerId = vector == "local" ? null : "fixture";
             await db.SaveChangesAsync();
             var directory = new C1213Directory(vector == "disabled" ? "capable" : vector);
-            await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: directory, cardBranchNames: vector != "disabled");
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: directory, cardBranchNames: vector != "disabled");
             await using var scope = provider.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>().CreateForTaskAsync(task, default);
             var expected = (vector is "local" or "capable" ? "feat/card-1213-testdesign-" : "feat/card-task-") + task.Id.ToString("N")[..8];
@@ -49,7 +49,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         using var rolesRepo = new ScratchGitRepo("c1213-roles"); await rolesRepo.CommitFileAsync("seed.txt", "seed");
         await using var rolesSchema = await TestDbFixture.CreateIsolatedSchemaAsync(); await using var rolesDb = CreateContext(rolesSchema);
         var rolesCard = await SeedCardAsync(rolesDb, "CARD-1213");
-        await using var rolesProvider = CreateProvider(rolesSchema.ConnectionString, rolesRepo.WorktreeRoot, cardBranchNames: true);
+        await using var rolesProvider = DispatchBaseGuardFixture.CreateProvider(rolesSchema.ConnectionString, rolesRepo.WorktreeRoot, cardBranchNames: true);
         await using var rolesScope = rolesProvider.CreateAsyncScope();
         var roleTokens = new (AgentTaskRole Role, string Stage)[] {
             (AgentTaskRole.Custom, "custom"), (AgentTaskRole.Plan, "plan"), (AgentTaskRole.Code, "code"), (AgentTaskRole.Review, "review"), (AgentTaskRole.Debug, "debug"), (AgentTaskRole.Coverage, "coverage"), (AgentTaskRole.Docs, "docs"), (AgentTaskRole.Commit, "commit"), (AgentTaskRole.Test, "test"), (AgentTaskRole.Deploy, "deploy"), (AgentTaskRole.Merge, "merge"), (AgentTaskRole.Check, "check"), (AgentTaskRole.Distill, "distill"), (AgentTaskRole.Diagnose, "diagnose"), (AgentTaskRole.Investigate, "investigate"), (AgentTaskRole.TestDesign, "testdesign"), (AgentTaskRole.Mutation, "mutation") };
@@ -78,7 +78,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             if (vector == "unbound") task.CardId = null;
             if (vector == "missing-row") task.CardId = Guid.NewGuid();
             if (vector == "unknown-role") task.Role = (AgentTaskRole)999;
-            await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true);
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true);
             await using var scope = provider.CreateAsyncScope();
             var service = scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>();
             if (vector == "missing-db")
@@ -111,7 +111,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             if (!race) await CreateExistingAsync();
             var before = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
             task.WorktreeBaseRef = "refs/heads/expired";
-            await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("empty"), cardBranchNames: !modern, worktreeFactory: race ? sp => new C1213RaceWorktrees(
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("empty"), cardBranchNames: !modern, worktreeFactory: race ? sp => new C1213RaceWorktrees(
                 new WorktreeManager(sp.GetRequiredService<IOptions<GitSettings>>(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<WorktreeManager>.Instance, leases: sp.GetRequiredService<IRepositoryMutationLease>(), landingGit: sp.GetRequiredService<ILandingGit>()), CreateExistingAsync) : null);
             await using var scope = provider.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>().CreateForTaskAsync(task, default);
@@ -132,7 +132,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             var card = await SeedCardAsync(db, "CARD-1213");
             var source = await SeedKeptSiblingAsync(db, repo, card.Id, "source"); await db.SaveChangesAsync(ct);
             AgentTaskCreatedDto created;
-            await using (var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true))
+            await using (var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true))
             await using (var scope = provider.CreateAsyncScope())
                 created = await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CreateAsync(
                     new CreateAgentTaskRequest("adopt retry", Role: AgentTaskRole.Code, Workspace: WorkspaceMode.Worktree, Card: card.Id.ToString("D"), WorktreeBaseTask: source.Id.ToString("D")), new(null, null, repo.Path), ct);
@@ -141,7 +141,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             var sha = (await repo.GitReadAsync("rev-parse", source.WorktreeBranch!)).Trim();
             await repo.GitAsync("worktree", "add", "-b", branch, path, source.WorktreeBranch!);
             await repo.GitAsync("branch", "-D", source.WorktreeBranch!);
-            await using (var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true))
+            await using (var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, cardBranchNames: true))
             await using (var scope = provider.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(ct);
             db.ChangeTracker.Clear(); var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == created.Id, ct);
             task.Status.ShouldBe(AgentTaskStatus.Dispatched, "kept-adopted: " + task.FailureReason);
@@ -157,7 +157,7 @@ public partial class AgentTaskDispatchBaseGuardTests
         using var repo = new ScratchGitRepo("c1213-snapshot"); await repo.CommitFileAsync("seed.txt", "seed");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync(); await using var db = CreateContext(schema);
         var (sourceCard, companion, opId, sha) = await SeedC1213PublicationAsync(db, repo);
-        await using var provider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("capable"), cardBranchNames: true);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("capable"), cardBranchNames: true);
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>();
         var ordinary = new AgentTask { Id = Guid.NewGuid(), CardId = sourceCard.Id, RepoPath = repo.Path, Role = AgentTaskRole.Code };
@@ -195,7 +195,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             Directory.CreateDirectory(allowed);
             var runner = new RunnerWorkspaceService(remoteRepo, allowed, origin, System.Diagnostics.Process.Start);
             var workspace = new Antiphon.Server.Infrastructure.Agents.SessionRunner.RemoteVerificationWorkspace(new C1213SnapshotTransport(runner), remoteRepo, allowed);
-            await using var remoteProvider = CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("capable"), cardBranchNames: true, verificationWorkspaces: new C1213SnapshotDirectory(workspace));
+            await using var remoteProvider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot, runners: new C1213Directory("capable"), cardBranchNames: true, verificationWorkspaces: new C1213SnapshotDirectory(workspace));
             await using var remoteScope = remoteProvider.CreateAsyncScope();
             var remoteService = remoteScope.ServiceProvider.GetRequiredService<DelegationWorktreeService>();
             var remoteTask = new AgentTask { Id = Guid.NewGuid(), CardId = companion.Id, RepoPath = repo.Path, Role = AgentTaskRole.Mutation, Workspace = WorkspaceMode.Worktree, RunnerId = "fixture", SourceLandingOperationId = opId, SourceLandingSha = sha };

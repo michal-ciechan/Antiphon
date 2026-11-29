@@ -19,7 +19,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-1156 S4 (option A): the current-state standing-boot attention projection and the cold
 /// incident prune, over an isolated PostgreSQL database with a <c>FakeTimeProvider</c>, through
-/// <c>AttentionServiceTests.BuildService</c> and the real <c>AgentSupervisorService.PruneIncidentsAsync</c>
+/// <c>AttentionServiceFixture.BuildService</c> and the real <c>AgentSupervisorService.PruneIncidentsAsync</c>
 /// built by <c>AgentSupervisionTests.BuildHarness</c> on the same database. Design V-8, V-9 and
 /// V-10 in <c>docs/superpowers/plans/2026-10-08-card-1156-alwayson-boot-watchdog-test-design.md</c>.
 /// The projection is read-only: every method asserts zero writes on its context and zero runner
@@ -646,7 +646,7 @@ public class StandingBootAttentionTests
             ? TestDbFixture.CreateDbContextOptions(f.ConnectionString, counter)
             : TestDbFixture.CreateDbContextOptions(f.ConnectionString, counter, fault));
         var lists = f.Runner.Lists;
-        var result = await AttentionServiceTests.BuildService(
+        var result = await AttentionServiceFixture.BuildService(
                 f.Runner, timeProvider: at is { } observed ? new FakeTimeProvider(new DateTimeOffset(observed, TimeSpan.Zero)) : f.Clock,
                 db: db, logger: f.Logger<AttentionService>(), delegation: delegation)
             .GetAsync(CancellationToken.None);

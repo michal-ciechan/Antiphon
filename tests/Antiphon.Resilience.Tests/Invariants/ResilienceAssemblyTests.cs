@@ -83,7 +83,11 @@ public sealed class ResilienceAssemblyTests
         text.ShouldContain("CheckpointTempRootSweep");
         text.ShouldContain("TestDbFixture.InitializeAsync");
         text.ShouldContain("TestDbFixture.DisposeAsync");
-        CountClass(SourceFiles(Path.Combine(root, "tests", "Antiphon.Tests")), "AssemblyHooks").ShouldBe(0);
+        // Antiphon.Tests has its own AssemblyHooks since P0-T3 (local hooks per assembly); the mirror's hook stays its own:
+        // exactly one in the mirror, and the main suite does not compile the mirror's file.
+        CountClass(SourceFiles(Path.Combine(root, "tests", "Antiphon.Resilience.Tests")), "AssemblyHooks").ShouldBe(1);
+        File.ReadAllText(Path.Combine(root, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj"))
+            .ShouldNotContain("Antiphon.Resilience.Tests\\AssemblyHooks.cs");
     }
 
     private static string[] ProjectReferences(string path) =>

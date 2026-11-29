@@ -20,7 +20,7 @@ public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runne
         if (DelegateBranchName.TryParse(branch, out var parsed) && parsed.CardNumber is not null
             && descriptor.Capabilities.Features.Contains(RunnerCapabilityFeatures.WorkspaceCardBranchV1, StringComparer.Ordinal) != true)
             return null;
-        if (runners.Resolve(task.RunnerId) is not PhoneHomeRunnerClient runner)
+        if (runners.Resolve(task.RunnerId) is not IPhoneHomeRunnerClient runner)
             return null;
         if (DelegateBranchName.TryParse(branch, out var owned) && owned.CardNumber is not null
             && (await runner.GetCapabilitiesAsync(ct))?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceCardBranchV1, StringComparer.Ordinal) != true)

@@ -77,7 +77,7 @@ public sealed class DispatcherLeaseSpanTests
                 .CreateAsync(world.Request(world.Companion), world.Caller, default)).Id;
         }
 
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(
             world.Host.Schema.ConnectionString, Path.Combine(world.Host.Fixture.Root, "trees"),
             git: world.Host.Fixture.Git, runners: new SingleRunnerDirectory(world.Runner),
             configure: services =>

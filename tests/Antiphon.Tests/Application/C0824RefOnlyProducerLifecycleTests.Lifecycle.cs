@@ -177,7 +177,7 @@ public sealed partial class C0824RefOnlyProducerLifecycleTests
         await world.SettleAsync(RunnerSettlementWorld.Report("Wrote `docs/a.md` and `docs/b.md`. " + world.Claim(source)));
         world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, world.Task.CompletionProgressEvidenceJson);
         moved.ShouldBeTrue("reached:second-member:origin-moved");
-        var manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        var manifest = JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(world.Task.DeliverableBundleDir!, DeliverableBundleService.SourceManifestName)),
             new JsonSerializerOptions(JsonSerializerDefaults.Web)).ShouldNotBeNull();
         manifest.Sources.Count.ShouldBe(2);

@@ -32,9 +32,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     internal IDerivedImpactIndexRegenerator IndexRegenerator { get; set; } = new DerivedImpactIndexRegenerator(buildSlots);
     internal Action<Guid>? TaskIdentityCompared { get; set; }
 
-    /// <summary>The land worktree seam; built from the Git settings when DI did not register one.</summary>
-    internal ILandWorkspace? LandWorkspace { get; } = landWorkspace
-        ?? (gitSettings?.Value is { WorktreeBasePath.Length: > 0 } ? new LandWorkspace(git, gitSettings, clock) : null);
+    /// <summary>The configured land worktree seam.</summary>
+    internal ILandWorkspace? LandWorkspace { get; } = landWorkspace;
 
     public Task<LandingProtocolResult> RunAsync(AgentTask task, RepositoryLease lease, CancellationToken ct)
         => RunAsync(task, lease, null, ct);
@@ -357,7 +356,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                 op.VerificationSkipReason = null;
                 op.VerificationCommand = decision.Skip
                     ? $"Skipped({decision.Reason}); target={op.TargetBeforeSha}; candidate={op.RebasedSourceSha}; graph={decision.Graph}; trust={decision.Trust}"
-                    : $"dotnet build; dotnet run --project tests/Antiphon.Tests; policy={decision.Reason}";
+                    : null;
                 try { logger?.LogInformation(
                     "Landing verification decision task {TaskId} operation {OperationId} request {RequestId} reason {Reason} target {TargetSha} candidate {CandidateSha}",
                     op.TaskId, op.Id, request?.Id, decision.Reason, op.TargetBeforeSha, op.RebasedSourceSha); } catch (Exception) { }
@@ -373,6 +372,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
                     await RefuseKnownBrokenTargetAsync(op, ct);
                     // Another repository land may have reset the shared land worktree since this op prepared.
                     var land = await VerifiedLandWorktreeAsync(op, op.RebasedSourceSha!, ct);
+                    op.VerificationCommand = $"{LandVerificationProjects.Describe(land, op.VerificationFilter)}; policy={decision.Reason}";
+                    await SaveAsync(op, ct);
                     if (deferVerification && request is not null)
                         return new(op, null, []) { Verification = (await CaptureTicketAsync(op, request, ct)).Ticket };
                     var verification = await verifier.VerifyAsync(land, op.VerificationFilter,
@@ -614,7 +615,7 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     }
 
     private IReadOnlyList<LandingHeadFile> HeadsOf(AgentTaskLanding op) =>
-        LandWorkspace?.ScanHeadFiles(op.CommonDirectory) ?? Infrastructure.Git.LandWorkspace.Scan(op.CommonDirectory);
+        LandWorkspace?.ScanHeadFiles(op.CommonDirectory) ?? LandingHeadFiles.Scan(op.CommonDirectory);
 
     /// <summary>The file-only half of the decision: the target is checked out in the main checkout (its path),
     /// nowhere (null) or elsewhere / unknowably (a residue reason). An unreadable main HEAD is never "nowhere".</summary>
@@ -721,8 +722,8 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
         Require(land.Length == 1 && land[0].Branch is null && land[0].Locked && !land[0].Prunable
             && land[0].Head == ticket.Identity.CandidateSha, "land_worktree_identity_changed");
         var protection = Path.Combine(ticket.LandGitDirectory, "locked");
-        LandVerificationArtifacts.RequireNoLinks(protection);
-        Require((await File.ReadAllTextAsync(protection, ct)).Trim() == Infrastructure.Git.LandWorkspace.LockReason,
+        LandArtifactPaths.RequireNoLinks(protection);
+        Require((await File.ReadAllTextAsync(protection, ct)).Trim() == ILandWorkspace.LockReason,
             "land_worktree_identity_changed");
         // The land worktree is the candidate: a lock, a sequencer or tracked dirt there refuses the resume.
         var candidate = ticket.Identity.WorktreePath;

@@ -732,7 +732,9 @@ public class AgentTaskLandStageOutcomeTests
             Options.Create(new DelegationSettings()),
             NullLogger<AgentTaskLandService>.Instance,
             new AgentTaskLandingProtocol(db, graph.Git, graph.Leases, graph.Manager, verifier ?? new LandingVerifier(), TimeProvider.System, graph.Journal,
-                gitSettings: Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot })),
+                gitSettings: Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
+                landWorkspace: new LandWorkspace(graph.Git,
+                    Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }), TimeProvider.System)),
             graph.Leases, graph.Git,
             gitSettings: Options.Create(new GitSettings()));
         return (land, worktrees);

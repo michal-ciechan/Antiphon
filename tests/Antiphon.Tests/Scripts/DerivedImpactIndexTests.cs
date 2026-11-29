@@ -1104,8 +1104,12 @@ public sealed class DerivedImpactIndexTests
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
             if (relative.Contains("/bin/", StringComparison.Ordinal) || relative.Contains("/obj/", StringComparison.Ordinal))
                 continue;
-            var project = dirs.Where(dir => relative.StartsWith(dir + "/", StringComparison.Ordinal))
-                .OrderByDescending(dir => dir.Length).FirstOrDefault() ?? "tests/Antiphon.Tests";
+            // CARD-1729 Phase 1: the Checkpoints suite compiles its sources in place from tests/Antiphon.Tests/Checkpoints
+            // (linked, <Compile Remove> in the main project), so those files declare their classes in the carved-out project.
+            var project = relative.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.Ordinal)
+                ? "tests/Antiphon.Tests.Checkpoints"
+                : dirs.Where(dir => relative.StartsWith(dir + "/", StringComparison.Ordinal))
+                    .OrderByDescending(dir => dir.Length).FirstOrDefault() ?? "tests/Antiphon.Tests";
             foreach (System.Text.RegularExpressions.Match match in declaration.Matches(File.ReadAllText(file)))
             {
                 var name = match.Groups[1].Value;

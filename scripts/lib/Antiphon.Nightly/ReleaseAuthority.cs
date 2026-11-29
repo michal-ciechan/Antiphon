@@ -278,6 +278,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj", "resilience"),
             ("tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj", "git-in-process"),
             ("tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj", "migrations"),
+            ("tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj", "checkpoints"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

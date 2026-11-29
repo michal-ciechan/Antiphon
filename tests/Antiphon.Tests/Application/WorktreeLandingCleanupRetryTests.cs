@@ -365,7 +365,7 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
@@ -412,7 +412,7 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var drop = new DropFlushWakeup();
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, drop);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
@@ -439,7 +439,7 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
@@ -472,7 +472,7 @@ public sealed class WorktreeLandingCleanupRetryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var cut = new EnqueueCut { Fail = true };
         var failing = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System, cut);
         await failing.ReconcileAsync(note.Id, CancellationToken.None);

@@ -104,7 +104,8 @@ public class ResilienceOptionsAndTelemetryTests
     [Test]
     public async Task Host_registers_the_resilience_meter()
     {
-        var program = await File.ReadAllTextAsync(Path.Combine(RepoRoot, "server", "Program.cs"));
+        // The host's metric registration moved with the DI split (P0-I) into the composition entry points.
+        var program = await File.ReadAllTextAsync(Path.Combine(RepoRoot, "server", "Composition", "AntiphonComposition.cs"));
         program.ShouldContain(".WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())");
     }
 

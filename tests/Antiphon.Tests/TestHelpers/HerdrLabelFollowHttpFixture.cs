@@ -53,7 +53,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
     public SessionRunnerRuntime Runtime { get; private set; } = null!;
     public HerdrClient Herdr { get; private set; } = null!;
     public ISessionRunnerClient Client { get; private set; } = null!;
-    public AgentControlServiceIntegrationTests.Harness Harness { get; private set; } = null!;
+    public AgentControlServiceFixture.Harness Harness { get; private set; } = null!;
     public FakeHerdrServer.WorkspaceState Workspace { get; private set; } = null!;
     public FakeHerdrServer.TabState Tab => SessionId == Guid.Empty ? Workspace.Tabs[0]
         : Fake.Workspaces.SelectMany(w => w.Tabs).Single(t => t.TabId == Saved.TabId);
@@ -156,7 +156,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         var registry = new AgentRegistrySettings { DefaultDefinition = "grok", GrokReadyQuietPeriodMs = 150,
             GrokReadyMaxWaitMs = 5000, GrokReadyMinTotalWaitMs = 0,
             Definitions = { ["grok"] = new() { Kind = "Grok", Exe = Antiphon.TestSupport.TestAppHostPath.Require("fakegrok", AppContext.BaseDirectory) } } };
-        Harness = AgentControlServiceIntegrationTests.BuildHarness(Root, [], defaultKind: "Grok", connectionString: _store.ConnectionString,
+        Harness = AgentControlServiceFixture.BuildHarness(Root, [], defaultKind: "Grok", connectionString: _store.ConnectionString,
             configureServices: s => {
                 s.AddSingleton<IOptions<AgentRegistrySettings>>(Options.Create(registry));
                 s.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(new OptionsMonitorStub<AgentRegistrySettings>(registry));

@@ -48,6 +48,7 @@ internal static class DelegationTestServices
         services.AddOptions<global::Antiphon.SessionRunner.Contracts.GrokRulesSettings>();
         services.TryAddSingleton<GrokRulesRefreshService>();
         services.TryAddSingleton<GitWorkspaceService>();
+        services.TryAddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
         services.TryAddSingleton<CompletionNoteFlushQueue>();
         services.TryAddScoped<AgentTaskLandNotificationService>();
         services.AddOptions<DelegationSettings>();

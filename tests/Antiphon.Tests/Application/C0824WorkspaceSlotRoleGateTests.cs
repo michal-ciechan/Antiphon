@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerTests.Rig;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 
@@ -368,7 +368,7 @@ public sealed class C0824WorkspaceSlotRoleGateTests
         var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         AssertLegacyShape(request, taskId);
         var path = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
-        await rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, path));
+        await rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, path));
         await rig.Preparer.WhenIdleAsync().WaitAsync(Bound);
         var task = await rig.ReadTaskAsync(taskId);
         task.RemoteWorktreePath.ShouldBe(path);

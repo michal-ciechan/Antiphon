@@ -1,8 +1,9 @@
 {
   "schemaVersion": 4,
-  "policyHash": "381d66a9e5602e3f113c4b7537ea1d62672a00ac1eef1ec88c7513335ec15106",
+  "policyHash": "abed1d707d3f3af43655ad32b3f70ab02502b02d2c3405a864defd0e7ac041fa",
   "defaultSuites": [
     "antiphon",
+    "checkpoints",
     "session-runner",
     "pty-host",
     "agents-pty",
@@ -19,6 +20,7 @@
     "nightly": {
       "requiredSuites": [
         "antiphon",
+        "checkpoints",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -37,6 +39,7 @@
     "rc": {
       "requiredSuites": [
         "antiphon",
+        "checkpoints",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -770,35 +773,35 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointBoundedReaderTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointSourceGitBoundsTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux inherited-pipe custody proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointFixtureProcessTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "DetachedLauncherTests",
           "platform": "windows",
           "reason": "Linux-only by construction: setsid proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "SafeDeleteProcessBoundaryTests",
           "platform": "windows",
           "reason": "Linux-only by construction: FIFO-held monitor and process-group qualification. The case remains required on Linux.",
@@ -889,14 +892,14 @@
           "owner": "CARD-1050"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointRecoveryLinuxTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux custody proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointTerminalReceiptTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native SIGINT, shell and executor/waiter receipt witnesses. The class remains required on Linux.",
@@ -1191,7 +1194,7 @@
           "owner": "CARD-1483"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointConfinementLedgerTests",
           "methods": [
             "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted"
@@ -1201,7 +1204,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointReceiptSafetyTests",
           "methods": [
             "linux_fifo_receipts_refuse_within_four_seconds"
@@ -1211,7 +1214,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "OutputCleanupTests",
           "methods": [
             "external_build_payload_is_adopted_at_seal_and_removed_on_green",
@@ -1230,7 +1233,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "AnchoredPathDeleteWitnessTests",
           "methods": [
             "linux_colon_in_a_file_name_stays_deletable",
@@ -1242,7 +1245,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "PlanCoverageHandleTests",
           "methods": [
             "hardlinked_selected_file_is_refused",
@@ -1403,7 +1406,7 @@
           "owner": "CARD-1050"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointStampSafetyTests",
           "methods": [
             "tracked_stamp_shapes_are_bounded_and_leave_results_in_place"
@@ -1413,7 +1416,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointTempRootSweepTests",
           "methods": [
             "fifo_or_socket_root_is_reclaimed"
@@ -1423,7 +1426,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "PlanCoverageCommandTests",
           "methods": [
             "outside_project_fifo_is_refused_without_opening"
@@ -1554,7 +1557,7 @@
           "owner": "CARD-1614"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "TempRootSweepAnchoredDeleteTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux symlink, FIFO, socket, link(2), unlinkat and device-boundary witnesses.",
@@ -1610,7 +1613,7 @@
           "owner": "CARD-0448"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "CheckpointReceiptStallBudgetTests",
           "methods": [
             "healthy_receipts_complete_with_every_pool_worker_occupied"
@@ -1836,7 +1839,7 @@
           "owner": "CARD-1514"
         },
         {
-          "suite": "antiphon",
+          "suite": "checkpoints",
           "class": "C1981LeaseTempDriverTests",
           "methods": [
             "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",
@@ -1856,6 +1859,7 @@
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
@@ -1870,6 +1874,14 @@
       "mode": "unattended",
       "processGroup": "native-dotnet",
       "slowRegistry": "tests/Antiphon.Tests/slow-tests-allowlist.txt"
+    },
+    "checkpoints": {
+      "name": "Antiphon.Tests.Checkpoints",
+      "project": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+      "assembly": "Antiphon.Tests.Checkpoints",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Tests.Checkpoints/slow-tests-allowlist.txt"
     },
     "session-runner": {
       "name": "Antiphon.SessionRunner.Tests",
@@ -1995,6 +2007,7 @@
     "npm-build": 600000,
     "dotnet-build": 1200000,
     "antiphon": 3600000,
+    "checkpoints": 3600000,
     "session-runner": 1800000,
     "pty-host": 1200000,
     "agents-pty": 1200000,
@@ -2047,6 +2060,12 @@
       "reason": "Primary test assembly; profile defines execution obligations.",
       "consumers": [],
       "role": "primary",
+      "project": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+    },
+    {
+      "reason": "Primary test assembly; profile defines execution obligations.",
+      "consumers": [],
+      "role": "primary",
       "project": "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj"
     },
     {
@@ -2068,7 +2087,8 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj"
@@ -2076,7 +2096,8 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj"
@@ -2084,7 +2105,8 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj"
@@ -2161,7 +2183,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "5cb475b1de7d469071bf0a29ffff3fa5e7e36224ede85dc3273e11725909df33",
+    "hash": "cbba0d0e62ce0ee4019c5ad3871b85f38e89b5476b47df42f7dafb5cea345c1d",
     "path": "tests/test-selection-policy.json"
   }
 }

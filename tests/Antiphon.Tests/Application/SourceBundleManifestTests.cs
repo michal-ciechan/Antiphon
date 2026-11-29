@@ -158,14 +158,14 @@ public sealed class SourceBundleManifestTests
         return task;
     }
 
-    private static async Task<DeliverableBundleService.SourceManifest> ManifestAsync(AgentTask task) =>
-        JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+    private static async Task<SourceManifest> ManifestAsync(AgentTask task) =>
+        JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(task.DeliverableBundleDir!,
                 DeliverableBundleService.SourceManifestName)),
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 
     private static async Task AssertMemberAsync(AgentTask task,
-        DeliverableBundleService.SourceMember source, byte[] expected)
+        SourceMember source, byte[] expected)
     {
         var path = Path.Combine(task.DeliverableBundleDir!, source.StoredFile);
         byte[] actual;

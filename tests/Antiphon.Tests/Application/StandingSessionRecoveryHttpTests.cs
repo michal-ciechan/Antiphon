@@ -124,7 +124,7 @@ public sealed class StandingRecoveryWebAppFactory : AntiphonWebAppFactory
         {
             ["Agents:DefaultDefinition"] = "http-claude",
             ["Agents:Definitions:http-claude:Kind"] = "ClaudeCode",
-            ["Agents:Definitions:http-claude:Exe"] = AgentControlServiceIntegrationTests.FixtureExecutable
+            ["Agents:Definitions:http-claude:Exe"] = AgentControlServiceFixture.FixtureExecutable
         }));
     }
     protected override void ApplyTestOverrides(IServiceCollection services)

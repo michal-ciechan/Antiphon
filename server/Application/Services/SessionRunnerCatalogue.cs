@@ -15,7 +15,7 @@ namespace Antiphon.Server.Application.Services;
 public static class SessionRunnerCatalogue
 {
     public static async Task<IReadOnlyList<SessionRunnerCatalogueEntryDto>> ListAsync(
-        PhoneHomeRunnerDirectory directory,
+        IPhoneHomeRunnerDirectory directory,
         AppDbContext? db,
         DelegationSettings delegation,
         RemoteWorkspacePreparer? prep,
@@ -80,7 +80,7 @@ public static class SessionRunnerCatalogue
     }
 
     private static async Task<SessionRunnerCatalogueEntryDto> RemoteAsync(
-        PhoneHomeRunnerDirectory directory,
+        IPhoneHomeRunnerDirectory directory,
         string id,
         AppDbContext? db,
         RemoteWorkspacePreparer? prep,

@@ -1699,7 +1699,8 @@ public sealed class LandNonCodeSkipTests
         // The comment may name the metadata. The attribute and the child element must be absent.
         real.ShouldNotContain("SetTargetFramework=");
         real.ShouldNotContain("<SetTargetFramework");
-        real.ShouldContain(inTarget);
+        var staged = files[StagedHelpersPath];
+        staged.ShouldContain(inTarget);
         if (shape == "tree")
         {
             await AssertUpdateApprovesAsync(files, DefinitionCount(files));
@@ -1728,20 +1729,22 @@ public sealed class LandNonCodeSkipTests
             "stf-semicolon" => (ReferenceValue("stf", @"TargetFramework=net10.0;CustomBeforeMicrosoftCommonTargets=$(MSBuildThisFileDirectory)..\..\docs\evil.md", " />"), referenceLabel, "SetTargetFramework"),
             "stf-child" => (real.Replace(skipClose, """SkipGetTargetFrameworkProperties="true"><SetTargetFramework>TargetFramework=net10.0</SetTargetFramework></ProjectReference>""", StringComparison.Ordinal), referenceLabel, "SetTargetFramework"),
             "prop-toplevel" => (real.Replace("<IsTestProject>", "<_StagedHelperFramework>" + evil + "</_StagedHelperFramework><IsTestProject>", StringComparison.Ordinal), "", "_StagedHelperFramework"),
-            "prop-intarget" => (real.Replace(inTarget, "<_StagedHelperFramework>" + evil + "</_StagedHelperFramework>", StringComparison.Ordinal), "", "_StagedHelperFramework"),
-            "prop-output" => (real.Replace(inTarget, inTarget + "</PropertyGroup><CreateProperty Value=\"" + evil + "\"><Output TaskParameter=\"Value\" PropertyName=\"_StagedHelperFramework\" /></CreateProperty><PropertyGroup>", StringComparison.Ordinal), "", "_StagedHelperFramework"),
+            "prop-intarget" => (staged.Replace(inTarget, "<_StagedHelperFramework>" + evil + "</_StagedHelperFramework>", StringComparison.Ordinal), "", "_StagedHelperFramework"),
+            "prop-output" => (staged.Replace(inTarget, inTarget + "</PropertyGroup><CreateProperty Value=\"" + evil + "\"><Output TaskParameter=\"Value\" PropertyName=\"_StagedHelperFramework\" /></CreateProperty><PropertyGroup>", StringComparison.Ordinal), "", "_StagedHelperFramework"),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
-        edited.ShouldNotBe(real);
-        files[RealTestProjectPath] = edited;
+        var editedPath = shape is "prop-intarget" or "prop-output" ? StagedHelpersPath : RealTestProjectPath;
+        edited.ShouldNotBe(files[editedPath]);
+        files[editedPath] = edited;
         files["docs/evil.md"] = "# evil";
         if (label.Length == 0)
-            await AssertUpdateRefusesAsync(files, "value the audit does not allow", RealTestProjectPath + " " + name);
+            await AssertUpdateRefusesAsync(files, "value the audit does not allow", editedPath + " " + name);
         else
             await AssertUpdateRefusesAsync(files, "metadata the audit does not allow", RealTestProjectPath + " " + label + " " + name);
     }
 
     private const string RealTestProjectPath = "tests/Antiphon.Tests/Antiphon.Tests.csproj";
+    private const string StagedHelpersPath = "tests/Shared/StagedHelpers.targets";
 
     // The V-20 scratch tree: the real tests/Antiphon.Tests project, the real root Directory.Build.* files and
     // tests/Shared/CheckpointRepeat.targets, a stub project at every ProjectReference and the two card-0449 docs files.
@@ -1754,6 +1757,7 @@ public sealed class LandNonCodeSkipTests
             ["Directory.Build.props"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.props")),
             ["Directory.Build.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.targets")),
             ["Directory.Build.rsp"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.rsp")),
+            [StagedHelpersPath] = await File.ReadAllTextAsync(Path.Combine(repo, StagedHelpersPath)),
             ["tests/Shared/CheckpointRepeat.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "CheckpointRepeat.targets")),
             ["docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-captures.json"] = "{}",
             ["docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-readiness-plan.md"] = "# plan",
@@ -2120,7 +2124,7 @@ public sealed class LandNonCodeSkipTests
             """  <ItemGroup><StagedHelper Update="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Glob="..\..\..\..\..\docs\**\*.md" /></ItemGroup>"""
             + "\n</Project>", StringComparison.Ordinal);
         await AssertUpdateRefusesAsync(files, "cannot be classified",
-            RealTestProjectPath + " _StagedHelperFiles Include=$(_StagedHelperDir)$(_StagedHelperGlob)");
+            StagedHelpersPath + " _StagedHelperFiles Include=$(_StagedHelperDir)$(_StagedHelperGlob)");
 
         const string lib = """<Project Sdk="Microsoft.NET.Sdk"></Project>""";
         static string Staged(string updateGlob) => $$"""

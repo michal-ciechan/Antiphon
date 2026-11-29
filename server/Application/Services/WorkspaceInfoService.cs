@@ -18,7 +18,7 @@ public sealed class WorkspaceInfoService : IResettableCache
     // buggy caller can't fan out unbounded git processes.
     private const int MaxPathsPerRequest = 64;
 
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly ConcurrentDictionary<string, (DateTime At, WorkspaceGitInfoDto Info)> _infoCache =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (DateTime At, WorkspaceWorktreesDto List)> _worktreeCache =
@@ -28,7 +28,7 @@ public sealed class WorkspaceInfoService : IResettableCache
     private readonly ConcurrentDictionary<string, Lazy<Task<WorkspaceWorktreesDto>>> _worktreeInFlight =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public WorkspaceInfoService(GitWorkspaceService git) => _git = git;
+    public WorkspaceInfoService(IGitWorkspace git) => _git = git;
 
     public async Task<IReadOnlyList<WorkspaceGitInfoDto>> GetWorkspacesAsync(
         IReadOnlyList<string> paths, CancellationToken ct)

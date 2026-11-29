@@ -644,11 +644,11 @@ public class ChannelMachineTurnTextTests
             .Select(f =>
             {
                 var bytes = File.ReadAllBytes(f);
-                return new DeliverableBundleService.SourceMember(Path.GetFileName(f), Path.GetFileName(f),
+                return new SourceMember(Path.GetFileName(f), Path.GetFileName(f),
                     null, bytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
             }).ToArray();
         File.WriteAllText(Path.Combine(bundleDir, DeliverableBundleService.SourceManifestName),
-            System.Text.Json.JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+            System.Text.Json.JsonSerializer.Serialize(new SourceManifest(1, true,
                 sourceMembers, []), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
 
         File.WriteAllText(Path.Combine(bundleDir, "render.log"), "ok\n");

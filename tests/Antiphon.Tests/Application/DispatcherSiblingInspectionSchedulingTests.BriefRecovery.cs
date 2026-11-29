@@ -72,8 +72,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         const string goal = "c1349 retained input café\nKeep the entire owned brief.";
         await using (var seed = h.CreateObserverContext())
         {
-            var card = await DispatchSiblingInspectionTests.CardAsync(seed);
-            var source = await DispatchSiblingInspectionTests.SourceAsync(seed, repo, card.Id, "source", "master");
+            var card = await DispatchSiblingSeed.CardAsync(seed);
+            var source = await DispatchSiblingSeed.SourceAsync(seed, repo, card.Id, "source", "master");
             source.Status = AgentTaskStatus.Blocked;
             var task = QueueTask(repo, card.Id);
             task.Id = taskId; task.RootTaskId = taskId; task.Goal = goal;

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -25,18 +26,18 @@ public sealed class DelegateBindRefusalRecovery
     private const int CommitLimit = 50;
 
     /// <summary>
-    /// Card identifiers only — the same shape <see cref="GitWorkspaceService.ListCommitsByGrepAsync"/>
+    /// Card identifiers only — the same shape <see cref="IGitWorkspace.ListCommitsByGrepAsync"/>
     /// greps for. Generic Goal prose is not a needle.
     /// </summary>
     private static readonly Regex CardId = new(
         @"CARD-\d+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly ILogger<DelegateBindRefusalRecovery> _logger;
     private readonly string _projectsRoot;
 
     public DelegateBindRefusalRecovery(
-        GitWorkspaceService git,
+        IGitWorkspace git,
         ILogger<DelegateBindRefusalRecovery> logger,
         IOptions<DelegateBindRefusalRecoverySettings>? settings = null)
     {
@@ -463,7 +464,7 @@ public sealed class DelegateBindRefusalRecovery
             new(new Regex(Regex.Escape(value), RegexOptions.CultureInvariant | RegexOptions.Compiled));
 
         /// <summary>
-        /// Same anchored rule <see cref="GitWorkspaceService.ListCommitsByGrepAsync"/> uses so
+        /// Same anchored rule <see cref="IGitWorkspace.ListCommitsByGrepAsync"/> uses so
         /// <c>CARD-0083</c> does not hit <c>CARD-00830</c>.
         /// </summary>
         public static Needle Card(string cardId) =>

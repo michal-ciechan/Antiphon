@@ -51,8 +51,8 @@ public sealed partial class ChannelOutboundDeliveryTests
             var sourceBytes = "# Same source for A and B\n"u8.ToArray();
             await File.WriteAllBytesAsync(sourcePath, sourceBytes);
             await File.WriteAllTextAsync(Path.Combine(bundle, DeliverableBundleService.SourceManifestName),
-                JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
-                    [new DeliverableBundleService.SourceMember("docs/source.md", "source.md", null,
+                JsonSerializer.Serialize(new SourceManifest(1, true,
+                    [new SourceMember("docs/source.md", "source.md", null,
                         sourceBytes.Length, Convert.ToHexStringLower(SHA256.HashData(sourceBytes)))], []),
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var frozen = new ChannelOutboundSnapshot[2];
@@ -159,8 +159,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var conversation = reply.ConversationId;
             Calls[conversation] = Calls.GetValueOrDefault(conversation) + 1;
             if (conversation == refusedConversation)
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "target B refused before acceptance"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("target B refused before acceptance");
             Accepted.Add(reply);
             return Task.CompletedTask;
         }
@@ -193,7 +192,7 @@ public sealed partial class ChannelOutboundDeliveryTests
             var names = new[] { "requirements.md", "design.md", "external-api.md", "snapshots.md" };
             var bytes = names.Select((name, i) => System.Text.Encoding.UTF8.GetBytes(
                 $"# {name}\nunique final sentinel {i} żółw ✨\n")).ToArray();
-            var members = new List<DeliverableBundleService.SourceMember>();
+            var members = new List<SourceMember>();
             var attachments = new List<OutboundAttachment>();
             if (zip)
             {
@@ -212,7 +211,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     Source = zipPath, Content = await File.ReadAllBytesAsync(zipPath),
                 });
                 for (var i = 0; i < names.Length; i++)
-                    members.Add(new DeliverableBundleService.SourceMember(
+                    members.Add(new SourceMember(
                         "docs/" + names[i], "fixture-sources.zip", names[i], bytes[i].Length,
                         Convert.ToHexStringLower(SHA256.HashData(bytes[i]))));
             }
@@ -228,13 +227,13 @@ public sealed partial class ChannelOutboundDeliveryTests
                             Kind = AttachmentKind.File, Name = names[i], Mime = "text/markdown",
                             Source = path, Content = bytes[i],
                         });
-                    members.Add(new DeliverableBundleService.SourceMember(
+                    members.Add(new SourceMember(
                         "docs/" + names[i], names[i], null, bytes[i].Length,
                         Convert.ToHexStringLower(SHA256.HashData(bytes[i]))));
                 }
             }
             await File.WriteAllTextAsync(Path.Combine(bundle, DeliverableBundleService.SourceManifestName),
-                JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true, members, []),
+                JsonSerializer.Serialize(new SourceManifest(1, true, members, []),
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var original = new ChannelReply
             {
@@ -324,8 +323,8 @@ public sealed partial class ChannelOutboundDeliveryTests
             await File.WriteAllBytesAsync(sourcePath, sourceBytes);
             await File.WriteAllTextAsync(Path.Combine(sourceDir,
                 DeliverableBundleService.SourceManifestName), JsonSerializer.Serialize(
-                    new DeliverableBundleService.SourceManifest(1, true,
-                        [new DeliverableBundleService.SourceMember("docs/source.md", "source.md", null,
+                    new SourceManifest(1, true,
+                        [new SourceMember("docs/source.md", "source.md", null,
                             sourceBytes.Length, Convert.ToHexStringLower(SHA256.HashData(sourceBytes)))], []),
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var original = new ChannelReply
@@ -471,8 +470,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 await Release.Task.WaitAsync(cancellationToken);
             if ((outcome is "three-refusals" or "two-refusals-then-accepted") &&
                 (outcome == "three-refusals" || Attempts <= 2))
-                throw new ProduceException<string, string>(new Error(ErrorCode.Local_QueueFull,
-                    "fixture queue refused before acceptance"), new DeliveryResult<string, string>());
+                throw new MessagingQueueFullException("fixture queue refused before acceptance");
             if (outcome == "ambiguous")
                 throw new IOException("fixture producer gave no acceptance verdict");
             Accepted.Add(JsonSerializer.SerializeToUtf8Bytes(reply, Antiphon.Messaging.MessagingJson.Options));

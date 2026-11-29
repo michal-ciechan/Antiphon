@@ -31,7 +31,7 @@ public sealed class ConcurrencyLimitException : HttpException
     public static string FormatDetail(ConcurrencyLimitProblemDto concurrency)
     {
         var scope = concurrency.ProjectId is { } projectId
-            ? $" in project {DelegationReportFormatter.Short(projectId)}"
+            ? $" in project {DelegationReportIdentity.Short(projectId)}"
             : string.Empty;
         var where = concurrency.Population == DispatchConcurrencyPolicy.PopulationQueued
             ? "queued"
@@ -75,7 +75,7 @@ public sealed class ConcurrencyLimitException : HttpException
             ? $"{roleCount}/{limit} {role} (limit {limit})"
             : $"{role} has no per-role cap";
         var scope = projectId is { } id
-            ? $" in project {DelegationReportFormatter.Short(id)}"
+            ? $" in project {DelegationReportIdentity.Short(id)}"
             : string.Empty;
         return
             $"Concurrency limit ignored: {absolute}, {roleBit}{scope}. Proceeding because {OverrideFlag}=true.";

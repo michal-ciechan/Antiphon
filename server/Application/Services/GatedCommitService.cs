@@ -30,12 +30,12 @@ public sealed record GatedCommitResult(
 /// </summary>
 public sealed class GatedCommitService
 {
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly IRepositoryMutationLease _leases;
     private readonly ILogger<GatedCommitService> _logger;
 
     public GatedCommitService(
-        GitWorkspaceService git,
+        IGitWorkspace git,
         IRepositoryMutationLease leases,
         ILogger<GatedCommitService> logger)
     {
@@ -234,7 +234,7 @@ public sealed class GatedCommitService
     }
 
     /// <summary>All commit receipts, including settlement recovery, validate the same saved selection.</summary>
-    public async Task<GitWorkspaceService.GitStrictList<string>> InspectCommittedFilesAsync(
+    public async Task<GitStrictList<string>> InspectCommittedFilesAsync(
         string repo, string sha, bool requireApprovedPaths, CancellationToken ct)
     {
         var files = await _git.TryDiffTreePathsAsync(repo, sha, ct);

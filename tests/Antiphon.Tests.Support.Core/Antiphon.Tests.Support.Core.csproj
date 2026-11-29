@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="TUnit.Core" Version="1.44.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/TestTiming.cs" Link="Shared/TestTiming.cs" />
+    <Compile Include="../Shared/TestTrace.cs" Link="Shared/TestTrace.cs" />
+    <Compile Include="../Shared/TestTraceOtlp.cs" Link="Shared/TestTraceOtlp.cs" />
+    <Compile Include="../Shared/TestClassificationMetadata.cs" Link="Shared/TestClassificationMetadata.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs" Link="TestHelpers/ControlledTimeProvider.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DirectoryLink.cs" Link="TestHelpers/DirectoryLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitFixtureCleanup.cs" Link="TestHelpers/GitFixtureCleanup.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FixtureFileDiagnostics.cs" Link="TestHelpers/FixtureFileDiagnostics.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutBounds.cs" Link="TestHelpers/LoadTimeoutBounds.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/NativeHardLink.cs" Link="TestHelpers/NativeHardLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SharedCheckoutChildAttribute.cs" Link="TestHelpers/SharedCheckoutChildAttribute.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <Compile Include="../Shared/TestAppHostPath.cs" Link="Shared/TestAppHostPath.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/BuildOutputNesting.cs" Link="TestHelpers/BuildOutputNesting.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DescendantLeakScope.cs" Link="TestHelpers/DescendantLeakScope.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/EphemeralHttpListener.cs" Link="TestHelpers/EphemeralHttpListener.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FileLink.cs" Link="TestHelpers/FileLink.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FixtureExecutable.cs" Link="TestHelpers/FixtureExecutable.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitTreeTemplate.cs" Link="TestHelpers/GitTreeTemplate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LiveFixtureText.cs" Link="TestHelpers/LiveFixtureText.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutWait.cs" Link="TestHelpers/LoadTimeoutWait.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" Link="TestHelpers/NativeLinuxGate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PairedOverheadStatistics.cs" Link="TestHelpers/PairedOverheadStatistics.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ScaledTimeProvider.cs" Link="TestHelpers/ScaledTimeProvider.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SingleThreadContinuationPump.cs" Link="TestHelpers/SingleThreadContinuationPump.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/SlowTestTripwire.cs" Link="TestHelpers/SlowTestTripwire.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/WindowsFileLockOwners.cs" Link="TestHelpers/WindowsFileLockOwners.cs" />
+    <Compile Include="../Shared/ReadOnlyDirectory.cs" Link="Shared/ReadOnlyDirectory.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs" Link="Scripts/WindowsUnitSkipRoster.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs" Link="Checkpoints/CheckpointTestSupport.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTestScope.cs" Link="Checkpoints/CheckpointTestScope.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs" Link="Checkpoints/CheckpointTestBase.Diagnostics.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTimingHarness.cs" Link="Checkpoints/CheckpointTimingHarness.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs" Link="Checkpoints/CheckpointFixtureProcess.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs" Link="Checkpoints/CheckpointFixtureGitEnvironment.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs" Link="Checkpoints/CheckpointTempRootSweep.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointRoster.Compiled.cs" Link="Checkpoints/CheckpointRoster.Compiled.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/SharedCheckoutSourceCensus.cs" Link="Checkpoints/SharedCheckoutSourceCensus.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointReportFixture.cs" Link="TestHelpers/CheckpointReportFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Infrastructure/HostCleanupCheckpointFixture.cs" Link="Infrastructure/HostCleanupCheckpointFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Infrastructure/DockerStackDocuments.cs" Link="Infrastructure/DockerStackDocuments.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs" Link="Checkpoints/CheckpointStepDeadline.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs" Link="Checkpoints/FixtureGitInProcess.cs" />
+    <Compile Include="../Antiphon.Tests/Checkpoints/CheckpointNativeDiagnostics.cs" Link="Checkpoints/CheckpointNativeDiagnostics.cs" />
+  </ItemGroup>
+</Project>

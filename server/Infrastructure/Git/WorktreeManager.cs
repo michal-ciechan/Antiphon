@@ -35,7 +35,7 @@ public sealed class WorktreeManager : IWorktreeManager
     private readonly GitSettings _settings;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorktreeManager> _logger;
-    private readonly CardFileBoardLookup? _cardFiles;
+    private readonly ICardFileBoardLookup? _cardFiles;
 
     public WorktreeManager(
         IOptions<GitSettings> settings,
@@ -43,7 +43,7 @@ public sealed class WorktreeManager : IWorktreeManager
         ILogger<WorktreeManager> logger,
         GuardedWorktreeRemoval? guardedRemoval = null,
         IRepositoryMutationLease? leases = null, ILandingGit? landingGit = null,
-        CardFileBoardLookup? cardFiles = null)
+        ICardFileBoardLookup? cardFiles = null)
     {
         _guardedRemoval = guardedRemoval;
         _creationGit = landingGit ?? new LandingGit(cardFiles);

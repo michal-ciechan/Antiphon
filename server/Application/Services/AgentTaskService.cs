@@ -63,7 +63,7 @@ public sealed class AgentTaskService
     private readonly CapacityRecoveryService? _capacityRecovery;
     private readonly SourceLandingAdmission? _sourceLanding;
     private readonly ILandingGit? _landingGit;
-    private readonly GitWorkspaceService? _workspaceGit;
+    private readonly IGitWorkspace? _workspaceGit;
     // CARD-0544. Optional so predating harnesses keep constructing this; absent, an explicit
     // Interim request is refused as unready and Final (the default) is unaffected.
     private readonly InterimVerificationPolicy? _interimPolicy;
@@ -108,7 +108,7 @@ public sealed class AgentTaskService
         CapacityRecoveryService? capacityRecovery = null,
         SourceLandingAdmission? sourceLanding = null,
         ILandingGit? landingGit = null,
-        GitWorkspaceService? workspaceGit = null,
+        IGitWorkspace? workspaceGit = null,
         InterimVerificationPolicy? interimPolicy = null,
         WorkspaceUseAdmission? workspaceUse = null,
         // CARD-0604 D-15: optional like the rest. A harness without it cannot create a
@@ -239,7 +239,7 @@ public sealed class AgentTaskService
             // A worktree caller's directory IS its worktree — children it spawns without -Dir must
             // land where it actually works, or their edits bypass its branch entirely.
             var taskDir = task.WorktreePath ?? task.WorkingDirectory;
-            return new Caller(task, task.AgentSessionId, OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(taskDir));
+            return new Caller(task, task.AgentSessionId, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(taskDir));
         }
 
         // Session-scoped token: a standing agent session (an always-on orchestrator) delegating on
@@ -250,7 +250,7 @@ public sealed class AgentTaskService
             .FirstOrDefaultAsync(s => s.DelegationTokenHash == hash, ct);
         if (session is not null)
         {
-            return new Caller(null, session.Id, OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(session.Cwd));
+            return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd));
         }
 
         // CARD-0398: a named Delegation Capability principal. Same header, hashed at rest.
@@ -274,7 +274,7 @@ public sealed class AgentTaskService
         return new Caller(
             null,
             null,
-            OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(roots[0]),
+            OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(roots[0]),
             capability.Id,
             capability.Name,
             capability.ProjectId,
@@ -4709,7 +4709,7 @@ public sealed class AgentTaskService
             CommitUpstreamBaselineJson = JsonSerializer.Serialize(
                 _workspaceGit is not null && settled.RepoPath is not null
                     ? await _workspaceGit.InspectUpstreamAsync(settled.RepoPath, ct)
-                    : new GitWorkspaceService.UpstreamSnapshot(false, null, null)),
+                    : new UpstreamSnapshot(false, null, null)),
         };
 
         await AdmitWorkspaceAsync(task, ct);
@@ -4802,7 +4802,7 @@ public sealed class AgentTaskService
     /// until then a kind is on the list because it has been measured, not because it exists.
     /// </summary>
     public static readonly IReadOnlyList<AgentKind> DelegatableKinds =
-        [AgentKind.ClaudeCode, AgentKind.Grok, AgentKind.Codex];
+        DelegationAgentKinds.DelegatableKinds;
 
     /// <summary>422 code: the role policy or <c>DefaultLevel</c> names an undefined model level (CARD-1234).</summary>
     public const string RolePolicyLevelInvalidCode = "role_policy_level_invalid";

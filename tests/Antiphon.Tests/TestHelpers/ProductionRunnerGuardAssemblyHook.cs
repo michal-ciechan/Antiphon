@@ -7,7 +7,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// <see cref="ProductionRunnerGuard"/> and calls the method from its own hook,
 /// so the attribute cannot live on the shared method (CARD-1829).
 /// </summary>
-internal static class ProductionRunnerGuardAssemblyHook
+internal static partial class AssemblyHooks
 {
     [Before(Assembly)]
     public static void PointEveryProgramBootAwayFromTheProductionRunner() =>

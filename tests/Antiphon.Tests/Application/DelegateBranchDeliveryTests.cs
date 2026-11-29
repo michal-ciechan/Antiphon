@@ -82,7 +82,7 @@ public sealed class DelegateBranchDeliveryTests
             var task = new AgentTask { Id = Guid.NewGuid(), CardId = card.Id, RepoPath = world.Desktop, WorkingDirectory = world.Desktop,
                 Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Worktree, RunnerId = wire.Host.AllowedRunnerId, Attempt = 1, CreatedAt = DateTime.UtcNow, Goal = "delivery", Status = AgentTaskStatus.Queued };
             task.RootTaskId = task.Id; db.AgentTasks.Add(task); await db.SaveChangesAsync(ct);
-            await using (var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(schema.ConnectionString, Path.Combine(world.Root, "trees"), runners: wire.Host.Directory, cardBranchNames: true))
+            await using (var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, Path.Combine(world.Root, "trees"), runners: wire.Host.Directory, cardBranchNames: true))
             await using (var scope = provider.CreateAsyncScope())
                 await scope.ServiceProvider.GetRequiredService<DelegationWorktreeService>().CreateForTaskAsync(task, ct);
             db.Update(task); await db.SaveChangesAsync(ct);

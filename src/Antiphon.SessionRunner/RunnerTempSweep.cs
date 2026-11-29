@@ -111,7 +111,7 @@ public sealed class RunnerTempSweep
             "tests/Antiphon.Tests/Application/DelegationDispatchRecoveryBoundaryTests.BriefIdentity.cs", "\"antiphon-c1150-\"",
             "antiphon-c1150-0123456789abcdef0123456789abcdef"),
         new("antiphon-remote-prep-ws", "^antiphon-remote-prep-ws[A-Za-z0-9]{6}\\z",
-            "tests/Antiphon.Tests/Application/RemoteWorkspacePreparerTests.cs", "\"antiphon-remote-prep-ws\"",
+            "tests/Antiphon.Tests/TestHelpers/RemoteWorkspacePreparerFixture.cs", "\"antiphon-remote-prep-ws\"",
             "antiphon-remote-prep-wsabcdef"),
         new("rh", "^rh-[0-9a-f]{32}\\z",
             "tests/Antiphon.Tests/Scripts/RcHistoricalEvidenceTests.cs", "\"rh-\"",

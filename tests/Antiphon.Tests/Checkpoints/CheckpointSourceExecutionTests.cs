@@ -4,6 +4,7 @@ using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.CheckpointReportFixture;
 
 namespace Antiphon.Tests.Checkpoints;
 
@@ -14,10 +15,7 @@ namespace Antiphon.Tests.Checkpoints;
 [SharedCheckoutChild]
 public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 {
-    private static readonly string Sha = new('a', 40);
     private static readonly string OtherSha = new('b', 40);
-    private static readonly string Fingerprint = new('1', 64);
-
     [Test]
     public async Task host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green()
     {
@@ -590,19 +588,6 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         }
     }
 
-    internal static ReportModel CountReport()
-    {
-        var report = ValidReport();
-        report.MarkdownSha256 = new string('c', 64);
-        report.Source.BuildSource = "verified";
-        var row = report.Rows.Single();
-        row.Command = null;
-        row.Executed = row.Passed = 3;
-        row.Failed = row.Skipped = 0;
-        row.Line = $"CHECKPOINT CP-1 commit={Sha} build=ok executed=3 passed=3 failed=0 skipped=0 dirty=0 source={Sha} sourceState=clean buildSource=verified";
-        return report;
-    }
-
     [Test]
     public async Task validation_requires_complete_consistent_source()
     {
@@ -1031,14 +1016,6 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     private static ReportModel Read(string run) => JsonSerializer.Deserialize<ReportModel>(
         File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)!;
 
-    private static SourceObservation Observe(string sha, int dirty) =>
-        new(sha, dirty, dirty == 0 ? Fingerprint : new string('2', 64), DateTimeOffset.UtcNow, "known");
-
-    private static SourceEvidence Evidence(SourceObservation observation, string state, string binding) => new()
-    {
-        Start = observation, End = observation, State = state, BuildSource = binding,
-    };
-
     private sealed class DriftingSlotClient(Action onAcquire) : IBuildSlotClient
     {
         public int Acquires { get; private set; }
@@ -1053,23 +1030,4 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         }
     }
 
-    private static ReportModel ValidReport()
-    {
-        var source = Evidence(Observe(Sha, 0), "clean", "notApplicable");
-        var row = new ReportRow
-        {
-            Id = "CP-1", Command = "true", State = "green", ExitCode = 0, Source = source,
-        };
-        row.Line = CheckpointLine.Format(new CheckpointLineModel
-        {
-            Name = row.Id, Commit = Sha, Build = "n/a", Filter = "true", Command = true,
-            ExitCode = 0, Source = source,
-        });
-        return new ReportModel
-        {
-            SchemaVersion = 2, Source = source, Commit = Sha, RunId = "fixture",
-            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-2), EndedAt = DateTimeOffset.UtcNow,
-            Rows = [row],
-        };
-    }
 }

@@ -59,7 +59,6 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs"
              Link="TestHelpers\FakeHerdrTransport.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
-    <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestHelpers\ReadOnlyDirectory.cs" />
     <!-- The probe's model comparison, pinned by ProbeModelComparisonTests. -->
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModelComparison.cs" Link="TestHelpers\ProbeModelComparison.cs" />
     <!-- A restart's recovery runs the probe's own unified recovery graph in process (UnifiedOutboundTransport). -->
@@ -69,10 +68,7 @@
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModel.cs" Link="TestHelpers\Probe\ProbeModel.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs"
              Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
-    <Compile Include="..\Shared\TestTiming.cs" Link="TestHelpers\TestTiming.cs" />
-    <Compile Include="..\Shared\TestTrace.cs" Link="TestHelpers\TestTrace.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
-    <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestHelpers\TestTraceOtlp.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />
@@ -161,43 +157,7 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" Folder="land-graph-audit" Glob="**\*" HelperTargetFramework="net10.0" />
   </ItemGroup>
 
-  <!-- Copies each helper from its producer's own output; artifacts and relative OutputPath builds
-       give every project its own output. One absolute OutputPath (the checkpoint tool) makes the
-       producer's output this OutDir, and copying it nested every earlier helper folder into the
-       next (CARD-1238, 38 GB), so the helper is built into its folder instead. Its ProjectReferences
-       are already built into that shared output: BuildProjectReferences=false only asks them for
-       their paths, and OutDir is removed from what they inherit so those paths are the shared ones.
-       Passing OutDir on compiled Antiphon.Server again into each probe folder (CARD-1841, 168 s).
-       Guards: TestHelpers/BuildOutputNestingTests, TestHelpers/StagedHelperBuildTests. -->
-  <Target Name="CopyStagedHelpers" AfterTargets="Build" Outputs="%(StagedHelper.Identity)">
-    <ItemGroup>
-      <_StagedHelperTarget Remove="@(_StagedHelperTarget)" />
-      <_StagedHelperFiles Remove="@(_StagedHelperFiles)" />
-    </ItemGroup>
-    <PropertyGroup>
-      <_StagedHelperFramework>%(StagedHelper.HelperTargetFramework)</_StagedHelperFramework>
-      <_StagedHelperFramework Condition="'$(_StagedHelperFramework)' == ''">$(TargetFramework)</_StagedHelperFramework>
-    </PropertyGroup>
-    <MSBuild Projects="@(StagedHelper)" Targets="GetTargetPath"
-             Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework)">
-      <Output TaskParameter="TargetOutputs" ItemName="_StagedHelperTarget" />
-    </MSBuild>
-    <PropertyGroup>
-      <_StagedHelperDir>@(_StagedHelperTarget->'%(RootDir)%(Directory)')</_StagedHelperDir>
-      <_StagedHelperDest>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(OutDir), %(StagedHelper.Folder)))</_StagedHelperDest>
-      <_StagedHelperGlob>%(StagedHelper.Glob)</_StagedHelperGlob>
-      <_StagedHelperShared>false</_StagedHelperShared>
-      <_StagedHelperShared Condition="'$([MSBuild]::NormalizeDirectory($(_StagedHelperDir)))' == '$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(OutDir)))'">true</_StagedHelperShared>
-    </PropertyGroup>
-    <MSBuild Condition="'$(_StagedHelperShared)' == 'true'" Projects="@(StagedHelper)" Targets="Build"
-             Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework);OutDir=$(_StagedHelperDest);BuildProjectReferences=false;_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
-    <ItemGroup Condition="'$(_StagedHelperShared)' != 'true'">
-      <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_StagedHelperFiles)"
-          DestinationFiles="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-  </Target>
+  <Import Project="../Shared/StagedHelpers.targets" />
 
   <ItemGroup>
     <Compile Include="..\Shared\NativeLinuxOnlyAttribute.cs" Link="TestSupport\NativeLinuxOnlyAttribute.cs" />
@@ -224,10 +184,8 @@
     <Compile Include="../Antiphon.Agents.Pty.Tests/EffortTestScreen.cs" Link="Agents/EffortTestScreen.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/KestrelLoopback.cs" Link="TestHelpers/KestrelLoopback.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/FakeSlack/FakeSlackServer.cs" Link="TestHelpers/FakeSlackServer.cs" />
-    <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
     <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
-    <Compile Include="..\Shared\TestAppHostPath.cs" Link="TestSupport\TestAppHostPath.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -302,5 +260,58 @@
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcPort.cs" Link="Scripts/RcPort.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcShadowSample.cs" Link="Scripts/RcShadowSample.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Nightly/RcDirtyOrder.cs" Link="Scripts/RcDirtyOrder.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <Compile Remove="TestHelpers/ControlledTimeProvider.cs" />
+    <Compile Remove="TestHelpers/DirectoryLink.cs" />
+    <Compile Remove="TestHelpers/GitFixtureCleanup.cs" />
+    <Compile Remove="TestHelpers/FixtureFileDiagnostics.cs" />
+    <Compile Remove="TestHelpers/LoadTimeoutBounds.cs" />
+    <Compile Remove="TestHelpers/NativeHardLink.cs" />
+    <Compile Remove="TestHelpers/SharedCheckoutChildAttribute.cs" />
+    <Compile Remove="TestHelpers/ProductionRunnerGuard.cs" />
+    <Compile Remove="TestHelpers/PtyBackendEnvGuard.cs" />
+    <Compile Remove="TestHelpers/AttentionServiceFixture.cs" />
+    <Compile Remove="TestHelpers/LandReceiptFixture.cs" />
+    <Compile Remove="TestHelpers/ReceiptForwardingRunnerClient.cs" />
+    <Compile Remove="TestHelpers/RequestedModelAliasSchema.cs" />
+    <Compile Remove="TestHelpers/SharedStoreWarmup.cs" />
+    <Compile Remove="TestHelpers/TestDbBakedImages.cs" />
+    <Compile Remove="TestHelpers/TestDbClonePool.cs" />
+    <Compile Remove="TestHelpers/TestDbContainerOwnership.cs" />
+    <Compile Remove="TestHelpers/TestDbFailureEvidence.cs" />
+    <Compile Remove="TestHelpers/TestDbFixture.cs" />
+    <Compile Remove="TestHelpers/TestDbFixtureLifecycle.cs" />
+    <Compile Remove="TestHelpers/TestDbServerSettings.cs" />
+    <Compile Remove="TestHelpers/TestMigrationFingerprint.cs" />
+    <Compile Remove="TestHelpers/TestSchemaCache.cs" />
+    <Compile Remove="TestHelpers/BuildOutputNesting.cs" />
+    <Compile Remove="TestHelpers/DescendantLeakScope.cs" />
+    <Compile Remove="TestHelpers/EphemeralHttpListener.cs" />
+    <Compile Remove="TestHelpers/FileLink.cs" />
+    <Compile Remove="TestHelpers/FixtureExecutable.cs" />
+    <Compile Remove="TestHelpers/GitTreeTemplate.cs" />
+    <Compile Remove="TestHelpers/LiveFixtureText.cs" />
+    <Compile Remove="TestHelpers/LoadTimeoutWait.cs" />
+    <Compile Remove="TestHelpers/NativeLinuxGate.cs" />
+    <Compile Remove="TestHelpers/PairedOverheadStatistics.cs" />
+    <Compile Remove="TestHelpers/ScaledTimeProvider.cs" />
+    <Compile Remove="TestHelpers/SingleThreadContinuationPump.cs" />
+    <Compile Remove="TestHelpers/SlowTestTripwire.cs" />
+    <Compile Remove="TestHelpers/WindowsFileLockOwners.cs" />
+    <Compile Remove="ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Checkpoints/**/*.cs" />
+    <Compile Include="Checkpoints/BuildSlotBrokerFixture.cs" />
+    <Compile Include="Checkpoints/CheckpointRepeatFixture.cs" />
+    <Compile Remove="C1816OutsideFolderProbe.cs" />
+    <Compile Remove="Scripts/WindowsUnitSkipRoster.cs" />
+    <Compile Remove="TestHelpers/CheckpointReportFixture.cs" />
+    <Compile Remove="Infrastructure/HostCleanupCheckpointFixture.cs" />
+    <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
+    <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="Antiphon.Tests.Checkpoints.dll" />
   </ItemGroup>
 </Project>

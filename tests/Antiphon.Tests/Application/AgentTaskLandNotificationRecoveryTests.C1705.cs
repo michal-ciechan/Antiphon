@@ -43,10 +43,10 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
 
         // The scan walks notes in database id order; the held caller's notice must come first so the
         // other caller's notice is the one queued behind it.
-        var busyNotes = new List<Guid> { (await AgentTaskLandReceiptTests.SeedAsync(db, busy)).Id };
-        var freeNote = (await AgentTaskLandReceiptTests.SeedAsync(db, free)).Id;
+        var busyNotes = new List<Guid> { (await LandReceiptFixture.SeedAsync(db, busy)).Id };
+        var freeNote = (await LandReceiptFixture.SeedAsync(db, free)).Id;
         while ((await db.AgentTaskLandNotifications.AsNoTracking().OrderBy(n => n.Id).Select(n => n.Id).FirstAsync()) == freeNote)
-            busyNotes.Add((await AgentTaskLandReceiptTests.SeedAsync(db, busy)).Id);
+            busyNotes.Add((await LandReceiptFixture.SeedAsync(db, busy)).Id);
 
         var queueLock = h.Provider.GetRequiredService<SessionMessageQueueService>().GetLock(busy);
         (await queueLock.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue("the test owns the held delivery's lock");
@@ -112,7 +112,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         var busy = h.SessionId;
         var free = await CloneSessionAsync(db, busy);
         var publication = await SeedDueCapturedAsync(db, h, busy);
-        var freeNote = (await AgentTaskLandReceiptTests.SeedAsync(db, free)).Id;
+        var freeNote = (await LandReceiptFixture.SeedAsync(db, free)).Id;
 
         var queueLock = h.Provider.GetRequiredService<SessionMessageQueueService>().GetLock(busy);
         (await queueLock.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue("the test owns the held delivery's lock");
@@ -176,9 +176,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         // The scan walks notes in database id order: A1 < B < A2, where A is the held caller. The ids
         // are fixed, not drawn: random ids left A1 or A2 missing about once in 65 runs.
         var ids = OrderedIds(3);
-        var busyNotes = new List<Guid> { (await AgentTaskLandReceiptTests.SeedAsync(db, busy, id: ids[0])).Id };
-        var freeNote = (await AgentTaskLandReceiptTests.SeedAsync(db, free, id: ids[1])).Id;
-        busyNotes.Add((await AgentTaskLandReceiptTests.SeedAsync(db, busy, id: ids[2])).Id);
+        var busyNotes = new List<Guid> { (await LandReceiptFixture.SeedAsync(db, busy, id: ids[0])).Id };
+        var freeNote = (await LandReceiptFixture.SeedAsync(db, free, id: ids[1])).Id;
+        busyNotes.Add((await LandReceiptFixture.SeedAsync(db, busy, id: ids[2])).Id);
         var ordered = await db.AgentTaskLandNotifications.AsNoTracking().OrderBy(n => n.Id).Select(n => n.Id).ToListAsync();
         var later = ordered.SkipWhile(id => id != freeNote).Skip(1).ToList();
         var earlier = ordered.TakeWhile(id => id != freeNote).ToList();
@@ -246,10 +246,10 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         var free = await CloneSessionAsync(db, busy);
 
         var ids = OrderedIds(4);
-        var a1 = (await AgentTaskLandReceiptTests.SeedAsync(db, busy, id: ids[0])).Id;
-        var freeNote = (await AgentTaskLandReceiptTests.SeedAsync(db, free, id: ids[1])).Id;
-        var a2 = (await AgentTaskLandReceiptTests.SeedAsync(db, busy, id: ids[2])).Id;
-        var a3 = (await AgentTaskLandReceiptTests.SeedAsync(db, busy, id: ids[3])).Id;
+        var a1 = (await LandReceiptFixture.SeedAsync(db, busy, id: ids[0])).Id;
+        var freeNote = (await LandReceiptFixture.SeedAsync(db, free, id: ids[1])).Id;
+        var a2 = (await LandReceiptFixture.SeedAsync(db, busy, id: ids[2])).Id;
+        var a3 = (await LandReceiptFixture.SeedAsync(db, busy, id: ids[3])).Id;
         var busyNotes = new List<Guid> { a1, a2, a3 };
         (await db.AgentTaskLandNotifications.AsNoTracking().OrderBy(n => n.Id).Select(n => n.Id).ToListAsync())
             .ShouldBe(new List<Guid> { a1, freeNote, a2, a3 }, "the scan meets A1, B, A2, A3 in that order");
@@ -313,9 +313,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var busy = h.SessionId;
         var free = await CloneSessionAsync(db, busy);
-        var busyLandNote = (await AgentTaskLandReceiptTests.SeedAsync(db, busy)).Id;
+        var busyLandNote = (await LandReceiptFixture.SeedAsync(db, busy)).Id;
         var publication = await SeedDueCapturedAsync(db, h, busy);
-        var freeNote = (await AgentTaskLandReceiptTests.SeedAsync(db, free)).Id;
+        var freeNote = (await LandReceiptFixture.SeedAsync(db, free)).Id;
 
         var queueLock = h.Queue.GetLock(busy);
         (await queueLock.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue("the test owns the held delivery's lock");

@@ -20,6 +20,8 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
+using static Antiphon.Tests.Application.AttentionServiceFixture;
+
 namespace Antiphon.Tests.Application;
 
 /// <summary>
@@ -2560,20 +2562,6 @@ public partial class AttentionServiceTests
     private static SessionRunnerSessionDto Running(Guid sessionId, int? pid = 1234, int? hostPid = null) =>
         new(sessionId, pid, DateTime.UtcNow.AddMinutes(-45), "Running", null, AgentExitReason.Unknown,
             LastSequence: 900, HostPid: hostPid);
-
-    internal static AttentionService BuildService(
-        ISessionRunnerClient runner,
-        int staleAfterDays = 7,
-        IWorkspaceProgressProbe? workspaceProgress = null,
-        TimeProvider? timeProvider = null,
-        AppDbContext? db = null,
-        ILogger<AttentionService>? logger = null,
-        DelegationSettings? delegation = null) =>
-        new(db ?? CreateContext(), runner, Options.Create(new SupervisionSettings()),
-            Options.Create(delegation ?? new DelegationSettings()), timeProvider ?? TimeProvider.System,
-            logger ?? NullLogger<AttentionService>.Instance,
-            workspaceProgress: workspaceProgress,
-            cardTransitions: Options.Create(new CardWorkTransitionSettings { StaleAfterDays = staleAfterDays }));
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

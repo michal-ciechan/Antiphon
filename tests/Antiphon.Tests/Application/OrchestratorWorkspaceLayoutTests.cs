@@ -180,9 +180,9 @@ public class OrchestratorWorkspaceLayoutTests
     public async Task follow_marker_returns_checkout_when_the_marker_resolves()
     {
         using var fx = await SiblingFixture.CreateAsync(OrchestratorWorkspaceCli.Claude);
-        OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(fx.Orch)
+        OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(fx.Orch)
             .ShouldBe(Path.GetFullPath(fx.Repo));
-        OrchestratorWorkspaceFactGatherer.FollowMarkerOrSelf(fx.Repo)
+        OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(fx.Repo)
             .ShouldBe(Path.GetFullPath(fx.Repo));
     }
 

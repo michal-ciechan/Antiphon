@@ -20,7 +20,7 @@ public sealed partial class CardTaskFileService
     private readonly AppDbContext _db;
     private readonly CardFileBoardLookup _boardLookup;
     private readonly CardTaskFileSyncGate _gate;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly ICardFileRepository _repository;
     private readonly CardFileSyncSettings _syncSettings;
     private readonly ILogger<CardTaskFileService> _logger;
@@ -28,7 +28,7 @@ public sealed partial class CardTaskFileService
     public CardTaskFileService(
         AppDbContext db,
         CardTaskFileSyncGate gate,
-        GitWorkspaceService git,
+        IGitWorkspace git,
         ILogger<CardTaskFileService> logger,
         ICardFileRepository repository,
         IOptions<CardFileSyncSettings>? settings = null,

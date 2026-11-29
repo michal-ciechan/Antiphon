@@ -68,7 +68,7 @@ public sealed class MergeHighRadiusSubsetTests
         File.ReadAllText(Path.Combine(root, "docs/orchestration-loop.md")).ShouldContain("--require-windows-host");
 
         using var native = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-native-receipt");
-        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var receipt = CheckpointReportFixture.CountReport();
         var path = Path.Combine(native.Root, "report.json");
         async Task<(int Exit, string Output)> Validate(string host, string row)
         {
@@ -104,7 +104,7 @@ public sealed class MergeHighRadiusSubsetTests
         const string secondId = "7e6e5ade-880f-511c-5a77-6930d2625edf";
 
         using var fixture = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-merge-case-receipt");
-        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var receipt = CheckpointReportFixture.CountReport();
         var row = receipt.Rows.Single();
         row.Id = rowId;
         row.Filter = filter;
@@ -161,21 +161,24 @@ public sealed class MergeHighRadiusSubsetTests
     // The CARD-1783 classes and ReceiptScanDestinationIntegrationTests. CARD-1801 D-1: the eight
     // land classes leave this row, four at a time in ordinal order, so no row warns at import.
     private const string TestsFilter =
-        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        "/*/*/(HostCleanupCheckpointReceiptTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(TestTimingOperationLabelTests*)/*";
 
     // dcb973d8 edits the policy file and Antiphon.Tests sources, selecting the nightly lane,
     // the lane-category guard, and the fixture cleanup guard.
     private const string QuietTestsFilter =
-        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        "/*/*/(HostCleanupCheckpointReceiptTests*)"
         + "|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(ReceiptScanDestinationIntegrationTests*)"
         + "|(TestTimingOperationLabelTests*)/*";
 
     // a54a6d4f edits Antiphon.Tests sources, selecting the lane-category and fixture cleanup guards.
     // Its c346 Compose fixture also selects timing-labels; the fixed subset already runs that class.
     private const string RemoteTestsFilter =
-        "/*/*/(CheckpointReceiptSafetyTests*)|(HostCleanupCheckpointReceiptTests*)"
+        "/*/*/(HostCleanupCheckpointReceiptTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(TestTimingOperationLabelTests*)/*";
+
+    private const string CheckpointsId = "CP-merge-subset-antiphon.tests.checkpoints";
+    private const string CheckpointsFilter = "/*/*/(CheckpointReceiptSafetyTests*)/*";
 
     private const string LandFilter1 =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)"
@@ -202,6 +205,7 @@ public sealed class MergeHighRadiusSubsetTests
     private static readonly (string Id, string Project, string Filter, int Min)[] MergeRows =
     [
         ("CP-merge-subset-tests", "tests/Antiphon.Tests", TestsFilter, MeasuredTestsMin),
+        (CheckpointsId, "tests/Antiphon.Tests.Checkpoints", CheckpointsFilter, 10),
         ("CP-merge-subset-tests-land-1", "tests/Antiphon.Tests", LandFilter1, MeasuredLand1Min),
         ("CP-merge-subset-tests-land-2", "tests/Antiphon.Tests", LandFilter2, MeasuredLand2Min),
         ("CP-merge-subset-ReleaseGatePlatformTests", "tests/Antiphon.Tests", CensusPairFilter, 2),
@@ -211,7 +215,7 @@ public sealed class MergeHighRadiusSubsetTests
 
     // The fixed Antiphon.Tests class rows executed on server2 Linux (CARD-1801 D-1 counting runs,
     // one leased run each): 44 in 2m02s, 34 in 1m18s and 104 in 4m06s, the 182 of the unsplit row.
-    private const int MeasuredTestsMin = 44 - 3; // The three AppDbContextModelTests run in the invariant rows.
+    private const int MeasuredTestsMin = 44 - 3 - 10; // Three model cases and ten Checkpoints cases run in their own rows.
     private const int MeasuredLand1Min = 34;
     private const int MeasuredLand2Min = 104;
 
@@ -417,7 +421,7 @@ public sealed class MergeHighRadiusSubsetTests
     {
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
-        Ids(root, "filters").Count.ShouldBe(8);
+        Ids(root, "filters").Count.ShouldBe(9);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());
@@ -465,10 +469,12 @@ public sealed class MergeHighRadiusSubsetTests
         Ids(root, "filters").ShouldBe(
             [
                 "CP-merge-subset-e2e", "CP-merge-subset-tests", "CP-merge-subset-tests-land-1",
-                "CP-merge-subset-tests-land-2", "CP-merge-subset-ReleaseGatePlatformTests",
+                "CP-merge-subset-tests-land-2", CheckpointsId, "CP-merge-subset-ReleaseGatePlatformTests",
             ],
             ignoreOrder: false);
         Filter(root, "CP-merge-subset-tests").ShouldBe(TestsFilter);
+        Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
+        Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
         Filter(root, "CP-merge-subset-tests-land-1").ShouldBe(LandFilter1);
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
@@ -499,10 +505,12 @@ public sealed class MergeHighRadiusSubsetTests
         Ids(root, "filters").ShouldBe(
             [
                 "CP-merge-subset-e2e", "CP-merge-subset-tests", "CP-merge-subset-tests-land-1",
-                "CP-merge-subset-tests-land-2", "CP-merge-subset-ReleaseGatePlatformTests",
+                "CP-merge-subset-tests-land-2", CheckpointsId, "CP-merge-subset-ReleaseGatePlatformTests",
             ],
             ignoreOrder: false);
         Filter(root, "CP-merge-subset-tests").ShouldBe(QuietTestsFilter);
+        Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
+        Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
         Filter(root, "CP-merge-subset-tests-land-1").ShouldBe(LandFilter1);
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
@@ -527,6 +535,8 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, "CP-merge-subset-e2e").ShouldContain("(ContractSnapshotTests*)", Case.Sensitive);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         // A batch land class starts a new row; the fixed land rows keep their filters and floors.
+        Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
+        Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
         Filter(root, "CP-merge-subset-tests-land-1").ShouldBe(LandFilter1);
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
         Filter(root, "CP-merge-subset-tests-land-3").ShouldContain("(LandRequestWriteDiagnosticTests*)", Case.Sensitive);

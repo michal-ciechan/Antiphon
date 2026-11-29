@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Settings;
@@ -48,7 +49,7 @@ public sealed class DelegateCheckProbe
     private const int IncidentLimit = 5;
 
     private readonly AppDbContext _db;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
     private readonly TimeProvider _timeProvider;
     private readonly SupervisionSettings _supervision;
     // CARD-0353 S3. Configuration only, like SupervisionSettings above — the read-only guarantee in
@@ -59,7 +60,7 @@ public sealed class DelegateCheckProbe
 
     public DelegateCheckProbe(
         AppDbContext db,
-        GitWorkspaceService git,
+        IGitWorkspace git,
         TimeProvider timeProvider,
         IOptions<SupervisionSettings> supervision,
         IOptions<DelegationSettings>? delegation = null, TaskProviderWaitReader? providerWait = null)
@@ -450,7 +451,7 @@ public sealed class DelegateCheckProbe
     }
 
     /// <summary>
-    /// The git reads. Both go through <see cref="GitWorkspaceService"/>'s read-only path, so
+    /// The git reads. Both go through <see cref="IGitWorkspace"/>'s read-only path, so
     /// neither refreshes the index — the probe must not be able to change the workspace it is
     /// reporting on, even by a write git considers housekeeping.
     ///

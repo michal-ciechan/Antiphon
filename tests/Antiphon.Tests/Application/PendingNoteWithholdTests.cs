@@ -129,7 +129,7 @@ public class PendingNoteWithholdTests
         }
 
         await using var observer = harness.CreateObserverContext();
-        var feed = await AttentionServiceTests.BuildService(
+        var feed = await AttentionServiceFixture.BuildService(
             new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
         var aged = feed.Items.Where(i => i.Kind == AttentionKind.PendingNotesAged).ToList();
         aged.Count.ShouldBe(1);
@@ -146,7 +146,7 @@ public class PendingNoteWithholdTests
             await db.AgentSessions.Where(s => s.Id == harness.SessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Stopped), ct);
         }
-        var stopped = await AttentionServiceTests.BuildService(
+        var stopped = await AttentionServiceFixture.BuildService(
             new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
         stopped.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
         await using (var db = harness.CreateObserverContext())
@@ -154,7 +154,7 @@ public class PendingNoteWithholdTests
             await db.AgentSessions.Where(s => s.Id == harness.SessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Failed), ct);
         }
-        var failed = await AttentionServiceTests.BuildService(
+        var failed = await AttentionServiceFixture.BuildService(
             new AttentionServiceTests.FakeRunnerClient(), db: observer).GetAsync(ct);
         failed.Items.ShouldNotContain(i => i.Kind == AttentionKind.PendingNotesAged);
         await using (var db = harness.CreateObserverContext())

@@ -106,7 +106,7 @@ public sealed class AgentTaskLandNotificationReconcileLoadTests
     public async Task C1759_TrackedStaleTokenRefreshesInPlace()
     {
         await using var tracked = new AppDbContext(_options);
-        var note = await AgentTaskLandReceiptTests.SeedAsync(tracked, _harness.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(tracked, _harness.SessionId);
         var staleToken = note.ConcurrencyToken;
         await using (var other = new AppDbContext(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString)))
         {
@@ -196,7 +196,7 @@ public sealed class AgentTaskLandNotificationReconcileLoadTests
     private static async Task<Guid> SeedAsync(DateTime nextAttemptAt, Guid? parentSessionId = null)
     {
         await using var db = new AppDbContext(_options);
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, _harness.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, _harness.SessionId);
         note.NextAttemptAt = nextAttemptAt;
         if (parentSessionId is Guid parent)
             note.ParentSessionId = parent;

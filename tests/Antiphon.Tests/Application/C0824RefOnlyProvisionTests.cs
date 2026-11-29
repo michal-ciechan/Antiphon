@@ -214,7 +214,7 @@ public sealed class C0824RefOnlyProvisionTests
                 (await f.Git.RunAsync(f.Git.Desktop, "worktree", "list", "--porcelain")).ShouldNotBe(before);
             }
             var request = await f.WaitForMirrorAsync(id);
-            await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, "/runner/source/" + id.ToString("N")));
+            await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, "/runner/source/" + id.ToString("N")));
             await f.Rig.Preparer.WhenIdleAsync();
             (await f.Git.RevParseAsync("refs/heads/" + planned.WorktreeBranch)).ShouldBe(f.Git.Baseline);
         }
@@ -253,7 +253,7 @@ public sealed class C0824RefOnlyProvisionTests
         proof.Task.AgentSessionId.ShouldBeNull("publication precedes launch");
         proof.State.ShouldBe(TaskRefWorkspacePreparationState.RefCreated);
         var request = await f.WaitForMirrorAsync(id);
-        await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, "/runner/source/" + id.ToString("N")));
+        await f.Rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, "/runner/source/" + id.ToString("N")));
         await f.Rig.Preparer.WhenIdleAsync();
     }
 

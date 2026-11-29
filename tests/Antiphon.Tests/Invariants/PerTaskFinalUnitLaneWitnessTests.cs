@@ -41,7 +41,7 @@ public sealed class PerTaskFinalUnitLaneWitnessTests
         "server/Bundles/stage-review.md",
         "server/Bundles/orchestrator.md",
         "server/Bundles/delegate-basics.md",
-        "server/Application/Core/DelegationReportFormatter.cs",
+        "server/Application/Services/DelegationReportFormatter.cs",
         "docs/orchestration-loop.md",
         "docs/testing-and-build.md",
         "docs/release-gates.md",
@@ -60,7 +60,7 @@ public sealed class PerTaskFinalUnitLaneWitnessTests
 
     private static readonly string[] ScopeOwners =
     [
-        "server/Application/Core/DelegationReportFormatter.cs",
+        "server/Application/Services/DelegationReportFormatter.cs",
         "docs/orchestration-loop.md",
         "docs/testing-and-build.md",
     ];

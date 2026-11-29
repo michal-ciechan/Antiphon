@@ -223,7 +223,7 @@ public class BootStallAttentionTests
     private static async Task<List<AttentionItemDto>> ItemsAsync(
         AttentionServiceTests.Scenario scenario, TimeProvider clock)
     {
-        var result = await AttentionServiceTests
+        var result = await AttentionServiceFixture
             .BuildService(new AttentionServiceTests.FakeRunnerClient(), timeProvider: clock)
             .GetAsync(CancellationToken.None);
         return result.Items.Where(scenario.Owns).ToList();

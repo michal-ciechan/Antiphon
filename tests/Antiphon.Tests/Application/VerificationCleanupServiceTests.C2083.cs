@@ -110,7 +110,7 @@ public sealed partial class VerificationCleanupServiceTests
         (await cleanup.CleanupAsync(world.TaskId, default)).Residue.ShouldContain(hostPresent);
         clock.Advance(TimeSpan.FromMinutes(2));
         (await ReconcileAsync()).ShouldBeEmpty();
-        var attention = AttentionServiceTests.BuildService(runner.Local, timeProvider: clock, db: db);
+        var attention = AttentionServiceFixture.BuildService(runner.Local, timeProvider: clock, db: db);
         (await StopAttentionAsync()).ShouldBeEmpty();
         clock.Advance(TimeSpan.FromMinutes(2));
         (await ReconcileAsync()).ShouldBeEmpty();

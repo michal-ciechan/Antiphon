@@ -8,6 +8,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface ILandWorkspace
 {
+    const string LockReason = "antiphon-land";
+
     /// <summary><c>&lt;worktree root&gt;/land/&lt;first 12 hex of SHA-256(canonical common dir)&gt;</c>.</summary>
     string PathFor(string commonDirectory);
 

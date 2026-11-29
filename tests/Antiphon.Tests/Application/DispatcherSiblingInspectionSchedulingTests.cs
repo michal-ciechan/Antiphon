@@ -54,7 +54,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
                     var next = fixture.NewTask(); replacement = next.Id; edit.AgentTasks.Add(next); break;
                 case "attempt": row.Attempt++; break;
                 case "status": row.Status = AgentTaskStatus.Canceled; break;
-                case "card": row.CardId = (await DispatchSiblingInspectionTests.CardAsync(edit)).Id; break;
+                case "card": row.CardId = (await DispatchSiblingSeed.CardAsync(edit)).Id; break;
                 case "repository":
                     row.RepoPath = await LinkedCheckoutAsync(fixture); break;
                 case "runner": row.RunnerId = "fixture-reassigned-runner"; break;

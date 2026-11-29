@@ -58,7 +58,7 @@ public sealed class PlanCatalogService : IResettableCache
 
     private readonly ILogger<PlanCatalogService> _logger;
     private readonly TimeProvider _timeProvider;
-    private readonly GitWorkspaceService _git;
+    private readonly IGitWorkspace _git;
 
     private readonly ConcurrentDictionary<string, (DateTime At, PlanCatalogDto Catalog)> _cache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -66,7 +66,7 @@ public sealed class PlanCatalogService : IResettableCache
     public PlanCatalogService(
         TimeProvider timeProvider,
         ILogger<PlanCatalogService> logger,
-        GitWorkspaceService git)
+        IGitWorkspace git)
     {
         _timeProvider = timeProvider;
         _logger = logger;

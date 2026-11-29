@@ -26,7 +26,6 @@ public sealed record PhoneHomeOverflowSnapshot(PhoneHomeAccountingSnapshot At, i
 public sealed record PhoneHomeEventKindCounts(string EventName, long ReceivedEvents, long ReceivedPayloadBytes,
     long ReleasedEvents, long ReleasedPayloadBytes);
 public sealed record PhoneHomeProducerSample(Guid SessionId, long Events, long PayloadBytes);
-public sealed record PhoneHomeActiveObserver(int Worker, Guid SessionId, string EventName, string Phase, double ElapsedMs);
 public sealed record PhoneHomeDiagnosticSnapshot(PhoneHomeEventKindCounts[] Kinds, PhoneHomeProducerSample[] Sessions,
     long OtherSessionEvents, long OtherSessionPayloadBytes, PhoneHomeActiveObserver[] Active,
     IReadOnlyDictionary<string, double> PhaseMaxMs);

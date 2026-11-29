@@ -242,7 +242,7 @@ public sealed class ChannelOutboundMetadataRepairTests
         {
             var id = Guid.NewGuid(); var dir = Path.Combine(root, id.ToString("N")); Directory.CreateDirectory(dir);
             var bytes = "frozen source"u8.ToArray();
-            var members = new List<DeliverableBundleService.SourceMember>();
+            var members = new List<SourceMember>();
             if (shape.EndsWith("zip", StringComparison.Ordinal))
             {
                 using (var zip = new ZipArchive(File.Create(Path.Combine(dir, "bundle-sources.zip")), ZipArchiveMode.Create))
@@ -258,7 +258,7 @@ public sealed class ChannelOutboundMetadataRepairTests
                 members.Add(new("source.md", "source.md", null, bytes.Length, shape == "wrong-hash" ? new string('0', 64) : Convert.ToHexString(SHA256.HashData(bytes))));
             }
             await File.WriteAllTextAsync(Path.Combine(dir, DeliverableBundleService.SourceManifestName), JsonSerializer.Serialize(
-                new DeliverableBundleService.SourceManifest(1, true, members, []), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                new SourceManifest(1, true, members, []), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             await using var db = Db();
             db.AgentTasks.Add(new() { Id = id, RootTaskId = id, ProjectId = Project, AgentId = Agent,
                 Title = "source", Goal = "source", WorkingDirectory = root, RepoPath = root, Status = AgentTaskStatus.Succeeded,

@@ -321,7 +321,7 @@ public sealed class ChannelOutboundUnifiedPathTests
             var dir = Directory.CreateDirectory(Path.Combine(H.TempRoot, "bundle-" + id.ToString("N"))).FullName;
             var bytes = "frozen implied source"u8.ToArray();
             await File.WriteAllBytesAsync(Path.Combine(dir, "source.md"), bytes);
-            var manifest = new DeliverableBundleService.SourceManifest(1, true,
+            var manifest = new SourceManifest(1, true,
                 [new("source.md", "source.md", null, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant())], []);
             await File.WriteAllTextAsync(Path.Combine(dir, DeliverableBundleService.SourceManifestName),
                 JsonSerializer.Serialize(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web)));

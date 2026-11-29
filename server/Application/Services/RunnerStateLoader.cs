@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
@@ -16,12 +17,12 @@ namespace Antiphon.Server.Application.Services;
 public sealed class RunnerStateLoader : IHostedService
 {
     private readonly IServiceScopeFactory _scopes;
-    private readonly PhoneHomeRunnerDirectory _directory;
+    private readonly IPhoneHomeRunnerDirectory _directory;
     private readonly ILogger<RunnerStateLoader> _logger;
 
     public RunnerStateLoader(
         IServiceScopeFactory scopes,
-        PhoneHomeRunnerDirectory directory,
+        IPhoneHomeRunnerDirectory directory,
         ILogger<RunnerStateLoader>? logger = null)
     {
         _scopes = scopes;

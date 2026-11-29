@@ -39,7 +39,7 @@ public sealed class WindowsDeliveryFixtureWitnessTests
     public async Task Receipt_faults_intercept_the_guarded_body_and_the_separate_Enter()
     {
         var inner = new FakeSessionRunnerClient();
-        var forward = new SessionQueueReceiptPlumbingTests.ForwardingClient(inner);
+        var forward = new ReceiptForwardingRunnerClient(inner);
         var id = Guid.NewGuid();
         var request = new RunnerConditionalInputRequest(DateTime.UnixEpoch, 1, "\u001b[200~line one\nline two\u001b[201~", true);
         (await forward.SendConditionalInputAsync(id, request, default)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);

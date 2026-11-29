@@ -27,7 +27,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
         var record = new Marker(1, Guid.NewGuid(), common, process.Id,
             process.StartTime.ToUniversalTime().Ticks, identity);
         var path = MarkerPath(common);
-        LandVerificationArtifacts.RequireNoLinks(path);
+        LandArtifactPaths.RequireNoLinks(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + record.Id.ToString("N") + ".tmp";
         try
@@ -50,7 +50,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
         try
         {
             var path = MarkerPath(common);
-            LandVerificationArtifacts.RequireNoLinks(path);
+            LandArtifactPaths.RequireNoLinks(path);
             try
             {
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) return new(false);
@@ -92,10 +92,10 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             return GitObjectId.IsFull(sha) && operation.WorktreePath is null && operation.Branch is null;
         if (operation.WorktreePath is not { } path || !Path.IsPathFullyQualified(path)
             || operation.Branch is not { } branch || !DelegateBranchName.TryParse(branch, out var parsed)
-            || parsed.ShortId != DelegationReportFormatter.Short(operation.Identity)
+            || parsed.ShortId != DelegationReportIdentity.Short(operation.Identity)
             || "refs/heads/" + branch == identity.SourceRef || "refs/heads/" + branch == identity.TargetRef)
             return false;
-        LandVerificationArtifacts.RequireNoLinks(path);
+        LandArtifactPaths.RequireNoLinks(path);
         foreach (var protectedPath in new[] { common, identity.WorktreePath, identity.SourcePath })
             if (DelegationWorkspaceResolver.IsWithinRoot(path, protectedPath)
                 || DelegationWorkspaceResolver.IsWithinRoot(protectedPath, path)) return false;

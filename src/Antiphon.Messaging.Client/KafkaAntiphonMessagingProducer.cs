@@ -27,10 +27,21 @@ public sealed class KafkaAntiphonMessagingProducer : IAntiphonMessagingProducer,
     {
         var value = JsonSerializer.Serialize(reply, global::Antiphon.Messaging.MessagingJson.Options);
         var key = reply.ConversationId ?? reply.ReplyHandle ?? string.Empty;
-        await _producer.ProduceAsync(
-            _options.OutboundTopic,
-            new Message<string, string> { Key = key, Value = value },
-            cancellationToken);
+        try
+        {
+            await _producer.ProduceAsync(
+                _options.OutboundTopic,
+                new Message<string, string> { Key = key, Value = value },
+                cancellationToken);
+        }
+        catch (ProduceException<string, string> ex) when (ex.Error.Code == ErrorCode.Local_QueueFull)
+        {
+            throw new MessagingQueueFullException(ex.Message, ex);
+        }
+        catch (ProduceException<string, string> ex) when (ex.Error.Code == ErrorCode.MsgSizeTooLarge)
+        {
+            throw new MessagingMessageTooLargeException(ex.Message, ex);
+        }
     }
 
     public void Dispose()

@@ -93,7 +93,7 @@ internal static class CardTaskFileRenderer
 
     internal static string RenderCard(CardFilePublicCard card)
     {
-        var labels = BoardService.ParseLabels(card.LabelsJson);
+        var labels = CardLabels.ParseLabels(card.LabelsJson);
         var sb = new StringBuilder();
         AppendLine(sb, "---");
         AppendLine(sb, $"id: {card.Id:D}");
@@ -188,7 +188,7 @@ internal static class CardTaskFileRenderer
             {
                 if (!fileNames.TryGetValue(card.Id, out var fileName))
                     continue;
-                var labels = BoardService.ParseLabels(card.LabelsJson);
+                var labels = CardLabels.ParseLabels(card.LabelsJson);
                 var labelBits = string.Concat(labels.Select(l => $" `{l}`"));
                 AppendLine(sb, $"- [{card.Identifier}]({fileName}) — {card.Title}{IndexBits(card, now)}{labelBits}");
             }

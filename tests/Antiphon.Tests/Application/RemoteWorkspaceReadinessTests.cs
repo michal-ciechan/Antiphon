@@ -16,6 +16,7 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Application.RemoteWorkspacePreparerTests;
+using static Antiphon.Tests.Application.RemoteWorkspacePreparerFixture;
 
 namespace Antiphon.Tests.Application;
 

@@ -45,7 +45,7 @@ public sealed class AgentTuiSecretMigratorTests
             migrated.ActiveRevision.NonSecretEnvironmentJson)!;
         storedEnvironment[name].ShouldBe($"{{{{key:{name}}}}}");
         var resolved = await new ApiKeyEnvResolver(
-            verify, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
+            verify, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
             .ResolveAsync(storedEnvironment, null, "migration parity", CancellationToken.None);
 
         // This is the migration gate: process environments are byte-identical before and after.
@@ -64,7 +64,7 @@ public sealed class AgentTuiSecretMigratorTests
         var existingId = Guid.NewGuid();
         db.ApiKeys.Add(new ApiKey
         {
-            Id = existingId, Name = name, Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(existingId, "other"),
+            Id = existingId, Name = name, Ciphertext = new FakeApiKeyProtector().Protect(existingId, "other"),
             ProtectionVersion = "v1", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
@@ -80,7 +80,7 @@ public sealed class AgentTuiSecretMigratorTests
     }
 
     private static AgentTuiSecretMigrator NewMigrator(AppDbContext db) => new(
-        db, new FakeSecretProtector(), new ApiKeyStoreTests.FakeApiKeyProtector(),
+        db, new FakeSecretProtector(), new FakeApiKeyProtector(),
         NullLogger<AgentTuiSecretMigrator>.Instance);
 
     private static async Task<AgentTuiProfile> AddManagedProfileAsync(AppDbContext db, string name, string value)

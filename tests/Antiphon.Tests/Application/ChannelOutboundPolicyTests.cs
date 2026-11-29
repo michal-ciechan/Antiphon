@@ -564,7 +564,7 @@ public sealed class ChannelOutboundPolicyTests
     [Test]
     public void Markdown_source_trigger_requires_an_attached_manifested_zip()
     {
-        var manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+        var manifest = JsonSerializer.Serialize(new SourceManifest(1, true,
             [new("docs/source.md", "sources.zip", "docs/source.md", 7, new string('a', 64))], []),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         ChannelReply Reply(string name) => new()
@@ -593,15 +593,15 @@ public sealed class ChannelOutboundPolicyTests
     [Arguments("text_only", false)]
     public void Markdown_trigger_matches_only_authorized_source_shapes(string shape, bool expected)
     {
-        var source = new DeliverableBundleService.SourceMember("docs/source.md",
+        var source = new SourceMember("docs/source.md",
             "sources.zip", "docs/source.md", 3, new string('a', 64));
-        var manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+        var manifest = JsonSerializer.Serialize(new SourceManifest(1, true,
             [source], []), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         if (shape == "wrong_manifest_version")
-            manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(2, true,
+            manifest = JsonSerializer.Serialize(new SourceManifest(2, true,
                 [source], []), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         if (shape == "non_source_zip_member")
-            manifest = JsonSerializer.Serialize(new DeliverableBundleService.SourceManifest(1, true,
+            manifest = JsonSerializer.Serialize(new SourceManifest(1, true,
                 [source with { ZipEntry = null }], []), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var (name, bytes) = shape switch
         {

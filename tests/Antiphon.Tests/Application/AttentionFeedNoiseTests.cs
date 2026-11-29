@@ -156,7 +156,7 @@ public sealed class AttentionFeedNoiseTests
         await scenario.AddIncidentAsync(
             agent, null, AgentIncidentKind.Crash, AlertSeverity.Error, "boom", minutesAgo: 5);
 
-        var service = AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient());
+        var service = AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient());
         var all = await service.GetAsync(CancellationToken.None, includeProgressProbe: false);
         var critical = await service.GetAsync(
             CancellationToken.None, includeProgressProbe: false, minSeverity: AlertSeverity.Critical);
@@ -390,7 +390,7 @@ public sealed class AttentionFeedNoiseTests
 
     private static async Task<List<AttentionItemDto>> ReadOwnedAsync(AttentionServiceTests.Scenario scenario)
     {
-        var result = await AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient())
+        var result = await AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient())
             .GetAsync(CancellationToken.None, includeProgressProbe: false);
         return result.Items.Where(scenario.Owns).ToList();
     }

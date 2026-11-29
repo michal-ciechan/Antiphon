@@ -56,7 +56,7 @@ public sealed class ChannelOutboundContractTests
         workspaceInstructions.ShouldContain("a configured channel delivery step may add a converted file");
         workspaceInstructions.ShouldNotContain("Prefer PDF for documents");
 
-        var program = File.ReadAllText(Path.Combine(root, "server", "Program.cs"));
+        var program = File.ReadAllText(Path.Combine(root, "server", "Composition", "AntiphonComposition.cs"));
         program.ShouldContain("AddSingleton<DeliverableBundleService>()");
         program.ShouldNotContain("MarkdownPdfRenderer");
         program.ShouldNotContain("AddSingleton<MarkdownPdf");

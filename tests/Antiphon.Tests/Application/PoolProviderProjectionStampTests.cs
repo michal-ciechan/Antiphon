@@ -213,7 +213,7 @@ public sealed class PoolProviderProjectionStampTests
             Id = keyId,
             Name = KeyName,
             ProjectId = project.Id,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(keyId, KeyValue),
+            Ciphertext = new FakeApiKeyProtector().Protect(keyId, KeyValue),
             ProtectionVersion = "v1",
             CreatedAt = now,
             UpdatedAt = now,
@@ -352,7 +352,7 @@ public sealed class PoolProviderProjectionStampTests
         {
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c0167-stamp-wt"),
         });
-        services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+        services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.AddScoped<ApiKeyEnvResolver>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         if (boundary is not null)

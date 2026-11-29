@@ -1372,7 +1372,8 @@
       "eligibility": "unclassified",
       "dependsOn": [],
       "remainderProjects": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
       ],
       "sourceInputs": [],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
@@ -3644,7 +3645,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "5cb475b1de7d469071bf0a29ffff3fa5e7e36224ede85dc3273e11725909df33",
+  "catalogHash": "cbba0d0e62ce0ee4019c5ad3871b85f38e89b5476b47df42f7dafb5cea345c1d",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

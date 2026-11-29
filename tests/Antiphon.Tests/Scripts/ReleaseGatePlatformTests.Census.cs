@@ -66,12 +66,12 @@ public sealed partial class ReleaseGatePlatformTests
         [
             ("antiphon", "ClaudeDialogWatchdogCanaryTests", "C680_LiveNudgeRefusesPermissionAndQuestionDialogs"),
             ("antiphon", "OutputCleanupTests", "parent_symlink_does_not_delete_a_tracked_stamp"),
-            ("antiphon", "CheckpointOwnedOutputTests", "changed_inventory_is_refused"),
-            ("antiphon", "CheckpointLargeStampTests", "C1363_unprovable_entry_is_unreadable_apart_from_tampered"),
+            ("checkpoints", "CheckpointOwnedOutputTests", "changed_inventory_is_refused"),
+            ("checkpoints", "CheckpointLargeStampTests", "C1363_unprovable_entry_is_unreadable_apart_from_tampered"),
             ("session-runner", "CompletedCardWorkspaceRemovalTests", "C1032_InspectionHoldShapes"),
-            ("antiphon", "CheckpointShapeConflictTests", "shape_directory_on_file"),
-            ("antiphon", "CheckpointTrackedBaselineTests", "local_output_property_tampering_is_reported"),
-            ("antiphon", "CheckpointOutputConfinementTests", "imported_props_build_preserves_the_tracked_dependency"),
+            ("checkpoints", "CheckpointShapeConflictTests", "shape_directory_on_file"),
+            ("checkpoints", "CheckpointTrackedBaselineTests", "local_output_property_tampering_is_reported"),
+            ("checkpoints", "CheckpointOutputConfinementTests", "imported_props_build_preserves_the_tracked_dependency"),
             ("session-runner", "RunnerWorkspaceBindingTests", "C1032_StoreIdentityRefused"),
         ];
         foreach (var g in gaps) nodes.Add((g.Suite, g.Class, g.Method, g.Class + "." + g.Method, true));
@@ -200,7 +200,7 @@ public sealed partial class ReleaseGatePlatformTests
             "C1323 c1686-consistent-census-passes", string.Join("; ", good.Problems.Concat(good.MarkerKeys)));
 
         var r = Census("class-marker", With(Files, "tests/Antiphon.Tests/Checkpoints/GammaTests.cs", Gamma));
-        rows.Check(SameSet(r.Problems, ["marker-without-row:antiphon|GammaTests|"]), "C1323 c1686-class-marker-without-row-fails", Problems(r));
+        rows.Check(SameSet(r.Problems, ["marker-without-row:checkpoints|GammaTests|"]), "C1323 c1686-class-marker-without-row-fails", Problems(r));
 
         r = Census("method-marker", With(Files, "tests/Antiphon.SessionRunner.Tests/BetaTests.cs", BetaThird));
         rows.Check(SameSet(r.Problems, ["marker-without-row:session-runner|BetaTests|First,Second,Third", "row-without-marker:session-runner|BetaTests|First,Second"]),

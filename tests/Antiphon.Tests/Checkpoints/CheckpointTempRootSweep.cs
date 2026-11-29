@@ -7,7 +7,6 @@ namespace Antiphon.Tests.Checkpoints;
 
 internal static class CheckpointTempSweepAssemblyHook
 {
-    [Before(Assembly)]
     public static void Sweep()
     {
         if (Environment.GetEnvironmentVariable("C804_ORPHAN_SWEEP_ROOT") is not null) return;
@@ -17,7 +16,6 @@ internal static class CheckpointTempSweepAssemblyHook
     public static CheckpointSweepReceipt Sweep(CheckpointCleanupContext context, string temp, TextWriter? output = null) =>
         new CheckpointTempRootSweep(context, temp).SweepOnce(output);
 
-    [Before(Assembly)]
     public static void RecordSelectedRoster(AssemblyHookContext context)
     {
         var target = Environment.GetEnvironmentVariable("C804_ROSTER_FILE");

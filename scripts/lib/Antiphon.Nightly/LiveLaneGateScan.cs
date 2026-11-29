@@ -150,7 +150,7 @@ namespace Antiphon.Nightly
     public static class LiveLaneGateScan
     {
         // The scanned projects, in scan order.
-        private static readonly string[] Projects = { "Antiphon.Tests", "Antiphon.Agents.Pty.Tests", LiveLaneRoster.LiveClaudeProject };
+        private static readonly string[] Projects = { "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Agents.Pty.Tests", LiveLaneRoster.LiveClaudeProject };
         private const string HeadedFlag = "ANTIPHON_HEADED_TESTS";
 
         // A file is read only when its raw text names a shape (-notmatch: ignoring case).
@@ -194,16 +194,17 @@ namespace Antiphon.Nightly
         // ---- the scan ----------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Invoke-LiveLaneGateScan: every gate in the three test projects' sources, then in the extra files that exist
+        /// Invoke-LiveLaneGateScan: every gate in the test projects' sources, then in the extra files that exist
         /// (outside a project: project ""), and the unresolved count.
         /// </summary>
-        public static LiveLaneGateScanResult Scan(string repoRoot, params string[] extraFiles) => ScanFiles(Files(repoRoot, extraFiles));
+        public static LiveLaneGateScanResult Scan(string repoRoot, params string[] extraFiles) =>
+            ScanFiles(Files(repoRoot, extraFiles), Directory.Exists(Path.Combine(repoRoot, "tests", "Antiphon.Tests.Checkpoints")));
 
-        private static LiveLaneGateScanResult ScanFiles(IEnumerable<string> files)
+        private static LiveLaneGateScanResult ScanFiles(IEnumerable<string> files, bool checkpointsCarvedOut = false)
         {
             var gates = new List<LiveLaneGate>();
             var reasons = new List<string>();
-            foreach (var path in files) ScanFile(path, gates, reasons);
+            foreach (var path in files) ScanFile(path, gates, reasons, checkpointsCarvedOut);
             return new LiveLaneGateScanResult(gates, reasons);
         }
 
@@ -239,10 +240,14 @@ namespace Antiphon.Nightly
             string.Equals(part, "bin", StringComparison.OrdinalIgnoreCase) || string.Equals(part, "obj", StringComparison.OrdinalIgnoreCase)
             || part.StartsWith("bin-", StringComparison.OrdinalIgnoreCase);
 
-        private static void ScanFile(string path, List<LiveLaneGate> gates, List<string> reasons)
+        private static void ScanFile(string path, List<LiveLaneGate> gates, List<string> reasons, bool checkpointsCarvedOut)
         {
             var project = "";
             if (TestsPath.IsMatch(path) || TestsName.IsMatch(path)) project = PtyName.IsMatch(path) ? "Antiphon.Agents.Pty.Tests" : "Antiphon.Tests";
+            var normalized = path.Replace('\\', '/');
+            if ((checkpointsCarvedOut && normalized.Contains("/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase))
+                || normalized.Contains("/Antiphon.Tests.Checkpoints/", StringComparison.OrdinalIgnoreCase))
+                project = "Antiphon.Tests.Checkpoints";
             if (PtyName.IsMatch(path)) project = "Antiphon.Agents.Pty.Tests";
             if (LiveClaudeName.IsMatch(path)) project = LiveLaneRoster.LiveClaudeProject;
             var raw = File.ReadAllText(path);
@@ -459,7 +464,7 @@ namespace Antiphon.Nightly
             repoRoot = Path.GetFullPath(repoRoot);
             using var manifest = ReadManifest(repoRoot);
             var failures = new List<string>();
-            var scan = ScanFiles(Files(repoRoot, null));
+            var scan = Scan(repoRoot);
             var catalog = Rows(manifest.RootElement, "gates");
             var exclusions = RcExclusions(repoRoot);
             var index = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);

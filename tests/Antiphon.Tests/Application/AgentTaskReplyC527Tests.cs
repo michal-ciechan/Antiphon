@@ -470,7 +470,7 @@ public partial class AgentTaskReplyIntegrationTests
             t.Role = AgentTaskRole.Commit;
             t.ParentTaskId = seeded.Task.Id;
             t.CommitBaselineSha = baseline;
-            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             t.RepoPath = repo.Path;
             t.Workspace = WorkspaceMode.Shared;
         });
@@ -503,7 +503,7 @@ public partial class AgentTaskReplyIntegrationTests
             t.Role = AgentTaskRole.Commit;
             t.ParentTaskId = seeded.Task.Id;
             t.CommitBaselineSha = baseline;
-            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, null, null));
+            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, null, null));
             t.RepoPath = repo.Path;
         });
         await SeedTurnAsync(childSession, DelegationReportFormatter.TaskMarker(child.Id), "committed");
@@ -533,7 +533,7 @@ public partial class AgentTaskReplyIntegrationTests
         {
             t.Role = AgentTaskRole.Commit;
             t.CommitBaselineSha = baseline;
-            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new GitWorkspaceService.UpstreamSnapshot(true, "refs/remotes/origin/master", baseline));
+            t.CommitUpstreamBaselineJson = JsonSerializer.Serialize(new UpstreamSnapshot(true, "refs/remotes/origin/master", baseline));
             t.RepoPath = repo.Path;
         });
         await SeedTurnAsync(childSession, DelegationReportFormatter.TaskMarker(child.Id), "pushed");

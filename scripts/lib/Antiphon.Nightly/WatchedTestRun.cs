@@ -2,7 +2,7 @@
 // scripts/run-tests-watched.ps1 (deleted 2026-11-24, unit 38 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md;
 // nothing started it by path); the CLI runs it as
 //
-//   antiphon-scripts run-tests-watched --exe <tests>/bin-watch/Antiphon.Tests.exe [--filter "/*/*/*/*"] [--tag run]
+//   antiphon-scripts run-tests-watched --exe <output>/<test-assembly>.exe [--filter "/*/*/*/*"] [--tag run]
 //     [--out-dir <checkout>/logs/watched] [--hard-timeout-sec 3600] [--quiet-sec 150] [--cpu-floor 1.0] [--sample-sec 20]
 //     [--detailed] [--env-vars NAME=VALUE;NAME2=VALUE2]
 //

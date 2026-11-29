@@ -8,7 +8,6 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class TestDbFixtureAssemblyHook
 {
-    [Before(Assembly)]
     public static async Task InitializeAsync(AssemblyHookContext context)
     {
         // CARD-0646: every worker mode runs on a parent-owned connection and exits here, before
@@ -30,7 +29,6 @@ internal static class TestDbFixtureAssemblyHook
     // (harness dispose, clone drop) is seconds; past this the fixture goes anyway and names them.
     internal static readonly TimeSpan ClassTeardownBound = TimeSpan.FromSeconds(60);
 
-    [After(Assembly)]
     public static Task DisposeAsync() =>
         DisposeAfterClassTeardownsAsync(ClassTeardownTracker.Default, DisposeResourcesAsync, ClassTeardownBound);
 

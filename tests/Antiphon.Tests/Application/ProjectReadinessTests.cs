@@ -665,7 +665,9 @@ public partial class ProjectReadinessTests
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(settings ?? new DelegationSettings()),
-            NullLogger<ProjectSetupService>.Instance);
+            NullLogger<ProjectSetupService>.Instance,
+            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new OrchestratorWorkspaceFactGatherer());
 
     private static AgentService CreateAgentService(AppDbContext db) =>
         new(

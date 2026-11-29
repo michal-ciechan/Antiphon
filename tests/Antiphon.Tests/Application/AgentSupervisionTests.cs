@@ -624,7 +624,7 @@ public class AgentSupervisionTests
             new OptionsMonitorStub<AgentRegistrySettings>(new AgentRegistrySettings
             {
                 DefaultDefinition = "fake",
-                Definitions = { ["fake"] = new AgentDefinition { Kind = definitionKind, Exe = AgentControlServiceIntegrationTests.FixtureExecutable } }
+                Definitions = { ["fake"] = new AgentDefinition { Kind = definitionKind, Exe = AgentControlServiceFixture.FixtureExecutable } }
             }));
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<IWorktreeManager>(new NoWorktreeManager());

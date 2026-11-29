@@ -28,7 +28,7 @@ public sealed class DelegationWorktreeService
     private readonly ILandingGit? _landingGit;
     private readonly IWorktreeManager _worktrees;
     private readonly IGitService _git;
-    private readonly GitWorkspaceService _gitWorkspace;
+    private readonly IGitWorkspace _gitWorkspace;
     private readonly GatedCommitService? _gated;
     private readonly ILogger<DelegationWorktreeService> _logger;
     private readonly SourceLandingAdmission? _sourceLanding;
@@ -43,7 +43,7 @@ public sealed class DelegationWorktreeService
         IWorktreeManager worktrees,
         IGitService git,
         ILogger<DelegationWorktreeService> logger,
-        GitWorkspaceService gitWorkspace,
+        IGitWorkspace gitWorkspace,
         IRepositoryMutationLease? leases = null, ILandingGit? landingGit = null,
         SourceLandingAdmission? sourceLanding = null,
         IOptions<GitSettings>? gitSettings = null,

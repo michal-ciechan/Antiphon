@@ -18,7 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
-using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerTests.Rig;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 
@@ -87,7 +87,7 @@ public sealed class C0824WorkspaceSlotServerTests
         var mirror = request.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         mirror.Name.ShouldBe(RemoteWorkspaceService.MirrorName(taskId));
         var path = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
-        await rig.Peer.EmitAsync(RemoteWorkspacePreparerTests.MirrorResult(request, path));
+        await rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, path));
         await rig.Preparer.WhenIdleAsync().WaitAsync(Bound);
         var task = await rig.ReadTaskAsync(taskId);
         task.RemoteWorktreePath.ShouldBe(path);

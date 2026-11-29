@@ -60,7 +60,7 @@ public partial class CapacityAdmissionLifecycleTests
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync(ct);
 
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot,
             onLeaseAcquired: () => MutateDuringLeaseAsync(schema.ConnectionString, exit, project.Id, task.Id, ct),
             configure: services =>
@@ -107,7 +107,7 @@ public partial class CapacityAdmissionLifecycleTests
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync(ct);
 
-        await using var provider = AgentTaskDispatchBaseGuardTests.CreateProvider(
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(
             schema.ConnectionString, repo.WorktreeRoot,
             configure: services =>
             {

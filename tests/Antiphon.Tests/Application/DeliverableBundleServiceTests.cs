@@ -240,7 +240,7 @@ public class DeliverableBundleServiceTests
         task.DeliverableFileCount.ShouldBe(6);
         var zip = DeliverableBundleService.ListAttachableFiles(task).ShouldHaveSingleItem();
         DeliverableBundleService.FormatNoteBit(task).ShouldBe("6 md, sources zip");
-        var manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        var manifest = JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(task.DeliverableBundleDir!,
                 DeliverableBundleService.SourceManifestName)),
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
@@ -402,7 +402,7 @@ public class DeliverableBundleServiceTests
         task.DeliverableFileCount.ShouldBe(6);
         DeliverableBundleService.FormatNoteBit(task).ShouldBe("6 md, sources zip");
         var zip = DeliverableBundleService.ListAttachableFiles(task).ShouldHaveSingleItem();
-        var manifest = JsonSerializer.Deserialize<DeliverableBundleService.SourceManifest>(
+        var manifest = JsonSerializer.Deserialize<SourceManifest>(
             await File.ReadAllTextAsync(Path.Combine(task.DeliverableBundleDir!,
                 DeliverableBundleService.SourceManifestName)),
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;

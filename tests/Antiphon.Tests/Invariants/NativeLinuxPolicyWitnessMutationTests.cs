@@ -219,7 +219,8 @@ public class NativeLinuxPolicyWitnessMutationTests
             stubs,
             RewriteFrozenRow("CheckpointBoundedReaderTests", "\"platform\": \"windows\"", "\"platform\": \"all\""),
             checkPin: false,
-            baseline: "");
+            baseline: "",
+            suite: "checkpoints");
         Has(allPlatform, "witnessed-row-reshaped", "CheckpointBoundedReaderTests");
         Has(allPlatform, "missing-marker", "Read()");
 

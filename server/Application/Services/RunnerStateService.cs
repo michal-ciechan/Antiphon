@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -47,7 +48,7 @@ public sealed class MemoryRunnerStateStore : IRunnerStateStore
 /// <summary>CARD-0727 D-9. Validates a drain, writes the row, then mirrors it into the directory.</summary>
 public sealed class RunnerStateService(
     IRunnerStateStore store,
-    PhoneHomeRunnerDirectory directory,
+    IPhoneHomeRunnerDirectory directory,
     IOptions<PhoneHomeRunnerSettings> settings,
     TimeProvider clock,
     IServiceProvider? services = null)

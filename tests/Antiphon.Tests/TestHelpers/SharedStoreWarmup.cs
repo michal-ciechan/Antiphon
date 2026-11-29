@@ -106,8 +106,11 @@ internal static class SharedStoreWarmup
             pending.Enqueue((method, depth));
     }
 
+    // Test code spans the suite and its support libraries since CARD-1729 Phase 1 (this helper compiles into
+    // Antiphon.Tests.Support), so the walk follows calls into any Antiphon.Tests* assembly, not only this one.
     private static bool InTestAssembly(MethodBase method) =>
-        method.DeclaringType?.Assembly == typeof(SharedStoreWarmup).Assembly;
+        method.DeclaringType?.Assembly == typeof(SharedStoreWarmup).Assembly
+        || method.DeclaringType?.Assembly.GetName().Name?.StartsWith("Antiphon.Tests", StringComparison.Ordinal) == true;
 
     private static bool IsDefaultStoreMember(MethodBase method)
     {
