@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;
 
@@ -820,6 +821,7 @@ internal static class TempSweepNative
     private const int AtFdCwd = -100;
     private const int AtSymlinkNoFollow = 0x100;
     private const uint TypeModeUid = 0x1 | 0x2 | 0x8;
+    private static int _useDescriptorMountId;
 
     /// <summary>The owner uid of the path itself (never its link target); null when it cannot be read or off Linux.</summary>
     internal static int? LstatUid(string path)
@@ -847,8 +849,34 @@ internal static class TempSweepNative
     {
         const uint mountId = 0x1000;
         const int atEmptyPath = 0x1000;
-        return Statx(fd, name, AtSymlinkNoFollow | atEmptyPath, mountId, out var stat) == 0
-            && (stat.Mask & mountId) != 0 ? stat.MountId : null;
+        if (Volatile.Read(ref _useDescriptorMountId) == 0)
+        {
+            if (Statx(fd, name, AtSymlinkNoFollow | atEmptyPath, mountId, out var stat) != 0)
+                return null;
+            if ((stat.Mask & mountId) != 0)
+                return stat.MountId;
+            Volatile.Write(ref _useDescriptorMountId, 1);
+        }
+
+        // Linux 4.15 has statx without STATX_MNT_ID. O_PATH pins any kind
+        // of entry without reading it or following a symlink or opening a FIFO for I/O.
+        if (name.Length == 0)
+            return DescriptorMountId(fd);
+        using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name, 0x200000 | 0x20000 | 0x80000), ownsHandle: true);
+        return entry.IsInvalid ? null : DescriptorMountId(entry.DangerousGetHandle().ToInt32());
+    }
+
+    private static ulong? DescriptorMountId(int fd)
+    {
+        try
+        {
+            const string field = "mnt_id:";
+            foreach (var line in File.ReadLines($"/proc/self/fdinfo/{fd}"))
+                if (line.StartsWith(field, StringComparison.Ordinal))
+                    return ulong.TryParse(line.AsSpan(field.Length).Trim(), out var id) ? id : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
     }
 
     internal static ulong RequireSameMount(string path, int fd)
@@ -870,6 +898,9 @@ internal static class TempSweepNative
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
+
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAt(int fd, string path, int flags);
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint GetEuid();
