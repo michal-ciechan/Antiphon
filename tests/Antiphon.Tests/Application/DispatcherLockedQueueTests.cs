@@ -244,19 +244,24 @@ public sealed partial class DispatcherLockedQueueTests
     [Test]
     public async Task Aged_task_ineligible_for_its_runner_does_not_raise_a_starvation_alert()
     {
-        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync(runnerPlatform: "linux");
         var oldest = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
         await using var db = fixture.Read();
         await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
-        await db.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
-            .SetProperty(t => t.RequiredPlatform, RequiredPlatform.Windows)
-            .SetProperty(t => t.RunnerId, fixture.Host.AllowedRunnerId));
+        await db.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s =>
+            s.SetProperty(t => t.RunnerId, fixture.Host.AllowedRunnerId));
 
-        await using var holder = fixture.Read();
-        await using var transaction = await holder.Database.BeginTransactionAsync();
-        await LockAsync(holder, oldest);
-        await RunPassAsync(fixture);
+        // A later writer changes the required platform. The pass loses the stale revision at
+        // claim, then must use the latest task and the Linux runner for the diagnostic.
+        fixture.AfterSnapshot = async (_, ct) =>
+        {
+            await using var edit = fixture.Read();
+            (await edit.AgentTasks.Where(t => t.Id == oldest).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.RequiredPlatform, RequiredPlatform.Windows)
+                .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), ct)).ShouldBe(1);
+        };
+        (await RunPassAsync(fixture)).Failures.ShouldBe(0);
 
         (await db.Alerts.AnyAsync(a => a.Source == "dispatcher-admission")).ShouldBeFalse();
         (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);

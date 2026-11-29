@@ -47,12 +47,13 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
     public bool Cooperative { get; set; }
     public AppDbContext Read() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
-    public static async Task<DispatcherAdmissionFixture> CreateAsync(DbCommandInterceptor? admissionInterceptor = null)
+    public static async Task<DispatcherAdmissionFixture> CreateAsync(
+        DbCommandInterceptor? admissionInterceptor = null, string? runnerPlatform = null)
     {
         var f = new DispatcherAdmissionFixture();
         f.Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         f.Host = await PhoneHomeTestHost.StartAsync();
-        f._peer = await f.Host.ConnectPeerAsync();
+        f._peer = await f.Host.ConnectPeerAsync(platform: runnerPlatform);
         f.Host.Directory.MarkRecovered(await f.Host.WaitLiveAsync());
         var services = new ServiceCollection();
         services.AddLogging();
