@@ -542,15 +542,27 @@ public sealed class WorkspaceParkPublicationTests
 
         public async Task<string> CommitAsync(string file, string content)
         {
+            // Scenario set-up and observation through LibGit2Sharp directly (no git process, and none of the runner's
+            // in-process readers under test); SourceSnapshotAsync stays git's own view of the source.
             await File.WriteAllTextAsync(Path.Combine(Mirror, file), content);
-            await GitAsync(Mirror, "add", file);
-            await GitAsync(Mirror, "commit", "-m", "truthful WIP");
-            return await HeadAsync();
+            using var repo = new LibGit2Sharp.Repository(Mirror);
+            LibGit2Sharp.Commands.Stage(repo, file);
+            var author = new LibGit2Sharp.Signature("c1065", "c1065@localhost", DateTimeOffset.Now);
+            return repo.Commit("truthful WIP", author, author, new LibGit2Sharp.CommitOptions()).Sha;
         }
 
         public Task<string> PushAsync() => GitAsync(Mirror, "push", "origin", FullRef + ":" + FullRef);
-        public async Task<string> HeadAsync() => (await GitAsync(Mirror, "rev-parse", "HEAD")).Trim();
-        public async Task<string> RemoteShaAsync() => (await GitAsync(Origin, "rev-parse", FullRef)).Trim();
+        public Task<string> HeadAsync()
+        {
+            using var repo = new LibGit2Sharp.Repository(Mirror);
+            return Task.FromResult(repo.Head.Tip.Sha);
+        }
+        public Task<string> RemoteShaAsync()
+        {
+            using var repo = new LibGit2Sharp.Repository(Origin);
+            return Task.FromResult(repo.Refs[FullRef]?.ResolveToDirectReference()?.TargetIdentifier
+                ?? throw new IOException("scratch Git failed: no " + FullRef + " in origin"));
+        }
         public async Task<string> SourceSnapshotAsync() =>
             await GitAsync(Mirror, "diff", "HEAD", "--binary", "--ignore-submodules=none")
             + await GitAsync(Mirror, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
