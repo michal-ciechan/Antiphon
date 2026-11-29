@@ -143,7 +143,9 @@ internal static partial class InProcessGitReads
         if (first is null || first.Length < 41 || first[40] != '\t') return null;
         var id = first[..40];
         if (!id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')) return null;
-        if (repo.Refs.Any(r => r.CanonicalName.EndsWith("/FETCH_HEAD", StringComparison.Ordinal))) return null; // git warns
+        // A ref the same name resolves to under git's other rules makes git warn of the ambiguity: git's to answer.
+        foreach (var other in new[] { "refs/FETCH_HEAD", "refs/tags/FETCH_HEAD", "refs/heads/FETCH_HEAD", "refs/remotes/FETCH_HEAD", "refs/remotes/FETCH_HEAD/HEAD" })
+            if (repo.Refs[other] is not null) return null;
         return repo.ObjectDatabase.Contains(new ObjectId(id)) ? Ok(id + "\n") : null;
     }
 

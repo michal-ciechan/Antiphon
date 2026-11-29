@@ -1059,24 +1059,13 @@ public sealed class BlockedParkWireTests
         }
 
         public RunnerWorkspaceParkService Publisher(Func<WorkspaceParkBoundary, CancellationToken, Task>? barrier = null) =>
-            new(new RunnerWorkspaceService(Repo, Work, Origin, psi =>
-            {
-                Isolate(psi);
-                Commands.Add(psi.ArgumentList.ToArray());
-                BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }, TimeSpan.FromSeconds(15))) { BoundaryAsync = barrier };
+            new(new RunnerWorkspaceService(Repo, Work, Origin, Starter().Start, TimeSpan.FromSeconds(15))) { BoundaryAsync = barrier };
 
-        public RunnerWorkspaceParkService LocalVerifier() => new()
-        {
-            StartProcess = psi =>
-            {
-                Isolate(psi);
-                Commands.Add(psi.ArgumentList.ToArray());
-                BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }
-        };
+        public RunnerWorkspaceParkService LocalVerifier() => new() { StartProcess = Starter().Start };
+
+        // Commands records every git command, whether a child or libgit2 answered it; BeforeStart sees each one.
+        private HookedGitStarter Starter() =>
+            new(Isolate, psi => Commands.Add(psi.ArgumentList.ToArray()), () => BeforeStart);
 
         public async Task<string> CommitAsync(string file, string content)
         {

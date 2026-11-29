@@ -168,9 +168,6 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
         return service;
     }
 
-    /// <summary>A git start's directory, argv and environment: what a test hook could rewrite.</summary>
-    internal static string Shape(ProcessStartInfo psi) => psi.WorkingDirectory + "\0" + string.Join('\0', psi.ArgumentList)
-        + "\0\0" + string.Join('\0', psi.Environment.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + "=" + e.Value));
 
     // GitStarts counts every git command the service issues, whether a child or libgit2 answered it. BeforeGitStart
     // sees every command once, before it is answered either way: a read it leaves alone may still be answered in
@@ -197,7 +194,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
                 var hooked = new Hooked();
                 _hooked.AddOrUpdate(psi, hooked);
                 fixture.GitStarts++;
-                var before = Shape(psi);
+                var before = HookedGitStarter.Shape(psi);
                 try { hook(psi); }
                 catch (Exception ex)
                 {
@@ -205,7 +202,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
                     return false;
                 }
                 // A hook that rewrote the command or its environment: git runs what it made.
-                if (Shape(psi) != before) return false;
+                if (HookedGitStarter.Shape(psi) != before) return false;
             }
             Isolate(psi);
             return true;

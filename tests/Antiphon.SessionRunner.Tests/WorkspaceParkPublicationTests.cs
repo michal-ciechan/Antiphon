@@ -537,7 +537,7 @@ public sealed class WorkspaceParkPublicationTests
 
         public RunnerWorkspaceParkService Publisher(Func<WorkspaceParkBoundary, CancellationToken, Task>? barrier = null,
             Func<string, string?>? resolveFinal = null) =>
-            new(new RunnerWorkspaceService(Repo, Work, Origin, new Starter(this).Start, TimeSpan.FromSeconds(15)))
+            new(new RunnerWorkspaceService(Repo, Work, Origin, Starter().Start, TimeSpan.FromSeconds(15)))
             { BoundaryAsync = barrier, ResolveFinal = resolveFinal ?? RunnerWorkspaceService.TryResolveFinal };
 
         public async Task<string> CommitAsync(string file, string content)
@@ -581,50 +581,10 @@ public sealed class WorkspaceParkPublicationTests
             return RunAsync(psi);
         }
 
-        // Commands records every git command the service issues, whether a child or libgit2 answered it. A test that
-        // sets BeforeStart observes or alters each command, so every command then starts git.
-        private sealed class Starter(World world) : RunnerWorkspaceService.IInProcessGitStarter
-        {
-            // BeforeStart sees every command once, before it is answered either way. One it rewrites (ReplaceCommand)
-            // or whose environment it changes is run by git as rewritten; what it throws is thrown where a start would.
-            private sealed class Hooked { public System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error; }
-            private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProcessStartInfo, Hooked> _hooked = new();
-
-            public bool MayAnswerInProcess(ProcessStartInfo psi)
-            {
-                world.Isolate(psi);
-                if (world.BeforeStart is not { } hook) return true;
-                var hooked = new Hooked();
-                _hooked.AddOrUpdate(psi, hooked);
-                world.Commands.Add(psi.ArgumentList.ToArray());
-                var before = CompletedCardRunnerFixture.Shape(psi);
-                try { hook(psi); }
-                catch (Exception ex)
-                {
-                    hooked.Error = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
-                    return false;
-                }
-                return CompletedCardRunnerFixture.Shape(psi) == before;
-            }
-
-            public void AnsweredInProcess(ProcessStartInfo psi)
-            {
-                if (!_hooked.TryGetValue(psi, out _)) world.Commands.Add(psi.ArgumentList.ToArray());
-            }
-
-            public Process? Start(ProcessStartInfo psi)
-            {
-                if (_hooked.TryGetValue(psi, out var hooked))
-                {
-                    hooked.Error?.Throw();
-                    return Process.Start(psi);
-                }
-                world.Isolate(psi);
-                world.Commands.Add(psi.ArgumentList.ToArray());
-                world.BeforeStart?.Invoke(psi);
-                return Process.Start(psi);
-            }
-        }
+        // Commands records every git command the service issues, whether a child or libgit2 answered it; BeforeStart
+        // sees each one (HookedGitStarter).
+        private HookedGitStarter Starter() =>
+            new(Isolate, psi => Commands.Add(psi.ArgumentList.ToArray()), () => BeforeStart);
 
         private void Isolate(ProcessStartInfo psi)
         {
