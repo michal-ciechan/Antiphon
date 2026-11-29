@@ -11,6 +11,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -460,6 +461,40 @@ public class DeliverableBundleServiceTests
         task.DeliverableBundleDir.ShouldBeNull();
         task.DeliverableFileCount.ShouldBe(0);
         Directory.Exists(Path.Combine(workspace.Path, ".antiphon", "deliverables")).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2137_Ref_only_bundle_checks_ignore_after_enclosing_repository_appears(bool ignored)
+    {
+        using var anchor = new RefOnlyPersistentRoot();
+        using var identity = new TempDir();
+        var storage = Directory.CreateDirectory(Path.Combine(anchor.Path, "bundles")).FullName;
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
+        var service = new DeliverableBundleService(git, Options.Create(new DeliverablesSettings { StorageRoot = storage }),
+            NullLogger<DeliverableBundleService>.Instance);
+        var task = NewTask(identity.Path, AgentTaskRole.Docs, WorkspaceMode.Worktree);
+        task.DesktopWorkspaceKind = DesktopWorkspaceKind.RefOnly;
+
+        (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull();
+        var init = await ScratchGitRepo.GitInAsync(anchor.Path, "init", "-b", "main");
+        init.Ok.ShouldBeTrue(init.StdErr);
+        if (ignored) await File.WriteAllTextAsync(Path.Combine(anchor.Path, ".gitignore"), "/bundles/\n");
+        (await git.GetRepoToplevelAsync(storage, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
+
+        await service.TryBuildAsync(task, "Wrote `docs/design.md`.", db: null, CancellationToken.None);
+
+        if (ignored)
+        {
+            var bundle = task.DeliverableBundleDir.ShouldNotBeNull();
+            File.Exists(Path.Combine(bundle, DeliverableBundleService.SourceManifestName)).ShouldBeTrue();
+        }
+        else
+        {
+            task.DeliverableBundleDir.ShouldBeNull("the new enclosing repository does not ignore this bundle");
+            Directory.EnumerateFileSystemEntries(storage).ShouldBeEmpty();
+        }
     }
 
     private static DeliverableBundleService CreateService(DeliverablesSettings? settings = null)
