@@ -224,6 +224,10 @@ Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
 and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
 coordinates. A hard page refusal records a deduplicated Attention incident while holding input and recovery.
+The outstanding note keeps the incident visible and protects it from retention. A complete matching
+UserPrompt, cancellation of the Pending note, or the audited abandonment of the unconfirmed Sent
+attempt resolves the hold. Restored reader readiness alone leaves the hold in place.
+New launch notes carry a nonce in the queued body. Existing notes preserve their exact stored body.
 Ready absence retains the existing Working/AlwaysOn/generation recovery brakes.
 Observation timeout is a temporary deferral, never launch cancellation or seat
 release. A resumed-note launch contains its final queue flush failures. Receipt
@@ -238,10 +242,13 @@ and reuse `since` and the opaque runner stream ID. Each bounded page contains up
 observed stream end. A stale cursor restarts at page zero. The server advances its
 process-local cursor only after a gap-free page is committed under the current owner,
 launch, route and state-store fence. A server restart or state reload replays bounded
-pages. Each observation reads up to eight pages within the five-second budget.
-An oversized row is refused intact. During upgrade, legacy transcript requests retain
-their full or delta response shape. A new HTTP server accepts a compatible old-runner
-response within its 4 MiB read cap. Upgrade the runner first so cold and invalid cursors
+pages. A failed page leaves outstanding row identities. A replay can advance past committed
+duplicates, and Ready waits for every failed page's rows to be present. Each observation reads up to
+eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
+the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
+refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
+their full or delta response shape. Receipt reads enforce the 4 MiB payload cap on HTTP and phone-home.
+A phone-home close in flight for a receipt read reports the same refusal. Upgrade the runner first so cold and invalid cursors
 can use bounded paging as soon as the new server starts.
 
 Transcript ingestion commits each stored row and its `SessionRuntimeAction` in the
