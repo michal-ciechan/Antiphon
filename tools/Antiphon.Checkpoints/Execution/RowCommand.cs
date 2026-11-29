@@ -107,9 +107,17 @@ internal static class RowCommand
                 console.WriteLine("CLEAN SOURCE checkout=" + checkout.Path + " source=" + input.ExpectedSourceSha
                     + " (caller worktree files excluded)");
                 row.Worktree = checkout.Path;
-                if (input.Repeat > 1)
-                    input = input with { CanonicalProject = RepeatRequest.CanonicalProject(checkout.Path, project) };
-                outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime).ConfigureAwait(false);
+                if (CleanProjectContainment.Check(checkout.Path, project, cancellationToken) is { } projectRefusal)
+                {
+                    console.WriteLine("refused: " + projectRefusal.Reason + ": " + projectRefusal.Detail);
+                    outcome = new Outcome(ExitCodes.Invalid, projectRefusal.Reason);
+                }
+                else
+                {
+                    if (input.Repeat > 1)
+                        input = input with { CanonicalProject = RepeatRequest.CanonicalProject(checkout.Path, project) };
+                    outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime).ConfigureAwait(false);
+                }
             }
         }
         catch (ManifestValidationException ex)

@@ -152,7 +152,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var sha = Commit(repo);
         var sdk = new NoSdkLaunch();
 
-        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+        (int Exit, string Output, ReportModel Report) result;
+        try { result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source"); }
+        finally { File.Delete(Path.Combine(repo, Project)); }
 
         result.Exit.ShouldBe(2, result.Output);
         result.Output.ShouldContain("clean_source_project_outside");
