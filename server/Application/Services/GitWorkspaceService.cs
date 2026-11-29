@@ -183,7 +183,10 @@ public class GitWorkspaceService
         var paths = files.Select(file => Path.GetRelativePath(top, file).Replace('\\', '/')).ToArray();
         if (paths.Any(path => path == ".." || path.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(path)))
             return false;
-        var (trackedCode, tracked, _) = await RunReadOnlyAsync(top, ct, ["--literal-pathspecs", "ls-files", "-z", "--", .. paths]);
+        // Git's literal pathspec remains case-sensitive even when the checkout aliases case.
+        var literal = OperatingSystem.IsWindows() ? ":(icase,literal)" : ":(literal)";
+        var pathspecs = paths.Select(path => literal + path);
+        var (trackedCode, tracked, _) = await RunReadOnlyAsync(top, ct, ["ls-files", "-z", "--", .. pathspecs]);
         if (trackedCode != 0 || tracked.Length != 0) return false;
 
         foreach (var path in paths)
