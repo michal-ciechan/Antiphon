@@ -113,6 +113,152 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         stalled.Detail.ShouldContain("read-stalled: 0 of 19 bytes; no progress within 3s");
     }
 
+    [Test]
+    public async Task C2122_real_row_refuses_hard_link_in_active_output()
+    {
+        if (!OperatingSystem.IsLinux()) Skip.Test("the MSBuild hard-link fixture uses ln");
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "caller-bytes");
+        File.WriteAllText(outside, "external bytes");
+        WriteSdkProject(repo, """
+            <Target Name="LinkOutsideFile" AfterTargets="Build">
+              <Exec Command="ln -- &quot;$(FixtureOutside)&quot; &quot;$(OutputPath)linked-payload&quot;" />
+            </Target>
+            """);
+        var sha = Commit(repo);
+
+        var result = await RealRow(repo, sha, null, "--clean-source",
+            "--msbuild-property", "FixtureOutside=" + outside);
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("output_custody_unverified");
+        result.Output.ShouldContain("linked-payload");
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+        var alias = Path.Combine(result.Report.Worktree!, "App/bin-clean-source/linked-payload");
+        File.ReadAllText(alias).ShouldBe("external bytes");
+        File.ReadAllText(outside).ShouldBe("external bytes");
+        CheckpointFixtureProcess.Git(repo, "worktree", "remove", "--force", result.Report.Worktree!);
+        Directory.Delete(Path.GetDirectoryName(result.Report.Worktree!)!);
+    }
+
+    [Test]
+    public async Task C2122_real_row_refuses_external_project_symlink_before_sdk_evaluation()
+    {
+        if (OperatingSystem.IsWindows()) Skip.Test("native symlink creation requires the fixture account's link privilege");
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "External.csproj");
+        File.Move(Path.Combine(repo, Project), outside);
+        File.CreateSymbolicLink(Path.Combine(repo, Project), outside);
+        var sha = Commit(repo);
+        var sdk = new NoSdkLaunch();
+
+        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("clean_source_project_outside");
+        result.Output.ShouldContain(Project);
+        sdk.Count.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task C2122_real_row_refuses_external_import_before_sdk_evaluation()
+    {
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "External.targets");
+        File.WriteAllText(outside, "<Project />");
+        WriteSdkProject(repo, $"""<Import Project="{System.Security.SecurityElement.Escape(outside)}" />""");
+        var sha = Commit(repo);
+        var sdk = new NoSdkLaunch();
+
+        var result = await RealRow(repo, sha, new ProcessDriver(sdk), "--clean-source");
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("clean_source_project_outside");
+        result.Output.ShouldContain(outside);
+        sdk.Count.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task C2122_real_row_deadline_refuses_before_tracked_stamps_or_sdk_launch()
+    {
+        var (repo, sha) = CreateRepository();
+        var cache = Path.Combine(repo, "client/node_modules/pending");
+        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        File.WriteAllText(cache, "pending cache bytes");
+        var bytes = "pending cache bytes"u8.ToArray();
+        var read = new HostCleanupCheckpointFixture();
+        read.Io.Put(read.Payload, bytes);
+        read.Io.StreamFactory = () => new DelayedCacheRead(bytes, read.Clock);
+        var sdk = new NoSdkLaunch();
+        var stamped = new List<string>();
+        var driver = new ProcessDriver(sdk)
+        {
+            StandaloneStamp = path =>
+            {
+                stamped.Add(path);
+                return path == cache
+                    ? BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(read.Context, read.Payload))
+                    : BuildConfinement.Stamp(path);
+            },
+        };
+
+        var result = await RealRow(repo, sha, driver);
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("read-stalled:");
+        sdk.Count.ShouldBe(0);
+        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+        stamped.ShouldBe([cache]);
+    }
+
+    private sealed class NoSdkLaunch : IProcessHandleFactory
+    {
+        public int Count { get; private set; }
+        public IProcessHandle Create(System.Diagnostics.ProcessStartInfo startInfo)
+        {
+            Count++;
+            throw new InvalidOperationException("unexpected SDK invocation: " + startInfo.FileName);
+        }
+    }
+
+    private static void WriteSdkProject(string repo, string body)
+    {
+        File.WriteAllText(Path.Combine(repo, Project), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net9.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+              </PropertyGroup>
+              <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
+              {body}
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(repo, "App/Fixture.cs"), """
+            public class CustodyWitness
+            {
+                [TUnit.Core.Test]
+                public void Passes() { }
+            }
+            """);
+    }
+
+    private static async Task<(int Exit, string Output, ReportModel Report)> RealRow(
+        string repo, string sha, IDriver? driver, params string[] flags)
+    {
+        using var output = new StringWriter();
+        var results = Path.Combine(repo, ".antiphon/real-row");
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+        [
+            "row", "--repo-root", repo, "--name", "CP-real", "--project", Project, "--output-path", "bin-clean-source/",
+            "--filter", "/*/*/CustodyWitness/Passes", "--results-root", results, "--expected-source-sha", sha,
+            "--slots", "off", "--row-timeout", "45s", ..flags,
+        ], new CheckpointApp.Runtime { Driver = driver, Output = output });
+        var report = Directory.GetFiles(results, "report.json", SearchOption.AllDirectories).Single();
+        return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
+    }
+
     private sealed class DelayedCacheRead(byte[] bytes, ControlledTimeProvider clock) : MemoryStream(bytes, writable: false)
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -129,10 +275,15 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         File.WriteAllText(Path.Combine(root, Project), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         File.WriteAllText(Path.Combine(root, ".gitignore"), ".antiphon/\nclient/node_modules/\nbin-*/\n");
         CheckpointFixtureProcess.Git(root, "init");
+        return (root, Commit(root));
+    }
+
+    private static string Commit(string root)
+    {
         CheckpointFixtureProcess.Git(root, "add", ".");
         CheckpointFixtureProcess.Git(root, "-c", "user.name=checkpoint", "-c", "user.email=checkpoint@example.invalid",
             "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", "fixture");
-        return (root, CheckpointFixtureProcess.Git(root, "rev-parse", "HEAD").Trim());
+        return CheckpointFixtureProcess.Git(root, "rev-parse", "HEAD").Trim();
     }
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]

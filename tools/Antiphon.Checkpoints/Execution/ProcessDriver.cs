@@ -58,6 +58,7 @@ public sealed class ProcessDriver : IConfinedDriver
     public ProcessDriver(IProcessHandleFactory? factory = null) => _factory = factory ?? new SystemProcessHandleFactory();
 
     public string? DotnetShim { get; init; }
+    internal Func<string, string>? StandaloneStamp { get; init; }
 
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
@@ -111,7 +112,7 @@ public sealed class ProcessDriver : IConfinedDriver
         if (Confines(request))
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                request.Ledger, request.GraphEvaluationParallelism);
+                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp);
             if (confined.Refusal is not null)
             {
                 AppendLog(request.LogPath, confined.Detail);

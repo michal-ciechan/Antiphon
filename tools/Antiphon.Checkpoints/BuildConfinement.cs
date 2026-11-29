@@ -259,7 +259,8 @@ public static class BuildConfinement
         IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellationToken,
         Ledger? ledger = null,
-        int graphEvaluationParallelism = 1)
+        int graphEvaluationParallelism = 1,
+        Func<string, string>? stamp = null)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -287,7 +288,7 @@ public static class BuildConfinement
             if (status.Paths.Count > 0)
                 return new Prepared("dirty-tracked", DirtyText(status.Paths), [], null);
 
-            captured = Capture(repository, ledger);
+            captured = Capture(repository, ledger, stamp ?? Stamp);
         }
         if (captured.Error is not null || captured.Value is null)
             return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
@@ -455,7 +456,8 @@ public static class BuildConfinement
     }
 
     // Paths the ledger covers were stamped before the slot; the other listed paths are stamped here.
-    private static ManifestResult CaptureUntracked(string repository, IReadOnlyDictionary<string, string>? covered)
+    private static ManifestResult CaptureUntracked(string repository, IReadOnlyDictionary<string, string>? covered,
+        Func<string, string> stamp)
     {
         var listed = ListUntracked(repository);
         if (listed.Error is not null || listed.Value is null) return new ManifestResult(null, listed.Error ?? "git-ls-files");
@@ -463,7 +465,7 @@ public static class BuildConfinement
         foreach (var relative in listed.Value)
         {
             if (covered?.ContainsKey(relative) == true) continue;
-            files[relative] = Stamp(Combine(repository, relative));
+            files[relative] = stamp(Combine(repository, relative));
             if (ReadDeadlineExpired(files[relative])) break;
         }
         return new ManifestResult(files, null);
@@ -795,7 +797,7 @@ public static class BuildConfinement
 
     private readonly record struct CaptureResult(Baseline? Value, string? Error);
 
-    private static CaptureResult Capture(string repository, Ledger? ledger)
+    private static CaptureResult Capture(string repository, Ledger? ledger, Func<string, string> stamp)
     {
         var covered = ledger is not null && SameRepository(ledger.Repository, repository) ? ledger.Files : null;
         var head = Git(repository, ["rev-parse", "HEAD"]);
@@ -807,11 +809,11 @@ public static class BuildConfinement
         var entries = ParseIndex(listed.Stdout);
         if (entries.Error is not null || entries.Value is null)
             return new CaptureResult(null, entries.Error ?? "index-record");
-        var untracked = CaptureUntracked(repository, covered);
+        var untracked = CaptureUntracked(repository, covered, stamp);
         if (untracked.Error is not null || untracked.Value is null)
             return new CaptureResult(null, untracked.Error ?? "git-ls-files");
         var content = entries.Value.Keys.Where(path => covered?.ContainsKey(path) != true)
-            .ToDictionary(path => path, path => Stamp(Combine(repository, path)), StringComparer.Ordinal);
+            .ToDictionary(path => path, path => stamp(Combine(repository, path)), StringComparer.Ordinal);
         var unreadable = content.Where(pair => IsUnreadable(pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToList();
         if (unreadable.Count > 0)
             return new CaptureResult(null, "tracked-unreadable\n" + string.Join("\n", unreadable.Select(pair => UnreadableLine(pair.Key, ReasonOf(pair.Value)))));
