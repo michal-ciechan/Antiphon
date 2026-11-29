@@ -10,16 +10,22 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class PostgresConnectionPolicyGuardTests
 {
+    private static readonly string[] ProviderTokens =
+    [
+        "NpgsqlConnection", "NpgsqlDataSource", "NpgsqlSlimDataSourceBuilder",
+        "UseNpgsql", "AddNpgsqlDataSource", "AddNpgSql",
+    ];
+
     [Test]
     public void provider_entry_points_use_the_shared_postgres_policy()
     {
         var root = DockerStackDocuments.RepoRoot;
         var faults = new List<string>();
-        foreach (var directory in new[] { "server", "src", "tools", "scripts", "Antiphon.AppHost", "samples" })
-        foreach (var file in SourceFiles(Path.Combine(root, directory)))
+        foreach (var file in SourceFiles(root, repositoryRoot: true))
         {
             var source = File.ReadAllText(file);
-            if (!source.Contains("Npgsql", StringComparison.Ordinal) && !source.Contains("NpgSql", StringComparison.Ordinal))
+            // Migrations reference Npgsql model types. Parse only files that mention connection APIs.
+            if (!ProviderTokens.Any(token => source.Contains(token, StringComparison.Ordinal)))
                 continue;
 
             var path = Path.GetRelativePath(root, file).Replace('\\', '/');
@@ -57,14 +63,15 @@ public sealed class PostgresConnectionPolicyGuardTests
         faults.ShouldBeEmpty("Create PostgreSQL connections through PostgresConnection.\n" + string.Join('\n', faults));
     }
 
-    private static IEnumerable<string> SourceFiles(string directory)
+    private static IEnumerable<string> SourceFiles(string directory, bool repositoryRoot = false)
     {
         foreach (var file in Directory.EnumerateFiles(directory, "*.cs"))
             yield return file;
         foreach (var child in Directory.EnumerateDirectories(directory))
         {
             var name = Path.GetFileName(child);
-            if (name is "bin" or "obj" or "node_modules" || name.StartsWith('.') || name.StartsWith("bin-", StringComparison.Ordinal))
+            if ((repositoryRoot && name is ("tests" or "docs"))
+                || name is "bin" or "obj" or "node_modules" || name.StartsWith('.') || name.StartsWith("bin-", StringComparison.Ordinal))
                 continue;
             if (File.GetAttributes(child).HasFlag(FileAttributes.ReparsePoint))
                 continue;
