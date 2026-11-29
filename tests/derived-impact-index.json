@@ -2463,9 +2463,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 228,
+      "classes": 229,
       "reason": "cap",
-      "owed": 203,
+      "owed": 204,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandQueueAgingTests",
@@ -2527,9 +2527,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 537,
+      "classes": 538,
       "reason": "cap",
-      "owed": 512,
+      "owed": 513,
       "first": [
         "LaunchEnvLayersIntegrationTests",
         "PhoneHomeStrandedQueueTests",
@@ -12136,6 +12136,7 @@
     {
       "path": "server/Application/Services/SettlementSyncDebtPolicy.cs",
       "classes": [
+        "RunnerSettlementSyncTests",
         "SettlementSyncDebtPolicyTests"
       ]
     },
@@ -25485,6 +25486,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/SessionReconciliationServiceTests.cs",
       "classes": [
+        "AgentSessionLaunchFailureTests",
         "Card1619ExitConsumerTests",
         "Card1619ExitPersistenceTests",
         "DelegationDispatchRecoveryBoundaryTests",
