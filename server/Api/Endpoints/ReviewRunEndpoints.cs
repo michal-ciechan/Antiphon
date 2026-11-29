@@ -108,8 +108,8 @@ public static class ReviewRunEndpoints
             .AllowRepositoryReview();
         workflows.MapPost("/validate", (JsonElement graph, ReviewWorkflowService service) =>
             Results.Ok(service.Validate(ReviewWorkflowService.ReadCandidate(graph))))
-            .Finally(MapValidationBindingErrors)
-            .AllowRepositoryReview();
+            .AllowRepositoryReview()
+            .Finally(MapValidationBindingErrors);
 
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = review.MapGroup("/api/review-polling");
