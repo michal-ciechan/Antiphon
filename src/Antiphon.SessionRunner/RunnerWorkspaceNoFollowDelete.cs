@@ -69,7 +69,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         var fd = parent.DangerousGetHandle().ToInt32();
         var name = Path.GetFileName(path);
         using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
-        if (ReadLinuxLeaf(fd, name, leaf, readMount ?? TempSweepNative.MountId) != expected) Changed(name);
+        var mountReader = readMount ?? TempSweepNative.MountId;
+        if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expected) Changed(name);
+        using var namedParent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var namedFd = namedParent.DangerousGetHandle().ToInt32();
+        if (LinuxMetadata(namedFd).Identity != expected.ParentIdentity || mountReader(namedFd, "") != expected.Mount)
+            Changed(path);
         UnlinkLinux(fd, name, directory: false);
     }
 
@@ -299,14 +304,14 @@ internal static class RunnerWorkspaceNoFollowDelete
                     Changed(full);
             }
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
-                parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink);
+                parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, strictLinks: expectedLeaf is not null);
         }
     }
 
     private static async Task DeleteLinuxAsync(int parent, string name, string relative, string root,
         Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
-        Func<CancellationToken, Task>? authorizeUnlink)
+        Func<CancellationToken, Task>? authorizeUnlink, bool strictLinks)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -322,7 +327,8 @@ internal static class RunnerWorkspaceNoFollowDelete
             {
                 // CARD-1677 S2: a link the inventory recorded must still be that very link.
                 var recorded = allowed[relative];
-                if (metadataOnly && (recorded.Hash != "link" || recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
+                if (strictLinks && recorded.Identity != listed.Identity
+                    || metadataOnly && (recorded.Hash != "link" || recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
                     || !metadataOnly && !recorded.Directory && recorded.Hash is null && recorded.Identity != listed.Identity)
                     Changed(relative);
                 if (authorizeUnlink is not null)
@@ -363,7 +369,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             {
                 var childName = Path.GetFileName(child);
                 await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
-                    root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory, authorizeUnlink);
+                    root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory, authorizeUnlink, strictLinks);
             }
         }
         ct.ThrowIfCancellationRequested();

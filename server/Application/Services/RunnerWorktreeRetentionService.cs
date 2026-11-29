@@ -758,22 +758,29 @@ public sealed class RunnerWorktreeRetentionService
     public async Task<TempSweepAuthorityStatus> CheckTempExecutionAsync(
         string runnerId, TempSweepAuthorityCheck request, CancellationToken ct)
     {
-        var settings = _settings.CurrentValue;
-        var temp = settings.TempSweep;
-        if (!settings.Enabled || !temp.Enabled || !temp.Execute || !settings.Runners.Contains(runnerId, StringComparer.Ordinal)
-            || !_ticks.OwnsTempBatch(request.BatchId, request.RunId, runnerId))
+        bool Active()
+        {
+            var settings = _settings.CurrentValue;
+            return settings.Enabled && settings.TempSweep.Enabled && settings.TempSweep.Execute
+                && settings.Runners.Contains(runnerId, StringComparer.Ordinal)
+                && _ticks.OwnsTempBatch(request.BatchId, request.RunId, runnerId);
+        }
+
+        if (!Active())
             return new(false, false);
 
         if (request.Owner is not { } owner)
         {
             // Ownerless diagnostics and registered temps still need a live server and readable database.
             await _db.AgentTasks.Select(task => task.Id).Take(1).ToListAsync(ct);
-            return new(true, true);
+            var active = Active();
+            return new(active, active);
         }
 
+        var temp = _settings.CurrentValue.TempSweep;
         var current = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours).Where(task => task.Id == owner)
             .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
-        return new(true, temp.EvidenceEnabled && current.HasValue && current == request.Generation);
+        return new(Active(), _settings.CurrentValue.TempSweep.EvidenceEnabled && current.HasValue && current == request.Generation);
     }
 
     public async Task<bool> ReconcileTempDispositionAsync(string runnerId, TempSweepDisposition disposition, CancellationToken ct)

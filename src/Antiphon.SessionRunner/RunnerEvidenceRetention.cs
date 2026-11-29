@@ -189,6 +189,8 @@ internal sealed class RunnerEvidenceRetention(
                             await ConfirmDispositionAsync(ct);
                             if (authorize is not null)
                                 await authorize(candidate.Owner, candidate.Path, ct);
+                            if (candidate.Pid is { } currentPid && !PidDead(currentPid))
+                                throw new Refusal(TempSweepCodes.LiveProcess, candidate.Path);
                             DeleteLinuxLeaf(candidate.Path, leaf);
                         }
                     }

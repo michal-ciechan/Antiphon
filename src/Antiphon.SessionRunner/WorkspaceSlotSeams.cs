@@ -156,10 +156,7 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
                 if (!int.TryParse(Path.GetFileName(entry), out var pid))
                     continue;
                 if (pid == self)
-                {
                     sawSelf = true;
-                    continue;
-                }
                 var (cwd, cwdError) = ReadLink(Path.Combine(entry, "cwd"), buffer);
                 if (cwdError != 0)
                 {
