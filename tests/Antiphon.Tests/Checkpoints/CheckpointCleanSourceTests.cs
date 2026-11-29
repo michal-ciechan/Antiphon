@@ -211,8 +211,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Output.ShouldContain("clean_source_project_outside");
         result.Output.ShouldContain("redirect.props");
         result.Output.ShouldContain(subdirectory);
+        result.Output.ShouldNotContain("CLEAN SOURCE import-preflight");
         sdk.Count.ShouldBe(0);
-        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+        result.Report.Reason.ShouldBe("clean_source_project_outside");
+        ReportValidator.Validate(result.Report, sha).ShouldBe("report_failed");
     }
 
     [Test]
@@ -239,8 +241,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Exit.ShouldBe(2, result.Output);
         result.Output.ShouldContain("clean_source_project_outside");
         result.Output.ShouldContain(outside);
+        result.Output.ShouldNotContain("CLEAN SOURCE import-preflight");
         sdk.Count.ShouldBe(0);
-        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
+        result.Report.Reason.ShouldBe("clean_source_project_outside");
+        ReportValidator.Validate(result.Report, sha).ShouldBe("report_failed");
     }
 
     [Test]

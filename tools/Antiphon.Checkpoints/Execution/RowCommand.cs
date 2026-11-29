@@ -127,15 +127,16 @@ internal static class RowCommand
                 console.WriteLine("CLEAN SOURCE checkout=" + checkout.Path + " source=" + input.ExpectedSourceSha
                     + " (caller worktree files excluded)");
                 row.Worktree = checkout.Path;
-                if (CleanProjectContainment.Check(checkout.Path, project, cancellationToken) is { } projectRefusal)
+                var windows = (runtime.Platform ?? new RuntimePlatform()).IsWindows;
+                if (CleanProjectContainment.Check(checkout.Path, project, outputPath, input.Properties, input.Repeat,
+                    windows, console, cancellationToken, out var canonicalProject) is { } projectRefusal)
                 {
                     console.WriteLine("refused: " + projectRefusal.Reason + ": " + projectRefusal.Detail);
                     outcome = new Outcome(ExitCodes.Invalid, projectRefusal.Reason);
                 }
                 else
                 {
-                    if (input.Repeat > 1)
-                        input = input with { CanonicalProject = RepeatRequest.CanonicalProject(checkout.Path, project) };
+                    input = input with { CanonicalProject = canonicalProject };
                     outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime,
                         checkoutLease).ConfigureAwait(false);
                 }
