@@ -10,6 +10,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -648,6 +649,52 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Result!.ShouldContain("Implemented and pushed the repair.");
         world.Evidence()!.RemoteSync!.ConfirmedSha.ShouldBe(tip);
         (await world.Git.HeadAsync()).ShouldBe(tip);
+    }
+
+    [Test]
+    public async Task SustainedAdmissionBlocksSettlementWithTheOriginalReport()
+    {
+        const string body = "Implemented and pushed the complete report.\nThe report must survive admission expiry.";
+        await using var world = await RunnerSettlementWorld.CreateAsync(fenced: true, controlledSyncClock: true);
+        var probe = new WorkspaceAdmissionWaitProbe { CommandTimeoutSeconds = 2 };
+        world.Interceptors.Add(probe);
+        await world.RestartServicesAsync();
+        await world.Git.RunnerPushAsync("work.txt", "work retained on the owned branch");
+        await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
+        var budget = TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds);
+        using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
+        var ct = guard.Token;
+        await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        world.Git.Git.Clear();
+
+        var first = world.SweepDeferredReportsAsync();
+        await probe.WaitForPostgresAsync(holder, transaction, ct);
+        await first.WaitAsync(ct);
+        world.Task.Status.ShouldBe(AgentTaskStatus.Working);
+        world.Task.CompletedAt.ShouldBeNull();
+        await AssertNoDebtAsync(world);
+
+        // Both sweeps really wait on the same holder. The second has only the remainder
+        // of the first sweep's budget, even though it resolves a fresh scoped sync service.
+        var finalSlice = TimeSpan.FromSeconds(5);
+        world.SyncClock!.Advance(budget - finalSlice);
+        probe.Reset();
+        var last = world.SweepDeferredReportsAsync();
+        await probe.WaitForPostgresAsync(holder, transaction, ct);
+        world.SyncClock.Advance(finalSlice);
+        await last.WaitAsync(ct);
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+        world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+        world.Task.Result!.ShouldBe(body);
+        world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        (await world.EventsAsync()).ShouldContain(e => e.Type == AgentTaskEventType.Blocked);
+        await AssertNoDebtAsync(world);
+        (await world.NoteAsync())!.Body.ShouldContain(body);
+        world.Git.Git.Commands.ShouldBeEmpty();
     }
 
     /// <summary>
