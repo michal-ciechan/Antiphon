@@ -11,6 +11,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Antiphon.Resilience;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Infrastructure.Resilience;
 using Serilog;
 using Antiphon.Messaging.Client;
@@ -393,6 +394,10 @@ internal static class AntiphonComposition
             var runnerSettings = sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value;
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, runnerSettings.RequestTimeoutSeconds));
         });
+        builder.Services.AddHttpClient(SessionRunnerHttpClient.WorkspaceSlotClientName,
+                client => client.Timeout = DirectWorkspaceSlotWire.MutationTimeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        builder.Services.AddTransient<IDirectWorkspaceSlotClient>(sp => sp.GetRequiredService<SessionRunnerHttpClient>());
         builder.Services.AddSingleton<RunnerAlarmState>();
         builder.Services.AddSingleton<AlarmWakeQueue>();
         builder.Services.AddSingleton<OrchestratorInstructionsService>();

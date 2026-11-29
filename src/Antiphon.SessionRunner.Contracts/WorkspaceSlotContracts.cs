@@ -95,6 +95,18 @@ public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseRequest(string DirId
 
 public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseResponse(string DirId, string Outcome, string? Detail = null);
 
+public static class DirectWorkspaceSlotWire
+{
+    public const string Route = "workspaces/slots";
+    public static readonly TimeSpan MutationTimeout = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(90);
+}
+
+public sealed record DirectWorkspaceSlotRequest<T>(Guid StoreId, T Request) where T : class;
+
+public sealed record DirectWorkspaceSlotPublish(
+    Guid StoreId, string SlotId, int Generation, Guid TaskId, PhoneHomeWorkspacePublishRequest Request);
+
 /// <summary>
 /// CARD-0824 S1 §3.4. The pure reset decision table shared by every host. A warm reset keeps exactly
 /// the native build output; a cold reset keeps nothing. Paths are slash-separated, relative to the slot.

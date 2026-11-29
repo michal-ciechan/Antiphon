@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
@@ -33,20 +32,17 @@ public sealed class C0824WorkspaceSlotCustodyTests
         using var scratch = Create();
         var repository = Path.Combine(scratch.Work, "repos", "antiphon");
         Directory.CreateDirectory(Path.GetDirectoryName(repository)!);
-        Git(scratch.Clone, "clone", scratch.Origin, repository);
+        Git(scratch.Origin, "branch", "master", "main");
+        Git(scratch.Clone, "clone", "--no-hardlinks", scratch.Origin, repository);
         var store = Guid.NewGuid();
         File.WriteAllText(Path.Combine(scratch.Work, "workspace-store-id"), store.ToString("D"));
         var request = new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
             Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + BranchA),
             Slot: true);
-        const string routes = "workspaces/slots";
+        const string routes = DirectWorkspaceSlotWire.Route;
         var baseline = new RunnerCapabilitiesDto("test", "test", "test", false);
-        // The transport has yet to be introduced. An HTTP request still reaches the red host
-        // and demonstrates that it does not advertise direct slot support.
-        var module = typeof(RunnerWorkspaceService).Assembly.GetType("Antiphon.SessionRunner.DirectWorkspaceSlotRoutes");
-        const BindingFlags methods = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
-        async Task<WebApplication> StartAsync(bool enabled, bool phoneHome = false)
+        async Task<WebApplication> StartAsync(bool enabled, bool phoneHome = false, string? root = null)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
             builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -54,37 +50,44 @@ public sealed class C0824WorkspaceSlotCustodyTests
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["DirectWorkspaceSlots:Enabled"] = enabled.ToString(),
-                ["DirectWorkspaceSlots:Root"] = scratch.Work,
+                ["DirectWorkspaceSlots:Root"] = root ?? scratch.Work,
                 ["PhoneHome:Enabled"] = phoneHome.ToString(),
+                ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
             });
-            module?.GetMethod("AddDirectWorkspaceSlots", methods)!.Invoke(null, [builder]);
+            builder.AddDirectWorkspaceSlots();
             var app = builder.Build();
-            module?.GetMethod("MapDirectWorkspaceSlots", methods)!.Invoke(null, [app]);
+            app.MapDirectWorkspaceSlots();
             app.MapGet("/capabilities", (HttpContext context) =>
-                (RunnerCapabilitiesDto?)module?.GetMethod("WithDirectWorkspaceSlots", methods)!
-                    .Invoke(null, [context, baseline]) ?? baseline);
+                DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(context, baseline));
             await app.StartAsync(ct);
             return app;
         }
 
-        foreach (var (enabled, phoneHome) in new[] { (false, false), (true, true) })
+        foreach (var (enabled, phoneHome, root) in new[]
+                 { (false, false, scratch.Work), (true, true, scratch.Work), (true, false, scratch.Root) })
         {
-            await using var off = await StartAsync(enabled, phoneHome);
+            await using var off = await StartAsync(enabled, phoneHome, root);
             using var http = new HttpClient { BaseAddress = new Uri(off.Urls.Single()) };
             var caps = await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct);
             (caps!.Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
+            caps.WorkspaceStoreId.ShouldBeNull();
             using var response = await http.PostAsJsonAsync(routes + "/lease", request, ct);
             response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
             Directory.Exists(Path.Combine(scratch.Work, "workspace-slots")).ShouldBeFalse();
         }
 
-        PhoneHomeWorkspaceMirrorResponse? first;
+        PhoneHomeWorkspaceMirrorResponse first;
         await using (var on = await StartAsync(true))
         {
             using var http = new HttpClient { BaseAddress = new Uri(on.Urls.Single()) };
             var caps = await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct);
             (caps!.Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1,
                 "the enabled loopback runner advertises its validated slot executor");
+            caps.WorkspaceStoreId.ShouldBe(store);
+            using var forwarded = new HttpRequestMessage(HttpMethod.Post, routes + "/lease") { Content = JsonContent.Create(request) };
+            forwarded.Headers.Add("X-Forwarded-For", "192.0.2.4");
+            using var proxyReply = await http.SendAsync(forwarded, ct);
+            proxyReply.StatusCode.ShouldBe(HttpStatusCode.NotFound);
             using var lease = await http.PostAsJsonAsync(routes + "/lease", request, ct);
             lease.StatusCode.ShouldBe(HttpStatusCode.OK);
             first = (await lease.Content.ReadFromJsonAsync<PhoneHomeWorkspaceMirrorResponse>(ct)).ShouldNotBeNull();
@@ -96,6 +99,17 @@ public sealed class C0824WorkspaceSlotCustodyTests
         using var replay = await retry.PostAsJsonAsync(routes + "/lease", request, ct);
         replay.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await replay.Content.ReadFromJsonAsync<PhoneHomeWorkspaceMirrorResponse>(ct)).ShouldBe(first);
+
+        using var changed = await retry.PostAsJsonAsync(routes + "/lease", request with { Sha = scratch.ShaB }, ct);
+        changed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var publish = new DirectWorkspaceSlotPublish(store, first.SlotId!, first.Generation!.Value, TaskA,
+            new(first.Path, BranchA, scratch.ShaA, scratch.ShaA, false));
+        using var wrongTask = await retry.PostAsJsonAsync(routes + "/publish", publish with { TaskId = TaskB }, ct);
+        wrongTask.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var observation = await retry.PostAsJsonAsync(routes + "/publish", publish, ct);
+        observation.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await observation.Content.ReadFromJsonAsync<PhoneHomeWorkspacePublishResponse>(ct))!.Tip.ShouldBe(scratch.ShaA);
+
         Plant(first.Path, "lessee.log", "owned bytes");
         var before = Tree(first.Path);
         var ledger = Path.Combine(scratch.Work, "workspace-slots", "ledger.json");
@@ -103,10 +117,19 @@ public sealed class C0824WorkspaceSlotCustodyTests
 
         var release = new PhoneHomeWorkspaceSlotReleaseRequest(first.SlotId!, first.Generation!.Value, TaskA);
         using var foreign = await retry.PostAsJsonAsync(routes + "/release",
-            new { storeId = Guid.NewGuid(), request = release }, ct);
+            new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(Guid.NewGuid(), release), ct);
         foreign.StatusCode.ShouldBe(HttpStatusCode.Conflict, "another store must never release this live lease");
         File.ReadAllText(ledger).ShouldBe(ledgerBefore);
         Tree(first.Path).ShouldBe(before);
+
+        using var stale = await retry.PostAsJsonAsync(routes + "/release",
+            new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(store, release with { Generation = 0 }), ct);
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var accepted = await retry.PostAsJsonAsync(routes + "/release",
+            new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(store, release), ct);
+        accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var duplicate = await retry.PostAsJsonAsync(routes + "/lease", request, ct);
+        duplicate.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     [Test]

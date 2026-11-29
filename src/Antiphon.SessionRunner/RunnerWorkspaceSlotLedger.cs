@@ -94,6 +94,8 @@ public sealed class WorkspaceSlotAttention
 public sealed class WorkspaceSlotLedgerState
 {
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
+    // Direct preparations already issued, including those whose slot was later freed or re-used.
+    public HashSet<Guid> IssuedPreparations { get; set; } = [];
     public List<QuarantinedDirectoryRecord> QuarantinedDirectories { get; set; } = [];
     public List<WorkspaceSlotAttention> Attention { get; set; } = [];
     public DateTimeOffset? LastScheduledBoundary { get; set; }

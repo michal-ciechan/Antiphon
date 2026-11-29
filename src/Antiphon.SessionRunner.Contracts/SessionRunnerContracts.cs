@@ -1094,7 +1094,9 @@ public sealed record RunnerCapabilitiesDto(
     DateTimeOffset? CodexCliVersionCheckedAtUtc = null,
     string? CodexCliVersionError = null,
     string? CodexCliLauncherFingerprint = null,
-    bool? PtyBackendDeprecated = null);
+    bool? PtyBackendDeprecated = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? WorkspaceStoreId = null);
 
 /// <summary>Build identity of the running session-runner process (CARD-0112).</summary>
 public sealed record RunnerBuildDto(

@@ -6,7 +6,8 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.SessionRunner;
 
 /// <summary>A lease request after the runner's admission (name, sha, branch, repository) passed.</summary>
-public sealed record WorkspaceSlotLeaseRequest(Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false);
+public sealed record WorkspaceSlotLeaseRequest(
+    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, bool StoreBoundReplay = false);
 
 public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Path);
 
@@ -102,7 +103,16 @@ public sealed class RunnerWorkspaceSlotPool
         var replay = current.Slots.FirstOrDefault(slot => slot.State == WorkspaceSlotStates.Leased
             && slot.TaskId == request.TaskId && slot.PreparationId == request.PreparationId);
         if (replay is not null && Directory.Exists(replay.Path))
+        {
+            if (request.StoreBoundReplay && (replay.Branch != request.Branch || replay.Sha != request.Sha
+                || replay.Cold != request.Cold || replay.ReleaseRequested || ProveOwnership(replay, requireLease: true).Owned is null))
+                throw Refuse("slot_preparation_mismatch");
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
+        }
+        if (request.StoreBoundReplay && (current.IssuedPreparations.Contains(request.PreparationId)
+            || current.Slots.Any(slot => slot.TaskId == request.TaskId
+                && slot.State is WorkspaceSlotStates.Leased or WorkspaceSlotStates.Releasing)))
+            throw Refuse("slot_preparation_mismatch");
         var openQuarantines = current.QuarantinedDirectories.Count(entry => entry.IsOpen);
         if (openQuarantines > Settings.MaxQuarantinedDirectories)
         {
@@ -151,6 +161,8 @@ public sealed class RunnerWorkspaceSlotPool
             {
                 var record = state.Slot(slot.Id)!;
                 record.State = WorkspaceSlotStates.Leased;
+                if (request.StoreBoundReplay)
+                    state.IssuedPreparations.Add(request.PreparationId);
                 record.LeasedAt = _clock.GetUtcNow();
                 record.LastResetKind = cold ? "cold" : "warm";
                 if (cold)
@@ -354,6 +366,37 @@ public sealed class RunnerWorkspaceSlotPool
 
     // ---------------------------------------------------------------- release
 
+    internal void RequireReleaseOwner(PhoneHomeWorkspaceSlotReleaseRequest request) =>
+        ReadReleaseOwner(_ledger.Read(), request);
+
+    private static WorkspaceSlotRecord ReadReleaseOwner(
+        WorkspaceSlotLedgerState state, PhoneHomeWorkspaceSlotReleaseRequest request)
+    {
+        var slot = state.Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
+        if (slot.LeaseGeneration != request.Generation)
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        var owner = IsReleased(slot) ? slot.LastTaskId : slot.TaskId;
+        if (request.TaskId == Guid.Empty || owner != request.TaskId)
+            throw Refuse(WorkspaceSlotCodes.TaskMismatch);
+        return slot;
+    }
+
+    private static bool IsReleased(WorkspaceSlotRecord slot) =>
+        slot.State is WorkspaceSlotStates.Free or WorkspaceSlotStates.Retired or WorkspaceSlotStates.Failed;
+
+    internal void RequirePublicationOwner(DirectWorkspaceSlotPublish request)
+    {
+        var slot = _ledger.Read().Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
+        if (slot.LeaseGeneration != request.Generation)
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        if (slot.State != WorkspaceSlotStates.Leased || slot.ReleaseRequested || slot.TaskId != request.TaskId
+            || slot.Branch != request.Request.Branch || slot.Sha != request.Request.BaselineSha
+            || string.IsNullOrWhiteSpace(request.Request.Path)
+            || !RunnerWorkspaceService.PathsEqual(slot.Path, request.Request.Path)
+            || ProveOwnership(slot, requireLease: true).Owned is null)
+            throw Refuse(WorkspaceSlotCodes.TaskMismatch);
+    }
+
     public async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
         PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
     {
@@ -362,14 +405,9 @@ public sealed class RunnerWorkspaceSlotPool
         try
         {
             var state = _ledger.Read();
-            var slot = state.Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
-            if (slot.State is WorkspaceSlotStates.Free or WorkspaceSlotStates.Retired or WorkspaceSlotStates.Failed
-                && slot.LeaseGeneration == request.Generation && slot.LastTaskId == request.TaskId)
+            var slot = ReadReleaseOwner(state, request);
+            if (IsReleased(slot))
                 return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration);
-            if (slot.LeaseGeneration != request.Generation)
-                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
-            if (slot.TaskId != request.TaskId)
-                throw Refuse(WorkspaceSlotCodes.TaskMismatch);
             if (slot.State == WorkspaceSlotStates.Releasing)
                 return new PhoneHomeWorkspaceSlotReleaseResponse("deferred", slot.Id, slot.LeaseGeneration, "release in progress");
             if (slot.State != WorkspaceSlotStates.Leased)
