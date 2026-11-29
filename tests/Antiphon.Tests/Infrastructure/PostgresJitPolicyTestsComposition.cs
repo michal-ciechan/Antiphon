@@ -43,10 +43,12 @@ public sealed class PostgresJitPolicyTestsComposition
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var locker = new NpgsqlConnection(database.ConnectionString);
+        await using var observer = new NpgsqlConnection(database.ConnectionString);
         await locker.OpenAsync(ct);
+        await observer.OpenAsync(ct);
         await using var transaction = await locker.BeginTransactionAsync(ct);
         await using (var takeLock = new NpgsqlCommand("""
-            LOCK TABLE "__EFMigrationsHistory" IN ACCESS EXCLUSIVE MODE
+            LOCK TABLE "__EFMigrationsHistory" IN SHARE MODE
             """, locker, transaction))
             await takeLock.ExecuteNonQueryAsync(ct);
 
@@ -62,9 +64,9 @@ public sealed class PostgresJitPolicyTestsComposition
                     SELECT EXISTS (
                         SELECT 1 FROM pg_stat_activity
                         WHERE datname = current_database()
-                          AND query LIKE 'LOCK TABLE %__EFMigrationsHistory%'
+                          AND query LIKE '%"__EFMigrationsHistory"%'
                           AND $1 = ANY(pg_blocking_pids(pid)))
-                    """, locker, transaction);
+                    """, observer);
                 blocked.Parameters.AddWithValue(locker.ProcessID);
                 using var observation = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 observation.CancelAfter(TimeSpan.FromSeconds(30));

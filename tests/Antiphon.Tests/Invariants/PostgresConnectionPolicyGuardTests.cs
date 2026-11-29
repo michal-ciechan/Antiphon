@@ -56,7 +56,9 @@ public sealed class PostgresConnectionPolicyGuardTests
                 }
             }
             """;
-        FindFaults(source, "samples/Bypass.cs").Single().ShouldEndWith(" " + expectedApi);
+        var faults = FindFaults(source, "samples/Bypass.cs");
+        faults.Count.ShouldBe(1, $"Expected the guard to reject {expectedApi}");
+        faults[0].ShouldEndWith(" " + expectedApi);
     }
 
     private static List<string> FindFaults(string source, string path)

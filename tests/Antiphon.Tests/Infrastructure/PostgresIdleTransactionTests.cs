@@ -9,6 +9,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure;
 
 [Category("Integration")]
+[Category("Slow")]
 public sealed class PostgresIdleTransactionTests
 {
     [Test]
@@ -55,7 +56,6 @@ public sealed class PostgresIdleTransactionTests
 
     [Test]
     [Timeout(10_000)]
-    [NativeLinuxOnly("Uses Npgsql Unix-domain endpoint failover and Linux socket options.")]
     public async Task tcp_fallback_after_a_unix_endpoint_uses_client_keepalive(CancellationToken ct)
     {
         var tcp = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString);
