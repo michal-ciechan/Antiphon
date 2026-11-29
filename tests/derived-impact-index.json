@@ -628,10 +628,26 @@
       ]
     },
     {
-      "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 132,
+      "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
+      "first": [
+        "PostLandMutationWorktreeTests",
+        "SpecialistQualificationTests",
+        "AgentTaskReuseEnqueueTests",
+        "BlockedTaskParkReleaseTests",
+        "PoolProviderProjectionStampTests",
+        "TaskSupervisionVisibilityTests",
+        "VerificationRoundDeliveryTests",
+        "CheckNoteDeliveryHandoffTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
+      "classes": 133,
+      "reason": "cap",
+      "owed": 108,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -645,9 +661,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -661,9 +677,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -677,9 +693,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -693,9 +709,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 132,
+      "classes": 133,
       "reason": "cap",
-      "owed": 107,
+      "owed": 108,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -709,9 +725,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 133,
+      "classes": 134,
       "reason": "cap",
-      "owed": 108,
+      "owed": 109,
       "first": [
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
@@ -1456,9 +1472,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 430,
+      "classes": 431,
       "reason": "cap",
-      "owed": 405,
+      "owed": 406,
       "first": [
         "AgentTaskLandNotificationRecoveryTests",
         "C0824RefOnlyIdentityTests",
@@ -1686,9 +1702,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1702,9 +1718,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1718,9 +1734,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 628,
+      "classes": 629,
       "reason": "cap",
-      "owed": 603,
+      "owed": 604,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -7559,6 +7575,36 @@
         "AgentTaskDecisionQuestionIntegrationTests",
         "AgentTaskInternalDecisionLifecycleTests",
         "C0824RefOnlyConsumerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
+      "classes": [
+        "AgentLaunchEnvTests",
+        "AgentTaskDeliveryWatchdogTests",
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskPoolTests",
+        "AgentTaskSettlementRaceTests",
+        "BootStallDetectionTests",
+        "CapacityAdmissionLifecycleTests",
+        "CapacityLockOrderTests",
+        "ClaudeEffortByRoleDispatchTests",
+        "CodexDelegateDispatchTests",
+        "DelegateBundleLaunchTests",
+        "DelegationDenyHookPolicyTests",
+        "DelegationScopeLeaseTests",
+        "DispatchBaseNotificationTests",
+        "DispatchConcurrencyDispatchTests",
+        "DispatcherSiblingInspectionSchedulingTests",
+        "DispatcherSweepLifetimeTests",
+        "EfProductionClockQueryTests",
+        "GrokDelegateDispatchTests",
+        "GrokDelegateEndToEndTests",
+        "LaunchEnvLayersIntegrationTests",
+        "PhoneHomeTaskDispatchProjectionTests",
+        "PoolClaudeEffortTests",
+        "PtyDeliveryCeilingsTests",
+        "ReceiptFailureDeliveryTests"
       ]
     },
     {
@@ -28152,7 +28198,8 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/DispatcherAdmissionFixture.cs",
       "classes": [
-        "DispatcherAdmissionSchedulingTests"
+        "DispatcherAdmissionSchedulingTests",
+        "DispatcherLockedQueueTests"
       ]
     },
     {
