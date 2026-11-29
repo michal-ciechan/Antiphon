@@ -22,9 +22,11 @@ internal static partial class InProcessGitReads
     /// or killed like a git child), and every libgit2 failure. Null to run git.
     /// </summary>
     /// <remarks>
-    /// A push is not idempotent the way a fetch is, so it is declined only before libgit2 has sent anything; once
-    /// the push has started its outcome is the answer (a failure after that is exit 1, as a rejected push is). The
-    /// remote is on this disk, so it is read first: its config and hooks, its bareness, and the target ref's old tip.
+    /// The remote is on this disk, so it is read first: its config and hooks, its bareness, and the target ref's old
+    /// tip. libgit2 then sends the objects under a scratch ref, and the destination is swapped here from that old tip
+    /// (compare-and-swap, as receive-pack does): until the swap nothing anyone reads has changed, so a failure or a
+    /// remote that moved is still git's. receive-pack's own upkeep (unpacking small pushes, its gc --auto) is not
+    /// done; libgit2 leaves each push as a pack.
     /// </remarks>
     internal static (int ExitCode, string Output)? TryPush(string repository, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct,
@@ -59,25 +61,44 @@ internal static partial class InProcessGitReads
             // The park push names the origin's URL itself; any other URL is git's.
             if (shape.Url is { } named && named != url) return Declined("push url");
             if (!IsLocalRemote(url)) return Declined("network remote");
-            // git updates origin's tracking ref after the push (a URL equal to origin's is that remote to git), as
-            // libgit2's push through origin does.
+            // The slot publication (a push to origin by name) updates refs/remotes/origin/<b>, as git's does; the park
+            // push to the URL leaves it alone (git 2.43 does; 2.56 treats origin's URL as origin and updates it, and no
+            // caller reads it before fetching again).
             var tracking = "refs/remotes/origin/" + shape.DestinationRef["refs/heads/".Length..];
-            if (repo.Refs[tracking] is { } t && t is not DirectReference) return Declined("symbolic tracking ref");
+            if (shape.Url is null)
+            {
+                if (repo.Refs[tracking] is { } t && t is not DirectReference) return Declined("symbolic tracking ref");
+                if (RefFileIsLink(repo, tracking)) return Declined("linked tracking ref");
+                if (RefsIgnoreCase(repo.Info.Path) && repo.Refs.Any(r => r.CanonicalName != tracking
+                        && string.Equals(r.CanonicalName, tracking, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded ref");
+            }
             // The source: a sha (the park push) or the local branch (the slot publication).
             var source = shape.Source.StartsWith("refs/heads/", StringComparison.Ordinal)
                 ? (repo.Refs[shape.Source] as DirectReference)?.Target as Commit
                 : repo.Lookup<Commit>(shape.Source);
             if (source is null) return Declined("source");
+            var remotePath = LocalRemotePath(url);
             string? remoteOld;
-            using (var remote = new Repository(LocalRemotePath(url)))
+            string? remoteCommonDir;
+            using (var remote = new Repository(remotePath))
             {
                 if (!remote.Info.IsBare) return Declined("non-bare remote");
                 if (CommonDirectory(remote.Info.Path) is not { } remoteCommon
                     || HasHook(Path.Combine(remoteCommon, "hooks"), null)) return Declined("remote hook");
-                if (remote.Config.Any(e => e.Level == ConfigurationLevel.Local
-                        && (e.Key.StartsWith("receive.", StringComparison.OrdinalIgnoreCase)
-                            || e.Key.StartsWith("transfer.", StringComparison.OrdinalIgnoreCase)
-                            || e.Key.Equals("core.hooksPath", StringComparison.OrdinalIgnoreCase)))) return Declined("remote config");
+                remoteCommonDir = remoteCommon;
+                // The swap below writes the loose ref itself: no reflog (receive-pack would write one where it is on),
+                // and a name on a file system that folds case only where no other ref differs from it by case alone.
+                if (remote.Config.Any(e => e.Key.Equals("core.logAllRefUpdates", StringComparison.OrdinalIgnoreCase)))
+                    return Declined("remote reflog config");
+                if (RefsIgnoreCase(remote.Info.Path) && remote.Refs.Any(r => r.CanonicalName != shape.DestinationRef
+                        && string.Equals(r.CanonicalName, shape.DestinationRef, StringComparison.OrdinalIgnoreCase))) return Declined("case-folded remote ref");
+                // receive-pack's own config, at any level it reads (the repository's, and this process's global and
+                // system files the remote child would inherit; a child's own files are judged by RefusedForFetch).
+                if (remote.Config.Any(e => e.Key.StartsWith("receive.", StringComparison.OrdinalIgnoreCase)
+                        || e.Key.StartsWith("transfer.", StringComparison.OrdinalIgnoreCase)
+                        || e.Key.Equals("core.hooksPath", StringComparison.OrdinalIgnoreCase)
+                        || e.Key.Equals("core.sharedRepository", StringComparison.OrdinalIgnoreCase))) return Declined("remote config");
+                if (RefFileIsLink(remote, shape.DestinationRef)) return Declined("linked remote ref");
                 var target = remote.Refs[shape.DestinationRef];
                 if (target is not null and not DirectReference) return Declined("symbolic remote ref");
                 remoteOld = (target as DirectReference)?.TargetIdentifier;
@@ -88,32 +109,54 @@ internal static partial class InProcessGitReads
             ct.ThrowIfCancellationRequested();
             var src = shape.Source;
             var status = remoteOld is null
-                ? "*\t" + src + ":" + shape.DestinationRef + "\t" + (shape.DestinationRef.StartsWith("refs/heads/", StringComparison.Ordinal) ? "[new branch]" : "[new reference]")
+                ? "*\t" + src + ":" + shape.DestinationRef + "\t[new branch]"
                 : remoteOld == source.Sha
                     ? "=\t" + src + ":" + shape.DestinationRef + "\t[up to date]"
                     : " \t" + src + ":" + shape.DestinationRef + "\t" + remoteOld + ".." + source.Sha;
             if (remoteOld != source.Sha)
             {
-                string? rejected = null;
+                // libgit2's local push writes its destination with force, where receive-pack swaps it only from the tip
+                // it advertised. So libgit2 sends the objects to a scratch ref nobody else writes, and the destination
+                // is swapped here from the tip read above (libgit2's set-target fails if the ref has moved since; a new
+                // ref is created only if still absent). Until the swap nothing anyone reads has changed, so any failure
+                // or a remote that moved is still git's to push or refuse.
+                var scratch = "refs/antiphon/inprocess-push/" + Guid.NewGuid().ToString("N");
                 var options = new PushOptions
                 {
                     OnPushTransferProgress = (_, _, _) => !ct.IsCancellationRequested,
                     OnPackBuilderProgress = (_, _, _) => !ct.IsCancellationRequested,
-                    OnPushStatusError = e => rejected = e.Message ?? "rejected",
                 };
-                var remoteHandle = repo.Network.Remotes["origin"];
-                // From here on the push may have reached the remote: its outcome is the answer, never git's retry.
+                string? refused = null;
+                options.OnPushStatusError = e => refused = e.Message ?? "rejected";
                 try
                 {
-                    repo.Network.Push(remoteHandle, source.Sha + ":" + shape.DestinationRef, options);
+                    repo.Network.Push(repo.Network.Remotes["origin"], source.Sha + ":" + scratch, options);
                 }
-                catch (Exception ex) when (ex is LibGit2SharpException)
+                finally
                 {
-                    // Cancelled mid-push: uncertain publication, as a killed git push is.
-                    if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
-                    rejected = ex.Message;
+                    if (refused is not null || ct.IsCancellationRequested) RemoveScratch(remotePath, scratch);
                 }
-                if (rejected is not null) return (1, "To " + url + "\n!\t" + src + ":" + shape.DestinationRef + "\t[remote rejected]\nDone\n");
+                if (refused is not null) return Declined("scratch push refused");
+                ct.ThrowIfCancellationRequested();
+                if (abandoned?.Value == true) { RemoveScratch(remotePath, scratch); return Declined("abandoned by the caller"); }
+                try
+                {
+                    if (!SwapRef(remoteCommonDir!, shape.DestinationRef, remoteOld, source.Sha)) return Declined("remote moved");
+                }
+                finally
+                {
+                    RemoveScratch(remotePath, scratch);
+                }
+            }
+            // Published: from here the answer is success, whatever the local bookkeeping below does.
+            if (shape.Url is null && abandoned?.Value != true)
+            {
+                try
+                {
+                    if ((repo.Refs[tracking] as DirectReference)?.TargetIdentifier != source.Sha)
+                        repo.Refs.Add(tracking, source.Id, "update by push", allowOverwrite: true);
+                }
+                catch (LibGit2SharpException) { /* git warns and still exits 0 */ }
             }
             return shape.Url is null ? (0, "") : (0, "To " + url + "\n" + status + "\nDone\n");
         }
@@ -123,6 +166,87 @@ internal static partial class InProcessGitReads
             if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
             return Declined("libgit2: " + ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Sets <paramref name="name"/> in the repository at <paramref name="common"/> to <paramref name="newSha"/> only if
+    /// it is still <paramref name="oldSha"/> (null: still absent), by git's own ref-locking protocol: the
+    /// <c>&lt;ref&gt;.lock</c> file created exclusively (a git writer holding it makes this fail), the current value read
+    /// under the lock (the loose file, else packed-refs), the new value written into the lock and renamed over the
+    /// ref. False when the ref moved, is symbolic, or the lock could not be taken; nothing is then changed.
+    /// </summary>
+    internal static bool SwapRef(string common, string name, string? oldSha, string newSha)
+    {
+        var path = Path.Combine(common, name.Replace('/', Path.DirectorySeparatorChar));
+        var lockPath = path + ".lock";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        FileStream lockFile;
+        try { lockFile = new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+        catch (IOException) { return false; }
+        var renamed = false;
+        try
+        {
+            string? current;
+            if (File.Exists(path))
+            {
+                var text = File.ReadAllText(path).Trim();
+                if (!GitText.IsOid(text)) return false;
+                current = text;
+            }
+            else
+            {
+                current = PackedRefValue(common, name, out var readable);
+                if (!readable) return false;
+            }
+            if (!string.Equals(current, oldSha, StringComparison.Ordinal)) return false;
+            var bytes = System.Text.Encoding.ASCII.GetBytes(newSha + "\n");
+            lockFile.Write(bytes);
+            lockFile.Flush(flushToDisk: true);
+            lockFile.Dispose();
+            File.Move(lockPath, path, overwrite: true);
+            renamed = true;
+            return true;
+        }
+        finally
+        {
+            lockFile.Dispose();
+            if (!renamed) try { File.Delete(lockPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The value packed-refs records for <paramref name="name"/>, or null (<paramref name="readable"/> false when the file could not be read).</summary>
+    private static string? PackedRefValue(string common, string name, out bool readable)
+    {
+        readable = true;
+        var packed = Path.Combine(common, "packed-refs");
+        if (!File.Exists(packed)) return null;
+        try
+        {
+            using var stream = new FileStream(packed, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length > 41 && line[40] == ' ' && line.AsSpan(41).SequenceEqual(name) && GitText.IsOid(line[..40]))
+                    return line[..40];
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            readable = false;
+            return null;
+        }
+    }
+
+    /// <summary>Removes the scratch ref a push sent its objects under (its objects stay, unreferenced, as a refused git push's would).</summary>
+    private static void RemoveScratch(string remotePath, string scratch)
+    {
+        try
+        {
+            using var remote = new Repository(remotePath);
+            if (remote.Refs[scratch] is { } r) remote.Refs.Remove(r);
+        }
+        catch (Exception ex) when (ex is LibGit2SharpException or IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Whether <paramref name="arguments"/> is a push <see cref="TryPush"/> takes.</summary>

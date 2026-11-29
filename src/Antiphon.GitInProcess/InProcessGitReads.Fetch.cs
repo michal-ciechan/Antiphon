@@ -233,6 +233,9 @@ internal static partial class InProcessGitReads
         return (branch, explicitSpec);
     }
 
+    /// <summary>The variable that made the last environment check on this thread fail (diagnostics only; never its value).</summary>
+    [ThreadStatic] internal static string? LastEnvironmentDifference;
+
     /// <summary>
     /// The git child would see this process's environment except for what the runner sets itself: no prompt, no
     /// optional locks, and the config files it names (no system file, another global one: a test's isolation, the
@@ -240,9 +243,6 @@ internal static partial class InProcessGitReads
     /// <see cref="RefusedForFetch(ConfigurationEntry{string})"/> judges libgit2's own view. Any other difference (an
     /// ssh command, a proxy, injected config) is git's to apply.
     /// </summary>
-    /// <summary>The variable that made the last environment check on this thread fail (diagnostics only; never its value).</summary>
-    [ThreadStatic] internal static string? LastEnvironmentDifference;
-
     private static bool FetchEnvironmentMatches(IReadOnlyDictionary<string, string?> child)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -283,7 +283,7 @@ internal static partial class InProcessGitReads
         if (key.StartsWith("url.") && key.EndsWith(".pushinsteadof") && !repositoryLevel) return false;
         if (key.StartsWith("url.") || key.StartsWith("include") || key.StartsWith("fetch.") || key.StartsWith("transfer.")
             || key.StartsWith("protocol.") || key.StartsWith("submodule.") || key.StartsWith("extensions.")
-            || key.StartsWith("uploadpack.") || key.StartsWith("lfs.")) return true;
+            || key.StartsWith("uploadpack.") || key.StartsWith("lfs.") || key.StartsWith("receive.")) return true;
         if (key.StartsWith("http.") && key != "http.sslbackend") return true;
         if (key is "core.gitproxy" or "core.hookspath") return true;
         if (key == "core.repositoryformatversion" && value is not ("0" or "1")) return true;

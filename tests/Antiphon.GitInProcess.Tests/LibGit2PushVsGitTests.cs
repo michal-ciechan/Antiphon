@@ -162,11 +162,10 @@ public sealed class LibGit2PushVsGitTests
         else answered.Value.Output.ShouldBe("", shape);
         (await RefsAsync(w.MyOrigin)).ShouldBe(await RefsAsync(w.TheirOrigin), shape);
         // Local refs agree, except origin's tracking ref after a push to its URL: git 2.56 treats that URL as origin
-        // and updates it (as libgit2 does), git 2.43 does not. No caller reads it before fetching again.
+        // and updates it, git 2.43 (and the in-process push) do not. No caller reads it before fetching again.
         var tracked = "refs/remotes/origin/" + branch + " ";
         string Local(string refs) => string.Join('\n', refs.Split('\n').Where(l => !(park && l.StartsWith(tracked, StringComparison.Ordinal))));
         Local(await RefsAsync(w.Mine)).ShouldBe(Local(await RefsAsync(w.Theirs)), shape);
-        (await RefsAsync(w.Mine)).ShouldContain(tracked + tip, Case.Sensitive, shape);
         (await RunAsync(w.MyOrigin, "fsck", "--connectivity-only", "--no-dangling")).Exit.ShouldBe(0, shape);
     }
 
@@ -181,6 +180,55 @@ public sealed class LibGit2PushVsGitTests
         await BothAsync(w, c => CommitAsync(c, "feat-2"));
         await PushBothAsync(w, park, "feat");
         await PushBothAsync(w, park, "feat");
+        if (!park)
+        {
+            // Up to date with a stale tracking ref: git's push to origin refreshes it anyway.
+            await BothAsync(w, c => GitAsync(c, "update-ref", "refs/remotes/origin/feat", "feat~1"));
+            await PushBothAsync(w, park, "feat");
+        }
+    }
+
+    /// <summary>
+    /// The swap the in-process push makes its destination update with (git's ref-locking protocol): it moves a ref
+    /// only from the tip it was told, creates one only while absent, reads packed refs, and fails while a git writer
+    /// holds the lock, changing nothing in each refusal. (LibGit2Sharp's own UpdateTarget overwrites a moved ref.)
+    /// </summary>
+    [Test]
+    public async Task The_destination_swap_refuses_a_ref_that_moved()
+    {
+        using var w = await WorldAsync();
+        var master = (await GitAsync(w.MyOrigin, "rev-parse", "master")).Trim();
+        await GitAsync(w.Mine, "checkout", "-q", "-b", "feat");
+        await CommitAsync(w.Mine, "feat-1");
+        await CommitAsync(w.Mine, "feat-2");
+        await GitAsync(w.Mine, "push", "-q", "origin", "feat~1:refs/heads/moving", "feat:refs/heads/other");
+        var one = (await GitAsync(w.Mine, "rev-parse", "feat~1")).Trim();
+        var two = (await GitAsync(w.Mine, "rev-parse", "feat")).Trim();
+        async Task<string> At(string name) => (await GitAsync(w.MyOrigin, "rev-parse", name)).Trim();
+
+        // Moved since it was read: refused.
+        await GitAsync(w.MyOrigin, "update-ref", "refs/heads/moving", two);
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/moving", one, master).ShouldBeFalse();
+        (await At("refs/heads/moving")).ShouldBe(two);
+        // Exists where absent was expected: refused.
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/other", null, one).ShouldBeFalse();
+        (await At("refs/heads/other")).ShouldBe(two);
+        // A git writer holds the lock: refused, and its lock left alone.
+        var lockFile = Path.Combine(w.MyOrigin, "refs", "heads", "moving.lock");
+        await File.WriteAllTextAsync(lockFile, "");
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/moving", two, one).ShouldBeFalse();
+        File.Exists(lockFile).ShouldBeTrue();
+        File.Delete(lockFile);
+        // The expected tip, loose or packed: swapped, and git reads the new value.
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/moving", two, one).ShouldBeTrue();
+        (await At("refs/heads/moving")).ShouldBe(one);
+        await GitAsync(w.MyOrigin, "pack-refs", "--all");
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/other", one, master).ShouldBeFalse();
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/other", two, one).ShouldBeTrue();
+        (await At("refs/heads/other")).ShouldBe(one);
+        InProcessGitReads.SwapRef(w.MyOrigin, "refs/heads/new/nested", null, two).ShouldBeTrue();
+        (await At("refs/heads/new/nested")).ShouldBe(two);
+        (await RunAsync(w.MyOrigin, "fsck", "--connectivity-only")).Exit.ShouldBe(0);
     }
 
     [Test]
