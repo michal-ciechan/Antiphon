@@ -731,7 +731,9 @@ public class AgentSessionLaunchFailureTests
     }
 
     [Test]
-    public async Task CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt(bool omitFirstAcknowledgement)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var host = await PhoneHomeTestHost.StartAsync();
@@ -769,6 +771,7 @@ public class AgentSessionLaunchFailureTests
         }, auth);
         var stopAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopAttempts = 0;
         peer.SilentFor(PhoneHomeOperation.Launch);
         peer.ReplyAsync = async frame =>
         {
@@ -777,6 +780,12 @@ public class AgentSessionLaunchFailureTests
             var reply = await dispatcher.DispatchAsync(frame, ct);
             stopAnswered.TrySetResult();
             await releaseAck.Task.WaitAsync(ct);
+            if (++stopAttempts == 1 && omitFirstAcknowledgement)
+            {
+                var result = reply.Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!;
+                reply = reply with { Payload = JsonSerializer.SerializeToElement(
+                    result with { LaunchFenced = false }, PhoneHomeFraming.Json) };
+            }
             return reply;
         };
 
@@ -809,6 +818,28 @@ public class AgentSessionLaunchFailureTests
 
             runner.StartCalls.ShouldBe(0, "the launch had already reached runner preflight when the caller canceled");
             attemptedLaunch.Kind.ShouldBe(PhoneHomeFrameKind.Error);
+            if (omitFirstAcknowledgement)
+            {
+                (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopping);
+                (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
+                (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
+
+                await using var sweep = fixture.Services.CreateAsyncScope();
+                var orchestrator = sweep.ServiceProvider.GetRequiredService<OrchestratorService>();
+                orchestrator.Pause();
+                (await orchestrator.PollTickAsync(ct)).Reconciled.ShouldBe(0);
+
+                var reconciliation = new SessionReconciliationService(
+                    sweep.ServiceProvider.GetRequiredService<AppDbContext>(), host.Local,
+                    sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
+                    new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
+                    new HerdrPendingAlertState(), new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
+                    Options.Create(new SessionReconciliationSettings { CensusAlertEnabled = false }), TimeProvider.System,
+                    NullLogger<SessionReconciliationService>.Instance, sweep.ServiceProvider.GetRequiredService<ILaunchOwnership>(),
+                    host.Directory, sweep.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>());
+                await reconciliation.ScanAsync(ct);
+            }
+            stopAttempts.ShouldBe(omitFirstAcknowledgement ? 2 : 1);
             (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopped);
             (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBeNull();
             (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeFalse();

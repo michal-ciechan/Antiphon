@@ -49,11 +49,14 @@ public static class KillGenerationOutcomes
     public const string AlreadyExited = "already-exited";
 }
 
-public sealed record RunnerKillGenerationRequest(DateTime ExpectedAcceptedStartedAt);
+public sealed record RunnerKillGenerationRequest(
+    DateTime ExpectedAcceptedStartedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreventLaunch = false);
 
 public sealed record RunnerKillGenerationResult(
     Guid SessionId,
     bool Killed,
     string Outcome,
     DateTime? AcceptedStartedAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitReason = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExitReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LaunchFenced = false);

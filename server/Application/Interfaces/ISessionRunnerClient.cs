@@ -172,6 +172,10 @@ public interface ISessionRunnerClient
         Task.FromResult(new RunnerKillGenerationResult(
             sessionId, false, KillGenerationOutcomes.Missing, null));
 
+    /// <summary>Acknowledges both a launch fence and absence of a live process for this generation.</summary>
+    Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// CARD-0079. Default is Unsupported so an untouched fake never falls through to
     /// <see cref="KillAsync"/> or <see cref="KillGenerationAsync"/>.

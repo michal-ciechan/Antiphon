@@ -60,6 +60,7 @@ public sealed class SessionReconciliationService
     private readonly ILogger<SessionReconciliationService> _logger;
     private readonly ILaunchOwnership? _ownership;
     private readonly ISessionRunnerDirectory? _directory;
+    private readonly WorkspaceUseAdmission? _workspaceAdmission;
 
     public SessionReconciliationService(
         AppDbContext db,
@@ -76,7 +77,8 @@ public sealed class SessionReconciliationService
         TimeProvider timeProvider,
         ILogger<SessionReconciliationService> logger,
         ILaunchOwnership? ownership = null,
-        ISessionRunnerDirectory? directory = null)
+        ISessionRunnerDirectory? directory = null,
+        WorkspaceUseAdmission? workspaceAdmission = null)
     {
         _db = db;
         _runnerClient = runnerClient;
@@ -93,6 +95,7 @@ public sealed class SessionReconciliationService
         _logger = logger;
         _ownership = ownership;
         _directory = directory;
+        _workspaceAdmission = workspaceAdmission;
     }
 
     /// <summary>Runs one reconciliation sweep. Returns the number of rows it had to correct.</summary>
@@ -130,6 +133,8 @@ public sealed class SessionReconciliationService
                 if (inventory is not RunnerInventory.Available available)
                     continue;
                 var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
+                if (owner is not null)
+                    corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
                 corrections += await ReconcileSessionsAsync(available.Sessions, now, ct, owner);
                 await ResumeInterruptedLaunchesAsync(available.Sessions, now, ct, owner);
                 if (owner is null)
@@ -186,6 +191,39 @@ public sealed class SessionReconciliationService
         }
     }
 
+    private async Task<int> RetryDirectResumeCancellationsAsync(string runnerId, DateTime now, CancellationToken ct)
+    {
+        var pending = await _db.AgentSessions.AsNoTracking()
+            .Where(s => s.RunnerId == runnerId && s.Status == SessionStatus.Stopping
+                && s.FailureReason == DirectResumeCancellation.PendingReason)
+            .ToListAsync(ct);
+        var finished = 0;
+        foreach (var session in pending)
+        {
+            if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true
+                || session.RunnerStoreId is not Guid storeId || session.CardId is not Guid cardId)
+                continue;
+
+            try
+            {
+                if (!await _directory!.Resolve(runnerId)
+                    .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
+                    continue;
+                if (!await DirectResumeCancellation.CompleteAsync(_db, session.Id, cardId, session.StartedAt, now, ct))
+                    continue;
+
+                if (_workspaceAdmission is not null)
+                    await _workspaceAdmission.ReleaseSessionConsumersAsync(session.Id, ct);
+                finished++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Cancellation of remote resume for session {SessionId} remains pending", session.Id);
+            }
+        }
+        return finished;
+    }
+
     private async Task<int> ReconcileSessionsAsync(
         IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, CancellationToken ct, string? ownerRunnerId)
     {
@@ -234,7 +272,7 @@ public sealed class SessionReconciliationService
             await _db.AgentSessions.FromSqlInterpolated(
                 $"""SELECT * FROM "AgentSessions" WHERE "Id" = {session.Id} FOR UPDATE""").AsNoTracking().SingleAsync(ct);
             await _db.Entry(session).ReloadAsync(ct);
-            if (!LiveStatuses.Contains(session.Status))
+            if (!LiveStatuses.Contains(session.Status) || DirectResumeCancellation.IsPending(session))
                 continue;
             // A Starting session may legitimately not have reached the runner yet.
             if (session.Status == SessionStatus.Starting && now - session.StartedAt < startingGrace)

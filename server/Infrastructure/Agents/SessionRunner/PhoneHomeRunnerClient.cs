@@ -713,6 +713,23 @@ public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationW
         return result;
     }
 
+    public async Task<bool> CancelLaunchGenerationAsync(
+        Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct)
+    {
+        if (_connection.RunnerStoreId != runnerStoreId)
+            return false;
+
+        var frame = await _connection.RequestAsync(PhoneHomeOperation.KillGeneration,
+            new { sessionId, expectedAcceptedStartedAt = generation, preventLaunch = true }, ct);
+        if (Read<RunnerKillGenerationResult>(frame) is not { LaunchFenced: true } result
+            || result.SessionId != sessionId)
+            return false;
+
+        if (result.Outcome != KillGenerationOutcomes.Mismatch)
+            _connection.NoteSessionGone(sessionId, generation);
+        return true;
+    }
+
     public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
         [EnumeratorCancellation] CancellationToken ct)
     {

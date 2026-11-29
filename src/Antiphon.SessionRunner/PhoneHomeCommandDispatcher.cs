@@ -567,12 +567,7 @@ public sealed class PhoneHomeCommandDispatcher
                     await _runtime.ResizeAsync(ReadSessionId(request), body.Cols, body.Rows, ct);
                     return Result(request, new { ok = true });
                 }),
-                PhoneHomeOperation.KillGeneration => await MutateAsync(request, async () =>
-                {
-                    var body = request.Payload?.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)
-                        ?? throw new ArgumentException("Kill-generation body is required.");
-                    return Result(request, await _runtime.KillGenerationAsync(ReadSessionId(request), body.ExpectedAcceptedStartedAt, ct));
-                }),
+                PhoneHomeOperation.KillGeneration => await KillGenerationAsync(request, ct),
                 PhoneHomeOperation.ObserveTerminalSeat => Result(request, await ObserveTerminalSeatAsync(request, ct)),
                 PhoneHomeOperation.WorkspaceRepositoryIdentity => await ReadWorkspaceRepositoryIdentityAsync(request, ct),
                 PhoneHomeOperation.WorkspacePark => await MutateAsync(request, async () =>
@@ -811,6 +806,30 @@ public sealed class PhoneHomeCommandDispatcher
             return Result(request, started);
         }
     }
+
+    private Task<PhoneHomeFrame> KillGenerationAsync(PhoneHomeFrame request, CancellationToken ct) =>
+        MutateAsync(request, async () =>
+        {
+            var body = request.Payload?.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)
+                ?? throw new ArgumentException("Kill-generation body is required.");
+            var sessionId = ReadSessionId(request);
+            // The launch may still be in preflight. Raise the durable watermark under the
+            // same gate as admission before looking for a process to stop.
+            if (body.PreventLaunch)
+                _launchGenerations.Record(sessionId, body.ExpectedAcceptedStartedAt);
+
+            var result = await _runtime.KillGenerationAsync(sessionId, body.ExpectedAcceptedStartedAt, ct);
+            if (!body.PreventLaunch)
+                return Result(request, result);
+
+            // A kill can return after its exit wait expires. Hold the caller's claim until
+            // the fenced generation is absent or its actual exit is confirmed.
+            var stopped = result.Outcome is KillGenerationOutcomes.Missing or KillGenerationOutcomes.Mismatch
+                or KillGenerationOutcomes.AlreadyExited;
+            if (result.Outcome == KillGenerationOutcomes.Killed)
+                stopped = (await _runtime.GetAsync(sessionId, ct)).Status == "Exited";
+            return Result(request, result with { LaunchFenced = stopped });
+        });
 
     private Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
     {

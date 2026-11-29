@@ -2096,7 +2096,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         // Publish intent only while the card still names the same claim and the session is
         // the generation the sweep read. Its status can change independently of the card.
-        var changed = await generationRow.Where(s => s.Status == owner.Status && claim.Any())
+        var changed = await generationRow.Where(s => s.Status == owner.Status && claim.Any()
+                && s.FailureReason != DirectResumeCancellation.PendingReason)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, SessionStatus.Stopping)
                 .SetProperty(s => s.LastSeenAt, observedAt)
@@ -2429,17 +2430,45 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             try
             {
-                try
+                if (adapter is not null && session.RunnerId is { Length: > 0 } runnerId
+                    && runnerId != PhoneHomeProtocol.LocalRunnerId && session.RunnerStoreId is Guid runnerStoreId)
                 {
-                    if (adapter is not null)
-                        await KillAndDisposeAsync(adapter, generation, session);
+                    // A canceled WebSocket waiter says nothing about runner admission. Transfer
+                    // custody to a durable stop intent until the runner fences this generation.
+                    reservationOwnedByRuntime = true;
+                    try
+                    {
+                        await DirectResumeCancellation.RecordAsync(_db, sessionId, cardId, generation, UtcNow(),
+                            CancellationToken.None);
+                        if (_directory is not null && await _directory.Resolve(runnerId)
+                            .CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, CancellationToken.None))
+                        {
+                            reservationOwnedByRuntime = false;
+                            if (!await DirectResumeCancellation.CompleteAsync(_db, sessionId, cardId, generation,
+                                    UtcNow(), CancellationToken.None))
+                                await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
+                                    failureReason: null, CancellationToken.None);
+                        }
+                    }
+                    finally
+                    {
+                        await adapter.DisposeAsync();
+                    }
                 }
-                finally
+                else
                 {
-                    // Even a canceled initial save can have committed. Inspect the durable
-                    // claim and release it only if it belongs to this generation.
-                    await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
-                        failureReason: null, CancellationToken.None);
+                    try
+                    {
+                        if (adapter is not null)
+                            await KillAndDisposeAsync(adapter, generation, session);
+                    }
+                    finally
+                    {
+                        // Even a canceled initial save can have committed. Inspect the durable
+                        // claim and release it only if it belongs to this generation.
+                        await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
+                            failureReason: null, CancellationToken.None);
+                    }
                 }
             }
             catch (Exception cleanupError)

@@ -735,8 +735,9 @@ public sealed class OrchestratorService
                 continue;
             }
 
-            if (card.OwnerSession.Status == SessionStatus.Starting
-                && _launchQueue.OwnsGeneration(card.OwnerSession.Id, card.OwnerSession.StartedAt))
+            if (DirectResumeCancellation.IsPending(card.OwnerSession)
+                || (card.OwnerSession.Status == SessionStatus.Starting
+                    && _launchQueue.OwnsGeneration(card.OwnerSession.Id, card.OwnerSession.StartedAt)))
                 continue;
 
             if (card.BoardColumn.IsActive
@@ -1099,7 +1100,8 @@ public sealed class OrchestratorService
         // The runner call runs outside the transaction. Its generation and expected status
         // must still hold before moving the session, canceling its attempt or releasing the card.
         var changed = await _db.AgentSessions
-            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == expectedStatus)
+            .Where(s => s.Id == owner.Id && s.StartedAt == owner.StartedAt && s.Status == expectedStatus
+                && s.FailureReason != DirectResumeCancellation.PendingReason)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, outcome)
                 .SetProperty(s => s.EndedAt, failed ? utcNow : owner.EndedAt ?? utcNow)
