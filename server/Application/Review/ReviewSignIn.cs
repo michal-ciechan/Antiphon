@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -37,8 +38,7 @@ public interface IReviewRepoAccess
 
 /// <summary>Whether a person may sign in, and the repos they may decide gates on.</summary>
 /// <param name="AllRepos">True for an allowed login, or when repo access is not checked.</param>
-/// <param name="Refusal">Why the sign-in is refused, for the person; null when allowed.</param>
-public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> Repos, string? Refusal);
+public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> Repos);
 
 /// <summary>
 /// Who may sign in (<c>Review:Auth</c>): a login in <c>AllowedLogins</c> decides on every repo; anyone else
@@ -58,7 +58,10 @@ public sealed class ReviewSignInService(
     /// <summary>At most this many repos are checked for one sign-in.</summary>
     public const int MaxReposChecked = 100;
 
-    public async Task<IReadOnlyList<string>> ReviewedReposAsync(CancellationToken ct)
+    private static readonly TimeSpan RefusalDelay = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan PermissionBudget = RefusalDelay - TimeSpan.FromSeconds(1);
+
+    private async Task<IReadOnlyList<string>> ReviewedReposAsync(CancellationToken ct)
     {
         var configured = polling.Value.Repos.Select(r => r.Repo)
             .Concat(agents.Value.Repos.Select(r => r.Repo))
@@ -76,40 +79,49 @@ public sealed class ReviewSignInService(
     {
         var auth = settings.Value.Auth;
         if (auth.IsAllowedLogin(user.Login) || !auth.ChecksRepoAccess)
-            return new ReviewSignInDecision(true, true, [], null);
+            return new ReviewSignInDecision(true, true, []);
 
+        var started = Stopwatch.GetTimestamp();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(PermissionBudget);
         var required = ReviewAuthSettings.Rank(auth.RequiredRepoPermission);
-        var repos = await ReviewedReposAsync(ct);
-        if (repos.Count == 0)
-            return new ReviewSignInDecision(false, false, [],
-                $"@{user.Login} is not in Review:Auth:AllowedLogins, and this Antiphon reviews no repos yet to check your access against.");
-
+        IReadOnlyList<string> repos = [];
         var granted = new List<string>();
         var failures = 0;
-        foreach (var repo in repos.Take(MaxReposChecked))
+        try
         {
-            try
+            repos = await ReviewedReposAsync(budget.Token);
+            foreach (var repo in repos.Take(MaxReposChecked))
             {
-                if (ReviewAuthSettings.Rank(await access.GetPermissionAsync(repo, user.Login, ct)) >= required)
-                    granted.Add(repo);
-            }
-            catch (CodeHostException ex)
-            {
-                failures++;
-                logger.LogWarning("Sign-in: {Repo} did not report @{Login}'s access: {Reason}", repo, user.Login, ex.Message);
+                budget.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    if (ReviewAuthSettings.Rank(await access.GetPermissionAsync(repo, user.Login, budget.Token)) >= required)
+                        granted.Add(repo);
+                }
+                catch (CodeHostException ex)
+                {
+                    failures++;
+                    logger.LogWarning("Sign-in: {Repo} did not report @{Login}'s access: {Reason}", repo, user.Login, ex.Message);
+                }
             }
         }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Sign-in: repository permission checks reached the time limit for @{Login}", user.Login);
+        }
 
-        logger.LogInformation("Sign-in: @{Login} has {Permission} access to {Granted} of {Checked} reviewed repo(s)", user.Login,
-            auth.RequiredRepoPermission, granted.Count, Math.Min(repos.Count, MaxReposChecked));
         if (granted.Count > 0)
-            return new ReviewSignInDecision(true, false, granted, null);
-        var permission = auth.RequiredRepoPermission.Trim().ToLowerInvariant();
-        var named = string.Join(", ", repos.Take(5)) + (repos.Count > 5 ? $" and {repos.Count - 5} more" : "");
-        return new ReviewSignInDecision(false, false, [],
-            failures > 0 && failures == Math.Min(repos.Count, MaxReposChecked)
-                ? $"GitHub did not say what access @{user.Login} has to the reviewed repos ({named}), so the sign-in is refused. Try again later."
-                : $"@{user.Login} needs {permission} access to one of the repos this Antiphon reviews ({named}).");
+            return new ReviewSignInDecision(true, false, granted);
+
+        logger.LogWarning("Sign-in refused for @{Login}: no {Permission} grant across {RepositoryCount} reviewed repositories ({Repositories}); {Failures} provider failures",
+            user.Login, auth.RequiredRepoPermission, repos.Count, string.Join(", ", repos.Take(MaxReposChecked)), failures);
+
+        // A fast empty catalog and slow permission checks share one refusal deadline.
+        var remaining = RefusalDelay - Stopwatch.GetElapsedTime(started);
+        if (remaining > TimeSpan.Zero)
+            await Task.Delay(remaining, ct);
+        return new ReviewSignInDecision(false, false, []);
     }
 
     /// <summary>The session principal: the login as the name, the display name, and the repos the person may decide on.</summary>

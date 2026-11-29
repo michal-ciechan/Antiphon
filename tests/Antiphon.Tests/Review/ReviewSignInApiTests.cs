@@ -447,13 +447,14 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound, route);
         denied.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json", route);
         denied.Headers.GetValues("X-Correlation-Id").ShouldBe(["review-repository-scope"], route);
-        static string[] Headers(HttpResponseMessage response) => response.Headers.Concat(response.Content.Headers)
-            .OrderBy(header => header.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(header => $"{header.Key}: {string.Join(", ", header.Value)}").ToArray();
-        Headers(denied).ShouldBe(Headers(missing), route);
+        ResponseHeaders(denied).ShouldBe(ResponseHeaders(missing), route);
         (await denied.Content.ReadAsByteArrayAsync()).ShouldBe(await missing.Content.ReadAsByteArrayAsync(), route);
         (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("not_found", route);
     }
+
+    private static string[] ResponseHeaders(HttpResponseMessage response) => response.Headers.Concat(response.Content.Headers)
+        .OrderBy(header => header.Key, StringComparer.OrdinalIgnoreCase)
+        .Select(header => $"{header.Key}: {string.Join(", ", header.Value)}").ToArray();
 
     [Test]
     [Arguments("eligible")]
@@ -679,8 +680,39 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var callback = await client.GetAsync($"/api/review-auth/callback?code=stranger-code&state={Uri.EscapeDataString(state)}");
 
         callback.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await callback.Content.ReadAsStringAsync()).ShouldContain("@stranger needs write access to one of the repos this Antiphon reviews");
+        (await callback.Content.ReadAsStringAsync()).ShouldContain("This account does not have access to Antiphon.");
+        callback.Headers.CacheControl!.NoStore.ShouldBeTrue();
         (await client.GetAsync("/api/review-me")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Test]
+    public async Task Zero_grant_refusal_is_identical_after_a_repository_is_added()
+    {
+        using var before = await RefuseAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ReviewSubjects.Add(new ReviewSubject
+            {
+                Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/catalog-fixture",
+                PrNumber = 1, CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        using var after = await RefuseAsync();
+
+        before.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        after.StatusCode.ShouldBe(before.StatusCode);
+        ResponseHeaders(after).ShouldBe(ResponseHeaders(before));
+        (await after.Content.ReadAsByteArrayAsync()).ShouldBe(await before.Content.ReadAsByteArrayAsync());
+
+        async Task<HttpResponseMessage> RefuseAsync()
+        {
+            using var client = NewClient();
+            client.DefaultRequestHeaders.Add("X-Correlation-Id", "review-signin-refused");
+            var state = await StartAsync(client, "/");
+            return await client.GetAsync($"/api/review-auth/callback?code=stranger-code&state={Uri.EscapeDataString(state)}");
+        }
     }
 
     [Test]

@@ -106,8 +106,8 @@ public static class ReviewAuthEndpoints
             var decision = await signIn.DecideAsync(user, ct);
             if (!decision.Allowed)
             {
-                logger.LogWarning("Sign-in refused for @{Login}: {Reason}", user.Login, decision.Refusal);
-                return Page(HttpStatusCode.Forbidden, "No access", decision.Refusal ?? $"@{user.Login} may not use this Antiphon.", null);
+                http.Response.Headers.CacheControl = "no-store";
+                return Page(HttpStatusCode.Forbidden, "No access", "This account does not have access to Antiphon.", null);
             }
 
             await http.SignInAsync(ReviewViewer.AuthScheme, ReviewSignInService.Principal(user, decision),
