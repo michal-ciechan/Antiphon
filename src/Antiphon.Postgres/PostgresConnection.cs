@@ -24,18 +24,18 @@ public sealed class PostgresConnection
     private static readonly string[] TcpOptionNames =
         [.. TimeoutNames, "tcp_keepalives_idle", "tcp_keepalives_interval", "tcp_keepalives_count"];
 
-    private readonly bool _clientTcp;
-    private readonly bool _serverTcp;
+    private readonly bool _tcp;
+    private readonly bool _explicitClientTimers;
     private readonly int _idleTimeoutSeconds;
     private readonly int _lockTimeoutSeconds;
 
-    private PostgresConnection(string name, string? connectionString, bool clientTcp, bool serverTcp,
+    private PostgresConnection(string name, string? connectionString, bool tcp, bool explicitClientTimers,
         int idleTimeoutSeconds, int lockTimeoutSeconds)
     {
         Name = name;
         ConnectionString = connectionString;
-        _clientTcp = clientTcp;
-        _serverTcp = serverTcp;
+        _tcp = tcp;
+        _explicitClientTimers = explicitClientTimers;
         _idleTimeoutSeconds = idleTimeoutSeconds;
         _lockTimeoutSeconds = lockTimeoutSeconds;
     }
@@ -60,31 +60,32 @@ public sealed class PostgresConnection
 
         var hosts = (builder.Host ?? "").Split(',', StringSplitOptions.TrimEntries);
         var tcpHosts = hosts.Count(host => !Path.IsPathRooted(host) && !host.StartsWith('@'));
-        // Npgsql applies the same socket options to every endpoint. A source with a Unix socket
-        // cannot set client TCP options. Backend options still apply to its TCP peers.
-        var clientTcp = tcpHosts == hosts.Length;
-        var serverTcp = tcpHosts > 0;
+        var hasTcp = tcpHosts > 0;
+        // Npgsql 9 sets client TCP timers even on Unix sockets, where those options fail.
+        // Mixed lists enable keepalive on TCP peers using the client OS timers. PostgreSQL
+        // applies its configured timers to those TCP peers independently.
+        var explicitClientTimers = tcpHosts == hosts.Length;
         // A protocol ping can restart PostgreSQL's idle-in-transaction timer.
         builder.KeepAlive = 0;
-        builder.TcpKeepAlive = clientTcp;
-        builder.TcpKeepAliveTime = clientTcp ? ServerKeepaliveIdleSeconds : 0;
-        builder.TcpKeepAliveInterval = clientTcp ? ClientKeepaliveIntervalSeconds : 0;
+        builder.TcpKeepAlive = hasTcp;
+        builder.TcpKeepAliveTime = explicitClientTimers ? ServerKeepaliveIdleSeconds : 0;
+        builder.TcpKeepAliveInterval = explicitClientTimers ? ClientKeepaliveIntervalSeconds : 0;
 
         var policy = FormattableString.Invariant(
             $"-c idle_in_transaction_session_timeout={idle}s -c lock_timeout={lockTimeout}s");
-        if (serverTcp)
+        if (hasTcp)
         {
             policy += FormattableString.Invariant(
                 $" -c tcp_keepalives_idle={ServerKeepaliveIdleSeconds} -c tcp_keepalives_interval={ServerKeepaliveIntervalSeconds} -c tcp_keepalives_count={ServerKeepaliveProbeCount}");
         }
         if (!PostgresStartupOptions.TryAppend(builder.Options, policy,
-                serverTcp ? TcpOptionNames : TimeoutNames, out var applied))
+                hasTcp ? TcpOptionNames : TimeoutNames, out var applied))
         {
             throw new ArgumentException($"PostgreSQL source {name} has malformed Options that conflict with the connection policy.");
         }
 
         builder.Options = applied;
-        return new PostgresConnection(name, builder.ConnectionString, clientTcp, serverTcp, idle, lockTimeout);
+        return new PostgresConnection(name, builder.ConnectionString, hasTcp, explicitClientTimers, idle, lockTimeout);
     }
 
     public NpgsqlConnection CreateConnection() => new(ConnectionString);
@@ -101,11 +102,11 @@ public sealed class PostgresConnection
             return;
 
         logger.LogInformation(
-            "PostgreSQL source {Source} uses Npgsql TCP keepalive {TcpKeepalive}, idle {TcpKeepaliveIdleSeconds}s, interval {TcpKeepaliveIntervalSeconds}s. PostgreSQL TCP keepalive idle {ServerKeepaliveIdleSeconds}s, interval {ServerKeepaliveIntervalSeconds}s, count {ServerKeepaliveProbeCount}. Session idle-in-transaction timeout {IdleInTransactionTimeoutSeconds}s, lock timeout {LockTimeoutSeconds}s",
-            Name, _clientTcp, _clientTcp ? ServerKeepaliveIdleSeconds : 0,
-            _clientTcp ? ClientKeepaliveIntervalSeconds : 0,
-            _serverTcp ? ServerKeepaliveIdleSeconds : 0, _serverTcp ? ServerKeepaliveIntervalSeconds : 0,
-            _serverTcp ? ServerKeepaliveProbeCount : 0, _idleTimeoutSeconds, _lockTimeoutSeconds);
+            "PostgreSQL source {Source} uses Npgsql TCP keepalive {TcpKeepalive}, idle {TcpKeepaliveIdleSeconds}s, interval {TcpKeepaliveIntervalSeconds}s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle {ServerKeepaliveIdleSeconds}s, interval {ServerKeepaliveIntervalSeconds}s, count {ServerKeepaliveProbeCount}. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout {IdleInTransactionTimeoutSeconds}s, lock timeout {LockTimeoutSeconds}s",
+            Name, _tcp, _explicitClientTimers ? ServerKeepaliveIdleSeconds : 0,
+            _explicitClientTimers ? ClientKeepaliveIntervalSeconds : 0,
+            _tcp ? ServerKeepaliveIdleSeconds : 0, _tcp ? ServerKeepaliveIntervalSeconds : 0,
+            _tcp ? ServerKeepaliveProbeCount : 0, _idleTimeoutSeconds, _lockTimeoutSeconds);
     }
 
     private static void ValidateTimeout(int seconds, string name, int minimum = 1)
