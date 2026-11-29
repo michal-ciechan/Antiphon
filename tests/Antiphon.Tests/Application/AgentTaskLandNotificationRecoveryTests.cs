@@ -37,7 +37,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId, detail: "reviewed_source_mismatch expected=aaa local=aaa remote=bbb candidate=bbb");
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId, detail: "reviewed_source_mismatch expected=aaa local=aaa remote=bbb candidate=bbb");
         note.Body.ShouldContain("expected=");
         await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System).ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();
@@ -57,7 +57,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var destination = state == "missing" ? Guid.NewGuid() : h.SessionId;
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, destination, state == "none" ? AgentTaskReplyTo.None : AgentTaskReplyTo.Session);
+        var note = await LandReceiptFixture.SeedAsync(db, destination, state == "none" ? AgentTaskReplyTo.None : AgentTaskReplyTo.Session);
         if (state is "stopped" or "failed") await db.AgentSessions.Where(s => s.Id == destination).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, state == "stopped" ? SessionStatus.Stopped : SessionStatus.Failed));
         if (state == "deleted") await db.AgentSessions.Where(s => s.Id == destination).ExecuteDeleteAsync();
         if (state == "destination-edit") await db.AgentTasks.Where(t => t.Id == note.TaskId).ExecuteUpdateAsync(s => s.SetProperty(t => t.ParentSessionId, (Guid?)Guid.NewGuid()));
@@ -78,7 +78,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services => { services.AddSingleton<CompletionNoteFlushQueue>(); services.AddScoped<AgentTaskLandNotificationService>(); } });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var notes = new List<AgentTaskLandNotification>();
-        for (var i = 0; i < 263; i++) notes.Add(await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId));
+        for (var i = 0; i < 263; i++) notes.Add(await LandReceiptFixture.SeedAsync(db, h.SessionId));
         var ordered = notes.OrderBy(n => n.Id).ToArray();
         ordered[0].ParentSessionId = null; // Poison head, whose missing destination must not starve later pages.
         ordered[50].NextAttemptAt = DateTime.UtcNow.AddHours(1);
@@ -107,7 +107,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId, detail: "immutable Land outcome for report-consumer controls");
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId, detail: "immutable Land outcome for report-consumer controls");
         await new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System).ReconcileAsync(note.Id, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
         row.ConversationKey = $"task:{note.TaskId:N}"; row.HoldUntil = DateTime.UtcNow.AddHours(1);
@@ -185,7 +185,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var other = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, caller.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, caller.SessionId);
         var destination = differentDestination ? other.SessionId : caller.SessionId;
         var digest = differentDestination ? note.ContentDigest : DelegationNoteDigest.Compute("different recovered payload");
         (destination != note.ParentSessionId).ShouldBe(differentDestination);
@@ -265,7 +265,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var boundary = new FailedInsert();
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, clock, boundary);
@@ -328,7 +328,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await using var caller = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, caller.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, caller.SessionId);
         // CARD-0481 F3 shape: the producer committed the keyed row and died before the outbox link.
         await caller.Queue.EnqueueAsync(caller.SessionId, note.Body, MessageSendMode.WhenIdle, CancellationToken.None,
             QueuedMessageOrigin.Delegation, sourceTaskId: note.TaskId, contentDigest: note.ContentDigest,

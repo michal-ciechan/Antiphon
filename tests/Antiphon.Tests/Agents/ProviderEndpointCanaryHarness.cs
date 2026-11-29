@@ -26,7 +26,7 @@ internal static class ProviderEndpointCanaryHarness
         AgentControlServiceIntegrationTests.BuildHarness(root, adapters, defaultKind: kind.ToString(),
             connectionString: connectionString, configureServices: services =>
             {
-                services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+                services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
                 services.AddScoped<ApiKeyEnvResolver>();
                 configure?.Invoke(services);
             });
@@ -52,7 +52,7 @@ internal static class ProviderEndpointCanaryHarness
             LaunchEnvJson = launchEnv is null ? "{}" : AgentLaunchEnv.Serialize(launchEnv),
         };
         db.Agents.Add(agent);
-        var protector = new ApiKeyStoreTests.FakeApiKeyProtector();
+        var protector = new FakeApiKeyProtector();
         foreach (var projectId in new Guid?[] { null, graph.Project.Id })
         {
             var id = Guid.NewGuid();

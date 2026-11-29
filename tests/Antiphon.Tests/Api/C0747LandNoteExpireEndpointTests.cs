@@ -151,8 +151,8 @@ internal static class C0747ExpireSeed
         };
         db.AgentSessions.Add(session);
         await db.SaveChangesAsync(ct);
-        var aged = await AgentTaskLandReceiptTests.SeedAsync(db, session.Id);
-        var young = await AgentTaskLandReceiptTests.SeedAsync(db, session.Id);
+        var aged = await LandReceiptFixture.SeedAsync(db, session.Id);
+        var young = await LandReceiptFixture.SeedAsync(db, session.Id);
         foreach (var (note, days) in new[] { (aged, 8), (young, 6) })
         {
             note.State = LandNotificationState.DestinationUnavailable;

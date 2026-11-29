@@ -107,7 +107,7 @@ public sealed class C0747LandReceiptReplayTests
         if (arm is "unlinked-destination-unavailable" or "retry-pending-control")
         {
             await using var db = h.Fixture();
-            note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+            note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
             note.State = arm == "retry-pending-control" ? LandNotificationState.RetryPending : LandNotificationState.DestinationUnavailable;
             note.LastErrorCode = "destination_failed";
             note.NextAttemptAt = DateTime.UtcNow.AddMinutes(5);
@@ -193,7 +193,7 @@ public sealed class C0747LandReceiptReplayTests
         AgentTaskLandNotification note;
         await using (var db = h.Fixture())
         {
-            note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+            note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
             note.Kind = LandNotificationKind.Held;
             await db.SaveChangesAsync();
         }
@@ -263,7 +263,7 @@ public sealed class C0747LandReceiptReplayTests
         AgentTaskLandNotification unlinked;
         await using (var db = h.Fixture())
         {
-            unlinked = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+            unlinked = await LandReceiptFixture.SeedAsync(db, h.SessionId);
             unlinked.State = LandNotificationState.DestinationUnavailable;
             unlinked.NextAttemptAt = DateTime.UtcNow.AddMinutes(5);
             await db.SaveChangesAsync(ct);
@@ -334,8 +334,8 @@ public sealed class C0747LandReceiptReplayTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await BridgeQueueHarness.CreateAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var expired = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
-        var open = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var expired = await LandReceiptFixture.SeedAsync(db, h.SessionId);
+        var open = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         expired.CreatedAt = open.CreatedAt = DateTime.UtcNow.AddDays(-8);
         expired.State = LandNotificationState.LegacyUnverified;
         expired.LastErrorCode = AgentTaskLandNotificationService.ReceiptExpiredCode;

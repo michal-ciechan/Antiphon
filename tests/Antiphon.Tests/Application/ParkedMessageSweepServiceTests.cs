@@ -399,7 +399,7 @@ public class ParkedMessageSweepServiceTests
         public async Task<bool> HasParkedAttentionAsync(Guid messageId)
         {
             await using var db = CreateContext();
-            var attention = await AttentionServiceTests.BuildService(
+            var attention = await AttentionServiceFixture.BuildService(
                 new AttentionServiceTests.FakeRunnerClient(), db: db).GetAsync(CancellationToken.None);
             return attention.Items.Any(item => item.MessageId == messageId
                 && item.Kind == AttentionKind.ParkedMessage);

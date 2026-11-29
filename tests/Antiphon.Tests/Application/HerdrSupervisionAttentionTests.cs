@@ -21,7 +21,7 @@ public class HerdrSupervisionAttentionTests
         Guid? session = withSession ? await scenario.AddSessionAsync(SessionStatus.Failed) : null;
         var agent = await scenario.AddAgentAsync(session);
         await scenario.HoldHerdrAsync(agent, DateTime.UtcNow.AddHours(-48), 3, HerdrSupervisionFailureKind.DetectTimeout, session);
-        var rows = (await AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None))
+        var rows = (await AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None))
             .Items.Where(i => i.AgentId == agent && i.Kind == AttentionKind.HerdrSupervisionHeld).ToList();
         var row = rows.ShouldHaveSingleItem();
         row.Severity.ShouldBe(AlertSeverity.Error);
@@ -41,7 +41,7 @@ public class HerdrSupervisionAttentionTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         await db.AgentIncidents.Where(i => i.AgentId == agent).ExecuteDeleteAsync();
         await db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(u => u.SetProperty(a => a.AlwaysOn, false));
-        var result = await AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None);
+        var result = await AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None);
         result.Items.Count(i => i.AgentId == agent && i.Kind == AttentionKind.HerdrSupervisionHeld).ShouldBe(1);
     }
 
@@ -56,7 +56,7 @@ public class HerdrSupervisionAttentionTests
         db.AgentIncidents.Add(new AgentIncident { Id = Guid.NewGuid(), AgentId = agent, Kind = AgentIncidentKind.HerdrSupervisionHeld,
             Severity = AlertSeverity.Error, Message = "typed hold evidence", CreatedAt = heldAt });
         await db.SaveChangesAsync();
-        var service = AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient());
+        var service = AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient());
         var rows = (await service.GetAsync(CancellationToken.None)).Items.Where(i => i.AgentId == agent).ToList();
         rows.ShouldHaveSingleItem().Evidence.ShouldBe("typed hold evidence");
         await db.AgentSupervisionStates.Where(s => s.AgentId == agent).ExecuteUpdateAsync(u => u.SetProperty(s => s.HerdrFailureHeldAt, (DateTime?)null));
@@ -70,7 +70,7 @@ public class HerdrSupervisionAttentionTests
         var a = await scenario.AddAgentAsync();
         var b = await scenario.AddAgentAsync();
         foreach (var id in new[] { a, b }) await scenario.HoldHerdrAsync(id, DateTime.UtcNow, 3, HerdrSupervisionFailureKind.ChildGone, null);
-        var result = await AttentionServiceTests.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None);
+        var result = await AttentionServiceFixture.BuildService(new AttentionServiceTests.FakeRunnerClient()).GetAsync(CancellationToken.None);
         result.Items.Count(i => (i.AgentId == a || i.AgentId == b) && i.Kind == AttentionKind.HerdrSupervisionHeld).ShouldBe(2);
     }
 }

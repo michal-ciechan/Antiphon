@@ -905,7 +905,7 @@ public sealed class AgentTuiLaunchResolverTests
         {
             // CARD-0167 S3: a fake Data-Protection store so {{key:NAME}} resolves to a sentinel
             // VALUE the tests can prove reaches the child env and nothing else.
-            services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+            services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
             services.AddScoped<ApiKeyEnvResolver>();
             services.AddSingleton<ILogger<ApiKeyEnvResolver>>(new RecordingLogger<ApiKeyEnvResolver>(log ?? []));
         }
@@ -924,7 +924,7 @@ public sealed class AgentTuiLaunchResolverTests
             Id = id,
             Name = name,
             ProjectId = projectId,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(id, value),
+            Ciphertext = new FakeApiKeyProtector().Protect(id, value),
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,

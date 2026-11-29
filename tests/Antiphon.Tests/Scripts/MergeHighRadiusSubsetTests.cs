@@ -68,7 +68,7 @@ public sealed class MergeHighRadiusSubsetTests
         File.ReadAllText(Path.Combine(root, "docs/orchestration-loop.md")).ShouldContain("--require-windows-host");
 
         using var native = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-native-receipt");
-        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var receipt = CheckpointReportFixture.CountReport();
         var path = Path.Combine(native.Root, "report.json");
         async Task<(int Exit, string Output)> Validate(string host, string row)
         {
@@ -104,7 +104,7 @@ public sealed class MergeHighRadiusSubsetTests
         const string secondId = "7e6e5ade-880f-511c-5a77-6930d2625edf";
 
         using var fixture = Antiphon.Tests.Scripts.Nightly.NightlyFixture.Create("c2082-merge-case-receipt");
-        var receipt = Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests.CountReport();
+        var receipt = CheckpointReportFixture.CountReport();
         var row = receipt.Rows.Single();
         row.Id = rowId;
         row.Filter = filter;

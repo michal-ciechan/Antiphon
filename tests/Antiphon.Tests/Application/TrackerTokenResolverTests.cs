@@ -135,7 +135,7 @@ public class TrackerTokenResolverTests
     private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
 
     private static TrackerTokenResolver NewResolver(AppDbContext db) =>
-        new(db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+        new(db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
 
     private static IssueTrackerConfig NewConfig() =>
         new(
@@ -161,7 +161,7 @@ public class TrackerTokenResolverTests
             Id = id,
             Name = keyName,
             ProjectId = projectId,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(id, value),
+            Ciphertext = new FakeApiKeyProtector().Protect(id, value),
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow

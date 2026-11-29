@@ -203,7 +203,7 @@ public sealed class ApiKeyApiWebAppFactory : AntiphonWebAppFactory
     protected override void ApplyTestOverrides(IServiceCollection services)
     {
         services.RemoveAll<IApiKeyProtector>();
-        services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+        services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
     }
 
     public override async Task ResetAsync()

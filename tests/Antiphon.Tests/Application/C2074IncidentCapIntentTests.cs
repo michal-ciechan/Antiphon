@@ -123,7 +123,7 @@ public sealed class C2074IncidentCapIntentTests
         var old = DateTime.UtcNow.AddDays(-31);
         var id = Intent(db, sessionId, $"pending:kill-generation:{host.AllowedRunnerId}:{old.Ticks}", old);
         await db.SaveChangesAsync(ct);
-        var attention = AttentionServiceTests.BuildService(host.Local, db: db);
+        var attention = AttentionServiceFixture.BuildService(host.Local, db: db);
 
         // The runner is offline. Repeated failed lookups leave one intent and its attention item.
         for (var pass = 0; pass < 2; pass++)
@@ -215,7 +215,7 @@ public sealed class C2074IncidentCapIntentTests
 
         const string path = "/api/session-runners/slots/release-intents";
         var closePath = $"{path}/{id:D}/close";
-        var attention = AttentionServiceTests.BuildService(host.Local, db: db);
+        var attention = AttentionServiceFixture.BuildService(host.Local, db: db);
         var stuck = (await attention.GetAsync(ct)).Items.Where(i => i.SessionId == sessionId).ShouldHaveSingleItem();
         stuck.Evidence.ShouldContain(marker);
         stuck.Evidence.ShouldContain(closePath);

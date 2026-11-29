@@ -1464,7 +1464,7 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
@@ -1491,7 +1491,7 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
@@ -1516,7 +1516,7 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
@@ -1540,7 +1540,7 @@ public sealed partial class PostLandMutationDeliveryTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var service = new AgentTaskLandNotificationService(db, h.Queue, new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);

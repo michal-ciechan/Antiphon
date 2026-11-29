@@ -48,7 +48,7 @@ public sealed class CompletionNoteDurableSweepTests
             await using var db = new AppDbContext(options);
             // Keep the complete outcome inside the inbox-conhost envelope: this test observes
             // the submitted body itself, while the default receipt seed exercises spill transport.
-            var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId,
+            var note = await LandReceiptFixture.SeedAsync(db, h.SessionId,
                 detail: "durable sweep beginning\n" +
                     "publication is complete and the committed outcome remains owed to this idle caller\n" +
                     "both in-memory flush hints are lost; the durable scan must deliver this entire note\n" +

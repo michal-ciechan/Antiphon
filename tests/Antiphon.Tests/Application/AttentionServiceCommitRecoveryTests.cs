@@ -10,6 +10,8 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
+using static Antiphon.Tests.Application.AttentionServiceFixture;
+
 namespace Antiphon.Tests.Application;
 
 // CARD-0547 D-5: the CommitRecoveryPending attention arm.

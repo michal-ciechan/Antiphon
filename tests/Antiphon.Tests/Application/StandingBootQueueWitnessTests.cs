@@ -396,7 +396,7 @@ public class StandingBootQueueWitnessTests
     private static async Task<List<AttentionItemDto>> StandingRowsAsync(StandingBootWatchFixture f, DateTime at)
     {
         await using var db = f.Read();
-        var result = await AttentionServiceTests.BuildService(
+        var result = await AttentionServiceFixture.BuildService(
                 f.Runner, timeProvider: new FakeTimeProvider(new DateTimeOffset(at, TimeSpan.Zero)),
                 db: db, logger: f.Logger<AttentionService>())
             .GetAsync(CancellationToken.None);

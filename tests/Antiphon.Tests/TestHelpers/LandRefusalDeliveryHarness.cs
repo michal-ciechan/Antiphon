@@ -174,7 +174,7 @@ internal sealed class LandRefusalDeliveryHarness : IAsyncDisposable
     public async Task<IReadOnlyList<string>> ReadHistoryKeysAsync()
     {
         await using var db = Land.CreateContext();
-        var service = AttentionServiceTests.BuildService(Caller.Runner, db: db, timeProvider: Clock);
+        var service = AttentionServiceFixture.BuildService(Caller.Runner, db: db, timeProvider: Clock);
         var feed = await service.GetAsync(CancellationToken.None, includeProgressProbe: false);
         db.ChangeTracker.HasChanges().ShouldBeFalse("C1196:attention-read-clean");
         return feed.Items.Select(i => i.ConditionKey).Where(k => k is not null).Select(k => k!).ToList();

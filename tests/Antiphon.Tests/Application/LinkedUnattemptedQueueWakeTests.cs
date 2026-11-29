@@ -36,7 +36,7 @@ public sealed class LinkedUnattemptedQueueWakeTests
             ConnectionString = schema.ConnectionString,
         });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, harness.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, harness.SessionId);
         var now = DateTime.UtcNow;
         var attempts = shape is "one-attempt" or "pending-attempt" ? 1 : 0;
         var status = shape == "one-attempt" ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending;

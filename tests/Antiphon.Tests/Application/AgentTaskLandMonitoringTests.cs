@@ -41,7 +41,7 @@ public sealed class AgentTaskLandMonitoringTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var h = await BridgeQueueHarness.CreateAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, h.SessionId);
+        var note = await LandReceiptFixture.SeedAsync(db, h.SessionId);
         var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == note.RequestId);
         var holder = Guid.NewGuid(); var old = DateTime.UtcNow.AddDays(-10);
         request.IsPending = true; request.State = state; request.HoldingTaskId = holder; request.HoldingTaskStatus = AgentTaskStatus.Blocked;

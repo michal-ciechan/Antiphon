@@ -173,7 +173,7 @@ public class StandingBootStatementBudgetTests
         List<AttentionItemDto> items;
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(f.ConnectionString, counter)))
         {
-            items = (await AttentionServiceTests.BuildService(f.Runner, timeProvider: f.Clock, db: db)
+            items = (await AttentionServiceFixture.BuildService(f.Runner, timeProvider: f.Clock, db: db)
                 .GetAsync(CancellationToken.None)).Items.ToList();
             db.ChangeTracker.HasChanges().ShouldBeFalse("nothing is staged during a GET");
         }

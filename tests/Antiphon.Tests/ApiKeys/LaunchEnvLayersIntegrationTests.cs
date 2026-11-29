@@ -896,7 +896,7 @@ public sealed class LaunchEnvLayersIntegrationTests
             Id = keyId,
             Name = "proxy-key",
             ProjectId = project.Id,
-            Ciphertext = new ApiKeyStoreTests.FakeApiKeyProtector().Protect(keyId, "sk-from-project"),
+            Ciphertext = new FakeApiKeyProtector().Protect(keyId, "sk-from-project"),
             ProtectionVersion = "v1",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
@@ -1018,7 +1018,7 @@ public sealed class LaunchEnvLayersIntegrationTests
             Definitions = { ["test"] = new AgentDefinition { Kind = nameof(AgentKind.Raw), Exe = "cmd.exe" } },
         }));
         var apiKeys = new ApiKeyEnvResolver(
-            db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+            db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
         var resolved = await AgentLaunchResolution.ResolveForAgentAsync(
             agent,
@@ -1400,7 +1400,7 @@ public sealed class LaunchEnvLayersIntegrationTests
     }
 
     private static ApiKeyEnvResolver ApiKeys(AppDbContext db) => new(
-        db, new ApiKeyStoreTests.FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+        db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
     private static AgentTaskService CreateTaskService(
         AppDbContext db,
@@ -1445,7 +1445,7 @@ public sealed class LaunchEnvLayersIntegrationTests
         services.AddScoped<AgentTaskService>();
         if (withApiKeys)
         {
-            services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+            services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
             services.AddScoped<ApiKeyEnvResolver>();
         }
 

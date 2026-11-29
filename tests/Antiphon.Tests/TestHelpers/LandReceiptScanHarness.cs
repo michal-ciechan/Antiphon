@@ -214,7 +214,7 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
     }
 
     /// <summary>
-    /// A linked note: <see cref="AgentTaskLandReceiptTests.SeedAsync"/>, then the real enqueue pass.
+    /// A linked note: <see cref="LandReceiptFixture.SeedAsync"/>, then the real enqueue pass.
     /// <paramref name="beforeEnqueue"/> runs once the note exists and before the enqueue pass; a test
     /// ingests its transcript there.
     /// </summary>
@@ -222,7 +222,7 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
         Func<AgentTaskLandNotification, Task>? beforeEnqueue = null)
     {
         await using var db = Fixture();
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, SessionId, detail: detail);
+        var note = await LandReceiptFixture.SeedAsync(db, SessionId, detail: detail);
         if (beforeEnqueue is not null) await beforeEnqueue(note);
         await Service.ReconcileAsync(note.Id, CancellationToken.None);
         await db.Entry(note).ReloadAsync();

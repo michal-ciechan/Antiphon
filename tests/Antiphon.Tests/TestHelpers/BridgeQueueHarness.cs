@@ -241,7 +241,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<ExternalTrackerSyncService>();
-        services.AddSingleton<IApiKeyProtector, ApiKeyStoreTests.FakeApiKeyProtector>();
+        services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.AddScoped<TrackerTokenResolver>();
         services.AddSingleton(Options.Create(new TrackerSettings()));
         services.AddScoped<TrackerCardStatePushService>();

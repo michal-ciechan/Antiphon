@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using TUnit.Core;
 
+using static Antiphon.Tests.Application.LandReceiptFixture;
+
 namespace Antiphon.Tests.Application;
 
 public sealed partial class AgentTaskLandReceiptTests

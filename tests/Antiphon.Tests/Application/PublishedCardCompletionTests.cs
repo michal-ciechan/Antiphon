@@ -509,7 +509,7 @@ public sealed class PublishedCardCompletionTests
         {
             await using var db = Db();
             var push = new TrackerCardStatePushService(db,
-                new TrackerTokenResolver(db, new Antiphon.Tests.ApiKeys.ApiKeyStoreTests.FakeApiKeyProtector(),
+                new TrackerTokenResolver(db, new Antiphon.Tests.ApiKeys.FakeApiKeyProtector(),
                     NullLogger<TrackerTokenResolver>.Instance),
                 [tracker], Options.Create(new TrackerSettings()), NullLogger<TrackerCardStatePushService>.Instance,
                 TimeProvider.System);

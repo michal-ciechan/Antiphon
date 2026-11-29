@@ -524,7 +524,7 @@ public sealed class C0747QueueRowExpiryTests
         CancellationToken ct, Action<AgentTaskLandNotification> shape, bool linkByQueueId = false)
     {
         await using var db = h.CreateObserverContext();
-        var note = await AgentTaskLandReceiptTests.SeedAsync(db, caller);
+        var note = await LandReceiptFixture.SeedAsync(db, caller);
         var task = await db.AgentTasks.SingleAsync(t => t.Id == note.TaskId, ct);
         task.Status = taskStatus;
         shape(note);
