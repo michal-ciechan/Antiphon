@@ -11,7 +11,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
@@ -23,22 +22,11 @@ namespace Antiphon.Tests.Application;
 public sealed class PostLandMutationAdmissionTests
 {
     [Test]
-    public async Task C478_V01_PublicSurfaceAndMigration()
+    public async Task C478_V01_PublicSurfaceAndCustodyDefaults()
     {
-        var name = "test_c478_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
-        {
-            await maintenance.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString) { Database = name }.ConnectionString;
-        await using var owned = new IsolatedTestSchema(name, connection);
-        var options = TestDbFixture.CreateDbContextOptions(connection);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var migrations = db.Database.GetMigrations().ToArray();
-        var custody = Array.FindIndex(migrations, m => m.EndsWith("_VerificationExecutionCustody", StringComparison.Ordinal));
-        await db.GetService<IMigrator>().MigrateAsync(migrations[custody - 1]);
         var historical = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentTasks" ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role",
@@ -48,7 +36,6 @@ public sealed class PostLandMutationAdmissionTests
                 {(int)AgentTaskStatus.Succeeded}, 0, {Guid.NewGuid()}, {DateTime.UtcNow}, 0, 0, 0,
                 {(int)WorkspaceMode.Shared}, NULL, NULL)
             """);
-        await db.GetService<IMigrator>().MigrateAsync();
         await using var observer = new AppDbContext(options);
         var survived = await observer.AgentTasks.SingleAsync(t => t.Id == historical);
         survived.SourceLandingOperationId.ShouldBeNull();

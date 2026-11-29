@@ -3,6 +3,11 @@
   "note": "CARD-1820 D-1 confirmed runtime readers. Each row is a path group a suite test reads or executes, and the suites the selector must select for every path. Append rows; do not drop a confirmed group. These edges are interim until the reverse-reference index (CARD-1820 item 1).",
   "rows": [
     {
+      "group": "migration-project-source-scan",
+      "paths": ["tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj"],
+      "suites": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"]
+    },
+    {
       "group": "build-slot",
       "paths": ["scripts/build-slot.ps1"],
       "suites": [

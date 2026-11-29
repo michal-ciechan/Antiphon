@@ -16,7 +16,7 @@ public sealed class OrchestratorInstructionsMigrationShapeTests
     {
         using var db = NewContext();
         db.Database.HasPendingModelChanges().ShouldBeFalse();
-        db.Database.GetMigrations()
+        LegacyMigrationChain.LegacyIds
             .Any(id => id.EndsWith("_AddOrchestratorInstructions", StringComparison.Ordinal))
             .ShouldBeTrue();
 

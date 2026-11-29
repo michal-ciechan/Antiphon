@@ -33,7 +33,7 @@ public sealed class Card1619ExitPersistenceInvariantTests
     {
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=metadata_only").Options);
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var added = migrations.SingleOrDefault(m => m.EndsWith("_AddSessionExitSignalEvidence", StringComparison.Ordinal));
         added.ShouldNotBeNull("the additive nullable migration must exist");
         foreach (var entity in new[] { typeof(AgentSession), typeof(RunAttempt), typeof(AgentIncident) })

@@ -7,24 +7,39 @@ using Npgsql;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Application;
-using static Antiphon.Tests.Application.C0824RefOnlySnapshotMigrationTests;
 
 namespace Antiphon.Tests.Invariants;
 
 [Category("Integration")]
 [Category("Slow")]
 [Category("RepositoryInvariant")]
-[NotInParallel(nameof(C0824RefOnlySnapshotMigrationTests))]
-[Timeout(C0824RefOnlySnapshotMigrationTests.HistoricalBaselineBudgetMilliseconds)]
+[NotInParallel(nameof(C0824RefOnlySnapshotMigrationInvariantTests))]
+[Timeout(HistoricalBaselineBudgetMilliseconds)]
 public sealed class C0824RefOnlySnapshotMigrationInvariantTests
 {
+    private const int HistoricalBaselineBudgetMilliseconds = 70_000;
+    private const string Previous = "20261105121558_Card0824RefOnlyDesktopCleanup";
+    private const string Debt = "20261106005946_AddRefOnlySettlementDebtWorkspaceSnapshot";
+    private const string Park = "20261106032116_AddRefOnlyParkWorkspaceSnapshot";
+    private const string Telemetry = "20261107034430_HostLoadTelemetryS1";
+    private const string Membership = "20261107040142_HostLoadSnapshotMembership";
+    private const string Catchup = "20261107104114_HostLoadRetentionCatchup";
+    private const string PromptStamp = "20261108121426_Card1773TranscriptPromptStampIndex";
+    private const string ShadowCohort = "20261110213738_Card1294ShadowCohort";
+    private const string Summary = "20261114063858_AddSessionTranscriptSummaries";
+    private const string LandFailure = "20261119045705_AddLandVerificationFailure";
+    private const string ModelAlias = "20261120091515_AddRequestedModelAlias";
+    private const string ReviewEngine = "20261122173647_AddReviewEngine";
+    private const string CallerReportReceipt = "20261125151517_AddCallerReportSettlementReceipt";
+    private const string FutureMigration = "29991231235959_C2074FutureMigration";
+
     [Test]
     public void Migration_chain_is_linear_and_snapshot_matches_the_final_model()
     {
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=metadata_only").Options);
         // Read declared IDs before EF projects them into a dictionary keyed by ID.
-        AssertChain([.. TestMigrationFingerprint.Default.MigrationIds]);
+        AssertChain([.. LegacyMigrationChain.LegacyIds]);
         db.Database.HasPendingModelChanges().ShouldBeFalse("final-model-matches-generated-snapshot");
     }
 
@@ -34,15 +49,13 @@ public sealed class C0824RefOnlySnapshotMigrationInvariantTests
     [Test]
     public void C2074_Chain_pin_accepts_a_newer_migration()
     {
-        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=metadata_only").Options);
-        AssertChain([.. db.Database.GetMigrations(), FutureMigration]);
+        AssertChain([.. LegacyMigrationChain.LegacyIds, FutureMigration]);
     }
 
     [Test, Arguments(FutureMigration), Arguments("29991231235958_C2078EarlierFutureMigration")]
     public void C2078_Chain_pin_rejects_invalid_later_migrations(string second)
     {
-        string[] temporaryChain = [.. TestMigrationFingerprint.Default.MigrationIds, FutureMigration, second];
+        string[] temporaryChain = [.. LegacyMigrationChain.LegacyIds, FutureMigration, second];
         var error = Should.Throw<ShouldAssertException>(() => AssertChain(temporaryChain));
         error.Message.ShouldContain("later-migrations-are-linear");
     }

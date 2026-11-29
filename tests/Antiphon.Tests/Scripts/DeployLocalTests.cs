@@ -377,6 +377,29 @@ public sealed class DeployLocalTests
     }
 
     [Test]
+    public void Frozen_legacy_entries_are_known_and_the_current_baseline_is_still_required()
+    {
+        using var world = new AppHostWorld();
+        const string baseline = "20261201000000_Baseline";
+        const string legacy = "20261128054109_AddReviewNodeExecutionWarnings";
+        WriteMigrations(world, baseline + ".cs");
+        File.WriteAllText(world.PathOf("server", "Migrations", "legacy-chain.txt"),
+            "# Minimum version: 197eba7d5; tip: " + legacy + "\n" + legacy + "\n");
+
+        var accepted = Deploy(world, Host(world, Docker([], rows: legacy + "\n" + baseline)),
+            new Steps().Bind(), "--report", "--pg-container", LocalContainer);
+        accepted.Exit.ShouldBe(DeployLocal.Ok, accepted.Output);
+
+        var pending = Deploy(world, Host(world, Docker([], rows: legacy)),
+            new Steps().Bind(), "--report", "--pg-container", LocalContainer);
+        pending.Lines.ShouldBe(["DEPLOY VERDICT: failed pending migrations: " + baseline]);
+
+        var unknown = Deploy(world, Host(world, Docker([], rows: legacy + "\n" + baseline + "\n20261202000000_Unknown")),
+            new Steps().Bind(), "--report", "--pg-container", LocalContainer);
+        unknown.Lines.ShouldBe(["DEPLOY VERDICT: failed database-only migrations: 20261202000000_Unknown"]);
+    }
+
+    [Test]
     public void A_missing_migration_directory_fails_after_the_steps()
     {
         using var world = new AppHostWorld();

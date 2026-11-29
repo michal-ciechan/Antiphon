@@ -70,8 +70,7 @@ internal sealed class C544World : IAsyncDisposable
     };
 
     public static async Task<C544World> CreateAsync(IInterceptor? interceptor = null, bool cardAllowsInterim = true,
-        Action<IServiceCollection>? configure = null, Action<DelegationSettings>? delegation = null,
-        bool reversibleTip = false, Action<DeliveryVerificationSettings>? verification = null)
+        Action<IServiceCollection>? configure = null, Action<DelegationSettings>? delegation = null, Action<DeliveryVerificationSettings>? verification = null)
     {
         var world = new C544World
         {
@@ -81,7 +80,7 @@ internal sealed class C544World : IAsyncDisposable
         world.Repo = new ScratchGitRepo("c544-world");
         world.RepositoryPath = world.Repo.Path;
         world._worktreeRoot = world.Repo.WorktreeRoot;
-        await world.InitializeAsync(cardAllowsInterim, reversibleTip);
+        await world.InitializeAsync(cardAllowsInterim);
         return world;
     }
 
@@ -152,7 +151,7 @@ internal sealed class C544World : IAsyncDisposable
         return result.StdOut;
     }
 
-    private async Task InitializeAsync(bool cardAllowsInterim, bool reversibleTip = false)
+    private async Task InitializeAsync(bool cardAllowsInterim)
     {
         Delegation.AllowedRoots = [Path.GetDirectoryName(RepositoryPath)!];
         await Repo.CommitFileAsync("README.md", "c544 base\n");
@@ -161,15 +160,11 @@ internal sealed class C544World : IAsyncDisposable
         await Repo.CommitFileAsync(SelectionPath.Replace('/', Path.DirectorySeparatorChar), SelectionMarkdown);
         SelectionSha = (await Repo.GitReadAsync("rev-parse", "HEAD")).Trim();
 
-        Schema = reversibleTip
-            ? await MigrationTestDatabase.CreateReversibleTipAsync()
-            : await TestDbFixture.CreateIsolatedSchemaAsync();
+        Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         BuildServices();
         await SeedBoardAsync(cardAllowsInterim);
 
-        await using var db = reversibleTip
-            ? MigrationTestDatabase.CreateReversibleTipSeedContext(Schema)
-            : CreateContext();
+        await using var db = CreateContext();
         await SeedOwnerAsync(db, Clock.GetUtcNow().UtcDateTime);
     }
 

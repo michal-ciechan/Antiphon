@@ -24,7 +24,7 @@ public sealed class CardRelationshipSchemaTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty();
         db.Database.HasPendingModelChanges().ShouldBeFalse();
-        var migrations = db.Database.GetMigrations().ToArray();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         // CARD-1452: pin AddCardRelationships to its predecessor, never as the newest migration.
         var position = Array.FindIndex(migrations, static name =>
             name.EndsWith("_AddCardRelationships", StringComparison.Ordinal));

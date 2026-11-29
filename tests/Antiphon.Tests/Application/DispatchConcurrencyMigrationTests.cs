@@ -6,7 +6,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
@@ -19,99 +18,10 @@ namespace Antiphon.Tests.Application;
 public sealed class DispatchConcurrencyMigrationTests
 {
     [Test]
-    public async Task Upgrade_populated_database_preserves_task_rows()
+    public async Task Empty_tip_enforces_unique_settings_and_initializes_from_config()
     {
-        await using var schema = await MigrationTestDatabase.CreateReversibleTipAsync();
-        var now = DateTime.UtcNow;
-        var projectP = Guid.NewGuid();
-        var projectQ = Guid.NewGuid();
-        await using (var seed = MigrationTestDatabase.CreateReversibleTipSeedContext(schema))
-        {
-            seed.Projects.AddRange(Project(projectP, "P", now), Project(projectQ, "Q", now));
-            await seed.SaveChangesAsync();
-            foreach (var projectId in new Guid?[] { projectP, projectQ, null })
-            {
-                foreach (var status in Enum.GetValues<AgentTaskStatus>())
-                {
-                    var id = Guid.NewGuid();
-                    seed.AgentTasks.Add(new AgentTask
-                    {
-                        Id = id,
-                        RootTaskId = id,
-                        Title = $"{projectId?.ToString() ?? "null"}-{status}",
-                        Goal = "preserved",
-                        Role = AgentTaskRole.Code,
-                        Status = status,
-                        ProjectId = projectId,
-                        Workspace = WorkspaceMode.Shared,
-                        WorkingDirectory = "/tmp/card-0505",
-                        CreatedAt = now,
-                    });
-                }
-            }
-
-            var sessionId = Guid.NewGuid();
-            seed.AgentSessions.Add(new AgentSession
-            {
-                Id = sessionId,
-                DefinitionName = "claude",
-                AgentKind = AgentKind.ClaudeCode,
-                SessionBackend = SessionBackend.PtyHost,
-                Status = SessionStatus.Running,
-                Cwd = "/tmp/card-0505",
-                Cols = 80,
-                Rows = 24,
-                CreatedAt = now,
-                StartedAt = now,
-                LastSeenAt = now,
-            });
-            seed.HostBudgets.Add(new HostBudget
-            {
-                HostId = "desktop",
-                MaxInFlight = 0,
-                Reason = "frozen",
-                UpdatedAt = now,
-                Revision = 3,
-            });
-            seed.RunnerRoutingSettings.Add(new RunnerRoutingSettings
-            {
-                Id = RunnerRoutingSettings.SingletonKey,
-                Revision = 4,
-                GlobalRunnerId = "server2",
-                UpdatedAt = now,
-                LastReason = "frozen",
-                LastProvenance = "Human",
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        string[] beforeTasks;
-        string[] beforeSessions;
-        string beforeBudget;
-        string beforeRouting;
-        await using (var db = NewDb(schema.ConnectionString))
-        {
-            await RewindAsync(db);
-            beforeTasks = await TaskSnapshotAsync(db);
-            beforeSessions = await SessionSnapshotAsync(db);
-            beforeBudget = await BudgetSnapshotAsync(db);
-            beforeRouting = await RoutingSnapshotAsync(db);
-            beforeTasks.Length.ShouldBe(Enum.GetValues<AgentTaskStatus>().Length * 3);
-            beforeTasks.Count(row => row.Contains("|Queued|", StringComparison.Ordinal)).ShouldBe(3);
-            await db.Database.MigrateAsync();
-        }
-
-        await using (var db = NewDb(schema.ConnectionString))
-        {
-            (await TaskSnapshotAsync(db)).ShouldBe(beforeTasks);
-            (await SessionSnapshotAsync(db)).ShouldBe(beforeSessions);
-            (await BudgetSnapshotAsync(db)).ShouldBe(beforeBudget);
-            (await RoutingSnapshotAsync(db)).ShouldBe(beforeRouting);
-            (await db.AgentTasks.CountAsync(task => task.Status == AgentTaskStatus.Queued)).ShouldBe(3);
-            (await db.DispatchConcurrencySettings.CountAsync()).ShouldBe(0);
-            (await db.DispatchConcurrencyRevisions.CountAsync()).ShouldBe(0);
-        }
-
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var now = DispatchConcurrencyTestHost.SeedInstant.UtcDateTime;
         await ExpectUniqueAsync(schema.ConnectionString, db =>
         {
             db.DispatchConcurrencySettings.Add(Settings("global", now));
@@ -145,12 +55,7 @@ public sealed class DispatchConcurrencyMigrationTests
     [Test]
     public async Task Initialize_from_nondefault_config_then_restart()
     {
-        await using var shop = await DispatchConcurrencyShop.Open(reversibleTip: true);
-        await using (var db = shop.Db())
-        {
-            await RewindAsync(db);
-            await db.Database.MigrateAsync();
-        }
+        await using var shop = await DispatchConcurrencyShop.Open();
 
         var imported = await shop.ReadGlobalAsync();
         imported.Seed.MaxParallel.ShouldBe(9, "restart-durable");
@@ -231,13 +136,6 @@ public sealed class DispatchConcurrencyMigrationTests
     private static AppDbContext NewDb(string connectionString) =>
         new(TestDbFixture.CreateDbContextOptions(connectionString));
 
-    private static async Task RewindAsync(AppDbContext db)
-    {
-        var migrations = db.Database.GetMigrations().ToArray();
-        var index = Array.FindIndex(migrations, name => name.EndsWith("_AddDispatchConcurrencySettings", StringComparison.Ordinal));
-        await db.GetService<IMigrator>().MigrateAsync(migrations[index - 1]);
-    }
-
     private static async Task ExpectUniqueAsync(string connectionString, Action<AppDbContext> arrange, string constraint)
     {
         await using var db = NewDb(connectionString);
@@ -281,31 +179,4 @@ public sealed class DispatchConcurrencyMigrationTests
         UpdatedAt = now,
     };
 
-    private static async Task<string[]> TaskSnapshotAsync(AppDbContext db)
-    {
-        var rows = await db.AgentTasks.AsNoTracking().OrderBy(task => task.Id)
-            .Select(task => new { task.Id, task.Status, task.ProjectId, task.Role, task.Title })
-            .ToListAsync();
-        return rows.Select(task => $"{task.Id:D}|{task.Status}|{task.ProjectId}|{task.Role}|{task.Title}").ToArray();
-    }
-
-    private static async Task<string[]> SessionSnapshotAsync(AppDbContext db)
-    {
-        var rows = await db.AgentSessions.AsNoTracking().OrderBy(session => session.Id)
-            .Select(session => new { session.Id, session.Status, session.DefinitionName, session.Cwd })
-            .ToListAsync();
-        return rows.Select(session => $"{session.Id:D}|{session.Status}|{session.DefinitionName}|{session.Cwd}").ToArray();
-    }
-
-    private static async Task<string> BudgetSnapshotAsync(AppDbContext db)
-    {
-        var budget = await db.HostBudgets.AsNoTracking().SingleAsync();
-        return $"{budget.HostId}|{budget.MaxInFlight}|{budget.Reason}|{budget.Revision}";
-    }
-
-    private static async Task<string> RoutingSnapshotAsync(AppDbContext db)
-    {
-        var routing = await db.RunnerRoutingSettings.AsNoTracking().SingleAsync();
-        return $"{routing.Id}|{routing.Revision}|{routing.GlobalRunnerId}|{routing.LastReason}";
-    }
 }

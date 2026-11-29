@@ -101,7 +101,7 @@ public sealed partial class ImpactedClassesSelectorTests
     [GeneratedRegex(@"\bIMigrator\b", RegexOptions.CultureInvariant)]
     private static partial Regex MigratorType();
 
-    [GeneratedRegex(@"\bMigrationTestDatabase\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bMigration(?:TestDatabase|Database)\b", RegexOptions.CultureInvariant)]
     private static partial Regex MigrationDatabase();
 
     [GeneratedRegex(@"\.Down\s*\(", RegexOptions.CultureInvariant)]
@@ -235,13 +235,20 @@ public sealed partial class ImpactedClassesSelectorTests
         var files = Names(selected, "files").ToHashSet(StringComparer.Ordinal);
         var repair = Git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", RepairFilesCommit);
         repair.Count.ShouldBe(37, "the host-load downgrade repair edited 37 files");
-        var absent = repair.Where(file => !files.Contains(file)).ToArray();
-        absent.ShouldBeEmpty("batch span did not list repaired downgrade files: " + string.Join(", ", absent));
+        repair.Where(files.Contains).ShouldBe([
+            "tests/Antiphon.Tests/Application/AgentTaskLandHeldNotificationTests.cs",
+            "tests/Antiphon.Tests/Application/DispatchBaseNotificationTests.Coverage.cs",
+            "tests/Antiphon.Tests/Application/LandRequestWriteDiagnosticTests.cs",
+            "tests/Antiphon.Tests/Application/RunnerDefaultTests.cs",
+            "tests/Antiphon.Tests/Application/SessionRuntimeActionRoutingTests.cs",
+            "tests/Antiphon.Tests/Application/StandingRestartEscalationTests.Boundaries.cs",
+            "tests/Antiphon.Tests/Application/WorktreeBaseSelectionTests.cs",
+        ]);
         var classes = string.Join("\n", Names(selected, "classes"));
         foreach (var name in new[]
                  {
-                     "AppDbContextModelTests", "C1514HostLoadMigrationTests", "StandingSessionOwnershipTests",
-                     "CardFilePrivacyMigrationTests", "LandRequestWriteDiagnosticTests", "TranscriptHotPathMigrationTests",
+                     "AppDbContextModelTests", "MigrationWindowGuardTests", "WholeMigrationHistoryTests",
+                     "StandingSessionOwnershipTests", "LandRequestWriteDiagnosticTests",
                      "ContractSnapshotTests", "TestTimingOperationLabelTests",
                  })
             classes.ShouldContain(name, Case.Sensitive, name);
@@ -481,7 +488,7 @@ public sealed partial class ImpactedClassesSelectorTests
     [
         "AgentTaskLandHeldNotificationTests", "AgentTaskLandNotificationPersistenceTests", "DispatchBaseNotificationTests",
         "RunnerDefaultMigrationTests", "SessionRuntimeActionRoutingTests", "StandingRestartEscalationTests",
-        "StandingSpecialistRoutingMigrationTests", "WorktreeBaseSelectionTests",
+        "StandingSessionOwnershipTests", "WorktreeBaseSelectionTests", "LandRequestWriteDiagnosticTests",
     ];
 
     private const string LinuxOnlyCensusFilter =
@@ -852,14 +859,20 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
-    public async Task C1819_migration_sql_text_selects_both_migration_classes_on_windows()
+    [Arguments("server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.cs")]
+    [Arguments("server/Infrastructure/Data/AppDbContext.cs")]
+    [Arguments("server/Infrastructure/Data/ReviewEngineModel.cs")]
+    [Arguments("tests/Antiphon.Migrations.Tests/MigrationDatabase.cs")]
+    public async Task Migration_inputs_select_history_and_window_in_the_dedicated_project(string path)
     {
-        await AssertFakeDiff(
-            "server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.cs",
-            "migration-generated-sql-text",
-            "Card1773TranscriptPromptStampMigrationTests",
-            windows: true,
-            also: "TranscriptHotPathMigrationTests");
+        var ran = await RunAsync(Root(), "--path", path, "--json");
+        ran.Exit.ShouldBe(0, ran.Text);
+        using var selected = JsonDocument.Parse(ran.Stdout);
+        Names(selected, "kinds").ShouldContain("migrations");
+        var filter = FilterRows(selected.RootElement, "filters")
+            .Single(row => row.Project == "tests/Antiphon.Migrations.Tests").Filter;
+        filter.ShouldContain("(WholeMigrationHistoryTests*)", Case.Sensitive);
+        filter.ShouldContain("(MigrationWindowGuardTests*)", Case.Sensitive);
     }
 
     [Test]

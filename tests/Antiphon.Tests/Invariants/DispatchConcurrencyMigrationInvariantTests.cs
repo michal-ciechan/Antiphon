@@ -22,7 +22,7 @@ public sealed class DispatchConcurrencyMigrationInvariantTests
     [Test]
     public void Dispatch_concurrency_migration_has_a_predecessor()
     {
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var index = Array.FindIndex(migrations, name => name.EndsWith("_AddDispatchConcurrencySettings", StringComparison.Ordinal));
         index.ShouldBeGreaterThan(0);
     }

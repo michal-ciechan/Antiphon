@@ -591,6 +591,47 @@ and what remains is launchers for outside registrations and kept one-offs, furth
 **Candidate guidance:** "When the remaining items of a migration are only kept launchers, one-offs or work gated on
 owner events, report the end state and ask whether to stop instead of scoping another unit."
 
+## 2026-11-28 - Stop testing old migrations one by one
+
+**Context:** After the slow-chunk work, the owner asked why 47 test call sites build a database by running every
+migration from an empty one. They are data-migration tests: each seeds rows in an older schema and runs one
+migration over them.
+
+**What the agent did:** It recommended keeping every such test and making it cheaper: build each historical starting
+point once per process as a Postgres template and clone it, and bake the common one into the test image. It offered
+moving tests for frozen migrations to a separate lane, or retiring them, only as an owner decision.
+
+**What the owner preferred:** "Let's put migration tests into their own lane ... own process ... or own project. And
+we don't need to test old migrations ... only test the last 5 migrations or so, and the last week's worth ...
+verify once that it's a no-op ... and then once from a clean database ... But we don't need to run each individual
+separate migration and verify them."
+
+**Principle (the agent's reading):** A migration that every database has already applied never runs again, so a
+per-migration data test for it re-proves history at a cost on every run. The useful checks are the recent
+migrations that may still run somewhere, a clean install from empty, and that re-running is a no-op.
+
+**Candidate guidance:** "When a test re-verifies something that can no longer change in any real environment (an
+applied, frozen migration), propose retiring it behind a whole-history check rather than making it cheaper."
+
+---
+## 2026-11-28 - A recorded baseline is trusted
+
+**Context:** The plan to collapse the server's migrations into one baseline adds a startup check on the migration
+history: all of the old migrations or none.
+
+**What the agent did:** Its startup table refused a database that had the baseline recorded but was missing some old
+migration rows, reading that as an edited history.
+
+**What the owner preferred:** "Baseline recorded, but some old migrations missing. I think that should be okay to
+start. If we record the baseline, that means we were happy, and we should move on as if baseline onwards."
+
+**Principle (the agent's reading):** The baseline row is the checkpoint. The legacy chain is checked once, when the
+baseline is recorded; after that only the baseline and later migrations matter, and re-checking history that has
+already been accepted adds a failure mode without protecting anything.
+
+**Candidate guidance:** "Once a one-time check has passed and left a durable marker, trust the marker; do not
+re-validate the inputs it summarised on every start."
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

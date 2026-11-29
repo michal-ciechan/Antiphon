@@ -1301,6 +1301,7 @@ builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.Spe
         var llmSettings = scope.ServiceProvider.GetRequiredService<IOptions<LlmSettings>>().Value;
         using (var migrateTiming = liveTiming.BeginStartup(StartupOperation.Migrate))
         {
+            LegacyMigrationChain.EnsureBaselineRecorded(dbContext, app.Logger);
             dbContext.Database.Migrate();
             migrateTiming.Complete();
         }

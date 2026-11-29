@@ -53,7 +53,7 @@ public sealed class ReleaseGateFixture : IDisposable
 
     /// <summary>Get-C599Discovery's native suites (the live policy's rc set without the two roster suites).</summary>
     public static readonly string[] NativeSuites =
-        ["antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process"];
+        ["antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process", "migrations"];
 
     /// <summary>The declared roster entries of the client and scripts suites.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Rosters = new Dictionary<string, string[]>

@@ -328,7 +328,9 @@ public sealed class MergeHighRadiusSubsetTests
 
         // A fifth land class in one row is the import warning of CARD-1801 D-1.
         var joined = selected.RootElement.GetRawText().Replace(
-            "(LandRequestWriteDiagnosticTests*)", "(LandRequestWriteDiagnosticTests*)|(AgentTaskLandJoinedTests*)", StringComparison.Ordinal);
+            "(LandRequestWriteDiagnosticTests*)",
+            "(LandRequestWriteDiagnosticTests*)|(LandJoinedATests*)|(LandJoinedBTests*)|(LandJoinedCTests*)|(LandJoinedDTests*)",
+            StringComparison.Ordinal);
         using var crowded = JsonDocument.Parse(joined);
         Should.Throw<ShouldAssertException>(() => AssertLandRowsSplit(crowded.RootElement));
     }
@@ -415,7 +417,8 @@ public sealed class MergeHighRadiusSubsetTests
     {
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
-        Ids(root, "filters").Count.ShouldBe(7);
+        Ids(root, "filters").Count.ShouldBe(8);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());
         foreach (var row in root.GetProperty("windowsFilters").EnumerateArray())
@@ -514,7 +517,8 @@ public sealed class MergeHighRadiusSubsetTests
         var classes = Names(root, "classes");
         foreach (var name in FixedClasses)
             classes.ShouldContain(name);
-        classes.ShouldContain("C1514HostLoadMigrationTests");
+        classes.ShouldContain("WholeMigrationHistoryTests");
+        classes.ShouldContain("MigrationWindowGuardTests");
         classes.ShouldContain("StandingSessionOwnershipTests");
         classes.Count.ShouldBeGreaterThan(FixedClasses.Length);
         var tests = Filter(root, "CP-merge-subset-tests");

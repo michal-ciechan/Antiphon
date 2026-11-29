@@ -34,15 +34,17 @@ public sealed class DerivedImpactIndexTests
     private static readonly string[] HandMigrationClasses =
     [
         "AppDbContextModelTests",
-        "C1514HostLoadMigrationTests",
         "AgentTaskLandHeldNotificationTests",
         "AgentTaskLandNotificationPersistenceTests",
         "DispatchBaseNotificationTests",
+        "LandRequestWriteDiagnosticTests",
         "RunnerDefaultMigrationTests",
         "SessionRuntimeActionRoutingTests",
         "StandingRestartEscalationTests",
-        "StandingSpecialistRoutingMigrationTests",
+        "StandingSessionOwnershipTests",
         "WorktreeBaseSelectionTests",
+        "MigrationWindowGuardTests",
+        "WholeMigrationHistoryTests",
     ];
 
     private static readonly string[] FixedClasses =
@@ -118,7 +120,7 @@ public sealed class DerivedImpactIndexTests
         ("2", "be4c317a38568a37b15d41ae985fee6f8054ef1d", "ProcessSpawnLimitTests"),
         ("3", "5e21b61a2d3b05d919edee81d71e43dd65f34751", "Card1277PtyHostFixtureTests"),
         ("4", "dff78584d636fa49eca37652f2c3f14a48002a92", "RepositoryMutationLeaseTests"),
-        ("5", "57bbfc99d1810c99f2bf6e1a928427918c05d1fd", "Card1773TranscriptPromptStampMigrationTests"),
+        ("5", "1ea3ce114a65ee190b6860d2afbb60ed60b759ed", "WholeMigrationHistoryTests"),
         ("6", "ae5b545d9ac9091f42847734b88bf8e202cf2814", "PreDispatchFailureDeliveryTests"),
         ("7", "de3c59991297c9d49d18bba0b7ad6d25ea270156", "C1677TempFamilyRegistryTests"),
         ("8", "86902399c084f51e2cc7021dcf1cbaa9f7353c00", "CapabilityScriptTests"),
@@ -369,7 +371,7 @@ public sealed class DerivedImpactIndexTests
         var ran = await SelectAsync(RepoRoot(), "--path", MigrationPath, "--json");
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
-        Strings(json.RootElement, "kinds").ShouldBe(["migration-generated-sql-text", "migrations"]);
+        Strings(json.RootElement, "kinds").ShouldBe(["migrations"]);
         var classes = Strings(json.RootElement, "classes");
         var windows = WholeClasses(json.RootElement, "windowsFilters");
         var windowsOnly = await CommittedWindowsOnly();
@@ -387,8 +389,7 @@ public sealed class DerivedImpactIndexTests
             }
         }
         classes.ShouldContain("AgentTuiSecretMigratorTests");
-        classes.ShouldContain("Card1773TranscriptPromptStampMigrationTests");
-        classes.ShouldContain("TranscriptHotPathMigrationTests");
+        WholeClasses(json.RootElement, "filters").ShouldContain("WholeMigrationHistoryTests");
         AssertEmptyIds(json.RootElement);
     }
 
@@ -585,25 +586,24 @@ public sealed class DerivedImpactIndexTests
             Strings(json.RootElement, "classes").ShouldNotContain("RepositoryLeaseWindowsBoundaryTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldNotContain("RepositoryMutationLeaseTests");
             WholeClasses(json.RootElement, "windowsFilters").ShouldContain("RepositoryLeaseWindowsBoundaryTests");
-            // LandNonCodeSkipTests subclasses LandingGit, so it leads the cap and the owed remainder is 40.
-            OwedCount(json.RootElement, LandingGitPath).ShouldBe(40);
+            // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
+            OwedCount(json.RootElement, LandingGitPath).ShouldBe(48);
         }
 
         var leaseText = await SelectAsync(root, "--path", LandingGitPath);
         leaseText.Exit.ShouldBe(0, leaseText.Text);
         leaseText.Stdout.Replace("\r\n", "\n").Split('\n').ShouldContain(
-            "owed/capped server/Infrastructure/Git/LandingGit.cs count=40 first=LandNonCodeSkipTests,"
-            + "RunnerSettlementSyncTests,AgentTaskLandVerifierTests,PhoneHomeTaskDispatchProjectionTests,"
-            + "RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests,RunnerAlarmDeliveryTests,"
-            + "RunnerStateAlarmExclusionTests");
+            "owed/capped server/Infrastructure/Git/LandingGit.cs count=48 first=LandNonCodeSkipTests,"
+            + "LibGit2VsGitInspectionTests,RunnerSettlementSyncTests,AgentTaskLandVerifierTests,"
+            + "InProcessGitRepositoryContractTests,PhoneHomeTaskDispatchProjectionTests,"
+            + "RepairSourceDispatchTests,RepositoryMutationLeaseDescribeTests");
 
         var service = await SelectAsync(root, "--path", NotificationServicePath, "--json");
         service.Exit.ShouldBe(0, service.Text);
         using (var json = JsonDocument.Parse(service.Stdout))
         {
             Strings(json.RootElement, "classes").ShouldContain("PreDispatchFailureDeliveryTests");
-            // The wake test joined the kept window, so this path's owed remainder is 17.
-            OwedCount(json.RootElement, NotificationServicePath).ShouldBe(17);
+            OwedCount(json.RootElement, NotificationServicePath).ShouldBe(16);
         }
 
         var sweep = await SelectAsync(root, "--path", LeakSweepPath, "--json");

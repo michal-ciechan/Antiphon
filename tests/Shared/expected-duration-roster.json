@@ -235,6 +235,34 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Migrations.Tests.BaselineEquivalenceTests": {
+      "seconds": 51.4,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.LegacyMigrationChainTests": {
+      "seconds": 95.5,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.MigrationWindowGuardTests": {
+      "seconds": 6.2,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
+    "Antiphon.Migrations.Tests.WholeMigrationHistoryTests": {
+      "seconds": 18,
+      "basis": "trx",
+      "hostId": "codex-windows",
+      "os": "windows",
+      "measuredRunId": "squash-s4-migrations-complete"
+    },
     "Antiphon.TestSupport.Invariants.TestClassificationGuardTests": {
       "seconds": 10,
       "basis": "conservative-bound",
@@ -251,13 +279,6 @@
     },
     "Antiphon.Tests.AgentTui.AgentTuiLaunchResolverTests": {
       "seconds": 137,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.AgentTui.AgentTuiModelArgumentMigrationTests": {
-      "seconds": 7,
       "basis": "measured",
       "hostId": null,
       "os": null,
@@ -713,13 +734,6 @@
     },
     "Antiphon.Tests.Application.AgentTaskInternalDecisionLifecycleTests": {
       "seconds": 11,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Application.AgentTaskInternalDecisionMigrationTests": {
-      "seconds": 53,
       "basis": "measured",
       "hostId": null,
       "os": null,
@@ -1208,13 +1222,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Application.AgentTaskWorktreeBaseMigrationTests": {
-      "seconds": 23,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests": {
       "seconds": 290,
       "basis": "measured",
@@ -1418,13 +1425,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Application.CardCleanupSchedulingSchemaTests": {
-      "seconds": 19,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Application.CardClosedAttentionTests": {
       "seconds": 23,
       "basis": "measured",
@@ -1497,13 +1497,6 @@
     },
     "Antiphon.Tests.Application.CardFilePrivacyHostedServiceTests": {
       "seconds": 8,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Application.CardFilePrivacyMigrationTests": {
-      "seconds": 13,
       "basis": "measured",
       "hostId": null,
       "os": null,
@@ -1748,13 +1741,6 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.ChannelOutboundMetadataRepairTests": {
-      "seconds": 7,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Application.ChannelOutboundMigrationTests": {
       "seconds": 7,
       "basis": "measured",
       "hostId": null,
@@ -2867,13 +2853,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Application.OutputDistillationMigrationTests": {
-      "seconds": 12,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Application.PermissionWaitTests": {
       "seconds": 173,
       "basis": "measured",
@@ -3079,13 +3058,6 @@
     },
     "Antiphon.Tests.Application.PolledCompletionNoteShrinkTests": {
       "seconds": 6,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Application.PoolClaudeEffortMigrationTests": {
-      "seconds": 5,
       "basis": "measured",
       "hostId": null,
       "os": null,
@@ -4120,13 +4092,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Application.TranscriptHotPathMigrationTests": {
-      "seconds": 164,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Application.TranscriptHotPathQueryTests": {
       "seconds": 141,
       "basis": "measured",
@@ -4178,13 +4143,6 @@
     },
     "Antiphon.Tests.Application.WatchdogServiceTests": {
       "seconds": 17,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Application.WorkerWorkspaceDefaultMigrationTests": {
-      "seconds": 50,
       "basis": "measured",
       "hostId": null,
       "os": null,

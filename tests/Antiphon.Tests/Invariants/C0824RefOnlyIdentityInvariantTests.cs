@@ -44,7 +44,7 @@ public sealed class C0824RefOnlyIdentityInvariantTests
                 .SequenceEqual([nameof(TaskRefWorkspaceBinding.RepositoryPath), nameof(TaskRefWorkspaceBinding.FullRef)]))
                 .ShouldBeTrue("duplicate-ref-rejected");
         }
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var migration = Array.FindIndex(migrations, m => m.EndsWith("_Card0824RefOnlyDesktopCoordinates", StringComparison.Ordinal));
         migration.ShouldBeGreaterThan(0, "generated-upgrade-present");
     }

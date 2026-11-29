@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "86f2f1a4d6ebdd301f0a27a10d007ec3ac91680bdb5b784f0a03786ef627ed15",
+  "policyHash": "381d66a9e5602e3f113c4b7537ea1d62672a00ac1eef1ec88c7513335ec15106",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -12,7 +12,8 @@
     "observability",
     "server-git",
     "resilience",
-    "git-in-process"
+    "git-in-process",
+    "migrations"
   ],
   "profiles": {
     "nightly": {
@@ -27,7 +28,8 @@
         "observability",
         "server-git",
         "resilience",
-        "git-in-process"
+        "git-in-process",
+        "migrations"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -46,7 +48,8 @@
         "observability",
         "server-git",
         "resilience",
-        "git-in-process"
+        "git-in-process",
+        "migrations"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -1959,6 +1962,13 @@
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.GitInProcess.Tests",
       "mode": "unattended"
+    },
+    "migrations": {
+      "project": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
+      "name": "Antiphon.Migrations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Migrations.Tests",
+      "mode": "unattended"
     }
   },
   "safeEnvironment": {
@@ -2142,10 +2152,16 @@
       "consumers": [],
       "project": "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
       "reason": "CARD-1830 mirrored test assembly for Antiphon.GitInProcess. Namespaces stay. The mirror is its own nightly and rc suite; the server-git consumers that stayed in Antiphon.Tests are members of the git-in-process selection set."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
+      "reason": "Whole-history and recent migration checks share one isolated PostgreSQL fixture in a standalone nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "fce3d9e570c2f0cee7c30f90b18d1206d37f56fdc0cc0e22ff347f1b81d41826",
+    "hash": "5cb475b1de7d469071bf0a29ffff3fa5e7e36224ede85dc3273e11725909df33",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -49,26 +49,48 @@
       "id": "migrations",
       "globs": [
         "server/Migrations/**",
+        "server/Infrastructure/Data/LegacyMigrationChain.cs",
         "server/Infrastructure/Data/AppDbContext.cs",
-        "server/Infrastructure/Data/**/*Model.cs"
+        "server/Infrastructure/Data/**/*Model.cs",
+        "tests/Antiphon.Migrations.Tests/**",
+        "tests/Shared/TestTraceOtlp.cs",
+        "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
+        "tests/Antiphon.Tests/TestHelpers/RequestedModelAliasSchema.cs",
+        "tests/Antiphon.Tests/TestHelpers/SessionTranscriptSummaryMigrationFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbBakedImages.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbClonePool.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbContainerOwnership.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFailureEvidence.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestDbServerSettings.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestMigrationFingerprint.cs",
+        "tests/Antiphon.Tests/TestHelpers/TestSchemaCache.cs",
+        "tests/Shared/TestTiming.cs",
+        "tests/Shared/TestTrace.cs"
       ],
       "classes": [
         "AppDbContextModelTests",
-        "C1514HostLoadMigrationTests",
         "AgentTaskLandHeldNotificationTests",
         "AgentTaskLandNotificationPersistenceTests",
         "DispatchBaseNotificationTests",
+        "LandRequestWriteDiagnosticTests",
         "RunnerDefaultMigrationTests",
         "SessionRuntimeActionRoutingTests",
         "StandingRestartEscalationTests",
-        "StandingSpecialistRoutingMigrationTests",
-        "WorktreeBaseSelectionTests"
+        "StandingSessionOwnershipTests",
+        "WorktreeBaseSelectionTests",
+        "MigrationWindowGuardTests",
+        "BaselineEquivalenceTests",
+        "LegacyMigrationChainTests",
+        "WholeMigrationHistoryTests"
       ],
       "derive": {
         "patterns": [
           "MigrateAsync\\s*\\(\\s*[^)\\s]",
           "\\bIMigrator\\b",
-          "\\bMigrationTestDatabase\\b",
+          "\\bMigration(?:TestDatabase|Database)\\b",
           "\\.Down\\s*\\("
         ]
       }
@@ -402,20 +424,6 @@
       ],
       "classes": [
         "Card1277PtyHostFixtureTests"
-      ],
-      "windows": "required"
-    },
-    {
-      "id": "migration-generated-sql-text",
-      "globs": [
-        "server/Migrations/*Card1773TranscriptPromptStampIndex*.cs",
-        "server/Migrations/*AddTranscriptHotPathIndexes.cs",
-        "tests/Antiphon.Tests/Application/Card1773TranscriptPromptStampMigrationTests.cs",
-        "tests/Antiphon.Tests/Application/TranscriptHotPathMigrationTests.cs"
-      ],
-      "classes": [
-        "Card1773TranscriptPromptStampMigrationTests",
-        "TranscriptHotPathMigrationTests"
       ],
       "windows": "required"
     },

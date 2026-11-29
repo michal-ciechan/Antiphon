@@ -14,7 +14,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -228,84 +227,6 @@ public partial class DispatchBaseNotificationTests
     /// V-20: upgrade through AddDispatchBaseWarningIntent preserves an old land pair, creates no
     /// intent backfill, and round-trips a requestless DispatchBase row. Indexes stay unique.
     /// </summary>
-    [Test]
-    [Timeout(90_000)]
-    public async Task C508_RequestlessNotificationUpgrade(CancellationToken ct)
-    {
-        var migrations = MigrationTestDatabase.Names();
-        var cut = Array.FindIndex(migrations, m => m.EndsWith("_AddDispatchBaseWarningIntent", StringComparison.Ordinal));
-        await using var schema = await MigrationTestDatabase.CreateAsync(migrations[cut - 1], ct);
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await using var db = new AppDbContext(options);
-
-        var taskId = Guid.NewGuid();
-        var requestId = Guid.NewGuid();
-        var eventId = Guid.NewGuid();
-        var noteId = Guid.NewGuid();
-        var old = DateTime.UtcNow.AddDays(-4);
-        const string body = "historical land pair, no receipt";
-        var digest = DelegationNoteDigest.Compute(body);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTasks" ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role", "ModelLevel", "Attempt", "MaxAttempts",
-                "WorkingDirectory", "Ephemeral", "Status", "ReplyTo", "ConcurrencyToken", "CreatedAt", "TokensIn", "TokensOut", "CostUsd",
-                "Workspace")
-            VALUES ({taskId}, {taskId}, 0, 'upgrade', 'upgrade fixture', 0, 0, 0, 0, 1, 'fixture', false, {(int)AgentTaskStatus.Succeeded},
-                0, {Guid.NewGuid()}, {old}, 0, 0, 0, {(int)WorkspaceMode.Worktree})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTaskEvents" ("Id", "AgentTaskId", "Type", "Detail", "At")
-            VALUES ({eventId}, {taskId}, {(int)AgentTaskEventType.Landed}, {body}, {old})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTaskLandRequests" ("Id", "TaskId", "RequestedAt", "ReplyTo", "State", "IsPending",
-                "Attempt", "LastEvaluatedAt", "LastProgressAt", "HighestProgress", "HoldEpisode", "ConcurrencyToken")
-            VALUES ({requestId}, {taskId}, {old}, 0, 0, FALSE, 0, {old}, {old}, -2, 0, {Guid.NewGuid()})
-            """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "AgentTaskLandNotifications" ("Id", "IsLegacy", "RequestId", "TaskId", "SourceEventId",
-                "Kind", "ReplyTo", "Body", "ContentDigest", "CreatedAt", "NextAttemptAt", "EnqueueAttempts", "State",
-                "ConcurrencyToken")
-            VALUES ({noteId}, FALSE, {requestId}, {taskId}, {eventId}, {(int)LandNotificationKind.Outcome}, 0,
-                {body}, {digest}, {old}, {old}, 0, {(int)LandNotificationState.NotRequired}, {Guid.NewGuid()})
-            """);
-
-        await db.GetService<IMigrator>().MigrateAsync();
-        await db.GetService<IMigrator>().MigrateAsync();
-
-        await using var observer = new AppDbContext(options);
-        (await observer.AgentTaskDispatchWarningIntents.CountAsync(ct)).ShouldBe(0, "no historical intent backfill");
-        var preserved = await observer.AgentTaskLandNotifications.SingleAsync(n => n.Id == noteId, ct);
-        preserved.RequestId.ShouldBe(requestId);
-        preserved.Body.ShouldBe(body);
-        preserved.ContentDigest.ShouldBe(digest);
-        preserved.Kind.ShouldBe(LandNotificationKind.Outcome);
-
-        var parent = Guid.NewGuid();
-        await SeedParentSessionAsync(observer, parent);
-        var live = await SeedBareTaskAsync(observer, parent);
-        var dispatch = await SeedDispatchEventAsync(observer, live.Id, DateTime.UtcNow);
-        var ids = await new DispatchBaseWarningIntentService(observer, TimeProvider.System).CaptureAsync(
-            live, dispatch,
-            [new DispatchWarningDraft(DispatchBaseNotificationPayload.MismatchKey, "requestless roundtrip")], ct);
-        await observer.SaveChangesAsync(ct);
-        await new DispatchBaseWarningIntentService(observer, TimeProvider.System).MaterializeAsync(ids[0], ct);
-        var requestless = await observer.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == ids[0], ct);
-        requestless.RequestId.ShouldBeNull();
-        requestless.Kind.ShouldBe(LandNotificationKind.DispatchBase);
-
-        await using var connection = new NpgsqlConnection(schema.ConnectionString);
-        await connection.OpenAsync(ct);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FROM pg_indexes
-            WHERE indexname IN (
-                'IX_AgentTaskDispatchWarningIntents_DispatchEventId_WarningKey',
-                'IX_AgentTaskDispatchWarningIntents_NotificationId')
-              AND indexdef LIKE '%UNIQUE%'
-            """, connection);
-        Convert.ToInt32(await command.ExecuteScalarAsync(ct)).ShouldBe(2);
-    }
-
     /// <summary>
     /// CARD-0442: the kept sibling is the base, so the claim records CardCurrent and no warning
     /// drafts. The commit-fault interceptor therefore does not fire. Rollback of a real draft

@@ -12,7 +12,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -219,41 +218,6 @@ public partial class StandingRestartEscalationTests
             }
         }
         finally { await AgentSupervisionTests.CleanupAsync(root); }
-    }
-
-    [Test]
-    [Arguments(0)]
-    [Arguments(3)]
-    [Arguments(500)]
-    public async Task C510_migration_starts_without_invented_history(int legacyCount)
-    {
-        await using var schema = await MigrationTestDatabase.CreateReversibleTipAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        await using var db = new AppDbContext(options);
-        var now = DateTime.UtcNow;
-        var id = Guid.NewGuid();
-        db.Agents.Add(new Agent { Id = id, Name = "Legacy", Slug = $"legacy-{id:N}",
-            WorkingDirectory = Path.GetTempPath(), CreatedAt = now, UpdatedAt = now });
-        db.AgentSupervisionStates.Add(new AgentSupervisionState { AgentId = id, UpdatedAt = now });
-        await db.SaveChangesAsync();
-        var migrations = db.Database.GetMigrations().ToArray();
-        var index = Array.FindIndex(migrations, m => m.EndsWith("_AddStandingAutomaticFreshRecovery"));
-        index.ShouldBeGreaterThan(0);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[index - 1]);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "AgentSupervisionStates" SET "ContinuityResumeFailures" = {legacyCount}, "RestartBackoffFailures" = {legacyCount} WHERE "AgentId" = {id}""");
-        await migrator.MigrateAsync();
-        await using var verify = new AppDbContext(options);
-        var state = (await verify.AgentSupervisionStates.FindAsync(id))!;
-        state.ContinuityResumeFailures.ShouldBe(legacyCount);
-        state.RestartBackoffFailures.ShouldBe(legacyCount);
-        state.AutomaticResumeFailures.ShouldBe(0);
-        state.LastAutomaticResumeSessionId.ShouldBeNull();
-        state.LastAutomaticResumeStartedAt.ShouldBeNull();
-        state.AutomaticFreshConsumed.ShouldBeFalse();
-        state.AutomaticFreshAlertedHoldAt.ShouldBeNull();
-        verify.Database.HasPendingModelChanges().ShouldBeFalse();
     }
 
     // Freeze only the observation. Queue polling retains the harness's advancing clock.

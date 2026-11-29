@@ -33,9 +33,14 @@ public sealed class RcProjectSelectionTests
     public void EndpointProofsPreserveOwnedAndUnownedCaps(CancellationToken cancellationToken) =>
         CheckEndpointProofs(cancellationToken, ProofScenario.Caps);
 
-    [Test, Timeout(7_000)]
+    [Test, ReadersTimeout]
     public void EndpointProofsPreserveIndependentReadersAndAddedConsumers(CancellationToken cancellationToken) =>
         CheckEndpointProofs(cancellationToken, ProofScenario.Readers);
+
+    // Debug d6e592bc measured 10.878 s p95 across five completed native Windows runs.
+    // Round twice that p95 up to 22 s and retain the server2-calibrated 7 s on Linux.
+    internal sealed class ReadersTimeoutAttribute()
+        : TimeoutAttribute(OperatingSystem.IsWindows() ? 22_000 : 7_000);
 
     public enum ProofScenario { Composition, RosterAndIdentity, IndependentEndpoints, Caps, Readers }
 

@@ -96,3 +96,8 @@ docker/session-runner-grok/**/*.mjs text eol=lf
 # so text=auto checks *.ps1 out as CRLF. eol=lf keeps the working tree LF.
 # Windows PowerShell 5.1 reads LF scripts. No tracked .ps1 blob is CRLF.
 *.ps1 text eol=lf
+
+# The baseline migration's raw SQL strings (function bodies) and the frozen legacy chain are
+# compared byte for byte against PostgreSQL's stored function text; keep them LF on Windows too.
+server/Migrations/*_Baseline.cs text eol=lf
+tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql text eol=lf

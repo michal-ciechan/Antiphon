@@ -36,7 +36,7 @@ public sealed class DispatchBaseNotificationInvariantTests
     [Test]
     public void Dispatch_warning_migration_has_a_predecessor()
     {
-        var migrations = MigrationTestDatabase.Names();
+        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
         var cut = Array.FindIndex(migrations, m => m.EndsWith("_AddDispatchBaseWarningIntent", StringComparison.Ordinal));
         cut.ShouldBeGreaterThan(0);
     }

@@ -8,7 +8,6 @@ using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -59,23 +58,11 @@ public sealed class AgentTaskLandApprovalPersistenceTests
     }
 
     [Test]
-    public async Task C488_MigrationDoesNotInventApproval()
+    public async Task C488_LegacyRowHasNoApproval()
     {
-        var name = "test_c488_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
-        {
-            await maintenance.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString) { Database = name }.ConnectionString;
-        await using var owned = new IsolatedTestSchema(name, connection);
-        var options = TestDbFixture.CreateDbContextOptions(connection);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var migrations = db.Database.GetMigrations().ToArray();
-        var freshness = Array.FindIndex(migrations, m => m.EndsWith("_AddLandSourceFreshnessApproval", StringComparison.Ordinal));
-        freshness.ShouldBeGreaterThan(0);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[freshness - 1]);
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentTasks" ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role",
@@ -91,8 +78,6 @@ public sealed class AgentTaskLandApprovalPersistenceTests
                 "Attempt", "LastEvaluatedAt", "LastProgressAt", "HighestProgress", "HoldEpisode", "ConcurrencyToken")
             VALUES ({requestId}, {id}, {DateTime.UtcNow}, 0, 0, TRUE, 0, {DateTime.UtcNow}, {DateTime.UtcNow}, -2, 0, {Guid.NewGuid()})
             """);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^1]);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^1]);
         await using var observer = new AppDbContext(options);
         var stored = await observer.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
         stored.ExpectedSourceSha.ShouldBeNull();
@@ -217,23 +202,11 @@ public sealed class AgentTaskLandApprovalPersistenceTests
     }
 
     [Test]
-    public async Task C498_MigrationIsAdditive()
+    public async Task C498_LegacyRowHasNoDiagnostics()
     {
-        var name = "test_c498_upgrade_" + Guid.NewGuid().ToString("N");
-        await using (var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString))
-        {
-            await maintenance.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-            await create.ExecuteNonQueryAsync();
-        }
-        var connection = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString) { Database = name }.ConnectionString;
-        await using var owned = new IsolatedTestSchema(name, connection);
-        var options = TestDbFixture.CreateDbContextOptions(connection);
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
-        var migrations = db.Database.GetMigrations().ToArray();
-        var diagnostics = Array.FindIndex(migrations, m => m.EndsWith("_AddLandFailureDiagnostics", StringComparison.Ordinal));
-        diagnostics.ShouldBeGreaterThan(0);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[diagnostics - 1]);
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentTasks" ("Id", "RootTaskId", "Depth", "Title", "Goal", "Kind", "Role",
@@ -249,8 +222,6 @@ public sealed class AgentTaskLandApprovalPersistenceTests
                 "Attempt", "LastEvaluatedAt", "LastProgressAt", "HighestProgress", "HoldEpisode", "ConcurrencyToken")
             VALUES ({requestId}, {id}, {DateTime.UtcNow}, 0, 0, TRUE, 0, {DateTime.UtcNow}, {DateTime.UtcNow}, -2, 0, {Guid.NewGuid()})
             """);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^1]);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^1]);
         await using var observer = new AppDbContext(options);
         var stored = await observer.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
         stored.TerminalFailureCode.ShouldBeNull();
@@ -261,7 +232,7 @@ public sealed class AgentTaskLandApprovalPersistenceTests
         stored.SourceDiagnosticCode.ShouldBeNull();
         stored.SourceDiagnosticExceptionType.ShouldBeNull();
         stored.SchemaVersion.ShouldBe(1);
-        await using var check = new NpgsqlConnection(connection);
+        await using var check = new NpgsqlConnection(schema.ConnectionString);
         await check.OpenAsync();
         await using var cmd = new NpgsqlCommand(
             """SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('CK_AgentTaskLandRequests_V2Approval','CK_AgentTaskLandRequests_OidShape')""", check);

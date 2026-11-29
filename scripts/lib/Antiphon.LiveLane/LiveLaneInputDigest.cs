@@ -96,7 +96,7 @@ namespace Antiphon.LiveLane
         /// and the desktop origin proof run in process now, C1609Coordinator and C1609HostProof), and its policy hash was resealed.
         /// CARD-0462 moved it from 7276a6e6 to e0c39917 for the two platform-scoped Herdr scheduling exclusion records.
         /// </summary>
-        public const string Pinned = "afe35d5719063b3670c8a0e5c4aaaea670c9fb42c87ea9b95b5fa7bf432da367";
+        public const string Pinned = "618446eeb27e04b52ae0804bae59839f1e4d0f3778a704192263d551fd21a9dc";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

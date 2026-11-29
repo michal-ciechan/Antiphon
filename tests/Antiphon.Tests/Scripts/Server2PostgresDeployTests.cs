@@ -145,6 +145,27 @@ public sealed class Server2PostgresDeployTests
     // ---- the refusals before any tool ----
 
     [Test]
+    public void Phase_three_excludes_legacy_migration_ids_from_database_only_history()
+    {
+        var world = new Server2PostgresWorld();
+        const string baseline = "20261201000000_Baseline";
+        const string legacy = "20261128054109_AddReviewNodeExecutionWarnings";
+        var migrations = Path.Combine(Path.GetDirectoryName(world.DrillCompose)!, "server", "Migrations");
+        world.Files.AddFile(Path.Combine(migrations, baseline + ".cs"),
+            new System.IO.Abstractions.TestingHelpers.MockFileData(""));
+        world.Files.AddFile(Path.Combine(migrations, "legacy-chain.txt"),
+            new System.IO.Abstractions.TestingHelpers.MockFileData("# Frozen chain\n" + legacy + "\n"));
+
+        var plan = world.Run("--what-if", "--restore-drill");
+        plan.Exit.ShouldBe(0, plan.ToString());
+        plan.Tools.ShouldBeEmpty();
+        plan.Lines.ShouldContain("phase3: database-only migrations (excludes the frozen legacy chain)");
+        var query = plan.Lines.Single(line => line.Contains("not in (", StringComparison.Ordinal));
+        query.ShouldContain("not in ('" + legacy + "','" + baseline + "')");
+        query.ShouldNotContain("# Frozen chain");
+    }
+
+    [Test]
     public void Mode_and_project_refusals_are_the_scripts()
     {
         var world = new Server2PostgresWorld();

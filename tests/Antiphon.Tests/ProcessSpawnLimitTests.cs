@@ -154,7 +154,6 @@ public class ProcessSpawnLimitTests
     [
         ("Infrastructure/LandingAdmissionControlTests.cs", "LandingAdmissionControlTests"),
         ("Infrastructure/LandingSourceBoundaryControlTests.cs", "LandingSourceBoundaryControlTests"),
-        ("Application/C0824RefOnlySnapshotMigrationTests.cs", "C0824RefOnlySnapshotMigrationTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
         ("Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.

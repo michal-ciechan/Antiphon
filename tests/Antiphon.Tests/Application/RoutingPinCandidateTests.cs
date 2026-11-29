@@ -9,7 +9,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -259,95 +258,6 @@ public sealed class RoutingPinCandidateTests
         pin.Candidates![0].AvailableNow.ShouldBeFalse();
         pin.Candidates[0].UnavailableReason.ShouldNotBeNull();
         pin.Candidates[0].UnavailableReason.ShouldContain("held");
-    }
-
-    [Test]
-    public async Task Backfill_round_trip_preserves_the_head_from_the_old_columns()
-    {
-        var databaseName = $"test_{Guid.NewGuid():N}";
-        await using var maintenance = new NpgsqlConnection(TestDbFixture.MaintenanceConnectionString);
-        await maintenance.OpenAsync();
-        await using (var create = new NpgsqlCommand($"CREATE DATABASE {databaseName}", maintenance))
-            await create.ExecuteNonQueryAsync();
-
-        IsolatedTestSchema? schema = null;
-        try
-        {
-            var connectionString = new NpgsqlConnectionStringBuilder(TestDbFixture.ConnectionString)
-            {
-                Database = databaseName,
-            }.ConnectionString;
-            schema = new IsolatedTestSchema(databaseName, connectionString);
-            var options = TestDbFixture.CreateDbContextOptions(connectionString);
-
-            await using (var db = new AppDbContext(options))
-            {
-                await db.Database.MigrateAsync("20260905080000_AddProjectOrchestratorWorkspaceAcknowledgedAt");
-            }
-
-            await using (var conn = new NpgsqlConnection(connectionString))
-            {
-                await conn.OpenAsync();
-                await using var insert = new NpgsqlCommand(
-                    """
-                    INSERT INTO "RoutingPins" (
-                        "Id", "Role", "Provenance", "Strength", "AgentKind", "ModelLevel",
-                        "Reason", "CreatedAt", "UpdatedAt")
-                    VALUES
-                        (@id1, 1, 1, 1, 1, 0, 'complete pair', NOW(), NOW()),
-                        (@id2, 2, 1, 1, 4, NULL, 'kind only', NOW(), NOW()),
-                        (@id3, 4, 1, 1, 4, 0, 'grok frontier', NOW(), NOW());
-                    """,
-                    conn);
-                insert.Parameters.AddWithValue("id1", Guid.NewGuid());
-                insert.Parameters.AddWithValue("id2", Guid.NewGuid());
-                insert.Parameters.AddWithValue("id3", Guid.NewGuid());
-                await insert.ExecuteNonQueryAsync();
-            }
-
-            await using (var db = new AppDbContext(options))
-            {
-                await db.Database.MigrateAsync();
-                var pins = await db.RoutingPins.AsNoTracking()
-                    .OrderBy(p => p.Role)
-                    .ToListAsync();
-                pins.Count.ShouldBe(3);
-
-                var plan = pins.Single(p => p.Role == AgentTaskRole.Plan);
-                plan.Head.ShouldNotBeNull();
-                plan.Head!.AgentKind.ShouldBe(AgentKind.ClaudeCode);
-                plan.Head.ModelLevel.ShouldBe(AgentModelLevel.Frontier);
-                plan.AgentKind.ShouldBe(AgentKind.ClaudeCode);
-                plan.ModelLevel.ShouldBe(AgentModelLevel.Frontier);
-                plan.Candidates.ShouldHaveSingleItem();
-
-                var code = pins.Single(p => p.Role == AgentTaskRole.Code);
-                code.Head.ShouldNotBeNull();
-                code.Head!.AgentKind.ShouldBe(AgentKind.Grok);
-                code.Head.ModelLevel.ShouldBeNull();
-                code.AgentKind.ShouldBe(AgentKind.Grok);
-                code.ModelLevel.ShouldBeNull();
-
-                // AgentKind.Grok = 4, AgentModelLevel.Frontier = 0 — the mapping the review
-                // verified by hand against AgentKind.cs / AgentModelLevel.cs ordinals.
-                var debug = pins.Single(p => p.Role == AgentTaskRole.Debug);
-                debug.Head.ShouldNotBeNull();
-                debug.Head!.AgentKind.ShouldBe(AgentKind.Grok);
-                debug.Head.ModelLevel.ShouldBe(AgentModelLevel.Frontier);
-                debug.AgentKind.ShouldBe(AgentKind.Grok);
-                debug.ModelLevel.ShouldBe(AgentModelLevel.Frontier);
-                debug.Candidates.ShouldHaveSingleItem();
-                debug.CandidatesJson.ShouldContain("Grok");
-                debug.CandidatesJson.ShouldContain("Frontier");
-            }
-        }
-        finally
-        {
-            if (schema is not null)
-                await schema.DisposeAsync();
-            else
-                await TestDbFixture.DropClonedDatabaseAsync(databaseName);
-        }
     }
 
     private static PutRoutingPinRequest StagePin() =>

@@ -12,7 +12,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -41,7 +40,7 @@ public class SessionRuntimeActionTests
         using var cancel = new CancellationTokenSource();
         var fault = new CommitFault(variant, cancel);
         var receiver = new Receiver();
-        await using var f = await SessionStateTestFixture.CreateAsync(fault, configure: s => s.AddSingleton<IEventBus>(receiver), reversibleTip: variant == "replay-after-ack");
+        await using var f = await SessionStateTestFixture.CreateAsync(fault, configure: s => s.AddSingleton<IEventBus>(receiver));
         var entry = f.Event(1, "ToolResult", text: "original payload", uuid: "target");
         if (variant == "safe-stub") entry = entry with { ToolName = new string('x', 201), ToolInput = "distinct lost input" };
         if (variant == "cancel-before-commit")
@@ -129,11 +128,6 @@ public class SessionRuntimeActionTests
             await using var verify = f.Db();
             (await verify.SessionRuntimeActions.CountAsync()).ShouldBe(0);
             (await verify.TranscriptEntries.CountAsync()).ShouldBe(1);
-            // Reapply the actual DDL to this owned clone; the cached template's index
-            // cannot establish that the shipped migration enforces uniqueness.
-            var previous = verify.Database.GetMigrations().TakeWhile(m => m != "20261015181237_SessionRuntimeActions").Last();
-            await verify.GetService<IMigrator>().MigrateAsync(previous);
-            await verify.GetService<IMigrator>().MigrateAsync();
             var original = new SessionRuntimeAction { Id = Guid.NewGuid(), AgentSessionId = f.SessionId,
                 Sequence = 1, TriggerKind = "status", Phase = 3, CreatedAt = DateTime.UtcNow, DueAt = DateTime.UtcNow };
             verify.SessionRuntimeActions.Add(original); await verify.SaveChangesAsync();

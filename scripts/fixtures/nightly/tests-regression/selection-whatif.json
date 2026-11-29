@@ -15,7 +15,8 @@
       "observability",
       "server-git",
       "resilience",
-      "git-in-process"
+      "git-in-process",
+      "migrations"
     ]
   },
   "trace": [

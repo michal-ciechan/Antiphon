@@ -303,7 +303,7 @@ internal sealed class PrecheckAudit : IDisposable
     // Markdown and text documents outside docs/ never skip a land build, but the audit still names what it
     // accepts: the resolved patterns the tracked definition files use (from the item's own directory and from
     // every importing project directory), three bare names the shared props use, a README.md beside a
-    // non-root project, and one exact path. Any other selected document refuses by its matched path.
+    // non-root project, and exact paths for embedded build inputs. Any other selected document refuses by its matched path.
     private static readonly string[] DocumentExtensions = [".md", ".markdown", ".txt"];
 
     private static readonly string[] AllowedDocumentPatterns =
@@ -319,7 +319,11 @@ internal sealed class PrecheckAudit : IDisposable
     ];
 
     private static readonly string[] AllowedDocumentNames = ["PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt", "slow-tests-allowlist.txt"];
-    private static readonly string[] AllowedDocumentPaths = ["server/Application/Services/LandVerificationBuildGraph.manifest.txt"];
+    private static readonly string[] AllowedDocumentPaths =
+    [
+        "server/Application/Services/LandVerificationBuildGraph.manifest.txt",
+        "server/Migrations/legacy-chain.txt",
+    ];
 
     // A property function that reads the file system; its first argument must be rooted at an output root.
     private static readonly string[] FileReadingFunctions =
