@@ -80,6 +80,9 @@ public static class ReportWriter
 
     public static string JsonText(ReportModel model) => JsonSerializer.Serialize(model, Json);
 
+    private static IEnumerable<ReportRow> RowsIncludingAttempts(ReportModel report) =>
+        report.Rows.Concat(report.Attempts.SelectMany(RowsIncludingAttempts));
+
     public static void WriteFiles(string runDirectory, ReportModel model) =>
         WriteFiles(CheckpointCleanupDefaults.Context, runDirectory, model);
 
@@ -88,7 +91,26 @@ public static class ReportWriter
         var markdown = Markdown(context, model);
         model.MarkdownSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
         var json = JsonText(model);
-        EvidenceContentPolicy.RequireReceiptPair(markdown, json);
+        try { EvidenceContentPolicy.RequireReceiptPair(markdown, json); }
+        catch (EvidenceContentPolicy.ReceiptSizeRefusal refusal)
+        {
+            model.CleanupRefusals.Add(refusal.Message);
+            foreach (var row in RowsIncludingAttempts(model))
+            {
+                row.Failures = row.Failures.Take(50).Select(failure => new ReportFailure
+                {
+                    Name = failure.Name,
+                    Baseline = failure.Baseline,
+                    DurationSeconds = failure.DurationSeconds,
+                }).ToList();
+                row.SlowClasses.Clear();
+                row.JournalDiagnostic = null;
+            }
+            markdown = Markdown(context, model);
+            model.MarkdownSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
+            json = JsonText(model);
+            EvidenceContentPolicy.RequireReceiptPair(markdown, json);
+        }
         var write = new CheckpointWrite(context);
         var ownership = write.Under(runDirectory, model.RunId, WriteKind.ToolOwnedReplaceable);
         // Refuse either foreign destination before replacing either half.

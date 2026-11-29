@@ -730,6 +730,10 @@ It refuses linked entries, source and output trees such as `bin-*`, `obj`, `node
 positive integer MiB sizes for the producing and qualifying processes. Refusals use the
 `evidence_forbidden_path`, `evidence_file_type`, `evidence_link`, `evidence_file_too_large` and
 `evidence_budget_exceeded` reasons. The guard leaves the pack available to its owner for correction.
+An attachment refusal preserves the parsed TRX outcome and names the rejected path in the receipt.
+The scheduled run checks the exported pack, including the build logs under `builds/`.
+When either receipt would exceed its limit, the writer publishes a compact pair with the row counts,
+failure identities and refusal reason. The qualification server runs the pack guard before validating a receipt.
 Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126).
 
 ### Checkpoint runner tool (CARD-0723)

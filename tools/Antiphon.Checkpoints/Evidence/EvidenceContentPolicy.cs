@@ -40,19 +40,23 @@ internal static class EvidenceContentPolicy
             throw new IOException("evidence_file_too_large: " + Path.GetFileName(path));
     }
 
+    internal sealed class ReceiptSizeRefusal(string message) : IOException(message);
+
     internal static void RequireReceiptPair(string markdown, string json)
     {
         var max = FileLimit(Environment.GetEnvironmentVariable);
         var markdownBytes = Encoding.UTF8.GetByteCount(markdown);
         var jsonBytes = Encoding.UTF8.GetByteCount(json);
-        if (markdownBytes > max || jsonBytes > max)
-            throw new IOException("evidence_file_too_large: checkpoint receipt");
+        if (markdownBytes > max)
+            throw new ReceiptSizeRefusal("evidence_file_too_large: report.md");
+        if (jsonBytes > max)
+            throw new ReceiptSizeRefusal("evidence_file_too_large: report.json");
         if ((long)markdownBytes + jsonBytes > PackLimit(Environment.GetEnvironmentVariable))
-            throw new IOException("evidence_budget_exceeded: checkpoint receipt");
+            throw new ReceiptSizeRefusal("evidence_budget_exceeded: report.md + report.json");
     }
 
     internal static void RequirePack(string root, ICheckpointCleanupIo io, Func<string, string?> environment,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? executorImage = null)
     {
         var maxFile = FileLimit(environment);
         var maxPack = PackLimit(environment);
@@ -72,6 +76,8 @@ internal static class EvidenceContentPolicy
                     throw new IOException("evidence_budget_exceeded: entries");
                 var path = Path.Combine(parent, entry.Name);
                 var relative = Path.GetRelativePath(root, path);
+                if (executorImage is not null && path == executorImage && entry.Kind == "directory")
+                    continue;
                 if (entry.Kind == "symlink")
                     throw new IOException("evidence_link: " + relative);
                 if (ForbiddenNames.Contains(entry.Name)

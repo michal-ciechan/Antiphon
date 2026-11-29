@@ -553,6 +553,23 @@ public static class CheckpointApp
             model.Verdict = "RED";
             model.Reason = budget.Reason;
         }
+        try
+        {
+            var image = EvidenceFolder.IsExecutorImage(runDirectory, context: context)
+                ? Path.Combine(runDirectory, "tool") : null;
+            EvidenceContentPolicy.RequirePack(runDirectory, context.Io, runtime.EnvironmentLookup, cancellationToken, image);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var refusal = ex.Message.StartsWith("evidence_", StringComparison.Ordinal) ? ex.Message : "evidence_unreadable";
+            model.CleanupRefusals.Add(refusal);
+            if (model.ExitCode == ExitCodes.Green)
+            {
+                model.ExitCode = ExitCodes.Invalid;
+                model.Verdict = "RED";
+                model.Reason = refusal;
+            }
+        }
         ReportWriter.WriteFiles(context, runDirectory, model);
         FinalizationPhase("report-publication");
         watchCancel.Cancel();
@@ -923,7 +940,7 @@ public static class CheckpointApp
             Seconds = row.Seconds,
             ExecutedSeconds = row.ExecutedSeconds,
             WallSeconds = row.WallSeconds,
-            TerminalReason = row.TerminalReason,
+            TerminalReason = row.EvidenceRefusal ?? row.TerminalReason,
             Line = row.Line,
             JournalDiagnostic = row.JournalDiagnostic,
             RerunLines = row.RerunLines,

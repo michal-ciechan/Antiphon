@@ -69,7 +69,7 @@ internal static class CheckpointValidatorCommand
 
     /// <summary>The validate verb's arguments for one receipt.</summary>
     internal static string[] VerbArguments(string evidence, string sourceSha, IReadOnlyList<string> rows) =>
-        ["validate", "--evidence", evidence, "--expected-source-sha", sourceSha, "--rows", string.Join(',', rows)];
+        ["validate", "--evidence", evidence, "--expected-source-sha", sourceSha, "--rows", string.Join(',', rows), "--verify-pack"];
 
     /// <summary>
     /// The validation process for the setting, or null when the setting names a Windows checkout with no published CLI yet
