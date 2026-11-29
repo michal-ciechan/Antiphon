@@ -134,7 +134,14 @@ public static class TempSweepCodes
 /// </summary>
 public sealed record PhoneHomeTempSweepRequest(
     string Mode, Guid RequestId, int MinAgeHours, int MaxEntries, long MaxBytes,
-    IReadOnlyDictionary<string, bool>? Families = null, EvidenceRetentionRequest? Evidence = null);
+    IReadOnlyDictionary<string, bool>? Families = null, EvidenceRetentionRequest? Evidence = null,
+    TempSweepExecutionAuthority? Execution = null);
+
+public sealed record TempSweepExecutionAuthority(Guid RunId, IReadOnlyDictionary<Guid, Guid> OwnerGenerations);
+
+public sealed record TempSweepAuthorityCheck(Guid RunId, Guid BatchId, Guid? Owner = null, Guid? Generation = null);
+
+public sealed record TempSweepAuthorityStatus(bool Active, bool OwnerCurrent);
 
 public sealed record EvidenceRetentionRequest(
     IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);

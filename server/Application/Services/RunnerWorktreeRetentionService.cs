@@ -634,7 +634,9 @@ public sealed class RunnerWorktreeRetentionService
         }
         var descriptor = await _runners.DescribeAsync(runnerId, ct);
         var features = descriptor?.Capabilities?.Features;
+        var sweepExecute = temp.Execute && !preview;
         if (features?.Contains(RunnerCapabilityFeatures.TempSweepV1, StringComparer.Ordinal) != true
+            || sweepExecute && !features.Contains(RunnerCapabilityFeatures.TempSweepAuthorityV1, StringComparer.Ordinal)
             || temp.EvidenceEnabled && !features.Contains(RunnerCapabilityFeatures.EvidenceRetentionV1, StringComparer.Ordinal))
         {
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Held, "runner_not_eligible", null, null, null, runnerId);
@@ -644,20 +646,22 @@ public sealed class RunnerWorktreeRetentionService
 
         var families = new Dictionary<string, bool>(temp.Families, StringComparer.Ordinal);
         families.TryAdd(RunnerTempSweepSettings.ClaudeScratch, false);
-        var sweepExecute = temp.Execute && !preview;
         var emergency = _diskPressure?.Read(runnerId)?.Emergency == true;
         EvidenceRetentionRequest? evidence = null;
+        var generations = new Dictionary<Guid, Guid>();
         if (temp.EvidenceEnabled)
         {
             var owners = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours)
-                .OrderBy(task => task.Id).Select(task => task.Id).Take(100_001).ToListAsync(ct);
+                .OrderBy(task => task.Id).Select(task => new { task.Id, task.ConcurrencyToken }).Take(100_001).ToListAsync(ct);
             if (owners.Count > 100_000)
             {
                 Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "owner_census_limit", null, null, null, runnerId);
                 await _db.SaveChangesAsync(ct);
                 return;
             }
-            evidence = new(owners, temp.ReceiptAgeHours, temp.ExemptPaths, emergency);
+            evidence = new(owners.Select(owner => owner.Id).ToArray(), temp.ReceiptAgeHours, temp.ExemptPaths, emergency);
+            if (sweepExecute)
+                generations = owners.ToDictionary(owner => owner.Id, owner => owner.ConcurrencyToken);
         }
         if (StopReason(execute: false, forced: false, tickStarted) is not null
             || !_settings.CurrentValue.TempSweep.Enabled || sweepExecute && !_settings.CurrentValue.TempSweep.Execute)
@@ -673,7 +677,10 @@ public sealed class RunnerWorktreeRetentionService
 
         var request = new PhoneHomeTempSweepRequest(sweepExecute ? TempSweepModes.Execute : TempSweepModes.DryRun,
             Guid.NewGuid(), temp.MinAgeHours, emergency ? Math.Max(200, temp.MaxEntriesPerTick) : temp.MaxEntriesPerTick,
-            emergency ? Math.Max(20L << 30, temp.MaxBytesPerTick) : temp.MaxBytesPerTick, families, evidence);
+            emergency ? Math.Max(20L << 30, temp.MaxBytesPerTick) : temp.MaxBytesPerTick, families, evidence,
+            sweepExecute ? new(run.Id, generations) : null);
+        if (sweepExecute && !_ticks.OpenTempBatch(request.RequestId, run.Id, runnerId))
+            throw new InvalidOperationException("Temp sweep batch already active.");
         PhoneHomeTempSweepResponse? response = null;
         string? failure = null;
         try
@@ -685,6 +692,11 @@ public sealed class RunnerWorktreeRetentionService
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             failure = ex.Message;
+        }
+        finally
+        {
+            if (sweepExecute)
+                _ticks.CloseTempBatch(request.RequestId);
         }
 
         if (response is null || response.Reason is not null && response.Candidates.Count == 0)
@@ -731,6 +743,27 @@ public sealed class RunnerWorktreeRetentionService
             sweepExecute ? response.RemovedBytes : 0, sweepExecute ? 0 : response.Removed, sweepExecute ? 0 : response.RemovedBytes,
             response.Unregistered.Count,
             response.Truncated ? " truncated" : "");
+    }
+
+    public async Task<TempSweepAuthorityStatus> CheckTempExecutionAsync(
+        string runnerId, TempSweepAuthorityCheck request, CancellationToken ct)
+    {
+        var settings = _settings.CurrentValue;
+        var temp = settings.TempSweep;
+        if (!settings.Enabled || !temp.Enabled || !temp.Execute || !settings.Runners.Contains(runnerId, StringComparer.Ordinal)
+            || !_ticks.OwnsTempBatch(request.BatchId, request.RunId, runnerId))
+            return new(false, false);
+
+        if (request.Owner is not { } owner)
+        {
+            // Ownerless diagnostics and registered temps still need a live server and readable database.
+            await _db.AgentTasks.Select(task => task.Id).Take(1).ToListAsync(ct);
+            return new(true, true);
+        }
+
+        var current = await EligibleEvidenceOwners(runnerId, temp.MinAgeHours).Where(task => task.Id == owner)
+            .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
+        return new(true, temp.EvidenceEnabled && current.HasValue && current == request.Generation);
     }
 
     public async Task<RunnerRetentionOwnerStatus> GetEvidenceOwnerAsync(string runnerId, Guid taskId, CancellationToken ct)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
     public const string TickInProgressCode = "tick_in_progress";
 
     private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, (Guid Run, string Runner)> _tempBatches = new();
     private readonly IServiceScopeFactory _scopes;
     private readonly IOptionsMonitor<RunnerWorktreeRetentionSettings> _settings;
     private readonly ILogger<RunnerWorktreeRetentionTicks> _logger;
@@ -51,6 +53,13 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
     internal bool TryEnter() => _turn.Wait(0);
 
     internal void Exit() => _turn.Release();
+
+    internal bool OpenTempBatch(Guid batch, Guid run, string runner) => _tempBatches.TryAdd(batch, (run, runner));
+
+    internal bool OwnsTempBatch(Guid batch, Guid run, string runner) =>
+        _tempBatches.TryGetValue(batch, out var current) && current == (run, runner);
+
+    internal void CloseTempBatch(Guid batch) => _tempBatches.TryRemove(batch, out _);
 
     internal static ConflictException TickInProgress() =>
         new("A runner worktree retention tick is already running; read its run, or retry once it has finished.", TickInProgressCode);

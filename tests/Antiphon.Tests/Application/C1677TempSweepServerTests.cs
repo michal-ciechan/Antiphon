@@ -44,7 +44,10 @@ public sealed class C1677TempSweepServerTests
             settings.PauseBetweenSeconds = 0;
             var features = new List<string> { RunnerCapabilityFeatures.WorkspaceRetentionV1 };
             if (tempSweepV1)
+            {
                 features.Add(RunnerCapabilityFeatures.TempSweepV1);
+                features.Add(RunnerCapabilityFeatures.TempSweepAuthorityV1);
+            }
             if (evidenceRetentionV1)
                 features.Add(RunnerCapabilityFeatures.EvidenceRetentionV1);
             var rig = await Rig.StartAsync(
