@@ -1075,12 +1075,16 @@ public sealed partial class RunnerWorkspaceService
         return result;
     }
 
+    /// <summary>How long a cancelled in-process fetch is waited for before the caller stops waiting.</summary>
+    private static readonly TimeSpan CancelledFetchWait = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// A single-branch fetch made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>),
     /// under the same budget as the git child it replaces (and git, if it then runs, gets only what is left): a budget
     /// spent is git's "timed out" admission, a caller cancellation is thrown. Only a local-path remote is fetched in
-    /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly; the caller is
-    /// answered once it has (restoring FETCH_HEAD, writing no ref), never while it still holds the repository. Null when
+    /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly and puts back what
+    /// it wrote (tracking ref, FETCH_HEAD); the caller is answered once it has, or after <see cref="CancelledFetchWait"/>
+    /// for one that has not (a disk that stopped answering), which is then told to write nothing more. Null when
     /// libgit2 declines or fails, and git runs the fetch; the reason is tagged on the command's span
     /// (<c>git.inprocess.declined</c>).
     /// </summary>
@@ -1092,21 +1096,29 @@ public sealed partial class RunnerWorkspaceService
         var child = ChildEnvironmentOf(psi);
         var token = timeout.Token;
         string? declined = null;
+        var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var work = Task.Factory.StartNew(() =>
             {
-                var result = Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token);
+                var result = Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);
                 declined = Antiphon.GitInProcess.InProcessGitReads.LastFetchDecline;
                 return result;
             },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            var done = await work;
+            var done = await work.WaitAsync(token);
             if (done is null && declined is not null) System.Diagnostics.Activity.Current?.SetTag("git.inprocess.declined", declined);
             return done is { } fetched ? (fetched.ExitCode, fetched.Output, "") : null;
         }
         catch (OperationCanceledException)
         {
+            // A cancelled local fetch stops at its next callback and undoes its writes; wait a little for that, then
+            // stop waiting (a disk that stopped answering) and tell it to write nothing more.
+            try { await work.WaitAsync(CancelledFetchWait, CancellationToken.None); }
+            catch (Exception) { /* cancelled, failed or still running */ }
+            Volatile.Write(ref abandoned.Value, true);
+            _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             System.Diagnostics.Activity.Current?.SetTag("git.spawned", false);
             System.Diagnostics.Activity.Current?.SetTag("git.inprocess.cancelled", true);
             if (ct.IsCancellationRequested) throw;

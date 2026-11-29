@@ -176,7 +176,11 @@ public sealed class LibGit2FetchVsGitTests
         string[] fetch = ["fetch", "origin", "feat"];
         var before = await RefsAsync(w.Mine);
         foreach (var url in new[] { "ssh://git@example.invalid/x.git", "git@example.invalid:x.git", "https://example.invalid/x.git",
-                     "git://example.invalid/x.git" })
+                     "git://example.invalid/x.git",
+                     // Shares and hosts: a path on another machine can stall where nothing calls back.
+                     @"\\example.invalid\share\x.git", "//example.invalid/share/x.git", "file://example.invalid/share/x.git",
+                     // A percent escape git and libgit2 could resolve differently.
+                     "file:///" + w.Origin.Replace('\\', '/').TrimStart('/') + "%20" })
         {
             using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("remote.origin.url", url, LibGit2Sharp.ConfigurationLevel.Local);
             InProcessGitReads.TryFetch(w.Mine, fetch, Child(), CancellationToken.None).ShouldBeNull(url);
@@ -326,6 +330,13 @@ public sealed class LibGit2FetchVsGitTests
         InProcessGitReads.LastFetchDecline.ShouldBe("child config file");
         InProcessGitReads.TryFetch(w.Mine, fetch, new Dictionary<string, string?>(child) { ["GIT_CONFIG_GLOBAL"] = "relative.gitconfig" },
             CancellationToken.None).ShouldBeNull();
+        // The remote's upload-pack would hide refs the direct read sees.
+        foreach (var key in new[] { "transfer.hideRefs", "uploadpack.hideRefs" })
+        {
+            using (var origin = new LibGit2Sharp.Repository(w.Origin)) origin.Config.Set(key, "refs/heads/feat", LibGit2Sharp.ConfigurationLevel.Local);
+            Declined(key, "remote upload-pack config");
+            using (var origin = new LibGit2Sharp.Repository(w.Origin)) origin.Config.Unset(key, LibGit2Sharp.ConfigurationLevel.Local);
+        }
         // With all of that undone, it is taken.
         InProcessGitReads.TryFetch(w.Mine, fetch, child, CancellationToken.None).ShouldNotBeNull(InProcessGitReads.LastFetchDecline);
     }

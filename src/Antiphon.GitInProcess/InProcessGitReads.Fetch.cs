@@ -24,13 +24,14 @@ internal static partial class InProcessGitReads
     /// remote is read first, before anything is written here: whether git's lookup of a bare name would take another
     /// ref (refs/&lt;name&gt;, refs/tags/&lt;name&gt;), the branch tip, and whether the tracking ref's update is a
     /// fast-forward (git's reflog message). libgit2 then writes the tracking ref and FETCH_HEAD, which is put back as
-    /// it was if git is to run instead. A local fetch calls its progress callbacks throughout, so a cancellation stops
-    /// it promptly; one cancelled after the refs are written leaves them as a git killed at that point would (the
-    /// fetch is reported as timed out or cancelled). libgit2 runs no auto gc or maintenance (a runner child disables
+    /// it was if git is to run instead, with the tracking ref (on every path that does not answer: a decline after the
+    /// fetch, a failure, a cancellation). A local fetch calls its progress callbacks throughout, so a cancellation
+    /// stops it promptly; with <paramref name="abandoned"/> set (the caller has stopped waiting), it writes nothing more. libgit2 runs no auto gc or maintenance (a runner child disables
     /// both anyway) and writes the received objects as a pack.
     /// </remarks>
     internal static (int ExitCode, string Output)? TryFetch(string repository, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct)
+        IReadOnlyDictionary<string, string?> childEnvironment, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<bool>? abandoned = null)
     {
         LastFetchDecline = null;
         if (!Enabled || FetchShape(arguments) is not { } shape) return null;
@@ -39,6 +40,8 @@ internal static partial class InProcessGitReads
         byte[]? previousFetchHead = null;
         string? fetchHead = null;
         var fetched = false;
+        // Set once libgit2 may have written the tracking ref: every path that does not answer puts it back.
+        string? rollbackTracking = null, rollbackOld = null, expectedTip = null;
         try
         {
             if (!ChildConfigFilesAllowed(childEnvironment)) return Declined("child config file");
@@ -87,6 +90,12 @@ internal static partial class InProcessGitReads
             string sha, how;
             using (var remote = new Repository(LocalRemotePath(url)))
             {
+                // git fetches through the remote's upload-pack, which hides refs its uploadpack.*/transfer.* config
+                // names; the direct read and libgit2's local transport would not.
+                if (remote.Config.Any(e => e.Level == ConfigurationLevel.Local
+                        && (e.Key.StartsWith("uploadpack.", StringComparison.OrdinalIgnoreCase)
+                            || e.Key.StartsWith("transfer.", StringComparison.OrdinalIgnoreCase))))
+                    return Declined("remote upload-pack config");
                 if (!shape.Explicit && (remote.Refs["refs/" + branch] is not null || remote.Refs["refs/tags/" + branch] is not null))
                     return Declined("another remote ref of that name");
                 // A branch the remote lacks (git fails), or a symbolic one: git answers.
@@ -111,15 +120,19 @@ internal static partial class InProcessGitReads
             // libgit2 writes the tracking ref (the explicit refspec, and the same update again through origin's forced
             // default refspec), with git's reflog message.
             var command = "fetch origin " + (shape.Explicit ? "+" + remoteRef + ":" + tracking : branch);
+            (rollbackTracking, rollbackOld, expectedTip) = (tracking, oldSha, sha);
             Commands.Fetch(repo, "origin", ["+" + remoteRef + ":" + tracking], options, command + ": " + how);
             ct.ThrowIfCancellationRequested();
+            if (abandoned?.Value == true) return Restore("abandoned by the caller");
             // The remote moved between the read and the fetch: git's answer (it fetches the newer tip).
             if (FetchHeadLines(fetchHead) is not [{ Sha: var fetchedSha, Description: var described }]
                 || fetchedSha != sha || described != "branch '" + branch + "'") return Restore("remote moved during the fetch");
             if (repo.Refs[tracking] is not DirectReference { TargetIdentifier: var updated } || updated != sha)
                 return Restore("tracking ref not updated");
+            if (abandoned?.Value == true) return Restore("abandoned by the caller");
             WriteFetchHead(repo.Info.Path, sha, branch, url);
             fetched = false;
+            rollbackTracking = null;
             return (0, "");
         }
         catch (OperationCanceledException) { RestoreFetchHead(); throw; }
@@ -135,25 +148,60 @@ internal static partial class InProcessGitReads
             return Declined(reason);
         }
 
+        // Puts back what this fetch wrote, so git's fetch (or none) finds the repository as it was: the tracking ref,
+        // where it now names what libgit2 fetched (not what someone else has written since), and FETCH_HEAD. Nothing
+        // is written once the caller has gone on without this fetch.
         void RestoreFetchHead()
         {
             if (!fetched || fetchHead is null) return;
             fetched = false;
+            if (abandoned?.Value == true) return;
             try
             {
+                if (rollbackTracking is not null)
+                {
+                    var wrote = FetchHeadLines(fetchHead).Select(h => h.Sha).Append(expectedTip).ToHashSet(StringComparer.Ordinal);
+                    using var again = new Repository(repository);
+                    if (again.Refs[rollbackTracking] is DirectReference now && now.TargetIdentifier != rollbackOld
+                        && wrote.Contains(now.TargetIdentifier))
+                    {
+                        if (rollbackOld is null) again.Refs.Remove(now);
+                        else again.Refs.UpdateTarget(now, new ObjectId(rollbackOld), "fetch: in-process fetch undone, git fetches");
+                    }
+                }
                 if (previousFetchHead is null) File.Delete(fetchHead);
                 else File.WriteAllBytes(fetchHead, previousFetchHead);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LibGit2SharpException) { }
         }
     }
 
-    /// <summary>A remote git reads from the local disk: an absolute path or a <c>file://</c> URL.</summary>
-    private static bool IsLocalRemote(string url) =>
-        url.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
-        || !url.Contains("://", StringComparison.Ordinal) && Path.IsPathFullyQualified(url);
+    /// <summary>
+    /// A remote git reads from this machine's own disk: an absolute path, or a <c>file:///</c> URL with no host and no
+    /// percent escape (which git and libgit2 could resolve differently). Never a share: no UNC or <c>//host</c> path,
+    /// and on Windows only a fixed local drive (a mapped network drive can stall where nothing calls back).
+    /// </summary>
+    private static bool IsLocalRemote(string url)
+    {
+        string path;
+        if (url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!url.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) || url.Contains('%')) return false;
+            path = new Uri(url).LocalPath;
+        }
+        else if (url.Contains("://", StringComparison.Ordinal)) return false;
+        else path = url;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)
+            || !Path.IsPathFullyQualified(path)) return false;
+        if (!OperatingSystem.IsWindows()) return true;
+        try
+        {
+            return Path.GetPathRoot(path) is { Length: > 0 } root && new DriveInfo(root).DriveType == DriveType.Fixed;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
 
-    /// <summary>The directory a local remote's URL names (a <c>file://</c> URL's path, else the path itself).</summary>
+    /// <summary>The directory a local remote's URL names (a <c>file:///</c> URL's path, else the path itself).</summary>
     private static string LocalRemotePath(string url) =>
         url.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ? new Uri(url).LocalPath : url;
 
