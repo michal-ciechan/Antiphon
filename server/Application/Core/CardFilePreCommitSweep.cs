@@ -1,5 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
@@ -9,11 +7,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed class CardFilePreCommitSweep
 {
     private static readonly AsyncLocal<bool> Sweeping = new();
-    private readonly IServiceScopeFactory? _scopes;
-    private readonly Func<string, CancellationToken, Task>? _sweep;
-
-    [ActivatorUtilitiesConstructor]
-    public CardFilePreCommitSweep(IServiceScopeFactory scopes) => _scopes = scopes;
+    private readonly Func<string, CancellationToken, Task> _sweep;
 
     public CardFilePreCommitSweep(Func<string, CancellationToken, Task> sweep) => _sweep = sweep;
 
@@ -23,14 +17,7 @@ public sealed class CardFilePreCommitSweep
         Sweeping.Value = true;
         try
         {
-            if (_sweep is not null)
-            {
-                await _sweep(repositoryPath, ct);
-                return;
-            }
-            await using var scope = _scopes!.CreateAsyncScope();
-            var files = scope.ServiceProvider.GetRequiredService<CardTaskFileService>();
-            await files.SweepRepositoryAsync(repositoryPath, ct);
+            await _sweep(repositoryPath, ct);
         }
         finally { Sweeping.Value = false; }
     }

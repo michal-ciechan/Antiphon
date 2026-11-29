@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -17,7 +17,7 @@ public static class DelegationReportFormatter
     /// <summary>Marker the reply sink matches on. Prompt-TEXT matching would misroute a human's turn.</summary>
     public static string TaskMarker(Guid taskId) => $"[antiphon-task:{Short(taskId)}]";
 
-    public static string Short(Guid id) => id.ToString("N")[..8];
+    public static string Short(Guid id) => DelegationReportIdentity.Short(id);
 
     /// <summary>
     /// Closing line of a finished report (CARD-0159). Distinct from <see cref="TaskMarker"/>: that

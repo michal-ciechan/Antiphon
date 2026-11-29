@@ -700,7 +700,16 @@ try
     builder.Services.AddSingleton<CardTaskFileSyncGate>();
     builder.Services.AddSingleton<CardFileBoardLookup>();
     builder.Services.AddSingleton<ICardFileBoardLookup>(sp => sp.GetRequiredService<CardFileBoardLookup>());
-    builder.Services.AddSingleton<CardFilePreCommitSweep>();
+    builder.Services.AddSingleton<CardFilePreCommitSweep>(sp =>
+    {
+        var scopes = sp.GetRequiredService<IServiceScopeFactory>();
+        return new CardFilePreCommitSweep(async (repository, ct) =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var files = scope.ServiceProvider.GetRequiredService<CardTaskFileService>();
+            await files.SweepRepositoryAsync(repository, ct);
+        });
+    });
     builder.Services.AddScoped<CardTaskFileService>();
     builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
     builder.Services.AddScoped<CardCommentService>();

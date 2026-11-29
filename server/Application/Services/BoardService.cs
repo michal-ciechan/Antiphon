@@ -590,20 +590,8 @@ public sealed class BoardService
         };
     }
 
-    internal static IReadOnlyList<string> ParseLabels(string labelsJson)
-    {
-        if (string.IsNullOrWhiteSpace(labelsJson))
-            return [];
-
-        try
-        {
-            return JsonSerializer.Deserialize<List<string>>(labelsJson, JsonOptions) ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
+    internal static IReadOnlyList<string> ParseLabels(string labelsJson) =>
+        CardLabels.ParseLabels(labelsJson);
 
     internal static string SerializeLabels(IReadOnlyList<string>? labels) =>
         JsonSerializer.Serialize(labels ?? [], JsonOptions);

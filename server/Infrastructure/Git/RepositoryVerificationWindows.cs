@@ -92,7 +92,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             return GitObjectId.IsFull(sha) && operation.WorktreePath is null && operation.Branch is null;
         if (operation.WorktreePath is not { } path || !Path.IsPathFullyQualified(path)
             || operation.Branch is not { } branch || !DelegateBranchName.TryParse(branch, out var parsed)
-            || parsed.ShortId != DelegationReportFormatter.Short(operation.Identity)
+            || parsed.ShortId != DelegationReportIdentity.Short(operation.Identity)
             || "refs/heads/" + branch == identity.SourceRef || "refs/heads/" + branch == identity.TargetRef)
             return false;
         LandVerificationArtifacts.RequireNoLinks(path);

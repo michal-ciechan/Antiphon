@@ -3,23 +3,6 @@ strict: false
 # slice P0-A1
 
 # slice P0-A2-residual
-server/Application/Core/CardFilePreCommitSweep.cs -> CardTaskFileService @ server/Application/Services/CardTaskFileService.cs
-server/Application/Core/CardTaskFileRenderer.cs -> BoardService @ server/Application/Services/BoardService.cs
-server/Application/Core/CardTaskFileRenderer.cs -> CardFilePublicCard @ server/Application/Services/CardFilePublicCard.cs
-server/Application/Core/CardTaskFileRenderer.cs -> CardRanking @ server/Application/Services/CardRanking.cs
-server/Application/Core/DelegationReportFormatter.cs -> AgentTaskInputService @ server/Application/Services/AgentTaskInputService.cs
-server/Application/Core/DelegationReportFormatter.cs -> BlockedNote @ server/Application/Services/BlockedNote.cs
-server/Application/Core/DelegationReportFormatter.cs -> InstructionBundles @ server/Application/Services/InstructionBundles.cs
-server/Application/Core/DelegationReportFormatter.cs -> LandCompletionFacts @ server/Application/Services/LandCompletionFacts.cs
-server/Application/Core/DelegationReportFormatter.cs -> ModelLevelAliases @ server/Application/Services/ModelLevelAliases.cs
-server/Application/Core/DelegationReportFormatter.cs -> OutputDistillation @ server/Application/Services/OutputDistillation.cs
-server/Application/Core/DelegationReportFormatter.cs -> RemoteWorkspaceService @ server/Application/Services/RemoteWorkspaceService.cs
-server/Application/Core/DelegationReportFormatter.cs -> ReviewEvidence @ server/Application/Services/ReviewEvidence.cs
-server/Application/Core/DelegationReportFormatter.cs -> ReviewEvidenceFacts @ server/Application/Services/LandCompletionFacts.cs
-server/Application/Core/DelegationReportFormatter.cs -> TaskCompletionProgressService @ server/Application/Services/TaskCompletionProgressService.cs
-server/Application/Core/DelegationReportFormatter.cs -> VerificationAdmission @ server/Application/Services/InterimVerificationPolicy.cs
-server/Application/Core/GrokRulesLaunchValidation.cs -> DollarEnvArg @ server/Application/Services/DollarEnvArg.cs
-server/Application/Core/GrokRulesLaunchValidation.cs -> GrokLaunchArgs @ server/Application/Services/GrokLaunchArgs.cs
 
 # slice P0-B
 server/Application/Settings/DelegationSettings.cs -> AgentTaskService @ server/Application/Services/AgentTaskService.cs
