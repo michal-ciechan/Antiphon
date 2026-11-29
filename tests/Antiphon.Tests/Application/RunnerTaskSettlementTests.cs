@@ -736,11 +736,18 @@ public sealed class RunnerTaskSettlementTests
     }
 
     [Test]
-    public async Task AdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss()
+    public Task AdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: true);
+
+    [Test]
+    public Task UnprofiledAdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false);
+
+    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(bool profiled)
     {
         const string body = "Workspace changes are pushed.\nThe caller must receive this final line.";
         await using var world = await RunnerSettlementWorld.CreateAsync(
-            fenced: true, profiled: true, controlledSyncClock: true);
+            fenced: true, profiled: profiled, controlledSyncClock: true);
         var probe = new WorkspaceAdmissionWaitProbe();
         var cut = new ThrowBoundary("settlement-saved");
         var enqueueFault = new CompletionQueueInsertFault(world.TaskId);
