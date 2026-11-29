@@ -478,6 +478,8 @@ public sealed class AgentTaskInputFallbackTests
             builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
             builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
             builder.Services.AddScoped<ReviewReadScope>();
+            // ReviewReadScope takes the router; with no code hosts it is never asked to resolve one here.
+            builder.Services.AddSingleton<CodeHostRouter>();
             builder.Services.AddScoped(_ => new ReviewViewer("task-input-test", null, []));
             builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
             builder.Services.AddSingleton<DelegationWorkspaceResolver>();

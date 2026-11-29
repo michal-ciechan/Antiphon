@@ -1088,7 +1088,13 @@ public sealed class DockerStackContractTests
             fx=$(mktemp -d)
             trap 'rm -rf "$fx"' EXIT
             git init -q "$fx"
-            common=$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir)
+            # A linked worktree checked out on Windows points .git at a Windows path WSL's git cannot open:
+            # translate it and follow commondir to the shared object store.
+            common=$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+              gitdir=$(sed -n 's/^gitdir: //p' "$repo/.git" | tr -d '\r')
+              gitdir=$(wslpath -u "$gitdir")
+              common=$(cd "$gitdir" && cd "$(tr -d '\r' < commondir)" && pwd)
+            }
             printf '%s/objects\n' "$common" > "$fx/.git/objects/info/alternates"
             cd "$fx"
             export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
