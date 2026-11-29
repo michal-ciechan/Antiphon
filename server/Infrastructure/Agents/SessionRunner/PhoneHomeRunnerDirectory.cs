@@ -983,11 +983,9 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         {
             reply = new(RunnerHostPollStatus.TimedOut);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is (JsonException or NotSupportedException))
         {
-            var (reason, definite) = RunnerCapabilitiesFailure.Classify(ex);
-            if (!definite)
-                throw;
+            var (reason, _) = RunnerCapabilitiesFailure.Classify(ex);
             _desktopCapabilityBackoff.Observe(false, started);
             var (faultedCaps, faultedAt) = FoldDesktopProbe(new(null, reason, true), exception: ex);
             return DesktopDescriptor(faultedCaps, faultedAt);

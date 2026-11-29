@@ -255,7 +255,8 @@ public sealed class DesktopCapabilitiesSnapshotTests
         var duringTimeout = await probe.WaitAsync(TimeSpan.FromSeconds(10));
         duringTimeout!.DispatchEligible.ShouldBeTrue("a periodic 500 must leave the prior snapshot eligible");
         duringTimeout.PlatformObservedAt.ShouldBe(healthy.PlatformObservedAt);
-        periodicError?.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        periodicError.ShouldNotBeNull();
+        periodicError.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
 
         factory.Status = HttpStatusCode.OK;
         var recovered = await directory.DescribeForPollingAsync(null, ct);
