@@ -566,10 +566,7 @@ public class DeliverableBundleServiceTests
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("antiphon-bundle").FullName;
-        public void Dispose()
-        {
-            try { Directory.Delete(Path, recursive: true); } catch (IOException) { }
-        }
+        public void Dispose() => GitFixtureCleanup.Delete(Path);
     }
 
     private sealed class GitRepo : IDisposable
