@@ -137,7 +137,7 @@ public class ResilienceBudgetTests
         {
             failFirst.TrySetResult();
             releaseSecond.TrySetResult();
-            await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await ((Task)work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
