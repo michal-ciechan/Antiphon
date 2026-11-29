@@ -2319,6 +2319,29 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             ct.ThrowIfCancellationRequested();
             return new AgentSessionResumeResult(session.Id, cardId);
         }
+        catch (OperationCanceledException) when (!runningPublished)
+        {
+            try
+            {
+                try
+                {
+                    if (adapter is not null)
+                        await KillAndDisposeAsync(adapter, generation, session);
+                }
+                finally
+                {
+                    // Even a canceled initial save can have committed. Inspect the durable
+                    // claim and release it only if it belongs to this generation.
+                    await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
+                        failureReason: null, CancellationToken.None);
+                }
+            }
+            catch (Exception cleanupError)
+            {
+                _logger.LogWarning(cleanupError, "Could not clean up canceled resume for session {SessionId}", sessionId);
+            }
+            throw;
+        }
         catch (Exception ex) when (startingPublished && ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to resume agent session {SessionId}", session.Id);
@@ -2329,36 +2352,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (adapter is not null)
                 await KillAndDisposeAsync(adapter, generation, session);
 
-            await using var transaction = _db.Database.CurrentTransaction is null
-                ? await _db.Database.BeginTransactionAsync(CancellationToken.None) : null;
-            await LockDirectResumeSessionAsync(sessionId, CancellationToken.None);
-            var entry = _db.Entry(session);
-            await entry.ReloadAsync(CancellationToken.None);
             var publishedStatus = runningPublished ? SessionStatus.Running : SessionStatus.Starting;
-            if (entry.State != EntityState.Detached && SessionGeneration.Equal(session.StartedAt, generation)
-                && session.CardId == cardId
-                && (session.Status == publishedStatus || session.Status is SessionStatus.Stopped or SessionStatus.Failed))
-            {
-                var endedAt = UtcNow();
-                if (session.Status == publishedStatus)
-                {
-                    session.Status = SessionStatus.Failed;
-                    session.FailureReason = sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message;
-                    session.EndedAt = endedAt;
-                    session.LastSeenAt = endedAt;
-                    SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-                }
-                await _db.Entry(session.Card).ReloadAsync(CancellationToken.None);
-                if (session.Card.OwnerSessionId == sessionId)
-                {
-                    session.Card.OwnerSessionId = null;
-                    session.Card.ConcurrencyToken = Guid.NewGuid();
-                    session.Card.UpdatedAt = endedAt;
-                }
-                await _db.SaveChangesAsync(CancellationToken.None);
-                if (transaction is not null)
-                    await transaction.CommitAsync(CancellationToken.None);
-            }
+            await EndDirectResumeClaimAsync(session, cardId, generation, publishedStatus,
+                sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message, CancellationToken.None);
 
             if (sessionNotFound)
                 throw new ConflictException(ClaudeSessionNotFoundFailureReason);
@@ -2375,6 +2371,41 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     .ReleaseAsync(reservation, CancellationToken.None);
             }
         }
+    }
+
+    private async Task EndDirectResumeClaimAsync(AgentSession session, Guid cardId, DateTime generation,
+        SessionStatus expectedStatus, string? failureReason, CancellationToken ct)
+    {
+        await using var transaction = _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(ct) : null;
+        await LockDirectResumeSessionAsync(session.Id, ct);
+        var entry = _db.Entry(session);
+        await entry.ReloadAsync(ct);
+        if (entry.State == EntityState.Detached || !SessionGeneration.Equal(session.StartedAt, generation)
+            || session.CardId != cardId
+            || (session.Status != expectedStatus && session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)))
+            return;
+
+        var endedAt = UtcNow();
+        if (session.Status == expectedStatus)
+        {
+            session.Status = failureReason is null ? SessionStatus.Stopped : SessionStatus.Failed;
+            session.FailureReason = failureReason;
+            session.EndedAt = endedAt;
+            session.LastSeenAt = endedAt;
+            SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+        }
+
+        await _db.Entry(session.Card!).ReloadAsync(ct);
+        if (session.Card!.OwnerSessionId == session.Id)
+        {
+            session.Card.OwnerSessionId = null;
+            session.Card.ConcurrencyToken = Guid.NewGuid();
+            session.Card.UpdatedAt = endedAt;
+        }
+        await _db.SaveChangesAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
     }
 
     private static ConflictException DirectResumeSuperseded(Guid sessionId) =>
