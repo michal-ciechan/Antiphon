@@ -406,6 +406,26 @@ public sealed class PhoneHomeRunnerClient : ISessionRunnerClient, IVerificationW
             },
             _mapper.MapTranscript, ct);
 
+    public async Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct)
+    {
+        try
+        {
+            var frame = await _connection.RequestAsync(PhoneHomeOperation.Transcript,
+                new { sessionId, since, stream, page = 1 }, ct);
+            ThrowIfError(frame);
+            var wire = RunnerReadJson.ReadElement(frame.Payload, RunnerReadJson.PhoneTranscript) ?? throw Missing("transcript");
+            var mapped = _mapper.MapTranscript(wire);
+            return TranscriptReadHold.Weigh(mapped.Entries) > TranscriptReadHold.DefaultMaxBytes
+                ? new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge)
+                : TranscriptSinceRead.ReceiptPage(wire, since, stream, mapped);
+        }
+        catch (PhoneHomeTransportException ex) when (ex.Code == PhoneHomeProblemTypes.MessageTooLarge)
+        {
+            return new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge);
+        }
+    }
+
     public async Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
     {
         // CARD-0604 G-21. A body spilled for this session travels HERE, in the Input payload, and

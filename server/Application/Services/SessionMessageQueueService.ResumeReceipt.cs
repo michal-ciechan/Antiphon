@@ -24,8 +24,12 @@ public sealed partial class SessionMessageQueueService
 
     // Callers own the queue semaphore, never a state-store lease. ObserveReceiptReadinessAsync
     // owns its bounded pull/persist cycle and verifies the actual standing owner/current pointer.
+    private Task<ResumeReceiptFence> ObserveResumeReceiptFenceAsync(
+        AppDbContext db, Guid sessionId, CancellationToken ct) =>
+        ObserveResumeReceiptFenceAsync(db, sessionId, reconcile: true, ct);
+
     private async Task<ResumeReceiptFence> ObserveResumeReceiptFenceAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        AppDbContext db, Guid sessionId, bool reconcile, CancellationToken ct)
     {
         try
         {
@@ -40,12 +44,15 @@ public sealed partial class SessionMessageQueueService
             if (note is null) return new(null, true);
 
             var observation = await _runtime.ObserveReceiptReadinessAsync(sessionId, session.StartedAt, owner, ct);
+            if (!reconcile) return new(note, observation.Status == ReceiptReadinessStatus.Ready);
             // Positive evidence can arrive even in a Behind snapshot. Reconcile it before Working,
             // selecting another row, or recovering an interrupted claim, with the original floor.
             if (note.DeliveryAttempts > 0)
                 await LateConfirmAttemptedMessagesAsync(db, sessionId, [note], session.AgentKind, ct);
             if (note.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)
                 return new(note, true, true);
+            if (observation.AttentionRequired)
+                await RecordUnknownInputAttentionAsync(sessionId, [note], observation.Reason, ct);
             return new(note, observation.Status == ReceiptReadinessStatus.Ready);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -53,6 +60,20 @@ public sealed partial class SessionMessageQueueService
             _logger.LogDebug(ex, "Receipt fence unavailable for session {SessionId}; deferring automatic input", sessionId);
             return new(null, false);
         }
+    }
+
+    private async Task PullDeliveryEvidenceAsync(Guid sessionId, bool resumeNote, CancellationToken ct)
+    {
+        if (!resumeNote)
+        {
+            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            return;
+        }
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        // The confirmation and grace callers adjudicate the rows against their original floors.
+        await ObserveResumeReceiptFenceAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            sessionId, reconcile: false, ct);
     }
 
     private async Task<bool> CanWriteResumeInputAsync(AppDbContext db, Guid sessionId, CancellationToken ct)

@@ -3567,7 +3567,7 @@ public sealed partial class SessionMessageQueueService
         lateConfirmed?.Record(late);
         var remaining = unknown.Where(m => m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null).ToList();
         if (remaining.Count > 0)
-            await RecordUnknownInputAttentionAsync(sessionId, remaining, ct);
+            await RecordUnknownInputAttentionAsync(sessionId, remaining, null, ct);
 
         // No screen classification, attempt charge, generation reset, Enter, or body write.
         // An operator owns recovery after attention; a complete UserPrompt still wins later.
@@ -3576,11 +3576,11 @@ public sealed partial class SessionMessageQueueService
     }
 
     private async Task RecordUnknownInputAttentionAsync(
-        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct)
+        Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, string? transcriptRefusal, CancellationToken ct)
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
-        if (UtcNow() - started < InterruptedAttemptAge) return;
-        const string reason = "input-delivery-unknown";
+        if (transcriptRefusal is null && UtcNow() - started < InterruptedAttemptAge) return;
+        var reason = transcriptRefusal is null ? "input-delivery-unknown" : "resume-receipt-unavailable";
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -3592,9 +3592,12 @@ public sealed partial class SessionMessageQueueService
             var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
-                "Input delivery is still unknown after the transcript confirmation deadline; "
-                + "orchestrator decision required. The attempt is held for a complete UserPrompt "
-                + "or explicit recovery. No automatic Enter, retype, or process stop is authorized.",
+                transcriptRefusal is null
+                    ? "Input delivery is still unknown after the transcript confirmation deadline; "
+                      + "orchestrator decision required. The attempt is held for a complete UserPrompt "
+                      + "or explicit recovery. No automatic Enter, retype, or process stop is authorized."
+                    : $"Standing Claude resume receipt checks are blocked ({transcriptRefusal}). "
+                      + "The queue is held for a complete UserPrompt or an orchestrator decision.",
                 failureReason: reason, ct: ct);
             await db.SaveChangesAsync(ct);
             if (owner is Guid agentId)
@@ -4754,7 +4757,7 @@ public sealed partial class SessionMessageQueueService
             // warm sessions too. CatchUp preserves native file order and never re-enters flush.
             if ((pointerAttempt is not null || fullInline || !observable) && UtcNow() - lastPull >= pullEvery)
             {
-                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+                await PullDeliveryEvidenceAsync(sessionId, resumeNote, ct);
                 lastPull = UtcNow();
             }
 
@@ -4916,7 +4919,10 @@ public sealed partial class SessionMessageQueueService
         var truncated = new HashSet<Guid>();
         var confirmedChannel = new HashSet<Guid>();
         var grace = TimeSpan.FromSeconds(Math.Max(0, _verification.PostFailureConfirmGraceSeconds));
-        if ((!_verification.TranscriptConfirmEnabled && !await HasResumeReceiptObligationAsync(sessionId, ct)) || grace <= TimeSpan.Zero)
+        if (grace <= TimeSpan.Zero)
+            return (confirmed, truncated, confirmedChannel);
+        var resumeNote = await HasResumeReceiptObligationAsync(sessionId, ct);
+        if (!_verification.TranscriptConfirmEnabled && !resumeNote)
             return (confirmed, truncated, confirmedChannel);
 
         var deadline = UtcNow() + grace;
@@ -4927,7 +4933,7 @@ public sealed partial class SessionMessageQueueService
             // sat unstored for 45s and only appeared when the session ended — i.e. the kill was
             // what produced the evidence that the kill was wrong. Waiting longer does not fix that
             // (90s was tried and still lost by 1.2s); asking the runner does.
-            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            await PullDeliveryEvidenceAsync(sessionId, resumeNote, ct);
 
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
@@ -6215,7 +6221,8 @@ public sealed partial class SessionMessageQueueService
         var receiptFence = await ObserveResumeReceiptFenceAsync(
             receiptScope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
         if (!receiptFence.Ready || receiptFence.Confirmed) return false;
-        await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+        if (receiptFence.Note is null)
+            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
         var snapshot = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct);
         if (snapshot is not null && GrokQuestionPopup.IsPresent(snapshot.RenderedScreen))
         {

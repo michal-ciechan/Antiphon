@@ -56,6 +56,33 @@ public class ResilienceBudgetTests
     }
 
     [Test]
+    public async Task Streaming_body_uses_the_original_deadline_after_headers()
+    {
+        var time = new ControlledTimeProvider();
+        var handler = new ScriptHandler((_, _) => Task.FromResult(ResilienceTestHost.Status(HttpStatusCode.OK, "body")));
+        await using var provider = ResilienceTestHost.Build(handler, ResilienceClientNames.RunnerRead, time: time);
+        using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
+        var budget = ResilienceBudget.Start(time, new(), profile: null, ownerDeadline: TimeSpan.FromSeconds(2));
+        ResilienceTestHost.Stamp(request, ResilienceOperations.RunnerTranscript, budget);
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = AdmittedResponseStream.ReadAsync(client, request,
+            async (_, ct) =>
+            {
+                opened.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return "body";
+            }, default);
+
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        time.Advance(TimeSpan.FromSeconds(1));
+        work.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Should.ThrowAsync<TaskCanceledException>(() => work.WaitAsync(TimeSpan.FromSeconds(5)));
+        handler.Sends.ShouldBe(1);
+    }
+
+    [Test]
     public async Task Slow_first_attempt_consumes_the_same_budget()
     {
         var time = new ControlledTimeProvider();

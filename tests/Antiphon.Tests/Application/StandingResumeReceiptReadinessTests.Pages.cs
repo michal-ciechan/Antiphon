@@ -67,11 +67,12 @@ public partial class StandingResumeReceiptReadinessTests
         (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default))
             .Status.ShouldBe(ReceiptReadinessStatus.Ready);
         var id = await EnqueueNoteAsync(h, peer.Generation);
+        var attemptedAt = h.Now;
         await using (var db = h.CreateObserverContext())
         {
             var note = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
             note.Status = QueuedMessageStatus.Sent;
-            note.SentAt = note.LastDeliveryStartedAt = h.Now;
+            note.SentAt = note.LastDeliveryStartedAt = attemptedAt;
             note.LastDeliveryGeneration = peer.Generation;
             note.LastDeliveryBaselineSequence = 1;
             note.DeliveryAttempts = 1;
@@ -87,11 +88,14 @@ public partial class StandingResumeReceiptReadinessTests
         peer.BytesRead.ShouldBeLessThan(5 * 1024 * 1024);
         var after = await RowAsync(h, id);
         after.DeliveryAttempts.ShouldBe(1);
+        after.LastDeliveryBaselineSequence.ShouldBe(1L);
+        after.LastDeliveryGeneration.ShouldBe(peer.Generation);
         after.DeliveryVerdictAt.ShouldBeNull();
         after.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
         h.Adapter.Inputs.ShouldBeEmpty();
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
         await using var verify = h.CreateObserverContext();
+        (await verify.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Running);
         (await verify.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId
             && i.FailureReason == "resume-receipt-unavailable")).ShouldBe(1);
     }

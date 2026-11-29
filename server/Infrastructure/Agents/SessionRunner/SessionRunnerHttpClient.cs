@@ -165,15 +165,29 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
     }
 
     private async Task<T> ReadGeneratedAsync<T>(
-        string relative, string operation, JsonTypeInfo<T> type, CancellationToken ct, ResilienceBudget? budget = null)
+        string relative, string operation, JsonTypeInfo<T> type, bool boundedTranscript, CancellationToken ct)
         where T : class
     {
         var client = ResilienceReadClients.Select(
             _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead);
-        using var request = CreateReadRequest(relative, operation, budget);
+        using var request = CreateReadRequest(relative, operation, budget: null);
         return await AdmittedResponseStream.ReadAsync(client, request,
-            async (stream, token) => await JsonSerializer.DeserializeAsync(stream, RunnerReadJson.Use(type), token)
-                .ConfigureAwait(false) ?? throw new InvalidOperationException("Session runner returned an empty response."),
+            async (stream, token) =>
+            {
+                var input = boundedTranscript ? new TranscriptPageReadStream(stream) : stream;
+                try
+                {
+                    return await JsonSerializer.DeserializeAsync(input, RunnerReadJson.Use(type), token)
+                        .ConfigureAwait(false) ?? throw new InvalidOperationException("Session runner returned an empty response.");
+                }
+                catch (JsonException)
+                {
+                    // The buffered read observed transport failures before JSON failures. Finish the
+                    // failed stream under the same limits so a socket reset keeps its retry verdict.
+                    await input.CopyToAsync(Stream.Null, token).ConfigureAwait(false);
+                    throw;
+                }
+            },
             ct).ConfigureAwait(false);
     }
 
@@ -725,8 +739,23 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
         TranscriptSinceRead.ReadAsync(sessionId, _transcriptHold, cursorEnabled: true,
             (since, stream, token) => ReadGeneratedAsync(
                 $"sessions/{sessionId:D}/transcript" + (stream is null ? "" : TranscriptSince.Query(since, stream)),
-                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpOf<RunnerTranscriptDto>(), token),
+                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpOf<RunnerTranscriptDto>(), boundedTranscript: false, token),
             MapTranscriptDto, ct);
+
+    public async Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct)
+    {
+        try
+        {
+            var wire = await ReadGeneratedAsync($"sessions/{sessionId:D}/transcript" + TranscriptPage.Query(since, stream),
+                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpTranscript, boundedTranscript: true, ct);
+            return TranscriptSinceRead.ReceiptPage(wire, since, stream, MapTranscriptDto(wire));
+        }
+        catch (TranscriptPageReadStream.LimitExceededException)
+        {
+            return new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge);
+        }
+    }
 
     private static SessionRunnerTranscriptDto MapTranscriptDto(RunnerTranscriptDto transcript) =>
         new SessionRunnerTranscriptDto(
