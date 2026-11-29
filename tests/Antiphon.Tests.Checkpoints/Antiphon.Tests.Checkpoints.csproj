@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="9.0.20" />
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
+    <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
+    <ProjectReference Include="../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" Folder="checkpoint-lifecycle-host" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj" Folder="checkpoint-filter-host" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" Folder="checkpoint-repeat-host" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" Folder="checkpoint-git-fixture" Glob="*" />
+    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Antiphon.Tests/Checkpoints/**/*.cs" Link="Checkpoints/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointNativeDiagnostics.cs" />
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Antiphon.Tests/C1816OutsideFolderProbe.cs" Link="C1816OutsideFolderProbe.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTestScope.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTimingHarness.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointRoster.Compiled.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/SharedCheckoutSourceCensus.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs" Link="TestHelpers/CheckpointToolSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" Link="TestHelpers/NativeLinuxGate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
+    <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <None Update="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../Shared/StagedHelpers.targets" />
+</Project>

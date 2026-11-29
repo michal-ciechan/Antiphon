@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class VolumeRetirementContentTests
 {
-    internal const string NativeLinuxReason = "CARD-1609: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts); Windows skips explicitly.";
+    internal const string NativeLinuxReason = WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason;
     private const string NestedScratchPath = "claude-1654/-work-worktrees-ws-01/finished-task/scratchpad/cp11-wt";
 
     [Test]

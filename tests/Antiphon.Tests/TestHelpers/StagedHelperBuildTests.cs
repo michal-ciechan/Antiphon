@@ -115,10 +115,10 @@ public sealed class StagedHelperBuildTests
         return root;
     }
 
-    // The target text from Antiphon.Tests.csproj itself, so the fixture builds what the tests build.
+    // The target text from StagedHelpers.targets, so the fixture builds what the tests build.
     private static string RealCopyStagedHelpersTarget()
     {
-        var project = XDocument.Load(Path.Combine(FindRepoRoot(), "tests", "Antiphon.Tests", "Antiphon.Tests.csproj"));
+        var project = XDocument.Load(Path.Combine(FindRepoRoot(), "tests", "Shared", "StagedHelpers.targets"));
         return project.Descendants("Target")
             .Single(target => (string?)target.Attribute("Name") == "CopyStagedHelpers")
             .ToString();

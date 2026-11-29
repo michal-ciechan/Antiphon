@@ -713,13 +713,13 @@ public sealed class CheckpointImportTests : CheckpointTestBase
 
     private static string[] DeclaredWrapperCensusMethods()
     {
-        // CARD-1901 split the parameterized legacy roster into four Task-returning
-        // tests. Count test declarations regardless of async syntax, and expose the
-        // type dependency to the derived impacted-class selector.
-        return typeof(Antiphon.Tests.Scripts.RollingVolumeRecycleScriptTests)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(method => method.IsDefined(typeof(TestAttribute), inherit: false))
-            .Select(method => method.Name)
+        var source = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests",
+            "Scripts", "RollingVolumeRecycleScriptTests.cs");
+        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(source)).GetRoot();
+        return root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Where(method => method.AttributeLists.SelectMany(list => list.Attributes)
+                .Any(attribute => attribute.Name.ToString() is "Test" or "TestAttribute"))
+            .Select(method => method.Identifier.ValueText)
             .Where(name => name.StartsWith("C1087_", StringComparison.Ordinal)
                 || name.StartsWith("C1008_", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)

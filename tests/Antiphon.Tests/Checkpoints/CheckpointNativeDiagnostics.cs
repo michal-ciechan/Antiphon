@@ -1,4 +1,3 @@
-using Antiphon.Tests.Invariants;
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Checkpoints;
@@ -17,12 +16,12 @@ internal static class CheckpointNativeDiagnostics
 
     internal static void Capture(string fixture, IReadOnlyList<string> roots)
     {
-        if (!Enabled || fixture is not (nameof(CheckpointLargeStampTests) or nameof(BaselineComparerTests)
-            or nameof(CheckpointBuildBindingPathTests) or nameof(CheckpointTempUsageTests)
-            or nameof(CheckpointAdmissionContractTests) or nameof(CheckpointAppTests)
-            or nameof(C1307CliCancellationTests)
-            or nameof(RerunPolicyTests) or nameof(EvidenceFolderTests) or nameof(PlanCoverageBindingInvariantTests) or nameof(PlanCoverageBindingTests)
-            or nameof(CheckpointRepeatBuildIsolationTests) or nameof(CheckpointToolSourceTests))) return;
+        if (!Enabled || fixture is not ("CheckpointLargeStampTests" or "BaselineComparerTests"
+            or "CheckpointBuildBindingPathTests" or "CheckpointTempUsageTests"
+            or "CheckpointAdmissionContractTests" or "CheckpointAppTests"
+            or "C1307CliCancellationTests"
+            or "RerunPolicyTests" or "EvidenceFolderTests" or "PlanCoverageBindingInvariantTests" or "PlanCoverageBindingTests"
+            or "CheckpointRepeatBuildIsolationTests" or "CheckpointToolSourceTests")) return;
         try
         {
             ThreadPool.GetAvailableThreads(out var workers, out var ports);

@@ -387,7 +387,7 @@ public class ProcessSpawnLimitTests
         var starters = SharedCheckoutSourceCensus.ClassesStartingInSharedCheckout(directory);
         foreach (var name in SharedCheckoutFloor)
             starters.ShouldContain(name);
-        var assembly = typeof(ProcessSpawnLimitTests).Assembly;
+        var assembly = CheckpointCensusAssembly.Value;
         var misses = new List<string>();
         foreach (var name in starters)
         {
@@ -852,7 +852,8 @@ public class ProcessSpawnLimitTests
     }
 
     private static bool HasSpawnLimiter(MemberInfo member, Type limit) =>
-        Attribute.GetCustomAttribute(member, typeof(ParallelLimiterAttribute<>).MakeGenericType(limit)) is not null;
+        Attribute.IsDefined(member, typeof(ParallelLimiterAttribute<>).MakeGenericType(
+            member.Module.Assembly.GetType(limit.FullName!) ?? limit));
 
     private static bool IsCheckpointsCensusType(Type type)
     {
@@ -863,7 +864,7 @@ public class ProcessSpawnLimitTests
 
     private static IEnumerable<Type> CheckpointCandidateTypes()
     {
-        foreach (var type in LoadableTypes(typeof(ProcessSpawnLimitTests).Assembly))
+        foreach (var type in LoadableTypes(CheckpointCensusAssembly.Value))
         {
             if (!IsCheckpointsCensusType(type))
                 continue;

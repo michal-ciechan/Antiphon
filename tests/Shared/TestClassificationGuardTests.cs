@@ -23,6 +23,14 @@ public sealed class TestClassificationGuardTests
             }
         }
 
+        AssertRegistry(assembly);
+#if CARD1729_CHECKPOINT_CENSUS
+        AssertRegistry(Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.Value);
+#endif
+    }
+
+    private static void AssertRegistry(Assembly assembly)
+    {
         var path = TestClassificationMetadata.FindRegistryPath(assembly);
         var errors = TestClassificationMetadata.AssertRegistryMatches(assembly, path, repositoryMode: true);
         // string.ShouldBeEmpty enumerates characters, so a long mismatch truncates before the class names.

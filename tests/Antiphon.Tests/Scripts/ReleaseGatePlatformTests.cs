@@ -544,7 +544,7 @@ public sealed partial class ReleaseGatePlatformTests
         const string sibling =
             "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.windows_confined_build_leaves_use_app_host_unset";
         // The compiled S/T/O identities; test source is never scanned for this roster.
-        var roster = CheckpointRoster.CompiledCases(typeof(CheckpointShapeConflictTests).Assembly, "Antiphon.Tests.Checkpoints")
+        var roster = CheckpointRoster.CompiledCases(Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.Value, "Antiphon.Tests.Checkpoints")
             .Where(row => classes.Contains(row.ClassName))
             .Select(row => row.ClassName + "." + row.Method)
             .Where(name => !string.Equals(name, sibling, StringComparison.Ordinal))
