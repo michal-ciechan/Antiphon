@@ -42,6 +42,9 @@ public interface IWorkspaceHolderScan
     }
 
     Func<string, HolderScan> Capture(CancellationToken ct) => path => Scan(path, ct);
+
+    // The Linux delete has already pinned this entry in the observing process.
+    HolderScan ScanForUnlink(string path, CancellationToken ct) => Scan(path, ct);
 }
 
 /// <summary>CARD-0824 S1 §3.2a. Volume free space and bounded pool measurement.</summary>
@@ -103,6 +106,12 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
         return ReadTable(root, ct).For(root);
     }
 
+    public HolderScan ScanForUnlink(string path, CancellationToken ct)
+    {
+        var root = Normalize(path);
+        return ReadTable(root, ct, excludeOwnDescriptors: true).For(root);
+    }
+
     public Func<string, HolderScan> Capture(CancellationToken ct)
     {
         var snapshot = ReadTable(null, ct);
@@ -119,7 +128,7 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
             .Select(item => new WorkspaceSlotHolder(item.Pid, Argv0(item.Process), item.Kind)).ToArray());
     }
 
-    private Snapshot ReadTable(string? target, CancellationToken ct)
+    private Snapshot ReadTable(string? target, CancellationToken ct, bool excludeOwnDescriptors = false)
     {
         var paths = new List<OpenPath>();
         if (!_isLinux)
@@ -165,6 +174,8 @@ public sealed class ProcWorkspaceSlotProcessProbe : IWorkspaceSlotProcessProbe, 
                     continue;
                 }
                 Observe(pid, entry, "cwd", cwd);
+                if (excludeOwnDescriptors && pid == self)
+                    continue;
                 try
                 {
                     foreach (var fd in Directory.EnumerateFileSystemEntries(Path.Combine(entry, "fd")))

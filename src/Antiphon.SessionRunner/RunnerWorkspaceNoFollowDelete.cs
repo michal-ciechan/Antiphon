@@ -63,13 +63,15 @@ internal static class RunnerWorkspaceNoFollowDelete
         return new(parent.Identity, mount, opened.Identity, opened.WriteStamp, opened.Kind, opened.Size, opened.ModifiedUtc!.Value);
     }
 
-    internal static void DeleteLinuxLeaf(string path, LinuxLeaf expected, Func<int, string, ulong?>? readMount = null)
+    internal static void DeleteLinuxLeaf(string path, LinuxLeaf expected, Func<int, string, ulong?>? readMount = null,
+        Action? confirmBeforeUnlink = null)
     {
         using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var fd = parent.DangerousGetHandle().ToInt32();
         var name = Path.GetFileName(path);
         using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
         var mountReader = readMount ?? TempSweepNative.MountId;
+        confirmBeforeUnlink?.Invoke();
         if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expected) Changed(name);
         using var namedParent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var namedFd = namedParent.DangerousGetHandle().ToInt32();
@@ -270,7 +272,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false,
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
-        Func<CancellationToken, Task>? authorizeUnlink = null)
+        Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry);
@@ -304,14 +306,15 @@ internal static class RunnerWorkspaceNoFollowDelete
                     Changed(full);
             }
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
-                parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, strictLinks: expectedLeaf is not null);
+                parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
+                strictLinks: expectedLeaf is not null);
         }
     }
 
     private static async Task DeleteLinuxAsync(int parent, string name, string relative, string root,
         Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
-        Func<CancellationToken, Task>? authorizeUnlink, bool strictLinks)
+        Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -333,6 +336,8 @@ internal static class RunnerWorkspaceNoFollowDelete
                     Changed(relative);
                 if (authorizeUnlink is not null)
                     await authorizeUnlink(ct);
+                ct.ThrowIfCancellationRequested();
+                confirmBeforeUnlink?.Invoke();
                 checkParent();
                 if (LinuxMetadata(parent, name) != listed) Changed(relative);
                 CheckMount(parent, name, listed, device, mount, readMount);
@@ -369,12 +374,15 @@ internal static class RunnerWorkspaceNoFollowDelete
             {
                 var childName = Path.GetFileName(child);
                 await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
-                    root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory, authorizeUnlink, strictLinks);
+                    root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
+                    authorizeUnlink, confirmBeforeUnlink, strictLinks);
             }
         }
         ct.ThrowIfCancellationRequested();
         if (authorizeUnlink is not null)
             await authorizeUnlink(ct);
+        ct.ThrowIfCancellationRequested();
+        confirmBeforeUnlink?.Invoke();
         checkParent();
         // Linux cannot exclude arbitrary writers with Windows sharing semantics.
         // Recheck the held object and the name immediately before descriptor-relative unlink.

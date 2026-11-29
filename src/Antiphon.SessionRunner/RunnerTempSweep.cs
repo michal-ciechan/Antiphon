@@ -792,9 +792,9 @@ public sealed class RunnerTempSweep
             owner = unique;
         }
 
-        void ConfirmHolders()
+        void ConfirmHolders(bool forUnlink = false)
         {
-            var scan = _holders.Scan(facts.Path, ct);
+            var scan = forUnlink ? _holders.ScanForUnlink(facts.Path, ct) : _holders.Scan(facts.Path, ct);
             if (!scan.Complete || scan.Holders.Count != 0)
                 throw new RunnerWorkspaceNoFollowDelete.Refusal(
                     scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, facts.Path);
@@ -823,7 +823,8 @@ public sealed class RunnerTempSweep
                             ConfirmHolders();
                             if (authorize is not null)
                                 await authorize(owner, facts.Path, ct);
-                            RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(facts.Path, leaf, ReadMountId);
+                            RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(facts.Path, leaf, ReadMountId,
+                                confirmBeforeUnlink: () => ConfirmHolders(forUnlink: true));
                         });
                         return;
                     }
@@ -872,7 +873,8 @@ public sealed class RunnerTempSweep
                         ConfirmHolders();
                         return Task.CompletedTask;
                     }, expectedLeaf: facts.LinuxLeaf, readMount: ReadMountId, refuseEntry: RefuseEntry,
-                    authorizeUnlink: authorize is null ? null : token => authorize(owner, facts.Path, token)));
+                    authorizeUnlink: authorize is null ? null : token => authorize(owner, facts.Path, token),
+                    confirmBeforeUnlink: () => ConfirmHolders(forUnlink: true)));
             }
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal refusal)

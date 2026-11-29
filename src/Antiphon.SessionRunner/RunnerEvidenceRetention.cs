@@ -177,21 +177,21 @@ internal sealed class RunnerEvidenceRetention(
                 {
                     if (ReadLinuxLeaf(candidate.Path) != leaf)
                         return Keep(TempSweepCodes.ChangedSinceInventory, size, newest);
+                    void ConfirmBeforeUnlink() => RequireNoHolder(holders.ScanForUnlink(candidate.Path, ct));
                     async Task RemoveAsync()
                     {
                         if (directory)
                             await DeleteOwnedAsync(candidate.Path, leaf.Identity, entries, null, null, ct,
                                 allowLinks: true, metadataOnly: true, beforeDisposition: ConfirmDispositionAsync,
                                 expectedLeaf: leaf, refuseEntry: path => IsProtectedName(Path.GetFileName(path)),
-                                authorizeUnlink: authorize is null ? null : token => authorize(candidate.Owner, candidate.Path, token));
+                                authorizeUnlink: authorize is null ? null : token => authorize(candidate.Owner, candidate.Path, token),
+                                confirmBeforeUnlink: ConfirmBeforeUnlink);
                         else
                         {
                             await ConfirmDispositionAsync(ct);
                             if (authorize is not null)
                                 await authorize(candidate.Owner, candidate.Path, ct);
-                            if (candidate.Pid is { } currentPid && !PidDead(currentPid))
-                                throw new Refusal(TempSweepCodes.LiveProcess, candidate.Path);
-                            DeleteLinuxLeaf(candidate.Path, leaf);
+                            DeleteLinuxLeaf(candidate.Path, leaf, confirmBeforeUnlink: ConfirmBeforeUnlink);
                         }
                     }
 
