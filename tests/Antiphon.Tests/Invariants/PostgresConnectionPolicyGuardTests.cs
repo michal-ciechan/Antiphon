@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
@@ -13,7 +14,7 @@ public sealed class PostgresConnectionPolicyGuardTests
     private static readonly string[] ProviderTokens =
     [
         "NpgsqlConnection", "NpgsqlDataSource", "NpgsqlSlimDataSourceBuilder",
-        "UseNpgsql", "AddNpgsqlDataSource", "AddNpgSql",
+        "UseNpgsql", "AddNpgsql", "AddNpgSql", "SetConnectionString",
     ];
 
     [Test]
@@ -61,38 +62,82 @@ public sealed class PostgresConnectionPolicyGuardTests
         faults[0].ShouldEndWith(" " + expectedApi);
     }
 
+    private static readonly CSharpCompilation Compilation = CSharpCompilation.Create("PostgresConnectionPolicy",
+        references: ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Select(path => MetadataReference.CreateFromFile(path)),
+        options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
     private static List<string> FindFaults(string source, string path)
     {
         var faults = new List<string>();
         var tree = CSharpSyntaxTree.ParseText(source, path: path);
-        foreach (var token in tree.GetRoot().DescendantTokens())
+        var nodes = tree.GetRoot().DescendantNodes().ToArray();
+        var model = Compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        foreach (var creation in nodes.OfType<BaseObjectCreationExpressionSyntax>())
         {
-            if (token.ValueText is "NpgsqlDataSourceBuilder" or "NpgsqlSlimDataSourceBuilder" or "NpgsqlDataSource"
-                || (token.ValueText == "NpgsqlConnection" && token.Parent?.AncestorsAndSelf()
-                    .OfType<ObjectCreationExpressionSyntax>().Any(creation => creation.Type.Span.Contains(token.Span)) == true))
+            var info = model.GetTypeInfo(creation);
+            var type = info.Type ?? info.ConvertedType;
+            var typeName = type?.ToDisplayString();
+            var providerType = typeName is "Npgsql.NpgsqlConnection" or "Npgsql.NpgsqlConnectionStringBuilder"
+                or "Npgsql.NpgsqlDataSourceBuilder" or "Npgsql.NpgsqlSlimDataSourceBuilder";
+            if (!providerType)
+                continue;
+
+            var argument = creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression.ToString();
+            if (type!.Name == "NpgsqlConnectionStringBuilder" && IsAllowedBuilder(path, argument))
+                continue;
+            AddFault(creation, type.Name);
+        }
+
+        foreach (var invocation in nodes.OfType<InvocationExpressionSyntax>())
+        {
+            var method = invocation.Expression switch
             {
-                faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
+                MemberAccessExpressionSyntax member => member.Name,
+                MemberBindingExpressionSyntax binding => binding.Name,
+                SimpleNameSyntax simple => simple,
+                _ => null
+            };
+            if (method is null)
+                continue;
+            var name = method.Identifier.ValueText;
+            if (name == "SetConnectionString" || name == "Create")
+            {
+                var symbol = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+                var owner = (symbol?.ReducedFrom ?? symbol)?.ContainingType.ToDisplayString();
+                if (name == "SetConnectionString"
+                    && (owner is null or "Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions"))
+                    AddFault(invocation, name);
+                else if (name == "Create" && owner == "Npgsql.NpgsqlDataSource")
+                    AddFault(invocation, "NpgsqlDataSource");
+                continue;
             }
 
-            if (token.ValueText is not ("UseNpgsql" or "AddNpgsqlDataSource" or "AddNpgSql" or "UseNpgsqlConnection"))
-                continue;
-            var method = token.Parent;
-            if (method?.Parent is MemberAccessExpressionSyntax member && member.Name == method)
-                method = member;
-            if (method?.Parent is not InvocationExpressionSyntax invocation)
+            if (name is not ("UseNpgsql" or "AddNpgsql" or "AddNpgsqlDataSource" or "AddNpgSql" or "UseNpgsqlConnection"))
                 continue;
             var argument = invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression.ToString();
-            if ((path, token.ValueText, argument) is
+            if ((path, name, argument) is
                 ("server/Program.cs", "AddNpgSql", "applicationPostgres.ConnectionString") or
                 ("server/Infrastructure/Agents/HangfireConfiguration.cs", "UseNpgsqlConnection", "source.ConnectionString ?? string.Empty"))
                 continue;
-            faults.Add($"{path}:{Line(token.SpanStart)} {token.ValueText}");
+            AddFault(invocation, name);
         }
-
         return faults;
 
-        int Line(int offset) => tree.GetText().Lines.GetLineFromPosition(offset).LineNumber + 1;
+        void AddFault(SyntaxNode node, string api)
+        {
+            var line = tree.GetText().Lines.GetLineFromPosition(node.SpanStart).LineNumber + 1;
+            faults.Add($"{path}:{line} {api}");
+        }
     }
+
+    // These sites inspect settings or prepare inputs to the shared policy. Keep each exception
+    // tied to the expression so another use in the same file still passes through the guard.
+    private static bool IsAllowedBuilder(string path, string? argument) => (path, argument) is
+        ("server/Infrastructure/Data/ApplicationPostgresConnection.cs", "connectionString") or
+        ("server/Program.cs", "rawConnectionString" or "connectionString") or
+        ("server/Api/Endpoints/DiagnosticsEndpoints.cs", "db.Database.GetConnectionString()") or
+        ("scripts/lib/Antiphon.Nightly/DevPostgresCheck.cs", "ResolveConnectionString(host, files, root, simpleMode)");
 
     private static IEnumerable<string> SourceFiles(string directory, bool repositoryRoot = false)
     {
