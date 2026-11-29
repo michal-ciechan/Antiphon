@@ -90,7 +90,7 @@ public class ResilienceBudgetTests
         var settings = new ResilienceSettings { BaseDelayMilliseconds = 100 };
         var handler = new ScriptHandler((_, _) => Task.FromResult(ResilienceTestHost.Status(HttpStatusCode.OK, "body")));
         await using var provider = ResilienceTestHost.Build(handler, ResilienceClientNames.RunnerRead,
-            settings, time, new FixedResilienceJitter(0));
+            settings, time, new FixedResilienceJitter(1));
         using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
         using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
