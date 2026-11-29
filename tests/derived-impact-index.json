@@ -7008,6 +7008,7 @@
     {
       "path": "server/Application/Review/ReviewReadScope.cs",
       "classes": [
+        "AgentTaskInputFallbackTests",
         "ReviewSignInApiTests"
       ]
     },
@@ -7040,6 +7041,7 @@
     {
       "path": "server/Application/Review/ReviewViewer.cs",
       "classes": [
+        "AgentTaskInputFallbackTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
         "ReviewPackDispatchApiTests",
@@ -13618,6 +13620,7 @@
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
       "classes": [
+        "AgentTaskInputFallbackTests",
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
