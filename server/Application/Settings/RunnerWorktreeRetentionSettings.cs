@@ -4,9 +4,8 @@ namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
 /// CARD-1677. Runner-side retention of FINISHED tasks' mirrors: the server decides which tasks are finished,
-/// the runner rechecks every filesystem and git fact itself. On by default (operator decision 2026-11-03):
-/// <see cref="Enabled"/> and <see cref="Execute"/> are true here and in server/appsettings.json, which also
-/// names the runner (<c>Runners=["server2"]</c>; the list stays empty here because configuration binding
+/// the runner rechecks every filesystem and git fact itself. The scheduled job ships in dry-run mode.
+/// Server configuration names the runner (<c>Runners=["server2"]</c>; the list stays empty here because configuration binding
 /// appends to a list initializer, so a default here could never be emptied). Kill switch:
 /// <c>Enabled=false</c>; dry run: <c>Execute=false</c> (or the preview route, always DryRun). See
 /// docs/docker-stack.md ("Runner worktree retention (CARD-1677)").
@@ -19,7 +18,7 @@ public sealed class RunnerWorktreeRetentionSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>False sends DryRun only (the runner reports <c>would_remove</c>, nothing moves). Re-read before every request.</summary>
-    public bool Execute { get; set; } = true;
+    public bool Execute { get; set; }
 
     /// <summary>
     /// Allow-listed Linux phone-home runner ids. Empty contacts no runner. Deliberately empty here: the shipped

@@ -1195,16 +1195,17 @@ an fd inside (an unreadable `/proc` keeps the tree). Execute moves the tree to
 `git worktree remove` WITHOUT `--force` outside it. It never runs `rm`, `git worktree prune`, `git fetch`
 or a branch deletion, and never touches Docker volumes, `/state`, `/work/repos`, `/work/cache` or slots.
 
-It ships ON for server2 (operator decision 2026-11-03): `RunnerWorktreeRetention:Enabled=true`,
-`Execute=true`, `Runners=["server2"]` (set in `server/appsettings.json` only; the C# default list stays empty
+It ships in dry-run mode for server2 with `RunnerWorktreeRetention:Enabled=true`,
+`Execute=false`, and `Runners=["server2"]` (set in `server/appsettings.json` only; the C# default list stays empty
 so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPerTick=25` requests per tick,
 `PauseBetweenSeconds=5` apart, every 30 minutes (UTC cron `*/30 * * * *`).
 
 - **Kill switch:** `RunnerWorktreeRetention:Enabled=false` (for example the environment variable
   `RunnerWorktreeRetention__Enabled=false`). It is re-read before every request, so it also stops a tick that
   is already running; the recurring job is removed at the next server start.
-- **Dry run:** `Execute=false` sends DryRun only (the runner reports `would_remove`, nothing moves); switching
-  it off mid-tick also stops that tick. `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview`
+- **Execution:** `RunnerWorktreeRetention:Execute=true` is an operator opt-in for mirror retention.
+  `Execute=false` sends DryRun and records `would_remove`. Switching it off mid-tick stops that tick.
+  `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview`
   is always one DryRun tick whatever `Execute` says.
 - **Census:** each tick (or preview) writes a residue run with `Scope=runner-retention:server2`; read it with
   `GET /api/agent-tasks/worktree-residue/runs/{runId}?page=n`, following every page. `RunnerMirror` rows

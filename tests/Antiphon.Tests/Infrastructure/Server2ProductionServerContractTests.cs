@@ -121,7 +121,7 @@ public sealed class Server2ProductionServerContractTests
         Env(server, "WorktreeLegacyRelease__Enabled").ShouldBe("false");
         Env(server, "WorktreeLegacyRelease__Execute").ShouldBe("false");
         Env(server, "RunnerWorktreeRetention__Enabled").ShouldBe("true");
-        Env(server, "RunnerWorktreeRetention__Execute").ShouldBe("true");
+        Env(server, "RunnerWorktreeRetention__Execute").ShouldBe("false");
         Env(server, "Schedules__Enabled").ShouldBe("true");
         Env(server, "ChannelBridge__Enabled").ShouldBe("${CHANNEL_BRIDGE_ENABLED:-false}");
         Env(server, "Digest__Enabled").ShouldBe("false");

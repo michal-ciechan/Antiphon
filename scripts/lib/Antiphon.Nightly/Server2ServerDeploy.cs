@@ -328,7 +328,7 @@ namespace Antiphon.Nightly
             "WorktreeLegacyRelease__Enabled: \"false\"",
             "WorktreeLegacyRelease__Execute: \"false\"",
             "RunnerWorktreeRetention__Enabled: \"true\"",
-            "RunnerWorktreeRetention__Execute: \"true\"",
+            "RunnerWorktreeRetention__Execute: \"false\"",
             "Schedules__Enabled: \"true\"",
             "ChannelBridge__Enabled: \"${CHANNEL_BRIDGE_ENABLED:-false}\"",
             "Digest__Enabled: \"false\"",

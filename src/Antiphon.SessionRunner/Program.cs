@@ -82,7 +82,7 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
     var runtime = sp.GetRequiredService<SessionRunnerRuntime>();
     // CARD-1677 S1: the retention engine exists only on a Linux phone-home runner, over this runner's own
     // worktree root (PhoneHome:AllowedCwd/worktrees). It acts only on a server request; the server job ships
-    // on for server2 (RunnerWorktreeRetention:Enabled=true, Execute=true, Runners=["server2"]), and every
+    // in dry-run mode for server2, and every
     // request is rechecked here.
     var phoneHome = sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value;
     RunnerWorkspaceRetention? retention = null;

@@ -11,8 +11,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-1677 S1 CP-5. Retention ships on for server2 with Execute (operator decision 2026-11-03, replacing I-10's
-/// off and dry-run), the validator bounds (§5), and the job never overlaps (D-4).
+/// CARD-1677 S1 CP-5. Retention runs in dry-run mode for server2, the validator bounds (§5), and the job never overlaps (D-4).
 /// </summary>
 [Category("Integration")]
 public sealed class C1677RetentionSettingsTests
@@ -20,12 +19,11 @@ public sealed class C1677RetentionSettingsTests
     [Test]
     public async Task Shipped_defaults_are_on_for_server2_with_execute()
     {
-        // V-36 (G-78, G-79, G-80), flipped by the operator on 2026-11-03 ("Enable this on by default"). Both the
-        // type's defaults and the shipped server/appsettings.json. Runners stays empty in the type: binding
+        // V-36 (G-78, G-79, G-80). CARD-2126 ships in dry-run. Runners stays empty in the type: binding
         // appends to a list initializer, so a C# default could never be emptied by configuration.
         var defaults = new RunnerWorktreeRetentionSettings();
         defaults.Enabled.ShouldBeTrue();
-        defaults.Execute.ShouldBeTrue();
+        defaults.Execute.ShouldBeFalse();
         defaults.Runners.ShouldBeEmpty();
         defaults.MinTerminalHours.ShouldBe(12);
         defaults.MaxTickMinutes.ShouldBe(20);
@@ -48,7 +46,7 @@ public sealed class C1677RetentionSettingsTests
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
         var section = json.RootElement.GetProperty(RunnerWorktreeRetentionSettings.SectionName);
         section.GetProperty("Enabled").GetBoolean().ShouldBeTrue();
-        section.GetProperty("Execute").GetBoolean().ShouldBeTrue();
+        section.GetProperty("Execute").GetBoolean().ShouldBeFalse();
         section.GetProperty("Runners").EnumerateArray().Select(runner => runner.GetString()).ShouldBe(["server2"]);
         section.GetProperty("MinTerminalHours").GetInt32().ShouldBe(12);
         section.GetProperty("MaxTickMinutes").GetInt32().ShouldBe(20);
@@ -73,7 +71,7 @@ public sealed class C1677RetentionSettingsTests
             .GetSection(RunnerWorktreeRetentionSettings.SectionName).Get<RunnerWorktreeRetentionSettings>()!;
         bound.Runners.ShouldBe(["server2"]);
         bound.Enabled.ShouldBeTrue();
-        bound.Execute.ShouldBeTrue();
+        bound.Execute.ShouldBeFalse();
         bound.TempSweep.Enabled.ShouldBeTrue();
         bound.TempSweep.Execute.ShouldBeFalse();
         bound.TempSweep.EvidenceEnabled.ShouldBeTrue();
