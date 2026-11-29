@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Exceptions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
@@ -8,6 +9,7 @@ namespace Antiphon.Tests.TestHelpers;
 internal sealed class WorkspaceAdmissionWaitProbe : DbCommandInterceptor
 {
     public TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool Refuse { get; set; }
     public int? CommandTimeoutSeconds { get; set; }
     public int BackendPid { get; private set; }
 
@@ -18,10 +20,13 @@ internal sealed class WorkspaceAdmissionWaitProbe : DbCommandInterceptor
     {
         if (command.CommandText.Contains("pg_advisory_xact_lock(1017, 459)", StringComparison.Ordinal))
         {
+            var refuse = Refuse;
             if (CommandTimeoutSeconds is { } seconds)
                 command.CommandTimeout = seconds;
             BackendPid = ((NpgsqlConnection)command.Connection!).ProcessID;
             Entered.TrySetResult();
+            if (refuse)
+                throw new WorkspaceAdmissionBusyException(new TimeoutException("Injected admission refusal."));
         }
         return ValueTask.FromResult(result);
     }
