@@ -254,7 +254,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
     {
         // V-50. After retiring ws-05 and ws-06 while ws-05's quarantined directory remains, the next overflow is ws-07.
         using var scratch = Create();
-        var pool = scratch.Pool();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
         var leases = await scratch.LeaseExtras(pool, 6);
         Plant(leases[4].Path, "dirty.txt", "keep");
         (await Release(pool, leases[4], ExtraTask(5))).Outcome.ShouldBe("quarantined");

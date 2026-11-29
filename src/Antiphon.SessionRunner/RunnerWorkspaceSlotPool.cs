@@ -573,6 +573,8 @@ public sealed class RunnerWorkspaceSlotPool
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
             return "dirty: " + dirt;
+        if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
+            return detach;
         if (await CleanSlotAsync(path, cold, ct) is { } blocked)
             return blocked;
 
@@ -586,6 +588,19 @@ public sealed class RunnerWorkspaceSlotPool
         // Git's own final check also refuses a new collision, including under a keep-list path.
         var checkout = await SlotGitAsync(path, ct, ["checkout", "--no-overwrite-ignore", "--no-recurse-submodules", .. target]);
         return checkout.ExitCode == 0 ? null : "checkout: " + Bound(checkout.Stderr);
+    }
+
+    private async Task<string?> DetachReleaseHeadAsync(WorkspaceSlotRecord slot, Owned owned, CancellationToken ct)
+    {
+        // Keep the current commit and branch ref in quarantine while allowing a replacement slot
+        // to lease that published branch. This updates only the reserved worktree's HEAD.
+        var head = await SlotGitAsync(owned.Path, ct, "rev-parse", "--verify", "HEAD^{commit}");
+        var sha = head.Stdout.Trim();
+        if (head.ExitCode != 0 || !IsFullSha(sha) || ProveOwnership(slot).Owned != owned)
+            return "detach: current slot HEAD could not be proven";
+        var detached = await SlotGitAsync(owned.Path, ct, "-c", "core.hooksPath=/dev/null",
+            "update-ref", "--no-deref", "HEAD", sha, sha);
+        return detached.ExitCode == 0 ? null : "detach: " + Bound(detached.Stderr);
     }
 
     /// <summary>
