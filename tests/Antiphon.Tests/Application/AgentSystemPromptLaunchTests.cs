@@ -752,13 +752,14 @@ public class AgentSystemPromptLaunchTests
     internal static RegisteringAdapterFactory Factory(BridgeQueueHarness h) =>
         (RegisteringAdapterFactory)h.Provider.GetRequiredService<IAgentProtocolAdapterFactory>();
 
-    internal static async Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn)
+    internal static async Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, BridgeQueueHarness.HarnessOptions? options = null)
     {
-        var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        var h = await ClaudeDialogFixture.CreateBridgeAsync((options ?? new()) with
         {
             AlwaysOn = alwaysOn,
             ConfigureServices = services =>
             {
+                options?.ConfigureServices?.Invoke(services);
                 // ClaudeCode-kind definition (cmd.exe stays the spawn-check target) so the
                 // preamble/notes gate opens; a factory that hands out self-registering fakes so
                 // the real launch chain runs end-to-end without processes.
@@ -793,7 +794,7 @@ public class AgentSystemPromptLaunchTests
 
     internal static async Task SetPreambleAsync(BridgeQueueHarness h, string template)
     {
-        await using var db = CreateContext();
+        await using var db = h.CreateObserverContext();
         await db.Agents.Where(a => a.Id == h.AgentId)
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.SystemPromptAppend, template));
     }
