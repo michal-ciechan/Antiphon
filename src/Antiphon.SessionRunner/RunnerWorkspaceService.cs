@@ -1103,7 +1103,7 @@ public sealed partial class RunnerWorkspaceService
         var work = Task.Factory.StartNew(() =>
             {
                 var result = Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args)
-                    ? Antiphon.GitInProcess.InProcessGitReads.TryAddWorktree(workingDirectory, args, child, token)
+                    ? Antiphon.GitInProcess.InProcessGitReads.TryAddWorktree(workingDirectory, args, child, token, abandoned)
                     : Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
                     ? Antiphon.GitInProcess.InProcessGitReads.TryPush(workingDirectory, args, child, token, abandoned)
                     : Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);

@@ -137,6 +137,12 @@ public sealed class LibGit2WorktreeAddVsGitTests
             Admin(w.Mine, name, file).Replace(Path.GetDirectoryName(mine)!.Replace('\\', '/'), "<parent>")
                 .ShouldBe(Admin(w.Theirs, name, file).Replace(Path.GetDirectoryName(theirs)!.Replace('\\', '/'), "<parent>"), shape + " " + file);
         File.Exists(Path.Combine(w.Mine, ".git", "worktrees", name, "locked")).ShouldBeFalse(shape);
+        Admin(w.Mine, name, "ORIG_HEAD").ShouldBe(Admin(w.Theirs, name, "ORIG_HEAD"), shape + " ORIG_HEAD");
+        // The reflogs say what git's say: the new worktree's HEAD, and the branch's.
+        (await GitAsync(mine, "reflog", "show", "--format=%gs", "HEAD")).ShouldBe(await GitAsync(theirs, "reflog", "show", "--format=%gs", "HEAD"), shape + " HEAD reflog");
+        if (args[2] == "-B")
+            (await GitAsync(w.Mine, "reflog", "show", "--format=%gs", "refs/heads/" + args[3]))
+                .ShouldBe(await GitAsync(w.Theirs, "reflog", "show", "--format=%gs", "refs/heads/" + args[3]), shape + " branch reflog");
         (await GitAsync(w.Mine, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"))
             .ShouldBe(await GitAsync(w.Theirs, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"), shape);
         // git sees the worktree the same way: listed, not prunable.
@@ -200,6 +206,34 @@ public sealed class LibGit2WorktreeAddVsGitTests
         InProcessGitReads.LastFetchDecline.ShouldBe("path");
         // A name git would sanitize.
         await DeclinedAsync("name", "worktree name", Add("odd name"));
+        await DeclinedAsync("dots", "worktree name", Add("a..b"));
+        // A branch a linked worktree is rebasing (its HEAD detached meanwhile): git refuses -B of it.
+        await GitAsync(w.Mine, "worktree", "add", "-q", "--detach", Path.Combine(root, "rebasing"), sha);
+        var rebaseState = Path.Combine(w.Mine, ".git", "worktrees", "rebasing", "rebase-merge");
+        Directory.CreateDirectory(rebaseState);
+        await File.WriteAllTextAsync(Path.Combine(rebaseState, "head-name"), "refs/heads/task\n");
+        await DeclinedAsync("rebase in a linked worktree", "branch checked out", Add("rebased"));
+        Directory.Delete(rebaseState, recursive: true);
+        // Relative registration paths (git 2.48+).
+        using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("worktree.useRelativePaths", "true", LibGit2Sharp.ConfigurationLevel.Local);
+        await DeclinedAsync("relative paths", "relative worktree paths", Add("relative"));
+        using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Unset("worktree.useRelativePaths", LibGit2Sharp.ConfigurationLevel.Local);
+        // Cancelled before it starts: thrown, nothing made.
+        using (var cancelled = new CancellationTokenSource())
+        {
+            await cancelled.CancelAsync();
+            Should.Throw<OperationCanceledException>(() => InProcessGitReads.TryAddWorktree(w.Mine, Add("cancelled"), child, cancelled.Token));
+            Directory.Exists(Path.Combine(root, "cancelled")).ShouldBeFalse();
+            Directory.Exists(Path.Combine(w.Mine, ".git", "worktrees", "cancelled")).ShouldBeFalse();
+        }
+        // Abandoned by its caller: declined, everything it made removed, the branch as it was.
+        var abandoned = new System.Runtime.CompilerServices.StrongBox<bool>(true);
+        var refsBefore = await GitAsync(w.Mine, "for-each-ref", "--format=%(refname) %(objectname)");
+        InProcessGitReads.TryAddWorktree(w.Mine, Add("abandoned"), child, CancellationToken.None, abandoned).ShouldBeNull();
+        InProcessGitReads.LastFetchDecline.ShouldBe("cancelled");
+        Directory.Exists(Path.Combine(root, "abandoned")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(w.Mine, ".git", "worktrees", "abandoned")).ShouldBeFalse();
+        (await GitAsync(w.Mine, "for-each-ref", "--format=%(refname) %(objectname)")).ShouldBe(refsBefore);
         // A post-checkout hook git would run.
         var hook = Path.Combine(w.Mine, ".git", "hooks", "post-checkout");
         await File.WriteAllTextAsync(hook, "#!/bin/sh\nexit 0\n");
