@@ -67,7 +67,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
             Features = current.Capabilities!.Features!.Where(feature => feature != PhoneHomeEventWindowOptions.Capability).ToArray(),
         };
         var ticket = world.Directory.Register(new(PhoneHomeProtocol.Version, current.RunnerId,
-            current.ProcessBootId, current.RunnerStoreId, RunnerPlatformWire.Linux, current.Capacity, capabilities));
+            current.ProcessBootId, current.RunnerStoreId, current.Platform ?? RunnerPlatformWire.Linux, current.Capacity, capabilities));
         await using var old = await world.Directory.AcceptConnectAsync(current.RunnerId, ticket.Ticket, socket);
         world.Directory.MarkRecovered(old);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(world.Token);

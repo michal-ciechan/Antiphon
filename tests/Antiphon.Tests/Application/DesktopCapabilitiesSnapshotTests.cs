@@ -246,13 +246,21 @@ public sealed class DesktopCapabilitiesSnapshotTests
         AssertStale(await directory.DescribeForPollingAsync(null, ct));
         log.Warnings.ShouldHaveSingleItem().ShouldContain("bad-body");
 
+        factory.Malformed = false;
+        factory.Status = HttpStatusCode.GatewayTimeout;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        var attempted = factory.Count;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        factory.Count.ShouldBe(attempted, "the skipped poll cannot make withdrawn evidence current");
+
         runner.Hang();
         var probe = directory.DescribeAsync(null, ct);
         probe.IsCompleted.ShouldBeFalse();
         time.Advance(TimeSpan.FromSeconds(2));
         AssertStale(await probe.WaitAsync(TimeSpan.FromSeconds(10)));
 
-        factory.Malformed = false;
+        time.Advance(TimeSpan.FromSeconds(10));
+        factory.Status = HttpStatusCode.OK;
         var recovered = await directory.DescribeForPollingAsync(null, ct);
         recovered!.DispatchEligible.ShouldBeTrue();
         recovered.PlatformObservedAt.ShouldBe(time.GetUtcNow());
