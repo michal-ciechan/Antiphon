@@ -236,6 +236,11 @@
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk",
       "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_delivers_no_bracketed_paste_markers",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client"
     }
   ]
 }

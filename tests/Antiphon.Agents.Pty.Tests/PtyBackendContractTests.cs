@@ -141,6 +141,7 @@ public class PtyBackendContractTests
         RequireShippedDll();
         NodeStdinProbe.NodeAvailable.ShouldBeTrue("required node.exe");
         File.Exists(NodeStdinProbe.ProbePath).ShouldBeTrue($"required probe at {NodeStdinProbe.ProbePath}");
+        NodeStdinProbe.RequireVtInputRuntime();
 
         await using var probe = await NodeStdinProbe.StartAsync(chunkLog: false, decset2004: true, backend: "modern");
         probe.Runner.Backend!.Backend.ShouldBe(PtyBackend.ModernConPty);

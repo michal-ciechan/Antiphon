@@ -77,6 +77,68 @@ public sealed class NodeStdinProbe : IAsyncDisposable
     public static string RuntimeName =>
         Path.GetFileNameWithoutExtension(RuntimeOverride ?? ResolveNode() ?? "node");
 
+    /// <summary>
+    /// Why the runtime on PATH cannot take part in a paste-marker assertion, or null when it can.
+    ///
+    /// <para>Bracketed-paste markers reach a console child only when it has
+    /// <c>ENABLE_VIRTUAL_TERMINAL_INPUT</c> set (microsoft/terminal#18094). Every host measured
+    /// follows that rule: the inbox conhost, the shipped ConPTY and Windows Terminal's OpenConsole.
+    /// Node's <c>setRawMode(true)</c> sets it only from v24.2.0 and v22.17.0 (nodejs/node#58358,
+    /// libuv <c>UV_TTY_MODE_RAW_VT</c>). Against an older node every host strips the markers, so a
+    /// marker assertion would measure the runtime and not the pty.
+    /// See <c>docs/investigations/2026-11-29-paste-markers-follow-vt-input.md</c>.</para>
+    ///
+    /// <para>This is a failure and not a skip: the fix is to upgrade node, and a skip would let an
+    /// old node quietly hide the whole marker contract.</para>
+    /// </summary>
+    public static string? StaleRuntimeReason => StaleRuntime.Value;
+
+    private static readonly Lazy<string?> StaleRuntime = new(ComputeStaleRuntime);
+
+    /// <summary>Fails the calling test when <see cref="StaleRuntimeReason"/> is set.</summary>
+    public static void RequireVtInputRuntime()
+    {
+        if (StaleRuntimeReason is { } reason)
+            throw new InvalidOperationException(reason);
+    }
+
+    /// <summary>Node releases whose raw mode turns VT input on (nodejs/node#58358).</summary>
+    internal static bool SetsVtInputInRawMode(Version node) =>
+        node.Major >= 25 || node is { Major: 24, Minor: >= 2 } || node is { Major: 22, Minor: >= 17 };
+
+    private static string? ComputeStaleRuntime()
+    {
+        // A CARD27_RUNTIME override is Bun (claude.exe's runtime), which reaches libuv's raw VT
+        // mode through its own setRawMode; only node's version gates the mode.
+        if (RuntimeOverride is not null) return null;
+        if (ResolveNode() is not { } node) return null; // NodeAvailable already reports this
+        string text;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                node, ["-p", "process.versions.node"])
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            })!;
+            text = p.StandardOutput.ReadToEnd().Trim();
+            if (!p.WaitForExit(15_000)) { try { p.Kill(); } catch { } }
+        }
+        catch (Exception e)
+        {
+            return $"could not read the version of {node}: {e.Message}";
+        }
+        if (!Version.TryParse(text, out var version))
+            return $"could not read the version of {node}: got '{text}'";
+        return SetsVtInputInRawMode(version)
+            ? null
+            : $"node v{version} at {node} predates raw VT input (needs 24.2+ or 22.17+): its "
+              + "setRawMode leaves ENABLE_VIRTUAL_TERMINAL_INPUT off, so every console host strips the "
+              + "paste markers before the probe sees them. Upgrade node (nvm install/use).";
+    }
+
     private static string? ResolveNode()
     {
         if (RuntimeOverride is { } over) return over;

@@ -43,6 +43,7 @@ public class C1022TypedInputTests
         if (!OperatingSystem.IsWindows()) throw new SkipTestException("Windows modern peer proof");
         ConPtyRedistributable.TryLocate(out _, out var why).ShouldBeTrue(why);
         NodeStdinProbe.NodeAvailable.ShouldBeTrue("required node.exe");
+        NodeStdinProbe.RequireVtInputRuntime();
         var fake = Path.Combine(AppContext.BaseDirectory, "fakeclaude", "fakeclaude.exe");
         File.Exists(fake).ShouldBeTrue("required clipping fake");
         const string body = "L0000 é中😀\r\nL0001 whole body\r\nL0002 tail";
