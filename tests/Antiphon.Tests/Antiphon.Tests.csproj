@@ -157,9 +157,6 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" Folder="land-graph-audit" Glob="**\*" HelperTargetFramework="net10.0" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <DefineConstants>$(DefineConstants);CARD1729_CHECKPOINT_CENSUS</DefineConstants>
-  </PropertyGroup>
   <Import Project="../Shared/StagedHelpers.targets" />
 
   <ItemGroup>

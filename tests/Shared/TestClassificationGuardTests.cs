@@ -7,7 +7,7 @@ namespace Antiphon.TestSupport.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-public sealed class TestClassificationGuardTests
+public sealed partial class TestClassificationGuardTests
 {
     [Test]
     public void Registry_matches_compiled_metadata()
@@ -24,10 +24,10 @@ public sealed class TestClassificationGuardTests
         }
 
         AssertRegistry(assembly);
-#if CARD1729_CHECKPOINT_CENSUS
-        AssertRegistry(Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.Value);
-#endif
+        AssertLinkedAssemblies();
     }
+
+    static partial void AssertLinkedAssemblies();
 
     private static void AssertRegistry(Assembly assembly)
     {

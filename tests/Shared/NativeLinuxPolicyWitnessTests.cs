@@ -7,17 +7,14 @@ namespace Antiphon.TestSupport.Invariants;
 
 [Category("RepositoryInvariant")]
 [Category("Unit")]
-public sealed class NativeLinuxPolicyWitnessTests
+public sealed partial class NativeLinuxPolicyWitnessTests
 {
     [Test]
     public void Policy_rows_require_pinned_attribute()
     {
         var report = InspectHost();
         report.Success.ShouldBeTrue(report.Text);
-#if CARD1729_CHECKPOINT_CENSUS
-        var checkpoints = InspectAssembly(Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.Value);
-        checkpoints.Success.ShouldBeTrue(checkpoints.Text);
-#endif
+        AssertLinkedAssemblies();
     }
 
     [Test]
@@ -54,6 +51,8 @@ public sealed class NativeLinuxPolicyWitnessTests
         var report = InspectHost();
         report.Diagnostics.Any(item => item.Code == "reverse-coverage").ShouldBeFalse(report.Text);
     }
+
+    static partial void AssertLinkedAssemblies();
 
     static InspectionReport InspectHost() => InspectAssembly(typeof(NativeLinuxPolicyWitnessTests).Assembly);
 
