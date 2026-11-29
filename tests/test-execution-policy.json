@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e09e61e5a3e02f00476d3e7b923d998094813333250de3cd5832ee32b8e05909",
+  "policyHash": "b69468664f119d711e70ed01d7ed59f0f712fcef2ac293f368129502fe4c67e9",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -1024,8 +1024,14 @@
           "suite": "session-runner",
           "class": "C2126EvidenceRetentionTests",
           "methods": [
+            "Adjacent_evidence_parent_is_outside_scope",
             "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
-            "Evidence_retention_checks_each_safety_boundary"
+            "Evidence_retention_checks_each_safety_boundary",
+            "Expired_process_scan_keeps_the_registered_candidate",
+            "Late_mount_boundary_keeps_the_entire_registered_tree",
+            "Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+            "Registered_temp_directory_with_a_nested_git_repository_is_kept",
+            "Unreadable_process_table_entry_keeps_the_candidate"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",

@@ -207,4 +207,51 @@ public sealed class C2126EvidenceRetentionTests
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int Mkfifo(string path, uint mode);
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 uses the native Linux descriptor walk with a simulated mount ID")]
+    public async Task Late_mount_boundary_keeps_the_entire_registered_tree(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = "c487-probe-" + Hex32();
+        var entry = scratch.Entry(name, TimeSpan.FromHours(49), files: 1);
+        var mounted = Directory.CreateDirectory(Path.Combine(entry, "mount-alias")).FullName;
+        File.WriteAllText(Path.Combine(mounted, "sentinel"), "keep");
+        scratch.Age(entry, TimeSpan.FromHours(49));
+        var sweep = scratch.Sweep();
+        var boundaryArrived = false;
+        sweep.AfterDeleteInventory = _ => boundaryArrived = true;
+        sweep.ReadMountId = (fd, leaf) => boundaryArrived && leaf == "mount-alias"
+            ? ulong.MaxValue : TempSweepNative.MountId(fd, leaf);
+
+        var response = await sweep.SweepAsync(Request(), ct);
+
+        boundaryArrived.ShouldBeTrue();
+        Single(response, name).Verdict.ShouldBe(TempSweepCodes.Kept);
+        File.Exists(Path.Combine(entry, "f0.bin")).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(mounted, "sentinel")).ShouldBe("keep");
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-2126 checks the bounded scan over a private Linux proc table")]
+    public async Task Expired_process_scan_keeps_the_registered_candidate(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var name = "c487-probe-" + Hex32();
+        var entry = scratch.Entry(name, TimeSpan.FromHours(49));
+        var proc = Directory.CreateDirectory(Path.Combine(scratch.Root, "proc")).FullName;
+        Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString()));
+        var probe = new ProcWorkspaceSlotProcessProbe(proc, time: new ExpiringScanClock());
+
+        var response = await scratch.Sweep(holders: probe).SweepAsync(Request(), ct);
+
+        KeptIntact(response, name, TempSweepCodes.HolderScanUnknown, entry);
+    }
+
+    private sealed class ExpiringScanClock : TimeProvider
+    {
+        private long _timestamp;
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => _timestamp += 10;
+    }
 }
