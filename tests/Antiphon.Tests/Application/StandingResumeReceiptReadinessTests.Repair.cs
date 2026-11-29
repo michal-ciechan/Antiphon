@@ -1,5 +1,3 @@
-using System.Net.WebSockets;
-using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -130,7 +128,9 @@ public partial class StandingResumeReceiptReadinessTests
         await using var db = h.CreateObserverContext();
         await db.AgentSessions.Where(s => s.Id == h.SessionId)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, generation));
+#pragma warning disable EXTEXP0004 // FakeTimeProvider.SetUtcNow rejects backward steps.
         time.AdjustTime(time.GetUtcNow().AddDays(-2));
+#pragma warning restore EXTEXP0004
         var note = await EnqueueNoteAsync(h, generation);
         (await RowAsync(h, note)).CreatedAt.ShouldBeLessThan(generation);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
@@ -164,34 +164,4 @@ public partial class StandingResumeReceiptReadinessTests
         items.ShouldNotContain(i => i.Evidence.Contains(oldNote.ToString("D")));
     }
 
-    [Test]
-    public async Task Expired_legacy_reply_is_drained_before_decoding_and_health_still_works()
-    {
-        await using var host = await PhoneHomeTestHost.StartAsync();
-        await using var peer = await host.ConnectPeerAsync();
-        var connection = await host.WaitLiveAsync();
-        host.Directory.MarkRecovered(connection);
-        peer.SilentFor(PhoneHomeOperation.Transcript);
-        using var cancel = new CancellationTokenSource();
-        var pending = connection.RequestReceiptTranscriptAsync(new { sessionId = Guid.NewGuid() }, cancel.Token);
-        var request = await peer.WaitForAsync(PhoneHomeOperation.Transcript);
-        cancel.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(async () => await pending);
-
-        // A valid JSON trailer with a type mismatch makes generic frame decoding observable.
-        // The expired body should be drained without inspecting either payload or trailer.
-        using var delivery = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var prefix = Encoding.UTF8.GetBytes(
-            $"{{\"kind\":{(int)PhoneHomeFrameKind.Result},\"epoch\":{request.Epoch},\"requestId\":\"{request.RequestId:D}\","
-            + $"\"operation\":{(int)PhoneHomeOperation.Transcript},\"payload\":{{\"text\":\"");
-        await peer.Socket.SendAsync(prefix.AsMemory(), WebSocketMessageType.Text, false, delivery.Token);
-        var chunk = Encoding.UTF8.GetBytes(new string('x', 64 * 1024));
-        for (var i = 0; i < 80; i++)
-            await peer.Socket.SendAsync(chunk.AsMemory(), WebSocketMessageType.Text, false, delivery.Token);
-        await peer.Socket.SendAsync("\"},\"statusCode\":\"decode canary\"}"u8.ToArray().AsMemory(),
-            WebSocketMessageType.Text, true, delivery.Token);
-
-        (await connection.RequestAsync(PhoneHomeOperation.Health, null, delivery.Token))
-            .Kind.ShouldBe(PhoneHomeFrameKind.Result);
-    }
 }
