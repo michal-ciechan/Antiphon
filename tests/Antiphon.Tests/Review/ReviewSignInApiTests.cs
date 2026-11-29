@@ -648,8 +648,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         using var operatorClient = NewClient();
         await SignInAsync(operatorClient, "boss-code", "/reviews");
         using var created = await operatorClient.PostAsJsonAsync("/api/review-runs",
-            new CreateReviewRunRequest(ReviewHost.GitHub, WritableRepo, number));
-        created.EnsureSuccessStatusCode();
+            new { host = "GitHub", repo = WritableRepo, prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var runId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
         var (oldNode, oldToken) = await AddReviewerAsync(1, "first iteration");
