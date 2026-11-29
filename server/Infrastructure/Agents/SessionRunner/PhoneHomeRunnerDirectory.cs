@@ -964,6 +964,15 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
         {
             reply = new(RunnerHostPollStatus.TimedOut);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var (reason, definite) = RunnerCapabilitiesFailure.Classify(ex);
+            if (!definite)
+                throw;
+            _desktopCapabilityBackoff.Observe(false, started);
+            var (faultedCaps, faultedAt) = FoldDesktopProbe(new(null, reason, true), exception: ex);
+            return DesktopDescriptor(faultedCaps, faultedAt);
+        }
         _desktopCapabilityBackoff.Observe(reply.Unavailable || reply.Status == RunnerHostPollStatus.Unsupported, started);
         var probe = reply.Status == RunnerHostPollStatus.Received
             ? RunnerCapabilitiesProbe.From(reply.Value)
@@ -989,7 +998,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
     /// the next success. Null capabilities mean the row is stale.
     /// </summary>
     private (RunnerCapabilitiesDto? Capabilities, DateTimeOffset? ObservedAt) FoldDesktopProbe(
-        RunnerCapabilitiesProbe probe, bool logProbe = true)
+        RunnerCapabilitiesProbe probe, bool logProbe = true, Exception? exception = null)
     {
         var now = _clock.GetUtcNow();
         Action? log = null;
@@ -1039,7 +1048,7 @@ public sealed class PhoneHomeRunnerDirectory : ISessionRunnerDirectory, IRunnerE
                     var failures = snapshot.ConsecutiveFailures;
                     var ageSeconds = age is { } seen ? (long?)seen : null;
                     var state = serving ? "last-good" : "stale";
-                    log = () => _logger.LogWarning(
+                    log = () => _logger.LogWarning(exception,
                         "Desktop runner capabilities probe failed reason {Reason} consecutive {Failures} snapshotAgeSeconds {AgeSeconds} serving {Serving}",
                         reason, failures, ageSeconds, state);
                 }
