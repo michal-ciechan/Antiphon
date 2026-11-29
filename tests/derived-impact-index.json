@@ -741,9 +741,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
         "C0824RefOnlyProducerLifecycleTests",
         "CheckpointSourceApprovalTests",
@@ -1879,9 +1879,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeFraming.cs",
-      "classes": 84,
+      "classes": 85,
       "reason": "cap",
-      "owed": 59,
+      "owed": 60,
       "first": [
         "HostTopConsumerUpgradeReplayTests",
         "PhoneHomeReadAdmissionTests",
@@ -2080,9 +2080,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "ClaudeDialogInputGuardTests",
         "CodexLaunchRefusalTests",
@@ -2105,9 +2105,9 @@
     },
     {
       "path": "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "RunnerPlatformLaunchTests",
         "RunnerStartupReadinessTests",
@@ -2116,7 +2116,7 @@
         "ImpactedClassesSelectorTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
-        "C1677TempFamilyRegistryTests"
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -2325,9 +2325,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 151,
+      "classes": 152,
       "reason": "cap",
-      "owed": 126,
+      "owed": 127,
       "first": [
         "CompactionRecoveryTests",
         "ContextCompactionSweepTests",
@@ -2337,6 +2337,15 @@
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentTaskAnswerTests",
         "AgentTaskReplyIntegrationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "C1677TempFamilyRegistryTests"
       ]
     },
     {
@@ -2415,9 +2424,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "C1708ReflogSalvageTests",
         "GitIndexLockPathTests",
@@ -4359,7 +4368,8 @@
       "classes": [
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -20023,7 +20033,8 @@
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
-        "C1896TempSweepPolicyTests"
+        "C1896TempSweepPolicyTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -21010,6 +21021,7 @@
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
         "DerivedImpactIndexTests"
       ]
     },
@@ -21520,7 +21532,8 @@
         "C1677RetentionNativeProcessTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
-        "C1896TempSweepPolicyTests"
+        "C1896TempSweepPolicyTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -24679,6 +24692,7 @@
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests"
       ]
     },
@@ -25382,7 +25396,8 @@
         "C0824WorkspaceSlotServerTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -25454,7 +25469,8 @@
       "classes": [
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -25634,7 +25650,8 @@
       "classes": [
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -27081,7 +27098,8 @@
       "classes": [
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -27095,7 +27113,8 @@
       "classes": [
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
-        "C1677TempSweepTests"
+        "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -27667,9 +27686,9 @@
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
         "C1677RetentionSettingsTests",
-        "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
         "CallerWakeTests",
         "NativeLinuxPolicyExecutionTests",
         "NightlyPolicyTests",
@@ -28880,6 +28899,8 @@
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
+        "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LinuxOwnedGitProcessTests",
         "LiveLaneIsolationInvariantTests",
@@ -29168,6 +29189,7 @@
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "ReviewCliFailureWorkflowTests"
       ]
@@ -29622,6 +29644,7 @@
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
+        "C2126EvidenceRetentionTests",
         "ProcessSpawnLimitTests"
       ]
     },
