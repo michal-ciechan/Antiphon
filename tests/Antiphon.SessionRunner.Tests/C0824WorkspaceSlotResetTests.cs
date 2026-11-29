@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -16,6 +17,73 @@ namespace Antiphon.SessionRunner.Tests;
 [NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only and the git fault seam runs /bin/sh")]
 public sealed class C0824WorkspaceSlotResetTests
 {
+    [Test]
+    public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(nested, "init", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+
+        Plant(scratch.Origin, "nested", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "nested");
+        Git(scratch.Origin, "commit", "-m", "add file at ignored path");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("the only copy survives checkout");
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
+    [Test]
+    public async Task C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name(CancellationToken ct)
+    {
+        using var scratch = Create();
+        const string trackedName = "residue-\uFFFD";
+        Plant(scratch.Origin, trackedName, "tracked file");
+        Git(scratch.Origin, "add", "--", trackedName);
+        Git(scratch.Origin, "commit", "-m", "add valid UTF-8 filename");
+        var published = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", BranchA);
+        Git(scratch.Origin, "cherry-pick", published);
+        var taskTip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", "main");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(Request(TaskA, BranchA, taskTip), ct);
+        File.AppendAllText(Path.Combine(scratch.Clone, ".git", "info", "exclude"), "\nresidue-*\n");
+
+        await RawFileAsync(lease.Path, """printf 'raw fixture' > "$(printf 'residue-\377')" """, ct);
+        try
+        {
+            Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+            var outcome = await Release(pool, lease, TaskA);
+
+            var tracked = Path.Combine(lease.Path, trackedName);
+            File.Exists(tracked).ShouldBeTrue("the decoded alias must never identify another file");
+            File.ReadAllText(tracked).ShouldBe("tracked file");
+            outcome.Outcome.ShouldBe("quarantined");
+        }
+        finally
+        {
+            await RawFileAsync(lease.Path, """unlink "$(printf 'residue-\377')" """, CancellationToken.None);
+        }
+    }
+
+    private static async Task RawFileAsync(string fixture, string script, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = fixture, UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(script);
+        using var child = Process.Start(start)!;
+        await child.WaitForExitAsync(ct);
+        child.ExitCode.ShouldBe(0);
+    }
+
     [Test]
     public async Task C0824_LeaseResetsToExactShaFromUnrelatedState(CancellationToken ct)
     {
