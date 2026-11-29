@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -18,6 +19,61 @@ namespace Antiphon.Tests.Application;
 
 public partial class StandingResumeReceiptReadinessTests
 {
+    [Test]
+    public async Task Failed_page_save_replays_past_committed_rows_before_becoming_ready()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var commit = new CommitControl();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureDbContext = options => options.AddInterceptors(commit)
+        });
+        var generation = await OwnAsync(h);
+        var requests = new List<long>();
+        var visibleLength = 1;
+        h.Runner.ReceiptTranscriptPull = (id, since, stream, _) =>
+        {
+            requests.Add(since);
+            var next = since + 1;
+            SessionRunnerTranscriptEvent[] entries = next > visibleLength ? [] :
+                [new(id, next, TranscriptKinds.AssistantText, $"replay-{next}", null,
+                    new DateTimeOffset(generation), "assistant", "history", null, null, null, null, null)];
+            return Task.FromResult(new SessionRunnerTranscriptDto(id, entries, visibleLength,
+                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", 100, 100),
+                Stream: "replay-stream", PageStart: since));
+        };
+        Task<ReceiptReadinessObservation> Observe() =>
+            h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
+
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        visibleLength = 2;
+        commit.Fail = true;
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
+        commit.Hits.ShouldBe(1);
+        requests.ShouldBe([0L, 1L]);
+
+        // The reload after the failed commit discarded the cursor. A temporarily short
+        // page-zero replay cannot prove that the second page was saved.
+        commit.Fail = false;
+        visibleLength = 1;
+        requests.Clear();
+        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
+        await using (var db = h.CreateObserverContext())
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId
+                && t.Uuid == "replay-2")).ShouldBeFalse();
+
+        visibleLength = 2;
+        requests.Clear();
+        var recovered = await Observe();
+        requests.ShouldContain(1L, "the failed page is retried despite the earlier duplicate");
+        recovered.Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await using var verify = h.CreateObserverContext();
+        (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
+            && t.Uuid != null && t.Uuid.StartsWith("replay-")).OrderBy(t => t.Sequence)
+            .Select(t => t.Uuid).ToListAsync()).ShouldBe(["replay-1", "replay-2"]);
+    }
+
     [Test]
     public async Task Large_history_receipt_check_reads_only_the_committed_cursor_page()
     {
