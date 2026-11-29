@@ -211,6 +211,31 @@
       "platform": "linux",
       "test": "Antiphon.SessionRunner.Tests.HerdrLabelFollowSchedulingTests.Saved_snapshot_mutex_name_matches_production_writer",
       "reasonPrefix": "Only the Windows fixture opens the writer's named snapshot mutex."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.A_body_spanning_two_chunks_arrives_as_its_final_whole_chunk",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Keep_first_models_the_first_chunk_only_shape",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Non_ascii_input_reaches_a_dotnet_peer_narrowed_to_one_byte_per_char",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Deterministic_clipping_gives_identical_survivors_on_three_identical_trials",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk",
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
     }
   ]
 }

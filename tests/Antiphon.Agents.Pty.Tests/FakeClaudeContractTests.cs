@@ -39,6 +39,26 @@ public class FakeClaudeContractTests
     }
 
     /// <summary>
+    /// The first Windows build whose inbox conhost no longer delivers typed input in 1024-byte read chunks
+    /// (measured 2026-11-29 on 10.0.26300: a 1 400-byte body arrives whole, non-ASCII is not narrowed).
+    /// </summary>
+    internal const int InboxConhostChangedBuild = 26300;
+
+    internal const string InboxConhostChangedReason =
+        "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour.";
+
+    /// <summary>
+    /// For the tests that pin the older inbox conhost's chunked, narrowed typing path. Production runs the shipped
+    /// modern backend (ADR 0002); these model the inbox fallback, which on newer builds behaves differently.
+    /// </summary>
+    private static void SkipIfInboxConhostChanged()
+    {
+        SkipIfUnavailable();
+        if (Environment.OSVersion.Version.Build >= InboxConhostChangedBuild)
+            throw new SkipTestException(InboxConhostChangedReason);
+    }
+
+    /// <summary>
     /// CARD-0045: the fake IS the model of the <b>inbox conhost</b> typing path (CARD-0028), so every
     /// test reached through this helper means inbox and must say so rather than inheriting whatever
     /// <c>ANTIPHON_PTY_BACKEND</c> the launching shell happened to export. Pinned, not inherited: on
@@ -1129,7 +1149,7 @@ public class FakeClaudeContractTests
     [Test]
     public async Task A_body_spanning_two_chunks_arrives_as_its_final_whole_chunk()
     {
-        SkipIfUnavailable();
+        SkipIfInboxConhostChanged();
         await using var runner = await LaunchClippingFakeAsync();
 
         var got = await PasteAndSubmitAsync(runner, MarkedBody(200));
@@ -1149,7 +1169,7 @@ public class FakeClaudeContractTests
     [Test]
     public async Task Keep_first_models_the_first_chunk_only_shape()
     {
-        SkipIfUnavailable();
+        SkipIfInboxConhostChanged();
         await using var runner = await LaunchClippingFakeAsync(("ANTIPHON_FAKE_STDIN_CLIP_KEEP", "first"));
 
         var got = await PasteAndSubmitAsync(runner, MarkedBody(200));
@@ -1177,7 +1197,7 @@ public class FakeClaudeContractTests
     [Test]
     public async Task Non_ascii_input_reaches_a_dotnet_peer_narrowed_to_one_byte_per_char()
     {
-        SkipIfUnavailable();
+        SkipIfInboxConhostChanged();
         await using var runner = await LaunchClippingFakeAsync(("ANTIPHON_FAKE_DEBUG_INPUT", "1"));
 
         // "Q00000—\n" = 8 chars, 10 bytes. 128 lines = 1 024 chars / 1 280 bytes (1 279 after the
@@ -1212,7 +1232,7 @@ public class FakeClaudeContractTests
     [Test]
     public async Task Deterministic_clipping_gives_identical_survivors_on_three_identical_trials()
     {
-        SkipIfUnavailable();
+        SkipIfInboxConhostChanged();
 
         var results = new List<HashSet<int>>();
         var notes = new List<string>();
@@ -1279,7 +1299,7 @@ public class FakeClaudeContractTests
     [Test]
     public async Task Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk()
     {
-        SkipIfUnavailable();
+        SkipIfInboxConhostChanged();
         await using var runner = await LaunchClippingFakeAsync(
             ("ANTIPHON_FAKE_STDIN_CLIP", "random"),
             ("ANTIPHON_FAKE_STDIN_CLIP_SPLIT_PCT", "0"),
