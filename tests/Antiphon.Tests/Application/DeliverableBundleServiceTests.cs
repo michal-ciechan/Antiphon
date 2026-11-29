@@ -507,7 +507,10 @@ public class DeliverableBundleServiceTests
         var bundle = Directory.CreateDirectory(Path.Combine(checkout, ".antiphon", "deliverables",
             DelegationReportFormatter.Short(task.Id))).FullName;
         var output = Path.Combine(bundle, "01-requirements.md");
-        await File.WriteAllTextAsync(output, "tracked output");
+        var indexedOutput = OperatingSystem.IsWindows()
+            ? Path.Combine(bundle, "01-REQUIREMENTS.md") : output;
+        await File.WriteAllTextAsync(indexedOutput, "tracked output");
+        File.Exists(output).ShouldBeTrue("the generated name reaches the indexed file on this filesystem");
 
         var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
         var service = new DeliverableBundleService(git, Options.Create(new DeliverablesSettings()),
@@ -516,7 +519,7 @@ public class DeliverableBundleServiceTests
         (await ScratchGitRepo.GitInAsync(workspace.Path, "init", "-b", "main")).Ok.ShouldBeTrue();
         await File.WriteAllTextAsync(Path.Combine(workspace.Path, ".gitignore"), "/checkout/.antiphon/\n");
         (await ScratchGitRepo.GitInAsync(workspace.Path, "add", "-f", "--",
-            Path.GetRelativePath(workspace.Path, output))).Ok.ShouldBeTrue();
+            Path.GetRelativePath(workspace.Path, indexedOutput))).Ok.ShouldBeTrue();
         (await git.GetRepoToplevelAsync(bundle, CancellationToken.None)).ShouldBeNull("the cached miss is still live");
 
         const string report = "Wrote `docs/features/001-kalshi-ref-data-downloader/01-requirements.md`.";
@@ -527,7 +530,7 @@ public class DeliverableBundleServiceTests
         File.Exists(Path.Combine(bundle, DeliverableBundleService.SourceManifestName)).ShouldBeFalse();
 
         (await ScratchGitRepo.GitInAsync(workspace.Path, "rm", "--cached", "-f", "--",
-            Path.GetRelativePath(workspace.Path, output))).Ok.ShouldBeTrue();
+            Path.GetRelativePath(workspace.Path, indexedOutput))).Ok.ShouldBeTrue();
         await service.TryBuildAsync(task, report, db: null, CancellationToken.None);
         task.DeliverableBundleDir.ShouldBe(bundle);
         (await File.ReadAllTextAsync(output)).ShouldBe("# 01-requirements.md\n");
