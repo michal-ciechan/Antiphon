@@ -74,6 +74,30 @@ public sealed class C0824WorkspaceSlotResetTests
         }
     }
 
+    [Test]
+    public async Task C2126_Ignored_bare_repository_is_preserved(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(nested, "init", "--bare", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+
+        Plant(scratch.Origin, "nested", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "nested");
+        Git(scratch.Origin, "commit", "-m", "add file at ignored bare repository path");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("the ignored bare repository must survive");
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        File.Exists(Path.Combine(nested, "HEAD")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(nested, "objects")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
     private static async Task RawFileAsync(string fixture, string script, CancellationToken ct)
     {
         var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = fixture, UseShellExecute = false };

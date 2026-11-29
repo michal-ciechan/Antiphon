@@ -123,6 +123,26 @@ public sealed class C0824WorkspaceSlotOverflowTests
     }
 
     [Test]
+    public async Task C2126_Idle_retirement_keeps_nested_repository_in_warm_output(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true));
+        var leases = await scratch.LeaseExtras(pool, 5);
+        var lease = leases[4];
+        (await Release(pool, lease, ExtraTask(5))).Outcome.ShouldBe("released");
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "src/P/bin/nested")).FullName;
+        Git(nested, "init", "--bare", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+
+        scratch.Clock.Advance(TimeSpan.FromHours(72) + TimeSpan.FromSeconds(1));
+        await pool.MaintainAsync(ct);
+
+        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("idle retirement must preserve nested Git data");
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(lease.Path);
+    }
+
+    [Test]
     public async Task C0824_IdleOverflowRetiredGuarded(CancellationToken ct)
     {
         // V-33a. Free overflow slots idle past IdleRetireHours are removed by git worktree remove, highest first.
