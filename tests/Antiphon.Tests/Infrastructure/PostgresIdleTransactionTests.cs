@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Reflection;
 using Antiphon.Postgres;
 using Antiphon.Resilience;
 using Antiphon.Server.Infrastructure.Resilience;
@@ -104,5 +106,3 @@ public sealed class PostgresIdleTransactionTests
         NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct).ShouldBeTrue();
     }
 }
-using System.Net.Sockets;
-using System.Reflection;
