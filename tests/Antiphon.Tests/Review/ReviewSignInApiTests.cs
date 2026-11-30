@@ -317,6 +317,11 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
         settings.Repos = [new ReviewPollingRepo { Repo = privateRepo }, new ReviewPollingRepo { Repo = devRepo }];
+        // The shared host lists every PR other cases opened (670, 671, 679, ...); these repos list none, so the
+        // passes start no runs that a later case's dev-visible run list would see.
+        var originalFilter = factory.PollingHost.ContainsPullRequest;
+        factory.PollingHost.ContainsPullRequest = (target, number) =>
+            target.Repo is not (privateRepo or devRepo) && originalFilter?.Invoke(target, number) != false;
         factory.PollingHost.BeforeListOpen = async (target, ct) =>
         {
             if (target.Repo != privateRepo)
@@ -359,6 +364,7 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             release.TrySetResult();
             factory.PollingHost.BeforeListOpen = null;
+            factory.PollingHost.ContainsPullRequest = originalFilter;
             settings.Repos = original;
             if (otherPass is not null)
             {
