@@ -178,10 +178,13 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
   )
 }
 
-/** The producer ids a Prompt node declares in its pinned `inputs` parameter: the blocks it was given. */
+/**
+ * The blocks a Prompt node was given, from its pinned parameters: `input.<id>` for each declared producer, then
+ * `context.<key>` for each run fact it opts into (`diff`, `findings`).
+ */
 function promptInputs(def: WorkflowNodeDto): string[] {
-  const inputs = def.params.inputs
-  return Array.isArray(inputs) ? inputs.filter((id): id is string => typeof id === 'string') : []
+  const strings = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
+  return [...strings(def.params.inputs).map((id) => `input.${id}`), ...strings(def.params.context).map((key) => `context.${key}`)]
 }
 
 /**
@@ -195,7 +198,7 @@ function PromptFields({ prompt, inputs, continued }: { prompt: NodePromptDto; in
         <Box>
           <Text size="xs" c="dimmed">Input blocks</Text>
           <Text component="ul" aria-label="Input blocks" my={0} pl="md" size="xs" ff="monospace" style={WRAP_OUTPUT}>
-            {inputs.map((id, index) => <li key={index}>input.{id}</li>)}
+            {inputs.map((block, index) => <li key={index}>{block}</li>)}
           </Text>
         </Box>
       )}

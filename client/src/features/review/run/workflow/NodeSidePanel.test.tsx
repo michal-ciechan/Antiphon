@@ -140,6 +140,23 @@ describe('NodeSidePanel prompt execution (GH-63)', () => {
     expect(screen.queryByRole('button', { name: /raw/i })).toBeNull()
   })
 
+  it('C2110 lists the context blocks a Prompt opts into after its input blocks', () => {
+    renderFor(
+      { ...promptDef, params: { ...promptDef.params, context: ['diff', 'findings'], timeout: 45 } },
+      execution({
+        nodeId: 'compose',
+        kind: 'Prompt',
+        outcome: null,
+        summary: null,
+        prompt: { fields: [{ key: 'headline', value: 'Short' }], attempts: [], failureReason: null },
+      }),
+    )
+
+    const block = screen.getByRole('group', { name: 'Prompt execution' })
+    expect(within(within(block).getByRole('list', { name: 'Input blocks' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['input.verify', 'input.categorise', 'context.diff', 'context.findings'])
+  })
+
   it('renders no prompt block for other kinds or rows without prompt output', () => {
     renderPanel(execution({ prompt: null }), execution({ id: 'legacy', iteration: 2, summary: 'legacy summary' }))
 
