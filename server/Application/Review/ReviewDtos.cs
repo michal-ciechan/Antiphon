@@ -88,7 +88,23 @@ public sealed record NodeExecutionDto(
     DateTime? StartedAt,
     DateTime? CompletedAt,
     string? Summary,
-    string[]? Warnings = null);
+    string[]? Warnings = null,
+    NodeDecisionDto? Decision = null);
+
+/// <summary>
+/// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
+/// categories, and select's chosen checks. Null for other executions and for output it cannot read.
+/// </summary>
+public sealed record NodeDecisionDto(
+    string? ChangeKind,
+    DecisionScoresDto? Scores,
+    IReadOnlyList<string>? Categories,
+    IReadOnlyList<DecisionCheckDto>? SelectedChecks);
+
+/// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
+public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
+
+public sealed record DecisionCheckDto(string Id, string? Title);
 
 public sealed record FindingEventDto(
     Guid Id,

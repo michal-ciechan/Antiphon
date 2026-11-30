@@ -1099,7 +1099,7 @@ public sealed class ReviewService(
     public static NodeExecutionDto ToDto(ReviewNodeExecution n) => new(
         n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
         n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
-        n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, n.Summary, n.Warnings);
+        n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, n.Summary, n.Warnings, NodeDecisionFields.Read(n));
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
     private ReviewGateDto ToDto(ReviewGate g, GateSubject subject, WorkflowDefinition workflow)
