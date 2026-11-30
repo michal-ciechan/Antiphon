@@ -632,7 +632,7 @@ runs page also has **Check GitHub now**, which runs a poll pass straight away.
 
 ## 8. Policy
 
-These are the `Review:Policy` keys and their defaults. They apply to every repo.
+These are the `Review:Policy` keys and their defaults. They apply to every repo, except where a `Repos` entry (below the table) sets an approval rule for one repo.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -654,6 +654,39 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo.
 | `AuthorMayDecideRepos:<n>` | none | Section 7.2 |
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
+| `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Per-repo approval rules
+
+A deployment repo needs different gates from an application repo on the same instance: nearly
+every one of its PRs is `infra`, so the instance `infra` gate would stop every bot approval there.
+`Repos` sets the approval rules for one repo, or for every repo a glob matches, over the instance
+values:
+
+```json
+"Review": {
+  "Policy": {
+    "HumanRequiredCategories": ["migration", "auth", "security", "public-api", "infra"],
+    "Repos": {
+      "owner/deployments": {
+        "HumanRequiredCategories": ["security", "auth"],
+        "LargeSizes": ["L", "XL"],
+        "HumanRequiredExternalContractAtLeast": 4
+      }
+    }
+  }
+}
+```
+
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
+  `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
+  `HumanRequiredConcededDisputesAtLeast` and `HumanRequiredWhenUnverifiedHighSeverity`.
+- An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
+  Rules the entry leaves out keep the instance value.
+- The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
+  key wins over a glob. Among globs, the one with the most literal characters wins.
+- The `NeedsHumanApproval` step output records the policy that applied (`instance` or
+  `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
 
 ## 9. Tuning the review: checks and prompts
 

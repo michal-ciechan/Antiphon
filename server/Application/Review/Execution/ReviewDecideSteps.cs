@@ -8,7 +8,8 @@ namespace Antiphon.Server.Application.Review.Execution;
 
 public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit);
 
-public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked);
+/// <summary>The approval question's answer; <see cref="PolicySource"/> is <c>instance</c> or the <c>Review:Policy:Repos</c> entry that applied.</summary>
+public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked, string PolicySource = "instance");
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
 public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, string By, IReadOnlyList<string> NotChecked);
@@ -61,16 +62,16 @@ public static class ReviewDecideSteps
     public static async Task<NodeResult> NeedsHumanApprovalAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var run = walk.Run;
-        var policy = walk.Policy;
+        var (policy, source) = walk.Policy.ForRepo(run.Subject.Repo);
         var reasons = new List<string>();
         if (run.NeedsHumanApproval == true)
             reasons.Add("an earlier round needed a human approval (sticky)");
         foreach (var category in run.Categories.Where(c => policy.EffectiveHumanRequiredCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
-            reasons.Add($"risk category {category}");
+            reasons.Add($"risk category {category} (HumanRequiredCategories)");
         if (run.BlastExternalContract is { } contract && contract >= policy.HumanRequiredExternalContractAtLeast)
-            reasons.Add($"blast radius: external contract {contract} >= {policy.HumanRequiredExternalContractAtLeast}");
+            reasons.Add($"blast radius: external contract {contract} >= {policy.HumanRequiredExternalContractAtLeast} (HumanRequiredExternalContractAtLeast)");
         if (run.BlastReversalAfterMonths is { } reversal && reversal >= policy.HumanRequiredReversalAtLeast)
-            reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast}");
+            reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast} (HumanRequiredReversalAtLeast)");
 
         var selected = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
         foreach (var check in selected.Where(c => c.RequiresHuman))
@@ -79,24 +80,25 @@ public static class ReviewDecideSteps
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
         var size = ReviewIntake.SizeBucket(files.Sum(f => f.Additions + f.Deletions));
         if (policy.EffectiveLargeSizes.Contains(size, StringComparer.OrdinalIgnoreCase))
-            reasons.Add($"the PR is large (size {size})");
+            reasons.Add($"the PR is large (size {size}, LargeSizes)");
 
         var conceded = await walk.Db.ReviewFindings.CountAsync(f => f.RunId == run.Id && f.Status == ReviewFindingStatus.Dismissed
             && f.Events.Any(e => e.Action == ReviewFindingAction.Dispute), ct);
         if (conceded >= policy.HumanRequiredConcededDisputesAtLeast)
-            reasons.Add($"{conceded} disputes conceded");
+            reasons.Add($"{conceded} disputes conceded (HumanRequiredConcededDisputesAtLeast)");
 
         if (policy.HumanRequiredWhenUnverifiedHighSeverity)
         {
             var unverified = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.UnverifiedChecks ?? [];
             foreach (var check in selected.Where(c => c.Severity >= ReviewSeverity.Major && unverified.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
-                reasons.Add($"high-severity check {check.Id} was marked unverified");
+                reasons.Add($"high-severity check {check.Id} was marked unverified (HumanRequiredWhenUnverifiedHighSeverity)");
         }
 
         var required = reasons.Count > 0;
         run.NeedsHumanApproval = required || run.NeedsHumanApproval == true;
-        var verdict = new ApprovalVerdict(required, reasons, ["author is new to the repo"]);
-        return NodeResult.Ok(required ? "yes" : "no", required ? $"A human must approve: {string.Join("; ", reasons)}" : "No rule needs a human", verdict);
+        var verdict = new ApprovalVerdict(required, reasons, ["author is new to the repo"], source);
+        return NodeResult.Ok(required ? "yes" : "no",
+            (required ? $"A human must approve: {string.Join("; ", reasons)}" : "No rule needs a human") + $" (policy: {source})", verdict);
     }
 
     /// <summary>

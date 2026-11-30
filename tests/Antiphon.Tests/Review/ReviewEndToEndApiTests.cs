@@ -223,7 +223,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
 
         var gate = run.GetProperty("gates").EnumerateArray().ShouldHaveSingleItem();
         gate.GetProperty("kind").GetString().ShouldBe("ApprovalGate");
-        gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain("blast radius: external contract 5 >= 4");
+        gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain("blast radius: external contract 5 >= 4 (HumanRequiredExternalContractAtLeast)");
         var gateId = gate.GetProperty("id").GetString();
 
         // 5. The base moves while the gate is open; another user approves (the author may not).
