@@ -83,7 +83,10 @@ public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, strin
 
 /// <summary>CARD-0824 S1 D-C. Slots is a list of slot ids, or null with <c>All</c> true.</summary>
 public sealed record PhoneHomeWorkspaceSlotColdResetRequest(
-    Guid RequestId, IReadOnlyList<string>? Slots, bool All, string Requester, string Reason);
+    Guid RequestId, IReadOnlyList<string>? Slots, bool All, string Requester, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkspaceSlotColdResetTarget>? Targets = null);
+
+public sealed record WorkspaceSlotColdResetTarget(string SlotId, int Generation, Guid PreparationId);
 
 public sealed record PhoneHomeWorkspaceSlotColdResetOutcome(string SlotId, string Outcome);
 
@@ -91,7 +94,8 @@ public sealed record PhoneHomeWorkspaceSlotColdResetResponse(
     Guid RequestId, IReadOnlyList<PhoneHomeWorkspaceSlotColdResetOutcome> Slots);
 
 /// <summary>CARD-0824 S1 D-D. Disposition is Pushed, AcceptLoss or Removed.</summary>
-public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseRequest(string DirId, string Disposition, string Reason);
+public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseRequest(string DirId, string Disposition, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DirectoryGeneration = null);
 
 public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseResponse(string DirId, string Outcome, string? Detail = null);
 

@@ -70,15 +70,20 @@ internal sealed class RunnerWorkspaceSlotExecutor(
     internal Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, Guid? store = null)
     {
-        if (store is { } expected) RequireStore(expected);
+        if (store is { } expected)
+        {
+            RequireStore(expected);
+            return Pool().ColdResetAsync(request, ct, requireCoordinates: true);
+        }
         return UsePoolAsync((pool, token) => pool.ColdResetAsync(request, token), ct);
     }
 
     internal Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
         PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, Guid? store = null)
     {
-        if (store is { } expected) RequireStore(expected);
-        return UsePoolAsync((pool, token) => pool.ReleaseQuarantineAsync(request, token), ct);
+        if (store is { } expected)
+            RequireStore(expected);
+        return Pool().ReleaseQuarantineAsync(request, ct, requireGeneration: store is not null);
     }
 
     private void RequireStore(Guid expected)

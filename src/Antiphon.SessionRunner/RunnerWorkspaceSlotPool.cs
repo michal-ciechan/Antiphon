@@ -578,6 +578,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (record.TaskId is { } task)
             record.LastTaskId = task;
         record.TaskId = null;
+        record.LastPreparationId = record.PreparationId ?? record.LastPreparationId;
         record.PreparationId = null;
         record.BoundAttempt = null;
         record.Branch = null;
@@ -1106,6 +1107,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Path = slot.Path,
             SlotId = slot.Id,
             DirectoryGeneration = slot.DirectoryGeneration,
+            DirectoryIdentity = ReadDirectoryIdentity(slot.Path),
             Class = cls,
             Reason = reason,
             Error = error.Length > ErrorLimit ? error[..ErrorLimit] : error,
@@ -1164,6 +1166,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 MarkFree(record);
                 record.Path = path;
                 record.DirectoryGeneration = created;
+                record.LastPreparationId = null;
                 record.LastResetKind = "rehome";
             });
             SignalFreed();
@@ -1184,10 +1187,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     public async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
-        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct)
+        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, bool requireGeneration = false)
     {
         var entry = _ledger.Read().QuarantinedDirectories.FirstOrDefault(item => item.DirId == request.DirId && item.IsOpen)
                     ?? throw Refuse("Quarantined directory " + request.DirId + " is not open.");
+        if ((requireGeneration || request.DirectoryGeneration is not null) && request.DirectoryGeneration != entry.DirectoryGeneration)
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        RequireQuarantineOwner(entry);
         switch (request.Disposition)
         {
             case "Pushed":
@@ -1212,6 +1218,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         QuarantinedDirectoryRecord entry, string disposition, string reason, CancellationToken ct, bool automatic = false)
     {
         PhaseCut?.Invoke("before-quarantine-removal");
+        RequireQuarantineOwner(entry);
         if (!automatic)
             await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
         var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", "--force", entry.Path);
@@ -1227,6 +1234,28 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             await RepositoryGitAsync(ct, "worktree", "prune");
         await CloseQuarantineAsync(entry, disposition, reason, automatic);
         return new(entry.DirId, "removed");
+    }
+
+    private void RequireQuarantineOwner(QuarantinedDirectoryRecord entry)
+    {
+        var state = _ledger.Read();
+        if (!state.QuarantinedDirectories.Any(item => item.DirId == entry.DirId && item.IsOpen
+                && item.DirectoryGeneration == entry.DirectoryGeneration && item.DirectoryIdentity == entry.DirectoryIdentity
+                && RunnerWorkspaceService.PathsEqual(item.Path, entry.Path))
+            || state.Slots.Any(slot => WorkspaceSlotStates.IsActive(slot.State) && RunnerWorkspaceService.PathsEqual(slot.Path, entry.Path))
+            || ProveOwnership(new WorkspaceSlotRecord
+            {
+                Id = entry.SlotId, Path = entry.Path, DirectoryGeneration = entry.DirectoryGeneration,
+            }).Owned is null
+            || entry.DirectoryIdentity is null || entry.DirectoryIdentity != ReadDirectoryIdentity(entry.Path))
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+    }
+
+    private static string? ReadDirectoryIdentity(string path)
+    {
+        try { return RunnerWorkspaceNoFollowDelete.Identity(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return null; }
     }
 
     private Task CloseQuarantineAsync(QuarantinedDirectoryRecord entry, string disposition, string reason, bool automatic) =>
@@ -1386,7 +1415,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     // ---------------------------------------------------------------- cold reset
 
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
-        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
+        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, bool requireCoordinates = false)
     {
         var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
         var run = new List<WorkspaceSlotRecord>();
@@ -1401,7 +1430,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         };
         await MutateAsync(state =>
         {
-            var targets = request.All
+            var targets = requireCoordinates ? RequireColdResetTargets(state, request) : request.All
                 ? state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Select(slot => slot.Id).ToList()
                 : (request.Slots ?? []).ToList();
             if (state.ColdResetRequests.Contains(record.RequestId))
@@ -1488,6 +1517,27 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
 
         return new PhoneHomeWorkspaceSlotColdResetResponse(request.RequestId, outcomes);
+    }
+
+    private IReadOnlyList<string> RequireColdResetTargets(WorkspaceSlotLedgerState state, PhoneHomeWorkspaceSlotColdResetRequest request)
+    {
+        if (request.RequestId == Guid.Empty || request.All || request.Targets is not { Count: > 0 } targets)
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in targets)
+        {
+            var slot = target is null ? null : state.Slot(target.SlotId);
+            if (target is null || slot is null || !ids.Add(target.SlotId)
+                || target.Generation <= 0 || target.Generation != slot.LeaseGeneration || target.PreparationId == Guid.Empty
+                || (slot.PreparationId ?? slot.LastPreparationId) != target.PreparationId
+                || slot.State is not (WorkspaceSlotStates.Free or WorkspaceSlotStates.Leased or WorkspaceSlotStates.ColdResetting)
+                || slot.ReleaseRequested || ProveOwnership(slot, requireLease: slot.State == WorkspaceSlotStates.Leased).Owned is null)
+                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        }
+        if (request.Slots is { } legacyIds && !ids.SetEquals(legacyIds))
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        return ids.ToList();
     }
 
     // ---------------------------------------------------------------- maintenance and recovery

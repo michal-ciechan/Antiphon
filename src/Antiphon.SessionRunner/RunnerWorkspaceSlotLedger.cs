@@ -28,6 +28,7 @@ public sealed class WorkspaceSlotRecord
     public int LeaseGeneration { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? PreparationId { get; set; }
+    public Guid? LastPreparationId { get; set; }
     public int? BoundAttempt { get; set; }
     public string? Branch { get; set; }
     public string? Sha { get; set; }
@@ -63,6 +64,7 @@ public sealed class QuarantinedDirectoryRecord
     public string Path { get; set; } = "";
     public string SlotId { get; set; } = "";
     public int DirectoryGeneration { get; set; }
+    public string? DirectoryIdentity { get; set; }
     public string Class { get; set; } = "";
     public string Reason { get; set; } = "";
     public string Error { get; set; } = "";
