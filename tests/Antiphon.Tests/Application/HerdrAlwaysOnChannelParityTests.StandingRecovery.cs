@@ -72,6 +72,12 @@ public partial class HerdrAlwaysOnChannelParityTests
                 // history independently of delivery; Unknown custody cannot confirm the marker.
                 Directory.CreateDirectory(directory);
                 await File.WriteAllTextAsync(Path.Combine(directory, "history-marker.txt"), marker);
+                if (kind == AgentKind.ClaudeCode)
+                {
+                    // GitHub #74: the runner refuses a Claude --resume without {CLAUDE_CONFIG_DIR}/projects/**/{id}.jsonl.
+                    var project = Directory.CreateDirectory(Path.Combine(home, "projects", "c466-native")).FullName;
+                    await File.WriteAllTextAsync(Path.Combine(project, $"{a:D}.jsonl"), "{}\n");
+                }
             }
             else NativeHistory(directory, kind).ShouldContain(marker);
             await StopNativeAsync(h, agent.Id);
@@ -98,7 +104,7 @@ public partial class HerdrAlwaysOnChannelParityTests
             if (!inputRefused) proofs.Add(resumedProof);
             await StartNativeAsync(h, agent.Id, new(ResumeSessionId: a));
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(50), deadline.Token);
-            if (inputRefused) await RequireClaudeHerdrInputRefusedAsync(h, a);
+            if (inputRefused) await RequireClaudeHerdrResumeKeptAsync(h, a);
             else await RequireCompletedAsync(a);
             await resumedProof;
             var requests = h.Runner!.StartRequests;
@@ -122,7 +128,7 @@ public partial class HerdrAlwaysOnChannelParityTests
                 fake.LastLaunchScriptContent.ShouldContain(a.ToString("D"));
                 fake.LastLaunchScriptContent.ShouldNotContain("'--session-id'");
                 (await File.ReadAllTextAsync(Path.Combine(directory, "history-marker.txt"))).ShouldBe(marker);
-                CountAgentPanes(fake).ShouldBe(inputRefused ? 0 : 1);
+                CountAgentPanes(fake).ShouldBe(1, "GitHub #74: the resumed pane is the seat and stays up, also when startup input is withheld");
             }
             else
             {
@@ -261,7 +267,7 @@ public partial class HerdrAlwaysOnChannelParityTests
 
     private static Dictionary<string, string> NativeEnvironment(string home, string policy) => new()
     {
-        ["ANTIPHON_FAKE_NATIVE_HOME"] = home, ["GROK_HOME"] = home, ["C466_POLICY"] = policy,
+        ["ANTIPHON_FAKE_NATIVE_HOME"] = home, ["GROK_HOME"] = home, ["CLAUDE_CONFIG_DIR"] = home, ["C466_POLICY"] = policy,
         ["ANTIPHON_FAKE_CLAUDE_COMPOSER"] = "1",
     };
 

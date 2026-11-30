@@ -416,6 +416,21 @@ answers 409 `herdr_grok_native_session_missing`. A title-shaped `--resume` and e
 `--session-id <id>` (create) when the directory is missing; this gate is defensive of
 server/runner `GROK_HOME` skew.
 
+**Claude native-session gate and resume handling (GitHub #74).** A Herdr Claude launch whose argv
+carries `--resume <uuid>` is refused before herdr is contacted unless
+`{CLAUDE_CONFIG_DIR or ~/.claude}/projects/**/{id}.jsonl` exists. The launch environment's
+`CLAUDE_CONFIG_DIR` comes first. Without the file, Claude would exit at once ("No conversation found")
+and Herdr would close the empty pane. The runner answers 409 `herdr_claude_native_session_missing`,
+and the server treats it as a missing resume target: continuity is held, and only an explicit fresh
+start creates another conversation. Storage that can't be read is an I/O failure, not proof that the
+file is missing. Three more Herdr Claude rules:
+- A resume doesn't wait for the first-launch ready screen, because a resumed conversation never
+  shows it.
+- When automated startup input is withheld because the pane can't prove input custody, the session
+  stays Running and the pane stays up.
+- Before the interrupted-launch sweep kills a session, it reads the runner's accepted generation.
+  When a newer generation is live, it leaves that pane alone.
+
 **Never call `tab.close`.** Herdr auto-removes empty tabs, and closing one ourselves was measured
 to be the wrong move (probe P3). `KillAsync` also refuses to close a pane that has *unexpected*
 foreground processes — anything that is not our recorded child or shell pid — and leaves it open.
@@ -540,6 +555,7 @@ screen-heuristic class as our own probes: disagreement is corroboration for a hu
 | Launch fails: detection timeout with a foreign/wrong-kind foreground | same timeout, but the pane is not an idle shell | pane is closed as before; script left redacted |
 | `409 grok_rules_argv_unsafe` | Windows Grok `--rules` / `--append-system-prompt` has CR/LF/NUL or >4096 UTF-16 units | refused before herdr; no pane, no script. CARD-0395 owns a real transport |
 | `409 herdr_grok_native_session_missing` | Grok `--resume <uuid>` with no `sessions/*/{id}/` under `GROK_HOME` | refused before herdr; last-pane kept. Next start creates with `--session-id` |
+| `409 herdr_claude_native_session_missing` | Herdr Claude `--resume <uuid>` with no `projects/**/{id}.jsonl` under the Claude config dir | refused before herdr; the server holds continuity (GitHub #74) |
 | Launch throws instead of falling back | herdr missing/stopped/wrong protocol | start herdr, or set `Enabled: false` and relaunch on `PtyHost` |
 | Sessions `Exited(HerdrRestartPresumedDead)` in a batch | herdr restarted | expected; the next launch relaunches into the restored pane if it still exists, else allocates |
 | Launch throws `pane_occupied` | last-pane is held by a foreign / unidentifiable process | free the pane (or attach, CARD-0213); the always-on backoff will retry the same pane, never a new tab |

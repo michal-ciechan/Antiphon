@@ -1189,6 +1189,43 @@ public class AgentSessionLaunchFailureTests
             .ShouldBe(StandingContinuityReason.NativeSessionMissing);
     }
 
+    /// <summary>GitHub #74: the runner's 409 herdr_claude_native_session_missing is a missing resume target, never a create.</summary>
+    [Test]
+    public async Task Claude_runner_native_session_missing_holds_without_create()
+    {
+        var resumeAdapter = new FakeAgentProtocolAdapter
+        {
+            ThrowOnStart = new ConflictException("Cannot resume: native history is missing.", HerdrProblemTypes.ClaudeNativeSessionMissing),
+        };
+        var freshAdapter = new FakeAgentProtocolAdapter();
+        await using var fixture = await LaunchFixture.CreateAsync(resumeAdapter, freshAdapter);
+        freshAdapter.RegisterOnStart = fixture.Runtime;
+
+        var missing = await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
+        missing.Message.ShouldContain("native history is missing");
+        freshAdapter.Started.ShouldBeFalse();
+        await using var db = LaunchFixture.CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+        session.RestartFailureKind.ShouldBe(RestartFailureKind.ContinuityUnavailable);
+    }
+
+    /// <summary>GitHub #74: a resumed Herdr Claude conversation never shows the first-launch ready screen; no wait, no kill.</summary>
+    [Test]
+    public async Task Herdr_Claude_resume_does_not_wait_for_the_first_launch_ready_screen()
+    {
+        var resumeAdapter = new FakeAgentProtocolAdapter { ReadyResult = false };
+        await using var fixture = await LaunchFixture.CreateAsync(resumeAdapter, new FakeAgentProtocolAdapter());
+        await using (var seed = LaunchFixture.CreateContext())
+            await seed.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.SessionBackend, SessionBackend.Herdr));
+
+        await fixture.LaunchInteractiveAsync(resume: true);
+
+        resumeAdapter.Lifecycle.ShouldNotContain("KillGeneration");
+        await using var db = LaunchFixture.CreateContext();
+        (await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId)).Status.ShouldBe(SessionStatus.Running);
+    }
+
     [Test]
     public async Task Missing_resume_does_not_launch_a_second_process_or_invent_its_Herdr_timeout()
     {

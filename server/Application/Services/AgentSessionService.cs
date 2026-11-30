@@ -602,7 +602,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                         receiptCaptured = true;
                     }
 
-                    await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
+                    // GitHub #74: a resumed Herdr Claude conversation already shows its composer, never the
+
+                    // first-launch ready screen, so waiting for that screen only times out and kills the pane.
+
+                    if (!(resumeMode == AgentSessionResumeMode.Resume && IsHerdrClaude(session)))
+
+                        await WaitForReadyOrThrowAsync(adapter, session.Id, ct);
                     break;
                 }
                 // R5 repair (review 137c1631): a re-sent Launch whose first send landed, ran and
@@ -750,6 +756,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             _logger.LogWarning("Input delivery unknown during launch for session {SessionId}; retaining the process", session.Id);
             ct.ThrowIfCancellationRequested();
         }
+        catch (ProviderDialogInputRefusedException refused) when (session.Status == SessionStatus.Running && IsHerdrClaude(session))
+        {
+            // GitHub #74: a Herdr Claude pane cannot prove input custody, so automated startup input is withheld.
+            // The pane is the seat: keep it Running for a person (or the queue, once custody is proven) to drive.
+            _logger.LogWarning("Automated startup input withheld for Herdr Claude session {SessionId} ({Reason}); keeping the pane",
+                session.Id, refused.Reason);
+            ct.ThrowIfCancellationRequested();
+        }
         catch (Exception ex)
         {
             // Read the adapter's output BEFORE tearing it down — that is where the "No conversation
@@ -758,14 +772,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 && new RestartFailurePolicy().Classify(ex) != RestartFailureKind.Infrastructure
                 && resumeMode == AgentSessionResumeMode.Resume
                 && (IsClaudeSessionNotFound(adapter, ex)
-                    || ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing });
+                    || ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing or HerdrProblemTypes.ClaudeNativeSessionMissing });
             _pendingStartupFailureOutcome = adapter?.StartupFailureOutcome;
             if (adapter is not null)
                 _pendingCleanupKill = await KillAndDisposeAsync(adapter, acceptedGeneration, session);
 
             if (resumeTargetMissing)
             {
-                throw ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing }
+                throw ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing or HerdrProblemTypes.ClaudeNativeSessionMissing }
                     ? new ResumeTargetMissingException(ex.Message)
                     : new ResumeTargetMissingException();
             }
@@ -1053,6 +1067,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             if (!resumable)
             {
+                // GitHub #74: a later launch of the same session id (a resume) may already be live on the runner.
+                // Killing by session id would take that newer pane down; leave it to reconciliation instead.
+                if (await NewerRunnerGenerationAsync(session, resumedGeneration, ct) is { } newer)
+                {
+                    _logger.LogWarning(
+                        "Interrupted launch of session {SessionId} (generation {Generation:O}) is superseded by live generation {Newer:O} on the runner; not killing",
+                        session.Id, resumedGeneration, newer);
+                    await adapter.DisposeAsync();
+                    adapter = null;
+                    return;
+                }
+
                 await KillRunnerSessionAsync(session.Id);
                 await adapter.DisposeAsync();
                 adapter = null;
@@ -1177,7 +1203,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 await KillAndDisposeAsync(adapter, resumedGeneration, session);
             else
             {
-                await KillRunnerSessionAsync(session.Id);
+                if (await NewerRunnerGenerationAsync(session, resumedGeneration, CancellationToken.None) is null)
+                    await KillRunnerSessionAsync(session.Id);
                 if (adapter is not null)
                     await adapter.DisposeAsync();
             }
@@ -1562,6 +1589,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             AlertSeverity.Error,
             $"Launch was interrupted by a server restart after {startingSeconds}s Starting: {reason}",
             ct);
+    }
+
+    /// <summary>The runner's accepted generation for the session when it is newer than <paramref name="generation"/>, else null.</summary>
+    private async Task<DateTime?> NewerRunnerGenerationAsync(AgentSession session, DateTime generation, CancellationToken ct)
+    {
+        var listed = await TryReadListedSessionAsync(session, ct);
+        if (listed?.AcceptedStartedAt is not { } accepted || SessionGeneration.Equal(accepted, generation))
+            return null;
+        return SessionGeneration.Normalize(accepted) > SessionGeneration.Normalize(generation) ? accepted : null;
     }
 
     private async Task KillRunnerSessionAsync(Guid sessionId)
@@ -3922,6 +3958,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         // the launch note's: a launch that MEANT to type is not the boot probe's population.
         return true;
     }
+
+    /// <summary>A Claude session in a Herdr pane (GitHub #74): its resume and input-custody rules differ from pty-host.</summary>
+    internal static bool IsHerdrClaude(AgentSession session) =>
+        session.SessionBackend == SessionBackend.Herdr && session.AgentKind == AgentKind.ClaudeCode;
 
     private static bool IsClaudeSessionNotFound(IAgentProtocolAdapter? adapter, Exception ex)
     {

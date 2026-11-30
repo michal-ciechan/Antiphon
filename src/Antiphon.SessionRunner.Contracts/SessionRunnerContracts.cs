@@ -982,6 +982,13 @@ public static class HerdrProblemTypes
     /// remote 404 and herdr never detects it (CARD-0383).
     /// </summary>
     public const string GrokNativeSessionMissing = "herdr_grok_native_session_missing";
+
+    /// <summary>
+    /// 409 on POST /sessions (GitHub #74): a Herdr Claude launch whose argv carries <c>--resume &lt;uuid&gt;</c> but no
+    /// <c>{CLAUDE_CONFIG_DIR or ~/.claude}/projects/**/{id}.jsonl</c> exists. Claude then exits at once ("No conversation
+    /// found") and Herdr closes the empty pane.
+    /// </summary>
+    public const string ClaudeNativeSessionMissing = "herdr_claude_native_session_missing";
 }
 
 /// <summary>

@@ -626,6 +626,20 @@ public partial class HerdrAlwaysOnChannelParityTests
     private static int CountAgentPanes(FakeHerdrServer fake) =>
         fake.Workspaces.SelectMany(w => w.Tabs.SelectMany(t => t.Panes)).Count(p => p.Agent is not null);
 
+    /// <summary>
+    /// GitHub #74: a resumed Herdr Claude pane skips the first-launch ready wait, and withheld startup input keeps
+    /// it Running instead of killing the seat. Unknown custody still permits no automated input.
+    /// </summary>
+    private static async Task RequireClaudeHerdrResumeKeptAsync(Harness harness, Guid sessionId)
+    {
+        await using var db = CreateContext();
+        var row = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+        row.Status.ShouldBe(SessionStatus.Running, row.FailureReason);
+        row.AgentKind.ShouldBe(AgentKind.ClaudeCode);
+        row.SessionBackend.ShouldBe(SessionBackend.Herdr);
+        harness.Runner!.BackendWrites.ShouldBeEmpty("Unknown custody permits no automated provider input");
+    }
+
     private static async Task RequireClaudeHerdrInputRefusedAsync(Harness harness, Guid sessionId)
     {
         await using var db = CreateContext();

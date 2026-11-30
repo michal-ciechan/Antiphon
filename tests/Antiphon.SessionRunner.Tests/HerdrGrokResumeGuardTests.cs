@@ -131,21 +131,32 @@ public class HerdrGrokResumeGuardTests
     }
 
     [Test]
-    public void Claude_kind_passes_even_with_a_guid_resume()
+    public void Claude_resume_passes_with_its_native_history_and_is_refused_without_it()
     {
+        // GitHub #74: Claude writes {CLAUDE_CONFIG_DIR}/projects/<cwd>/<id>.jsonl; with it gone, a resume dies at once.
         var sessionId = Guid.NewGuid();
+        var resumeId = Guid.NewGuid();
         var home = EmptyHome();
         try
         {
-            using var pin = new GrokHomePin(home);
-            var request = new RunnerLaunchRequest(
-                sessionId, "claude.exe",
-                ["--resume", Guid.NewGuid().ToString("D")],
-                new Dictionary<string, string> { ["GROK_HOME"] = home },
+            RunnerLaunchRequest Request(params string[] args) => new(
+                sessionId, "claude.exe", args,
+                new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = home },
                 home, 120, 30, Backend: SessionBackends.Herdr,
                 Herdr: new HerdrLaunchOptions("k", "l", home, "t", AgentKind: HerdrAgentKinds.Claude));
+
+            var missing = Should.Throw<HerdrLaunchException>(() =>
+                HerdrGrokResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
+            missing.Code.ShouldBe(HerdrProblemTypes.ClaudeNativeSessionMissing);
+            missing.Message.ShouldContain("native history is missing");
+
+            var project = Directory.CreateDirectory(Path.Combine(home, "projects", "C--src-app")).FullName;
+            File.WriteAllText(Path.Combine(project, $"{resumeId:D}.jsonl"), "{}\n");
             Should.NotThrow(() =>
-                HerdrGrokResumeGuard.Require(sessionId, request, HerdrAgentKinds.Claude, NullLogger.Instance));
+                HerdrGrokResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
+
+            Should.NotThrow(() => HerdrGrokResumeGuard.Require(sessionId, Request("--session-id", Guid.NewGuid().ToString("D")),
+                HerdrAgentKinds.Claude, NullLogger.Instance), "a fresh start is never refused");
         }
         finally
         {

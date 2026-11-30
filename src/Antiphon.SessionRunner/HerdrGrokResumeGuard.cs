@@ -26,7 +26,11 @@ internal static class HerdrGrokResumeGuard
         var isGrok = string.Equals(expectedKind, HerdrAgentKinds.Grok, StringComparison.Ordinal)
             || string.Equals(request.TranscriptFormat, TranscriptFormats.Grok, StringComparison.OrdinalIgnoreCase);
         if (!isGrok)
+        {
+            if (string.Equals(expectedKind, HerdrAgentKinds.Claude, StringComparison.Ordinal))
+                RequireClaude(sessionId, request, logger);
             return;
+        }
 
         if (!TryReadResumeId(request.Args, out var resumeId))
             return;
@@ -45,6 +49,37 @@ internal static class HerdrGrokResumeGuard
         throw new HerdrLaunchException(
             $"Cannot resume {resumeId:D} for session {sessionId:D}: native history is missing. Inspect or select owned history; only an explicit fresh start creates another conversation.",
             HerdrProblemTypes.GrokNativeSessionMissing);
+    }
+
+    /// <summary>
+    /// GitHub #74: a Herdr Claude <c>--resume &lt;uuid&gt;</c> whose native history
+    /// (<c>{CLAUDE_CONFIG_DIR or ~/.claude}/projects/**/{id}.jsonl</c>, the launch environment first) is missing
+    /// starts, exits at once ("No conversation found") and Herdr closes the pane. Refused before the launch instead;
+    /// unreadable storage is not proof of absence and keeps the resume identity.
+    /// </summary>
+    internal static void RequireClaude(Guid sessionId, RunnerLaunchRequest request, ILogger logger)
+    {
+        if (!TryReadResumeId(request.Args, out var resumeId))
+            return;
+
+        var projects = TranscriptTailer.ResolveProjectsRoot(request.Env);
+        try
+        {
+            if (Directory.Exists(projects)
+                && Directory.EnumerateFiles(projects, $"{resumeId:D}.jsonl", SearchOption.AllDirectories).Any())
+                return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException("Claude native session storage is unavailable; resume identity is preserved.", ex);
+        }
+
+        logger.LogWarning(
+            "Refusing claude --resume {ResumeId} for session {SessionId}: no such .jsonl under {ProjectsRoot}",
+            resumeId, sessionId, projects);
+        throw new HerdrLaunchException(
+            $"Cannot resume {resumeId:D} for session {sessionId:D}: native history is missing. Inspect or select owned history; only an explicit fresh start creates another conversation.",
+            HerdrProblemTypes.ClaudeNativeSessionMissing);
     }
 
     /// <summary>
