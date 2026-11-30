@@ -324,7 +324,8 @@ public sealed class WorkspaceParkPublicationTests
             await world.CommitAsync("work.txt", "unpublished");
             world.BeforeStart = psi =>
             {
-                if (psi.ArgumentList[0] == "push") ReplaceCommand(psi, "rev-parse", "HEAD");
+                // A push that "succeeds" (exit 0) without pushing, its output the source tip as rev-parse HEAD prints it.
+                if (psi.ArgumentList[0] == "push") ShellChild(psi, 0, World.HeadOf(world.Mirror));
             };
             AssertHeld(await world.Publisher().PrepareAsync(world.Request, CancellationToken.None),
                 "park_publish_unconfirmed", "G-24 lying ACK");
@@ -453,11 +454,17 @@ public sealed class WorkspaceParkPublicationTests
 
     // The publisher's own child fails with git's fatal exit code (128, as on a bad revision); the service reads only the
     // exit code. A shell child starts in tens of milliseconds where a git child costs about half a second on Windows.
-    private static void FailChild(ProcessStartInfo psi)
+    private static void FailChild(ProcessStartInfo psi) => ShellChild(psi, 128);
+
+    // A shell child in place of git: exits with exitCode after printing stdout (hex/alphanumeric only) on its own line.
+    private static void ShellChild(ProcessStartInfo psi, int exitCode, string? stdout = null)
     {
         psi.ArgumentList.Clear();
         psi.FileName = OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : "/bin/sh";
-        foreach (var arg in OperatingSystem.IsWindows() ? new[] { "/d", "/c", "exit 128" } : ["-c", "exit 128"])
+        var script = OperatingSystem.IsWindows()
+            ? (stdout is null ? "" : "echo " + stdout + "& ") + "exit " + exitCode
+            : (stdout is null ? "" : "echo " + stdout + "; ") + "exit " + exitCode;
+        foreach (var arg in OperatingSystem.IsWindows() ? new[] { "/d", "/c", script } : ["-c", script])
             psi.ArgumentList.Add(arg);
     }
 
