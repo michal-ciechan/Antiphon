@@ -501,3 +501,61 @@ test('C2109_S2_revisions_list', async () => {
   await settleQueries(queryClient)
   expect(pages).toEqual(['Repository github|42 1', 'Repository github|42 2'])
 })
+
+test('GH62_S3_opens_and_compares_a_revision_with_different_steps', async () => {
+  const revision = summary('7a1d0f6e-0000-4000-8000-000000000004', 'New steps', '2026-11-30T12:00:00Z')
+  const route = (from: string, to: string) => ({ from, to, label: null, maxIterations: null, isBackEdge: false })
+  const topology: WorkflowGraphDto = {
+    ...graph,
+    revisionId: revision.id,
+    hash: revision.hash,
+    sections: graph.sections.map((section) => ({
+      ...section,
+      nodeIds: [...section.nodeIds.filter((id) => id !== 'record-drift'), ...(section.id === 'review' ? ['note-publish'] : [])],
+    })),
+    nodes: [
+      ...graph.nodes.filter((node) => node.id !== 'record-drift'),
+      { id: 'note-publish', kind: 'Code', run: 'RecordBaseDrift', description: 'Notes the publish.', params: {} },
+    ],
+    edges: [
+      ...graph.edges.filter((edge) => edge.from !== 'record-drift' && edge.to !== 'record-drift' && !(edge.from === 'publish' && edge.to === 'route')),
+      route('publish', 'note-publish'),
+      route('note-publish', 'route'),
+    ],
+  }
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [revision], total: 1 })),
+    http.get('/api/review-workflows/revisions/' + revision.id, () => HttpResponse.json(topology)),
+    http.post('/api/review-workflows/validate', () => HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await settleQueries(queryClient)
+  const item = within(screen.getByRole('list', { name: 'Saved revisions' })).getByRole('listitem')
+
+  // the saved revision is the base and the unchanged draft (the pinned graph) is compared with it
+  await user.click(within(item).getByRole('button', { name: 'Compare with draft' }))
+  await settleQueries(queryClient)
+  expect(screen.queryByText(/different steps/)).not.toBeInTheDocument()
+  let comparison = within(screen.getByRole('region', { name: 'Draft comparison' }))
+  expect(within(comparison.getByRole('list', { name: 'Steps added' })).getByText(/^record-drift/)).toBeVisible()
+  expect(within(comparison.getByRole('list', { name: 'Steps removed' })).getByText(/^note-publish/)).toBeVisible()
+
+  await user.click(within(item).getByRole('button', { name: 'Open as draft' }))
+  await settleQueries(queryClient)
+  expect(screen.queryByText(/different steps/)).not.toBeInTheDocument()
+  expect(screen.getByText(/Unsaved draft in this browser tab/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Compare with pinned workflow' }))
+  comparison = within(screen.getByRole('region', { name: 'Draft comparison' }))
+  expect(within(comparison.getByRole('list', { name: 'Steps added' })).getByText(/^note-publish/)).toBeVisible()
+  expect(within(comparison.getByRole('list', { name: 'Steps removed' })).getByText(/^record-drift/)).toBeVisible()
+  const added = within(comparison.getByRole('list', { name: 'Routes added' }))
+  expect(added.getByText(/^publish → note-publish/)).toBeVisible()
+  expect(added.getByText(/^note-publish → route/)).toBeVisible()
+  const removed = within(comparison.getByRole('list', { name: 'Routes removed' }))
+  expect(removed.getByText(/^publish → route/)).toBeVisible()
+  expect(removed.getByText(/^record-drift → await-fixes/)).toBeVisible()
+})
