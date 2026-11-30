@@ -4984,6 +4984,15 @@
       ]
     },
     {
+      "path": "server/Application/Core/CardWorktreeBaseSelection.cs",
+      "classes": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskWorktreeBaseResolverTests",
+        "AgentTaskWorktreeBaseSyncDebtTests",
+        "DispatchSiblingInspectionTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ChannelReplyCapture.cs",
       "classes": [
         "ChannelOutboundFailureRecordingTests",
@@ -18088,6 +18097,12 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesNativeReadWireTests",
         "SpecialistToolPolicyTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitApi/Antiphon.GitApi.csproj",
+      "classes": [
+        "CheckpointToolProjectContractTests"
       ]
     },
     {
