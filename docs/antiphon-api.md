@@ -1259,6 +1259,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | POST | `/api/review-gates/{id}/decision` | `{ decision, steerPrompt? }`. Use one of the gate's `allowedDecisions`. | Updated `ReviewRunDetailDto` |
 | GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams }`) |
 | GET | `/api/review-workflows/default` | | Default `WorkflowGraphDto` |
+| GET | `/api/review-workflows/steps` | | `WorkflowStepCatalogueDto` (`{ steps, gateDecisions, waitEvents }`): the registered steps for the workflow editor |
 | GET | `/api/review-workflows/revisions/{id}` | Workflow revision GUID | Saved `WorkflowGraphDto` |
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |

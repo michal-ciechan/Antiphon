@@ -202,6 +202,9 @@ public static class ReviewDecideSteps
 
     internal static IReadOnlyList<string> WaitOutcomes(WorkflowNode node) => node.ListParam("on");
 
+    /// <summary>The events a wait may list in <c>on</c>: Refresh, RequestRound and the code host deliver these.</summary>
+    internal static IReadOnlyList<string> WaitEvents { get; } = ["push", "merge", "close", "base-moved", "recheck", "update-requested"];
+
     /// <summary>
     /// A wait (design 3.1): parks the run, with no seat held, on the events in <c>on</c>. Refresh turns
     /// code-host state into those events and completes the execution with the event as its outcome.

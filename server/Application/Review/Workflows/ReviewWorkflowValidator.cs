@@ -196,7 +196,7 @@ public static class ReviewWorkflowValidator
                 || (node.Params.ContainsKey("gateKind") && (!Enum.TryParse<ReviewGateKind>(node.StringParam("gateKind"), true, out var kind)
                     || !Enum.IsDefined(kind))),
             ReviewNodeKind.Wait => ReviewDecideSteps.WaitOutcomes(node) is var events && (events.Count == 0
-                || events.Any(evt => evt is not ("push" or "merge" or "close" or "base-moved" or "recheck" or "update-requested"))),
+                || events.Any(evt => !ReviewDecideSteps.WaitEvents.Contains(evt))),
             ReviewNodeKind.FanOut => (node.StringParam("over") is { } over && over != "groups")
                 || (graph.Node(node.StringParam("node") ?? "") is { } child && (child.Kind != ReviewNodeKind.Agent || child.Run is not null)),
             _ => false,

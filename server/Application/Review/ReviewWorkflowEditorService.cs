@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -13,7 +14,8 @@ namespace Antiphon.Server.Application.Review;
 /// Scoped save of a workflow revision (GH-62 S2, D-1/D-6). A save re-validates the graph on the server
 /// and inserts a new immutable revision at the instance or one repository (by immutable repository
 /// identity); runs already pinned keep their revision. Fresh intake pins the newest saved revision
-/// of the narrowest scope (<see cref="ReviewService"/>). Topology stays the embedded default's until S3.
+/// of the narrowest scope (<see cref="ReviewService"/>). Since GH-62 S3 a save may add, remove and rewire
+/// nodes and edges; only the entry is fixed (<c>workflow_entry_fixed</c>, D-3).
 /// </summary>
 public sealed class ReviewWorkflowEditorService(
     AppDbContext db,
@@ -42,8 +44,8 @@ public sealed class ReviewWorkflowEditorService(
 
         var definition = ReviewWorkflowService.ReadCandidate(request.Graph) with { Name = name };
         var validation = workflows.Validate(definition);
-        if (TopologyChange(definition, workflows.Default) is { } change)
-            validation = new WorkflowValidationDto(false, [.. validation.Diagnostics, change]);
+        if (EntryChange(definition) is { } entry)
+            validation = new WorkflowValidationDto(false, [.. validation.Diagnostics, entry]);
         if (!validation.Valid)
             return (null, validation);
 
@@ -111,19 +113,16 @@ public sealed class ReviewWorkflowEditorService(
             throw new ForbiddenException("You need access to the repository to save its workflow.", "review_workflow_repo_scope");
     }
 
-    // Until S3 the review service still reads waits and intake from the embedded topology.
-    private static WorkflowDiagnosticDto? TopologyChange(WorkflowDefinition draft, WorkflowDefinition baseline)
+    // Intake, Refresh and RequestRound create the entry execution as `intake` (ReviewIntake.NodeId), and
+    // the executor enters at the first node running Intake: exactly one such node, with that id (GH-62 S3, D-3).
+    private static WorkflowDiagnosticDto? EntryChange(WorkflowDefinition draft)
     {
-        static HashSet<string> Nodes(WorkflowDefinition d) => d.Nodes.Select(n => $"{n.Id}\n{n.Kind}").ToHashSet(StringComparer.Ordinal);
-        static List<string> Edges(WorkflowDefinition d) => d.Edges.Select(e => $"{e.From}\n{e.To}\n{e.Label}").Order(StringComparer.Ordinal).ToList();
-
-        var nodes = Nodes(draft);
-        nodes.SymmetricExceptWith(Nodes(baseline));
-        if (nodes.Count == 0 && Edges(draft).SequenceEqual(Edges(baseline), StringComparer.Ordinal))
+        var entries = draft.Nodes.Where(node => node.Run == ReviewWalk.EntryRun).Select(node => node.Id).ToList();
+        if (entries is [ReviewIntake.NodeId])
             return null;
-        return new WorkflowDiagnosticDto("workflow_topology_change", "Error",
-            "Saving added, removed or reconnected nodes and edges is not supported yet; edit node configuration only.",
-            nodes.Select(n => n[..n.IndexOf('\n')]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), null);
+        return new WorkflowDiagnosticDto("workflow_entry_fixed", "Error",
+            $"The entry stays fixed: exactly one node runs {ReviewWalk.EntryRun}, and its id is '{ReviewIntake.NodeId}'.",
+            entries.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), null);
     }
 
     private static WorkflowRevisionSummaryDto ToSummary(ReviewWorkflowRevision revision) => new(

@@ -286,7 +286,8 @@ public sealed class ReviewService(
         // A parked wait takes the event it listens for: a push, or a base move (design 3.1, 8.5).
         if (Parked(run, current) is { Kind: ReviewNodeKind.Wait } wait)
         {
-            var awaits = workflows.Default.Node(wait.NodeId)?.ListParam("on") ?? [];
+            // The run's pinned graph: a saved or overlaid wait may have an id the default lacks (GH-62 S3, D-4).
+            var awaits = (await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct)).Node(wait.NodeId)?.ListParam("on") ?? [];
             string? evt = null;
             string? detail = null;
             if (moved && awaits.Contains("push"))
@@ -452,7 +453,7 @@ public sealed class ReviewService(
         var now = Now();
         var source = marker is null ? $"requested by {who}" : $"requested by {who} ({marker})";
         IReadOnlyList<string> awaits = parked is { Kind: ReviewNodeKind.Wait }
-            ? workflows.Default.Node(parked.NodeId)?.ListParam("on") ?? []
+            ? (await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
             : [];
         if (parked is not null && awaits.Contains("recheck"))
         {

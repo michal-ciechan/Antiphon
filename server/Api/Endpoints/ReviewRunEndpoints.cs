@@ -144,6 +144,8 @@ public static class ReviewRunEndpoints
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))
             .AllowRepositoryReview();
+        workflows.MapGet("/steps", (ReviewWorkflowService service) => Results.Ok(service.GetSteps()))
+            .AllowRepositoryReview();
         workflows.MapGet("/revisions/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.GetWorkflowRevisionAsync(id, ct)))
             .AllowRepositoryReview();

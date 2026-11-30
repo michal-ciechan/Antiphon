@@ -43,6 +43,17 @@ public sealed class ReviewWorkflowService
 
     public WorkflowGraphDto GetDefault() => ToDto(Default, revisionId: null);
 
+    /// <summary>The step catalogue (GH-62 S3, D-6): every registered step in registry order, the gate decisions and the wait events.</summary>
+    public WorkflowStepCatalogueDto GetSteps() => new(
+        [.. ReviewWorkflowSteps.Names.Select(name => StepDto(name, ReviewWorkflowSteps.Find(name)!.Contract))],
+        [.. ReviewGateRule.All.Select(rule => rule.Outcome)],
+        Execution.ReviewDecideSteps.WaitEvents);
+
+    private static WorkflowStepDto StepDto(string run, ReviewStepContract contract) => new(
+        run, contract.Kind, contract.Outputs,
+        contract.Chain is { } chain ? new WorkflowStepChainDto(chain.Family.ToString(), chain.Default) : null,
+        contract.AcceptsInputs, contract.RequiredSteps ?? []);
+
     /// <summary>The revision name of an effective graph built from an instance overlay (GitHub #81).</summary>
     public string OverlayRevisionPrefix => Default.Name + "+overlay";
 
