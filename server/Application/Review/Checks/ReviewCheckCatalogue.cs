@@ -11,8 +11,9 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 /// <summary>
 /// Loads the check catalogue (design 9, 10): the instance folder (<c>Review:InstanceChecksPath</c>),
 /// then the repo's <c>.antiphon/review/checks/</c> at the base SHA through the code host when it can
-/// read files (D-8: never the head's). A repo check overrides an instance check with the same id.
-/// With neither, the built-in seed set is used. A file that does not parse is skipped and reported.
+/// read files (D-8: never the head's). Layers (GitHub #73): the built-in seeds (with Review:IncludeSeeds, the default,
+/// else only when there are no other checks), then instance checks, then repo checks, each replacing a check below it
+/// with the same id. A file that does not parse is skipped and reported.
 /// </summary>
 public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger)
 {
@@ -22,10 +23,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct)
     {
         var problems = new List<string>();
-        var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
         var instance = LoadInstance(problems);
-        foreach (var check in instance)
-            byId[check.Id] = check;
 
         var repo = new List<ReviewCheck>();
         if (binding.Host.Capabilities.CanReadFiles)
@@ -42,18 +40,28 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             }
         }
 
-        foreach (var check in repo)
+        var includeSeeds = settings.Value.IncludeSeeds;
+        var seeds = includeSeeds || instance.Count + repo.Count == 0 ? LoadSeeds(problems) : [];
+        var (checks, sources) = Layer(seeds, instance, repo);
+        return new ReviewCheckSet(checks, sources, problems);
+    }
+
+    /// <summary>
+    /// The catalogue in layers (GitHub #73): seeds, then instance checks, then repo checks, each replacing the one below
+    /// with the same id. The sources line counts what each layer contributes after the replacements.
+    /// </summary>
+    internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> instance,
+        IReadOnlyList<ReviewCheck> repo)
+    {
+        var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
+        foreach (var check in seeds.Concat(instance).Concat(repo))
             byId[check.Id] = check;
-
-        if (byId.Count > 0)
-        {
-            var sources = string.Join(", ", new[] { (instance.Count, "instance"), (repo.Count, "repo") }
-                .Where(s => s.Item1 > 0).Select(s => $"{s.Item1} {s.Item2}"));
-            return new ReviewCheckSet(byId.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToList(), sources, problems);
-        }
-
-        var seeds = LoadSeeds(problems);
-        return new ReviewCheckSet(seeds, $"{seeds.Count} built-in seed", problems);
+        var checks = byId.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
+        var sources = string.Join(", ", new[] { ("seed", "built-in seed"), ("instance", "instance"), ("repo", "repo") }
+            .Select(l => (Count: checks.Count(c => c.Layer == l.Item1), Label: l.Item2))
+            .Where(l => l.Count > 0)
+            .Select(l => $"{l.Count} {l.Label}"));
+        return (checks, sources.Length == 0 ? "no checks" : sources);
     }
 
     private List<ReviewCheck> LoadInstance(List<string> problems)

@@ -19,6 +19,12 @@ public sealed class ReviewPolicySettings
     /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
     public List<string>? BypassCategories { get; set; }
 
+    /// <summary>
+    /// Check ids that always get a reviewer of their own (GitHub #73), with none of a bypass category's posting rules;
+    /// a check can also ask for it with <c>group: own</c> in its front matter.
+    /// </summary>
+    public List<string> OwnGroupChecks { get; set; } = [];
+
     /// <summary><c>approval.humanRequiredWhen.categories</c>, matched against the run's categories.</summary>
     public List<string>? HumanRequiredCategories { get; set; }
 

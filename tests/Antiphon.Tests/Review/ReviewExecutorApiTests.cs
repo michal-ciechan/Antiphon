@@ -110,7 +110,7 @@ public class ReviewExecutorApiTests(ReviewExecutorApiTests.Factory factory)
         asked.State.ShouldContain("src/Lease.cs");
         asked.State.ShouldContain(FakeCodeHost.Diff.Trim());
         factory.Decisions.Requests.Skip(1).ShouldAllBe(r => r.Questions.All(q => q.Name.StartsWith("applies_seed_")));
-        nodes["select"].GetProperty("summary").GetString()!.ShouldContain("selected: SEED-0001, SEED-0002", Case.Sensitive,
+        nodes["select"].GetProperty("summary").GetString()!.ShouldContain("selected: SEED-0001 (seed), SEED-0002 (seed)", Case.Sensitive,
             "a refused applies answer includes the check");
     }
 

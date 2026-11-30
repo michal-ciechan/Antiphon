@@ -13,7 +13,9 @@ using Microsoft.Extensions.FileSystemGlobbing;
 namespace Antiphon.Server.Application.Review.Execution;
 
 /// <summary>One candidate check as select recorded it (design 4.4 step 4: selected and rejected are both stored).</summary>
-public sealed record CheckSelection(string Id, string Title, string Category, ReviewSeverity Severity, double? Probability, bool Selected, string Reason);
+/// <summary>A candidate check and the selection's verdict; <see cref="Layer"/> is seed, instance or repo (GitHub #73).</summary>
+public sealed record CheckSelection(string Id, string Title, string Category, ReviewSeverity Severity, double? Probability, bool Selected, string Reason,
+    string? Layer = null);
 
 public sealed record SelectOutput(string Sources, IReadOnlyList<string> Problems, IReadOnlyList<CheckSelection> Candidates)
 {
@@ -127,7 +129,7 @@ public static class ReviewSelectionSteps
         var picked = output.Selected;
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{picked.Count} checks selected", ct);
         var summary = $"{set.Checks.Count} checks ({set.Sources}): {candidates.Count} candidates, {picked.Count} selected"
-            + (picked.Count > 0 ? $": {string.Join(", ", picked)}" : "")
+            + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id : $"{r.Id} ({r.Layer})"))}" : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
             + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
@@ -138,7 +140,7 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> GroupChecksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var selected = await SelectedChecksAsync(walk, ct);
-        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget);
+        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks);
         var summary = groups.Count == 0
             ? "No checks selected: no reviewer groups"
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")})"));
@@ -240,7 +242,7 @@ public static class ReviewSelectionSteps
     }
 
     private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
-        new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason);
+        new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer);
 
     private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
         IReadOnlyList<ReviewFinding> open)

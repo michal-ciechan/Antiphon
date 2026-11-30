@@ -337,6 +337,12 @@ public sealed class ReviewSettings
     public string? InstanceChecksPath { get; set; }
 
     /// <summary>
+    /// GitHub #73: keep the built-in seed checks as a base layer under instance and repo checks, which replace a seed
+    /// with the same id. False: the seeds run only when there are no instance and no repo checks.
+    /// </summary>
+    public bool IncludeSeeds { get; set; } = true;
+
+    /// <summary>
     /// An instance workflow overlay file (GitHub #81): changes to the default <c>pr-review</c> graph, applied
     /// to the current default for every new run. A conflicted or invalid overlay keeps the last good graph.
     /// </summary>
