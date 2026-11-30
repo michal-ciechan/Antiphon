@@ -1439,7 +1439,7 @@ public sealed class RunnerWorkspaceSlotPool
 
             var adminLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir);
             var adminEntries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.AdminDir, adminLeaf.Identity, ct,
-                metadataOnly: true, protectRepositoriesUnder: owned.AdminDir);
+                metadataOnly: true, protectRepositoriesUnder: owned.AdminDir, registration: true);
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
@@ -1449,7 +1449,7 @@ public sealed class RunnerWorkspaceSlotPool
                         || RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir) != adminLeaf)
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("identity", owned.Path);
                     await RunnerWorkspaceNoFollowDelete.ValidateRemainingAsync(owned.AdminDir, adminEntries, token,
-                        metadataOnly: true, protectRepositoriesUnder: owned.AdminDir);
+                        metadataOnly: true, protectRepositoriesUnder: owned.AdminDir, registration: true);
                     var finalScan = ScanHolders(owned.Path, token);
                     if (!finalScan.Complete || finalScan.Holders.Count > 0)
                         throw new RunnerWorkspaceNoFollowDelete.Refusal(
@@ -1469,7 +1469,7 @@ public sealed class RunnerWorkspaceSlotPool
             if (quarantine is not null)
                 PhaseCut?.Invoke("after-quarantine-worktree-unlink");
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.AdminDir, adminLeaf.Identity, adminEntries, null,
-                null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir,
+                null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir, registration: true,
                 beforeDisposition: _ =>
                 {
                     if (Directory.EnumerateFileSystemEntries(_service.WorktreeRoot, Path.GetFileName(owned.Path)).Any())
