@@ -7,7 +7,9 @@
 // the Windows command line limit (32,767), so Batch splits every oversized row into filters under FilterLimit, each operand
 // exactly once. Task 4996c6f8, the executor: SelectChunks maps the selection onto the rc schedule's chunks (each suite's
 // prepared chunks, by test project and class) and NightlyDispatch.RunImpact runs the prior failures, then those chunks; an
-// incomplete selection (complete false) runs every selected suite whole. Plain C#. ASCII only.
+// incomplete selection (complete false) runs every selected suite whole. Task 6ea4dc38: a restart selection (mode restart,
+// from qualification-plan-restart) carries run and skip rows of a stopped run; every chunk but a skipped one runs. Plain C#.
+// ASCII only.
 #nullable disable
 using System;
 using System.Collections;
@@ -141,6 +143,9 @@ namespace Antiphon.Nightly
                 .Where(entry => entry.Class.Length > 0).ToArray();
             return new RcImpactPlan
             {
+                Restart = document["restart"] is JsonObject restart
+                    ? new RcRestartSet { Run = RestartRows(restart["run"]), Skip = RestartRows(restart["skip"]) }
+                    : document["restart"] == null ? null : throw new NightlyRefusal(SelectionInvalid),
                 Classes = entries.Select(entry => entry.Class).Distinct(StringComparer.Ordinal).ToArray(),
                 Entries = entries,
                 Whole = whole,
@@ -197,12 +202,14 @@ namespace Antiphon.Nightly
         /// every chunk. Otherwise a chunk is kept when its id is a prior failure of the suite, or when the suite's test project
         /// (its csproj or directory) is a project of a selected class and the chunk holds that class (its classes compared by
         /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
-        /// project (client, scripts) keeps only its prior failures.
+        /// project (client, scripts) keeps only its prior failures. A restart selection (suiteId names the suite) keeps what
+        /// RestartChunks keeps.
         /// </summary>
         public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "")
         {
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
+            if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds);
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
             var names = new HashSet<string>(plan.Entries
@@ -217,6 +224,38 @@ namespace Antiphon.Nightly
                 return classes.Length == 0 || classes.Any(c => names.Contains(SimpleName(c)));
             }).ToArray();
         }
+
+        /// <summary>
+        /// Task 6ea4dc38, a restart selection (qualification-plan-restart): the recut re-plans its chunks, so its ids need not
+        /// match the stopped run's. Of the suite's chunks every one runs except a skipped one: a chunk that is no prior failure
+        /// and no run row's id, whose classes (by simple name) are all classes of the suite's skip rows that no run row holds;
+        /// a chunk naming no class is skipped only by its own id. A new or re-planned class therefore always runs.
+        /// </summary>
+        private static object[] RestartChunks(RcRestartSet restart, string suiteId, object[] chunks, ICollection<string> priorChunkIds)
+        {
+            bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
+            var runIds = new HashSet<string>(restart.Run.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
+            var skipIds = new HashSet<string>(restart.Skip.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
+            var skipped = new HashSet<string>(restart.Skip.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName), StringComparer.Ordinal);
+            skipped.ExceptWith(restart.Run.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName));
+            return chunks.Where(chunk =>
+            {
+                var id = PsValue.Str(PsValue.Prop(chunk, "id"));
+                if ((priorChunkIds != null && priorChunkIds.Contains(id)) || runIds.Contains(id)) return true;
+                var held = PsValue.Prop(chunk, "classes");
+                var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
+                return classes.Length == 0 ? !skipIds.Contains(id) : !classes.All(c => skipped.Contains(SimpleName(c)));
+            }).ToArray();
+        }
+
+        private static RcRestartChunk[] RestartRows(JsonNode node) =>
+            (node as JsonArray ?? throw new NightlyRefusal(SelectionInvalid)).Select(item => item is JsonObject row && Text(row["suite"]).Length > 0 && Text(row["chunk"]).Length > 0
+                ? new RcRestartChunk
+                {
+                    Suite = Text(row["suite"]), Chunk = Text(row["chunk"]),
+                    Classes = (row["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(c => c.Length > 0).ToArray(),
+                }
+                : throw new NightlyRefusal(SelectionInvalid)).ToArray();
 
         // tests/X/X.csproj, tests\X\ and tests/X are the project tests/X.
         private static string ProjectDirectory(string project)

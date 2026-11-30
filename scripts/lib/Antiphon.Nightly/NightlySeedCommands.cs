@@ -31,6 +31,9 @@
 //   Its lines go to stdout. Exit 0 merged, 2 refused (the reason is the output), 3 merged under -Strict with an identity
 //   unplaced or open without a decision.
 //
+// qualification-plan-restart (task 6ea4dc38): the restart planner of a continuous rc run; QualificationRestart has its
+// flags, outputs and exit codes (0 planned, 1 refused, 2 usage).
+//
 // A malformed command line of either exporter (an unknown, repeated or valueless flag, a missing --run-directory or
 // --output-path) is a NightlyUsageException: the CLI prints it and exits 2.
 #nullable disable
@@ -47,13 +50,15 @@ namespace Antiphon.Nightly
         public const string ExportPriorFailures = "export-nightly-prior-failures";
         public const string ExportStoppedRunSeed = "export-nightly-stopped-run-seed";
         public const string MergeSeeds = "merge-nightly-seeds";
+        public const string PlanRestart = QualificationRestart.Command;
 
         public const string Usage =
             ExportPriorFailures + " --run-directory <dir> --output-path <file>"
             + " | " + ExportStoppedRunSeed + " --run-directory <dir> --output-path <file> [--source-run-id <id>] [--source-candidate-id <id>]"
             + " [--source-sha <sha>] [--timing-root <dir>]"
             + " | " + MergeSeeds + " -Seed <seed.json>... -OutputPath <file> -ReportPath <file> [-Decision <file>] [-Repo <dir>]"
-            + " [-Proven <suite|class|method:runId>]... [-Strict]";
+            + " [-Proven <suite|class|method:runId>]... [-Strict]"
+            + " | " + QualificationRestart.Usage;
 
         private const string HistoryErrorFormat = "antiphon-nightly-prior-failures-error-v1";
 
@@ -73,6 +78,7 @@ namespace Antiphon.Nightly
                 case ExportPriorFailures: return PriorFailures(rest, output);
                 case ExportStoppedRunSeed: return StoppedRunSeed(rest, output, error);
                 case MergeSeeds: return Merge(rest, output);
+                case PlanRestart: return QualificationRestart.Run(rest, output, error);
                 default: throw new NightlyUsageException("unknown command " + args[0]);
             }
         }
