@@ -1341,27 +1341,14 @@ public sealed class RunnerWorkspaceSlotPool
         if (gate is not null && admission is null)
             return "workspace_in_use_or_unknown";
 
-        if (entry.AutoRemovalStarted && !Path.Exists(entry.Path))
-        {
-            // The previous process may have removed the directory and registration before recording the outcome.
-            var registration = await RepositoryGitAsync(ct, "worktree", "list", "--porcelain", "-z");
-            if (registration.ExitCode == 0
-                && !registration.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
-                    && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], entry.Path))
-                && !Directory.EnumerateFileSystemEntries(_service.WorktreeRoot).Any(path =>
-                    RunnerWorkspaceService.PathsEqual(path, entry.Path)))
-            {
-                await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
-                return null;
-            }
-        }
-
         if (!Settings.ScheduledExecute)
             return "scheduled_execution_disabled";
         if (_fence.Held())
             return "qualification_fence";
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
+        if (entry.AutoRemovalStarted && !Path.Exists(entry.Path))
+            return await FinishInterruptedQuarantineAsync(entry, ct);
 
         var lease = new WorkspaceSlotRecord
         {
@@ -1413,6 +1400,76 @@ public sealed class RunnerWorkspaceSlotPool
         return null;
     }
 
+    private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    {
+        var worktree = entry.Path;
+        var name = Path.GetFileName(worktree);
+        if (!IsSlotLeaf(name) || name != entry.SlotId && !name.StartsWith(entry.SlotId + "-d", StringComparison.Ordinal)
+            || Path.GetDirectoryName(worktree) != _service.WorktreeRoot)
+            return "identity";
+
+        await _repository.WaitAsync(ct);
+        using var activity = _activity?.EnterLease();
+        try
+        {
+            if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
+                return "worktree_reappeared";
+
+            if (entry.AutoRemovalRegistration is { } proof)
+            {
+                var registration = proof.Path;
+                if (Path.GetDirectoryName(registration) != _service.PrimaryRepository + "/.git/worktrees"
+                    || Path.GetFullPath(registration) != registration || !RegistrationNamesWorktree(proof.GitDirPointer, registration, worktree))
+                    return "registration_changed";
+
+                if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(registration))
+                {
+                    var current = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(registration);
+                    // Mount IDs are local to the running mount namespace. The leaf
+                    // read independently proves the mount boundary in this process.
+                    if ((current with { Mount = proof.Leaf.Mount }) != proof.Leaf
+                        || RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(registration + "/gitdir") != proof.GitDirPointer)
+                        return "registration_changed";
+
+                    await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(registration, current.Identity, proof.Entries,
+                        null, null, ct, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
+                        registration: true, beforeDisposition: _ =>
+                        {
+                            if (!Settings.ScheduledExecute || _fence.Held())
+                                throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
+                            if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
+                                throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", worktree);
+                            return Task.CompletedTask;
+                        });
+                }
+            }
+
+            // This also handles historical intents. An old boolean can close a
+            // fully absent quarantine, but supplies no authority to delete.
+            var listed = await SlotGitAsync(_service.PrimaryRepository, ct, "worktree", "list", "--porcelain", "-z");
+            if (listed.ExitCode != 0 || listed.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
+                    && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], worktree)))
+                return entry.AutoRemovalRegistration is null ? "registration_proof_missing" : "registration_changed";
+            if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
+                return "worktree_reappeared";
+
+            await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+            return null;
+        }
+        catch (RunnerWorkspaceNoFollowDelete.Refusal ex)
+        {
+            return ex.Reason;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+        {
+            return "filesystem_unreadable_or_changed";
+        }
+        finally { _repository.Release(); }
+    }
+
+    private static bool RegistrationNamesWorktree(string pointer, string registration, string worktree) =>
+        !string.IsNullOrWhiteSpace(pointer) && Path.GetFullPath(pointer.Trim(), registration) == Path.Combine(worktree, ".git");
+
     // Only a proven slot and its exact registration may be removed. The registration
     // is removed after the descriptor-based disposal has proved the worktree is gone.
     private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
@@ -1440,6 +1497,16 @@ public sealed class RunnerWorkspaceSlotPool
             var adminLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir);
             var adminEntries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.AdminDir, adminLeaf.Identity, ct,
                 metadataOnly: true, protectRepositoriesUnder: owned.AdminDir, registration: true);
+            QuarantineRegistrationProof? proof = null;
+            if (quarantine is not null)
+            {
+                if (adminEntries.Length > 256)
+                    return "registration_inventory_limit";
+                var pointer = RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(owned.AdminDir + "/gitdir");
+                if (!RegistrationNamesWorktree(pointer, owned.AdminDir, owned.Path))
+                    return "registration_changed";
+                proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
+            }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
@@ -1462,6 +1529,7 @@ public sealed class RunnerWorkspaceSlotPool
                             if (!entry.IsOpen)
                                 return false;
                             entry.AutoRemovalStarted = true;
+                            entry.AutoRemovalRegistration = proof;
                             return true;
                         }))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
@@ -1472,7 +1540,7 @@ public sealed class RunnerWorkspaceSlotPool
                 null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir, registration: true,
                 beforeDisposition: _ =>
                 {
-                    if (Directory.EnumerateFileSystemEntries(_service.WorktreeRoot, Path.GetFileName(owned.Path)).Any())
+                    if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(owned.Path))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", owned.Path);
                     return Task.CompletedTask;
                 });
@@ -1482,7 +1550,7 @@ public sealed class RunnerWorkspaceSlotPool
         {
             return ex.Reason;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
         {
             return "filesystem_unreadable_or_changed";
         }

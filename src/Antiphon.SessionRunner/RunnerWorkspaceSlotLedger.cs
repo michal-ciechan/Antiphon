@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Antiphon.SessionRunner;
 
@@ -79,8 +80,15 @@ public sealed class QuarantinedDirectoryRecord
     public DateTimeOffset? LastAutoCheckAt { get; set; }
     public bool AutoRemovalStarted { get; set; }
 
+    [JsonInclude]
+    internal QuarantineRegistrationProof? AutoRemovalRegistration { get; set; }
+
     public bool IsOpen => ClosedAt is null;
 }
+
+internal sealed record QuarantineRegistrationProof(
+    string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf, string GitDirPointer,
+    RunnerWorkspaceNoFollowDelete.Entry[] Entries);
 
 public sealed class WorkspaceSlotAttention
 {

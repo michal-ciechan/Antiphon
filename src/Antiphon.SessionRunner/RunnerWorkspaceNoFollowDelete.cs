@@ -89,6 +89,45 @@ internal static class RunnerWorkspaceNoFollowDelete
         UnlinkLinux(fd, name, directory: false);
     }
 
+    internal static bool IsLinuxEntryAbsent(string path)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        var buffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            if (fstatat(fd, name, buffer, 0x100) == 0)
+                return false;
+            var error = Marshal.GetLastPInvokeError();
+            return error == 2 ? true : throw Failure("stat", path, error);
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    internal static string ReadLinuxGitDirPointer(string path)
+    {
+        const int limit = 4096;
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        var listed = LinuxMetadata(fd, name);
+        var mount = ParentMount(fd, name, TempSweepNative.MountId);
+        CheckMount(fd, name, listed, LinuxMetadata(fd).Device, mount, TempSweepNative.MountId);
+        if (!listed.Regular || listed.Size is < 1 or > limit)
+            throw new Refusal("registration_changed", path);
+        using var handle = OpenLinuxEntry(fd, name);
+        var opened = handle.DangerousGetHandle().ToInt32();
+        if (LinuxMetadata(opened) != listed || TempSweepNative.MountId(opened, "") != mount)
+            Changed(path);
+        using var stream = new FileStream(handle, FileAccess.Read);
+        var bytes = new byte[limit + 1];
+        var length = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+        if (length != listed.Size || LinuxMetadata(opened) != listed || LinuxMetadata(fd, name) != listed)
+            Changed(path);
+        return new System.Text.UTF8Encoding(false, true).GetString(bytes, 0, length);
+    }
+
     private static ulong ParentMount(int fd, string name, Func<int, string, ulong?> readMount) =>
         readMount(fd, "") ?? throw new Refusal("mount_unknown", name);
 
