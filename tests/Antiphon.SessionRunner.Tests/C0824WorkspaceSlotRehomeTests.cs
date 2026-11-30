@@ -229,7 +229,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
                 Thread.Sleep(Timeout.Infinite);
             };
             await interrupted.MaintainAsync(ct);
-            throw new InvalidOperationException("The disposal child did not reach the crash boundary.");
+            var held = interrupted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Outcome;
+            throw new InvalidOperationException("The disposal child did not reach the crash boundary: " + held);
         }
 
         using var scratch = Create();

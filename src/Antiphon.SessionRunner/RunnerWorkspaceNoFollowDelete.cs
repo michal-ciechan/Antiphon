@@ -205,8 +205,8 @@ internal static class RunnerWorkspaceNoFollowDelete
     private static void RequireNoLinuxGitEntry(string path, bool allowRepositoryRoot = false, bool registration = false)
     {
         var name = Path.GetFileName(path);
-        if (name is "objects" or "refs" or "packed-refs"
-            || !registration && name is ("commondir" or "gitdir")
+        if (name is "objects" or "packed-refs"
+            || !registration && name is ("commondir" or "gitdir" or "refs")
             || !(allowRepositoryRoot && !registration && name == ".git") && name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
             || name == "alternates" && Path.GetFileName(Path.GetDirectoryName(path)) == "info"
             || Path.GetExtension(name) is ".pack" or ".idx" or ".rev" or ".bitmap")
@@ -230,8 +230,8 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
 
             if ((!allowRepositoryRoot || registration) && HasEntry(".git")
-                || !registration && (HasEntry("commondir") || HasEntry("gitdir"))
-                || HasEntry("objects") || HasEntry("refs") || HasEntry("packed-refs")
+                || !registration && (HasEntry("commondir") || HasEntry("gitdir") || HasEntry("refs"))
+                || HasEntry("objects") || HasEntry("packed-refs")
                 || Path.GetFileName(path) == "info" && HasEntry("alternates"))
                 throw new Refusal("protected_repository", path);
         }
@@ -319,7 +319,14 @@ internal static class RunnerWorkspaceNoFollowDelete
             var hash = opened.Directory || metadataOnly ? null : await HashAsync(handle, opened, rel, ct);
             entries.Add(new(rel, opened.Directory, hash, opened.Identity, opened.Size,
                 metadataOnly ? opened.WriteStamp : null, metadataOnly ? opened.ModifiedUtc : null));
-            if (opened.Directory)
+            // Git creates an empty refs directory inside its own linked-worktree
+            // registration. Per-worktree refs would be separate custody.
+            if (registration && name == "refs")
+            {
+                if (!opened.Directory || ListLinuxChildren(handle.DangerousGetHandle().ToInt32(), ct).Count != 0)
+                    throw new Refusal("protected_repository", rel);
+            }
+            else if (opened.Directory)
                 await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks, metadataOnly,
                     device, mount, readMount, refuseEntry, protectRepositories);
         }
