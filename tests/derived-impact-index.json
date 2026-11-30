@@ -14423,9 +14423,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 70,
+      "classes": 71,
       "reason": "cap",
-      "owed": 45,
+      "owed": 46,
       "first": [
         "NightlyHostTests",
         "NightlyRunParityTests",
@@ -14462,6 +14462,7 @@
         "NightlyTestsPlanTests",
         "NightlyVerificationContractTests",
         "QualificationTimingTests",
+        "RcCounterRefTests",
         "RcFailedFirstPlannerTests",
         "RcFailureHistoryTests",
         "RcImpactSelectionTests",
@@ -41637,6 +41638,7 @@
       "classes": [
         "ChangeAwareReleaseTests",
         "LongPathsCheckoutScriptTests",
+        "RcCounterRefTests",
         "ReleaseCandidateGitTests",
         "ReleaseGateRunTests"
       ]
