@@ -1019,6 +1019,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<ReviewReadScope>();
+        builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
+        builder.Services.AddSingleton<ReviewIdentityMapper>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.AddScoped(sp =>
@@ -1028,7 +1030,8 @@ internal static class AntiphonComposition
                 sp.GetRequiredService<IOptions<ReviewSettings>>().Value,
                 http?.Request.Headers[ReviewViewer.HeaderName].ToString(),
                 sp.GetRequiredService<ICurrentUser>().UserName,
-                http?.User);
+                http?.User,
+                sp.GetRequiredService<ReviewIdentityMapper>());
         });
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();

@@ -243,7 +243,13 @@ public sealed record GatePassRequest(string? Reason);
 public sealed record QueueItemDto(ReviewGateDto Gate, ReviewRunSummaryDto Run, int AgeWorkingMinutes, int SlaWorkingMinutes, string SlaState);
 
 /// <summary><c>GET /api/review-me</c>.</summary>
-public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams);
+public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams)
+{
+    /// <summary>GitHub #97: the identity before mapping, and the step that produced <see cref="Login"/>.</summary>
+    public string? Identity { get; init; }
+
+    public string? LoginSource { get; init; }
+}
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);
 

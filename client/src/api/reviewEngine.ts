@@ -382,6 +382,9 @@ export interface ReviewViewerDto {
   login: string
   displayName: string | null
   teams: string[]
+  /** GitHub #97: the identity before mapping to the code-host login, and the step that produced it */
+  identity?: string | null
+  loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
 }
 
 export interface ModelUsageDto {
