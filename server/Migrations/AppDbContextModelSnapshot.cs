@@ -9205,6 +9205,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("DaysOfWeek")
                         .HasColumnType("integer");
 
+                    b.Property<string>("DelegateRequestJson")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
@@ -9246,6 +9249,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<int>("Repeat")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("SkipIfPreviousOpen")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime?>("SpendAcceptedAt")
                         .HasColumnType("timestamp with time zone");
@@ -9296,6 +9302,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedTaskId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Detail")
                         .HasColumnType("text");

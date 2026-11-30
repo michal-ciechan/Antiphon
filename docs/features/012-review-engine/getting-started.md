@@ -801,7 +801,7 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `OnPatternMismatch` (GitHub #99) decides what a refused value does when every changed key is
   allowed. `review` (the default) leaves it to the normal review. `human` still runs the normal review
   for findings, and also makes a person approve the PR. The reason reads, for example,
-  `simple-change release-image-bump: value '11.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
+  `simple-change release-image-bump: value '1.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
   whatever the model scores or the selected checks say. A key outside the rule is the normal path
   either way.
 - One file must be explained by one rule. Different files may match different rules.

@@ -2,7 +2,7 @@ namespace Antiphon.Server.Domain.Enums;
 
 /// <summary>
 /// What happened to one claimed fire (CARD-0057). Numbering is the contract: append, never
-/// renumber. Eleven named outcomes.
+/// renumber. Fourteen named outcomes.
 /// </summary>
 public enum ScheduleFireOutcome
 {
@@ -41,4 +41,10 @@ public enum ScheduleFireOutcome
 
     /// <summary>The worker threw. The schedule has already moved on; not reclaimed.</summary>
     Failed = 11,
+
+    /// <summary>Delegate: the agent task was created (GitHub #98); the fire row holds its id.</summary>
+    Delegated = 12,
+
+    /// <summary>Delegate with SkipIfPreviousOpen: the previous fire's task is still open.</summary>
+    SkippedPreviousOpen = 13,
 }

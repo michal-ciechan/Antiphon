@@ -20,7 +20,11 @@ public sealed record CreateScheduleRequest(
     string? CardId = null,
     CardStatus? TargetStatus = null,
     ScheduleStart Start = ScheduleStart.None,
-    bool AcceptSpend = false);
+    bool AcceptSpend = false,
+    /// <summary>Delegate kind (GitHub #98): the task each fire creates, exactly as <c>POST /api/agent-tasks</c> takes it.</summary>
+    CreateAgentTaskRequest? Delegate = null,
+    /// <summary>Delegate kind: skip a fire while the previous fire's task is still open.</summary>
+    bool SkipIfPreviousOpen = false);
 
 public sealed record PatchScheduleRequest(
     Guid ConcurrencyToken,
@@ -35,7 +39,9 @@ public sealed record PatchScheduleRequest(
     string? AtLocal = null,
     int? DaysOfWeek = null,
     int? MissedGraceMinutes = null,
-    ScheduleRepeat? Repeat = null);
+    ScheduleRepeat? Repeat = null,
+    CreateAgentTaskRequest? Delegate = null,
+    bool? SkipIfPreviousOpen = null);
 
 public sealed record ScheduleDto(
     Guid Id,
@@ -72,7 +78,13 @@ public sealed record ScheduleDto(
     DateTime? AnchorAt,
     string? AtLocal,
     int DaysOfWeek,
-    IReadOnlyList<ScheduleFireDto>? Fires = null);
+    IReadOnlyList<ScheduleFireDto>? Fires = null)
+{
+    /// <summary>Delegate kind (GitHub #98): the task request each fire sends.</summary>
+    public CreateAgentTaskRequest? Delegate { get; init; }
+
+    public bool SkipIfPreviousOpen { get; init; }
+}
 
 public sealed record ScheduleFireDto(
     Guid Id,
@@ -84,7 +96,11 @@ public sealed record ScheduleFireDto(
     string? Detail,
     Guid? QueuedMessageId,
     Guid? SpawnedSessionId,
-    bool Manual);
+    bool Manual)
+{
+    /// <summary>Delegate kind: the agent task this fire created (GitHub #98).</summary>
+    public Guid? CreatedTaskId { get; init; }
+}
 
 public sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Schedules);
 
