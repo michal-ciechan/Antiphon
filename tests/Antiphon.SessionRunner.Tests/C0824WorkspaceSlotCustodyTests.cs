@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.SessionRunner;
@@ -27,6 +29,42 @@ namespace Antiphon.SessionRunner.Tests;
 [Timeout(60_000)]
 public sealed class C0824WorkspaceSlotCustodyTests
 {
+    [Test]
+    public void C2140_Transport_credentials_require_native_owner_privacy()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "slot-secret-" + Guid.NewGuid().ToString("N"));
+        var secret = Guid.NewGuid().ToString("N");
+        try
+        {
+            RunnerHttpCredentials.Read(path).ShouldBeNull();
+            File.WriteAllText(path, secret);
+            if (OperatingSystem.IsWindows())
+            {
+                var file = new FileInfo(path);
+                using var identity = WindowsIdentity.GetCurrent();
+                var acl = new FileSecurity();
+                acl.SetAccessRuleProtection(true, false);
+                acl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.FullControl, AccessControlType.Allow));
+                var everyone = new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                    FileSystemRights.Read, AccessControlType.Allow);
+                acl.AddAccessRule(everyone);
+                file.SetAccessControl(acl);
+                RunnerHttpCredentials.Read(path).ShouldBeNull();
+                acl.RemoveAccessRuleSpecific(everyone);
+                file.SetAccessControl(acl);
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite
+                    | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                RunnerHttpCredentials.Read(path).ShouldBeNull();
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            RunnerHttpCredentials.Matches(secret, RunnerHttpCredentials.Read(path)).ShouldBeTrue();
+        }
+        finally { File.Delete(path); }
+    }
+
     [Test]
     public async Task C2140_Task_cap_serializes_the_last_admission(CancellationToken ct)
     {
