@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "8e30d7e78449cb29089e9f567897b4685d310455995578228bebe07688735d20",
+  "policyHash": "761f07d6b3cce80fd57c9bbeb4e3e01f3871a6ab6ab438c4998d41d403455f71",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -1780,10 +1780,12 @@
           "class": "PtyDeliveryCeilingsTests",
           "methods": [
             "A_silent_runner_leaves_this_processes_own_decision_standing",
-            "An_inbox_server_is_not_raised_by_a_modern_runner"
+            "An_inbox_server_is_not_raised_by_a_modern_runner",
+            "The_inbox_conhost_on_a_marker_forwarding_build_carries_the_paste_path_ceilings",
+            "A_raised_inbox_profile_needs_a_runner_that_forwards_the_markers"
           ],
           "platform": "linux",
-          "reason": "Windows ConPTY inbox delivery profile: PtyBackendPolicy resolves UnixPty off Windows and Windows backend selectors do not apply. These two methods assert InboxConhost and remain required on Windows. The other PtyDeliveryCeilingsTests methods stay required on both platforms.",
+          "reason": "Windows ConPTY inbox delivery profile: PtyBackendPolicy resolves UnixPty off Windows and Windows backend selectors do not apply. These methods assert InboxConhost and remain required on Windows. The other PtyDeliveryCeilingsTests methods stay required on both platforms.",
           "owner": "CARD-1938"
         },
         {

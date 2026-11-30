@@ -53,7 +53,7 @@ public sealed class GrokRulesCompactionRecoveryTests
             services.AddSingleton<CompactionRecoveryService>();
             services.AddSingleton(sp => new PtyDeliveryProfile(
                 sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<PtyDeliveryProfile>.Instance,
-                sp.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System, backendOverride: "inbox"));
+                sp.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System, backendOverride: "inbox", windowsBuild: 19041));
             services.AddSingleton<SessionDeliveryProfile>();
         }});
         h.Runner.Capabilities = new("InboxConhost", "inbox", "test", false,

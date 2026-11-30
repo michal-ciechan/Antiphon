@@ -78,6 +78,14 @@ interface NodeExecutionDto {
   inputTokens: number; outputTokens: number; costUsd: number
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
+  decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
+}
+
+interface NodeDecisionDto {
+  changeKind: string | null /* categorise */
+  scores: { reach: number; externalContract: number; data: number; rollbackAtRelease: number; reversalAfterMonths: number; exposure: number } | null /* categorise, 1-5 each */
+  categories: string[] | null /* categorise */
+  selectedChecks: { id: string; title: string | null }[] | null /* select: the candidates marked selected */
 }
 
 interface ReviewIterationDto {
@@ -218,6 +226,11 @@ interface ReviewIntakeResolutionDto {
 }
 ```
 
+`NodeExecutionDto.decision` (GH-61) is additive and may be absent or `null`. The server reads it by
+shape from the stored output of a Decision execution: a `changeKind` with the six scores and
+categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
+mistyped output read `null`, so older executions render as before.
+
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
 before the warnings migration keep their literal summaries. New executions with a refused
 commit status also include its warning lines in `summary` for already-open clients.
@@ -276,6 +289,10 @@ on the `kind` field. See the
 | GET | `/api/review-auth/login` | Optional `?returnUrl=` | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |
 | GET | `/api/review-auth/callback` | `?code=&state=`, or `?error=` on cancellation | Checks the state, reads the login and sets the session cookie (302 to `returnUrl`, a path on this site). HTML responses include 400 for cancellation or invalid state, 403 when the person may not sign in, 404 while sign-in is off and 502 when GitHub fails. Always open. |
 | POST | `/api/review-auth/logout` | | Clears the session and answers with a "Signed out" page. Always open. |
+
+The Workflow tab submits its local editor draft as the raw graph to
+`POST /api/review-workflows/validate`. The response describes that candidate. Clients read the
+pinned workflow and effective policy through the revision and policy endpoints.
 
 With sign-in on, `/api` and `/hubs` require the `antiphon.review.session` cookie except for the sign-in routes, `/api/version` and the task-authenticated pack read described below. The browser handles **401** `{ error: 'sign_in_required', title, signInUrl }` by opening `signInUrl` with `returnUrl` set to the current page.
 

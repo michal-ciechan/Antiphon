@@ -12,8 +12,16 @@ internal static class MigrationDatabase
 {
     private static readonly TestDbFixtureLifecycle Lifecycle = new(new EmptyDatabaseOperations());
     private static readonly Dictionary<string, string> Templates = new(StringComparer.Ordinal);
+    private static string _baselineTemplate = null!;
 
     internal static Task<IsolatedTestSchema> CloneTipAsync() => Lifecycle.CreateIsolatedSchemaAsync();
+
+    internal static async Task<IsolatedTestSchema> CloneBaselineAsync(CancellationToken ct)
+    {
+        var ready = await Lifecycle.EnsureReadyAsync();
+        return await CloneTemplateAsync(_baselineTemplate, ready.MaintenanceConnectionString,
+            ready.SharedConnectionString, ct);
+    }
 
     // Use the production migration pipeline without the main suite's historical seed interceptor.
     internal static AppDbContext Open(string connectionString, params IInterceptor[] interceptors) =>
@@ -27,14 +35,20 @@ internal static class MigrationDatabase
         var ready = await Lifecycle.EnsureReadyAsync();
         if (!Templates.TryGetValue(target, out var template))
             throw new ArgumentException($"Declare {target} with MigrationTarget(needsPredecessor: true).", nameof(target));
+        return await CloneTemplateAsync(template, ready.MaintenanceConnectionString,
+            ready.SharedConnectionString, ct);
+    }
 
+    private static async Task<IsolatedTestSchema> CloneTemplateAsync(
+        string template, string maintenanceConnectionString, string sharedConnectionString, CancellationToken ct)
+    {
         var clone = $"test_{Guid.NewGuid():N}";
         using var phase = TestTiming.BeginPhase(TestPhaseKind.DbCreate, "clone");
-        await using var maintenance = new NpgsqlConnection(ready.MaintenanceConnectionString);
+        await using var maintenance = new NpgsqlConnection(maintenanceConnectionString);
         await maintenance.OpenAsync(ct);
         ct.ThrowIfCancellationRequested();
         await CopyAsync(maintenance, clone, template);
-        var connection = new NpgsqlConnectionStringBuilder(ready.SharedConnectionString) { Database = clone };
+        var connection = new NpgsqlConnectionStringBuilder(sharedConnectionString) { Database = clone };
         return new IsolatedTestSchema(clone, connection.ConnectionString, Lifecycle);
     }
 
@@ -125,19 +139,32 @@ internal static class MigrationDatabase
                 .ToHashSet(StringComparer.Ordinal);
             await using var admin = new NpgsqlConnection(TestDbFixtureLifecycle.DeriveMaintenance(connectionString));
             await admin.OpenAsync();
+            // The frozen legacy fixture can only be compared to the baseline. Keep its
+            // template before the same database advances through the current migrations.
+            await db.Database.MigrateAsync(ids[0]);
+            _baselineTemplate = await SnapshotAsync();
             foreach (var (id, index) in ids.Select((id, index) => (id, index)))
             {
                 if (index == 0 || !targets.Contains(id))
                     continue;
 
+                if (index == 1)
+                {
+                    Templates.Add(id, _baselineTemplate);
+                    continue;
+                }
                 await db.Database.MigrateAsync(ids[index - 1]);
-
-                var template = $"test_{Guid.NewGuid():N}";
-                await CopyAsync(admin, template, TestDbFixture.SharedDatabaseName);
-                Templates.Add(id, template);
+                Templates.Add(id, await SnapshotAsync());
             }
 
             await db.Database.MigrateAsync();
+
+            async Task<string> SnapshotAsync()
+            {
+                var template = $"test_{Guid.NewGuid():N}";
+                await CopyAsync(admin, template, TestDbFixture.SharedDatabaseName);
+                return template;
+            }
         }
     }
 }

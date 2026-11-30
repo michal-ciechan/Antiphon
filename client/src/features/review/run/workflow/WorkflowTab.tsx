@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TbArrowsMaximize, TbArrowsMinimize, TbChevronDown, TbChevronRight, TbInfoCircle, TbMaximize, TbMinimize, TbShieldCheck } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../../api/client'
-import type { NodeKind, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto } from '../../../../api/reviewEngine'
+import type { NodeKind, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { SectionLabel } from '../../components/SectionLabel'
 import { NODE_STATUS_META } from '../../reviewMeta'
@@ -20,6 +20,7 @@ import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
 import { backEdgeTaken, edgeTakenIn, execsIn, groupByItem, iterationInfo, iterationsOf, rollupStatus } from './overlay'
 import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
+import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
 
 const nodeTypes: NodeTypes = { step: StepNodeView, section: SectionNodeView }
@@ -65,13 +66,22 @@ function WorkflowLegend({ hint }: { hint: string }) {
 
 /** `?graph=fullscreen` opens the graph full screen; it is a deep link, and Back leaves it. */
 const FULLSCREEN_PARAM = 'graph'
+const DRAFT_VALIDATION_DELAY_MS = 350
+
+function sameNodeConfiguration(node: WorkflowNodeDto, base: WorkflowNodeDto): boolean {
+  return node.description === base.description
+    && Object.keys(node.params).length === Object.keys(base.params).length
+    && Object.entries(node.params).every(([key, value]) =>
+      Object.hasOwn(base.params, key) && JSON.stringify(value) === JSON.stringify(base.params[key]),
+    )
+}
 
 /**
  * The run overlaid on its workflow graph: status colours, fan-out items by `itemKey`, the edges the
  * run took (from each execution's `outcome`) highlighted, and iteration counts on back edges.
  * Fullscreen shows the same graph filling the window, with step details in a floating window.
  */
-function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: WorkflowGraphDto; now: number }) {
+function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto; graph: WorkflowGraphDto; now: number; draftKey: string }) {
   const iterations = useMemo(() => iterationsOf(run), [run])
   const latest = iterations[iterations.length - 1] ?? 1
   const [picked, setPicked] = useState<number | null>(null)
@@ -80,7 +90,67 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
   const stored = useReviewUiStore((s) => s.sectionCollapse[graph.name])
   const setCollapsed = useReviewUiStore((s) => s.setSectionCollapsed)
   const setAllCollapsed = useReviewUiStore((s) => s.setAllSectionsCollapsed)
+  const draft = useReviewUiStore((s) => s.workflowDrafts[draftKey])
+  const setDraft = useReviewUiStore((s) => s.setWorkflowDraft)
   const validate = useValidateWorkflow()
+  const { mutate: validateGraph } = validate
+  const candidate = draft?.graph ?? graph
+  const edited = draft !== undefined && draft.graph !== draft.base
+  const dirty = draft?.graph.nodes.some((node, index) => node !== draft.base.nodes[index]) ?? false
+  const validationTimer = useRef<number | null>(null)
+  const currentValidation = validate.variables === candidate
+  const validationResult = currentValidation ? validate.data : undefined
+  const validationError = currentValidation ? validate.error : null
+
+  useEffect(() => {
+    if (!edited) return
+    const timer = window.setTimeout(() => {
+      validationTimer.current = null
+      validateGraph(candidate)
+    }, DRAFT_VALIDATION_DELAY_MS)
+    validationTimer.current = timer
+    return () => {
+      window.clearTimeout(timer)
+      if (validationTimer.current === timer) validationTimer.current = null
+    }
+  }, [candidate, edited, validateGraph])
+
+  useEffect(() => {
+    if (!dirty) return
+    function confirmLeaving(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', confirmLeaving)
+    return () => window.removeEventListener('beforeunload', confirmLeaving)
+  }, [dirty])
+
+  function validateNow() {
+    if (validationTimer.current !== null) {
+      window.clearTimeout(validationTimer.current)
+      validationTimer.current = null
+    }
+    validateGraph(candidate)
+  }
+
+  function changeDraftNode(updated: WorkflowNodeDto) {
+    if (!draft) return
+    // Each edit has a distinct graph object, even when it restores the original field values.
+    // Validation results belong to that object. Retain the original node when it matches.
+    const nodes = draft.graph.nodes.map((node, index) => {
+      if (node.id !== updated.id) return node
+      const base = draft.base.nodes[index]
+      return sameNodeConfiguration(updated, base) ? base : updated
+    })
+    setDraft(draftKey, { ...draft, graph: { ...draft.graph, nodes } })
+  }
+
+  function discardDraft() {
+    if (dirty && !window.confirm('Discard your workflow draft?')) return
+    setDraft(draftKey)
+    validate.reset()
+  }
+
   const policy = useReviewWorkflowPolicy(run.id, run.workflowRevisionId)
   const [inlineFlow, setInlineFlow] = useState<ReactFlowInstance | null>(null)
   const [fullscreenFlow, setFullscreenFlow] = useState<ReactFlowInstance | null>(null)
@@ -90,7 +160,7 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
   const { nodeDiagnostics, edgeDiagnostics } = useMemo(() => {
     const nodeDiagnostics = new Map<string, WorkflowDiagnosticDto[]>()
     const edgeDiagnostics = new Map<WorkflowEdgeDto, WorkflowDiagnosticDto[]>()
-    for (const diagnostic of validate.data?.diagnostics ?? []) {
+    for (const diagnostic of validationResult?.diagnostics ?? []) {
       for (const id of new Set(diagnostic.nodeIds)) {
         const items = nodeDiagnostics.get(id) ?? []
         items.push(diagnostic)
@@ -109,7 +179,7 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
       }
     }
     return { nodeDiagnostics, edgeDiagnostics }
-  }, [graph.edges, validate.data])
+  }, [graph.edges, validationResult])
   const wide = useMediaQuery('(min-width: 1100px)', true)
   const [params, setParams] = useSearchParams()
   const fullscreen = params.get(FULLSCREEN_PARAM) === 'fullscreen'
@@ -317,10 +387,33 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
   const selectedDef = selection ? graph.nodes.find((n) => n.id === selection.stepId) : undefined
   const policyMatchesGraph = policy.data?.runId === run.id && policy.data.revisionId === run.workflowRevisionId && policy.data.hash === graph.hash
   const selectedPolicy = policyMatchesGraph ? policy.data?.nodes.find((node) => node.nodeId === selectedDef?.id) : undefined
+  const draftNode = draft?.graph.nodes.find((node) => node.id === selectedDef?.id)
   const selectedTitle = selection ? (selection.item ? `${selection.stepId} · ${selection.item}` : selection.stepId) : ''
   const selectedExecs = run.nodes
     .filter((n) => selection && n.nodeId === selection.stepId && (!selection.item || n.itemKey === selection.item))
     .sort((a, b) => a.iteration - b.iteration || Date.parse(a.startedAt ?? '') - Date.parse(b.startedAt ?? ''))
+
+  const inspector = (isFullscreen: boolean) => selectedDef && (
+    <NodeSidePanel
+      def={selectedDef}
+      execs={selectedExecs}
+      iteration={iteration}
+      now={now}
+      policy={selectedPolicy}
+      policyPending={policy.isPending}
+      policyUnavailable={policy.isError || (!policy.isPending && !policyMatchesGraph)}
+      draftFields={draftNode && (
+        <WorkflowNodeDraftFields
+          key={draftNode.id}
+          node={draftNode}
+          edges={graph.edges}
+          policy={selectedPolicy}
+          onChange={changeDraftNode}
+        />
+      )}
+      headingRef={fullscreen === isFullscreen ? inspectorHeading : undefined}
+    />
+  )
 
   // One canvas definition, rendered inline and (when open) in the fullscreen view.
   const canvas = (variant: 'inline' | 'fullscreen') => (
@@ -416,23 +509,36 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
             </Text>
           )}
           <Tooltip label="Check this workflow against the server’s registered steps and graph rules">
-            <Button size="compact-xs" variant="light" color="teal" leftSection={<TbShieldCheck size={12} />} loading={validate.isPending} onClick={() => validate.mutate(graph)}>
+            <Button size="compact-xs" variant="light" color="teal" leftSection={<TbShieldCheck size={12} />} loading={currentValidation && validate.isPending} onClick={validateNow}>
               Validate
             </Button>
           </Tooltip>
+          {draft ? (
+            <Button size="compact-xs" variant="default" onClick={discardDraft}>Discard draft</Button>
+          ) : (
+            <Button size="compact-xs" variant="default" onClick={() => {
+              validate.reset()
+              setDraft(draftKey, { base: graph, graph })
+            }}>Edit workflow</Button>
+          )}
           <Text size="xs" ff="monospace" c="dimmed" title={graph.hash}>
             {graph.name} · {graph.hash.replace(/^sha256:/, '').slice(0, 12)}
           </Text>
+          {draft && (
+            <Text size="xs" c="dimmed">
+              {dirty ? 'Unsaved draft in this browser tab' : 'Local draft preview'} · Graph shows pinned execution
+            </Text>
+          )}
         </Group>
     </>
   )
 
   const validationBody = (
     <>
-      {validate.data && <ValidationPanel result={validate.data} nodeIds={knownNodes} onFocus={focusDiagnostic} />}
-      {validate.error && (
+      {validationResult && <ValidationPanel result={validationResult} nodeIds={knownNodes} onFocus={focusDiagnostic} />}
+      {validationError && (
         <Alert color="danger" variant="light" p={6}>
-          <Text size="xs">{getApiErrorMessage(validate.error, 'Validation failed.')}</Text>
+          <Text size="xs">{getApiErrorMessage(validationError, 'Validation failed.')}</Text>
         </Alert>
       )}
     </>
@@ -455,19 +561,8 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
         <Stack gap="sm">
           {validationBody}
           <Paper withBorder radius="md" p="sm">
-            {selectedDef ? (
-              <NodeSidePanel
-                def={selectedDef}
-                execs={selectedExecs}
-                iteration={iteration}
-                now={now}
-                policy={selectedPolicy}
-                policyPending={policy.isPending}
-                policyUnavailable={policy.isError || (!policy.isPending && !policyMatchesGraph)}
-                headingRef={!fullscreen ? inspectorHeading : undefined}
-              />
-            ) : (
-              <WorkflowLegend hint="Click a step for its description, parameters and every execution. Click a collapsed section to expand it." />
+            {selectedDef ? inspector(false) : (
+              <WorkflowLegend hint={draft ? 'Select a step to edit its draft configuration.' : 'Click a step for its description, parameters and every execution. Click a collapsed section to expand it.'} />
             )}
           </Paper>
         </Stack>
@@ -526,19 +621,10 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
                 onClose={() => setSelectedId(null)}
                 testId="review-workflow-node-window"
               >
-                <NodeSidePanel
-                  def={selectedDef}
-                  execs={selectedExecs}
-                  iteration={iteration}
-                  now={now}
-                  policy={selectedPolicy}
-                  policyPending={policy.isPending}
-                  policyUnavailable={policy.isError || (!policy.isPending && !policyMatchesGraph)}
-                  headingRef={fullscreen ? inspectorHeading : undefined}
-                />
+                {inspector(true)}
               </FloatingWindow>
             )}
-            {(validate.data || validate.error) && (
+            {(validationResult || validationError) && (
               <FloatingWindow key="validation" title="Validation" anchor="bottom-left" width={420} onClose={() => validate.reset()}>
                 {validationBody}
               </FloatingWindow>
@@ -567,5 +653,6 @@ export function WorkflowTab({ run, now }: { run: ReviewRunDetailDto; now: number
         retrying={workflow.isFetching}
       />
     )
-  return <WorkflowGraph key={run.id + ':' + (run.workflowRevisionId ?? workflow.data.hash)} run={run} graph={workflow.data} now={now} />
+  const draftKey = run.id + ':' + (run.workflowRevisionId ?? workflow.data.hash)
+  return <WorkflowGraph key={draftKey} draftKey={draftKey} run={run} graph={workflow.data} now={now} />
 }

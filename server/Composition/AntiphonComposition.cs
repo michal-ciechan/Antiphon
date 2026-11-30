@@ -744,6 +744,7 @@ internal static class AntiphonComposition
         // CARD-0633 D-3: which sweeps are still running on an abandoned owned scope. Its presence is
         // also what arms owned-scope sweeps (and abandonment) at all; see RunSweepAsync.
         builder.Services.AddSingleton<SweepInFlightState>();
+        builder.Services.AddSingleton<QueuedAdmissionAlertCursor>();
         // CARD-0633 D-4: runner-bound remote preparation runs here, off the serial dispatch tick.
         builder.Services.AddSingleton<RemoteWorkspacePreparer>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).

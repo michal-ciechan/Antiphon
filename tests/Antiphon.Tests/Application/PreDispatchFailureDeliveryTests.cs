@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -35,13 +36,13 @@ public sealed class PreDispatchFailureDeliveryTests
             PreserveDatabaseOnDispose = true,
         });
         using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var fault = new FailedCommitCut(interrupted);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var sink = new RecordingSink();
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
 
+        var fault = new FailedCommitCut(taskId, interrupted);
         await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey,
             parent, clock, fault, checkEnabled: false))
             await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
@@ -188,7 +189,6 @@ public sealed class PreDispatchFailureDeliveryTests
         await repo.CommitFileAsync("README.md", "isolated preflight claim\n");
         var sink = new RecordingSink();
         using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var cut = new FailedCommitCut(interrupted);
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
         {
@@ -203,6 +203,7 @@ public sealed class PreDispatchFailureDeliveryTests
         }
         if (interruptClaim)
         {
+            var cut = new FailedCommitCut(taskId, interrupted, beforeCommit: true);
             await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey,
                 parent, fault: cut, checkEnabled: false))
                 await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
@@ -331,7 +332,9 @@ public sealed class PreDispatchFailureDeliveryTests
     }
 
     [Test]
-    public async Task Pre_dispatch_receipt_requires_complete_user_prompt()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Pre_dispatch_receipt_requires_complete_user_prompt(bool expireAfterCommit)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var parent = await CreateParentAsync(new()
@@ -342,10 +345,22 @@ public sealed class PreDispatchFailureDeliveryTests
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
-        await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, checkEnabled: false);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var cut = expireAfterCommit ? new FailedCommitCut(taskId, () => clock.Advance(TimeSpan.FromSeconds(2))) : null;
+        await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, clock, cut,
+            checkEnabled: false);
         await TickAsync(provider, CancellationToken.None);
         await using var verify = parent.CreateObserverContext();
         var debt = await verify.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.TaskId == taskId);
+        if (cut is not null)
+        {
+            cut.Hits.ShouldBe(1, "the admission deadline must expire after the durable failure commit");
+            (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldBeEmpty();
+            // The short admission deadline can interrupt inline delivery after the outbox commits.
+            // Drive the outbox and queue recovery before exercising the transcript receipt.
+            await RecoverAsync(provider, CancellationToken.None);
+            await parent.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        }
         var prompt = (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem();
         var original = prompt.Text!;
         var headerOnly = original.Split('\n')[0];
@@ -443,12 +458,12 @@ public sealed class PreDispatchFailureDeliveryTests
             ConnectionString = schema.ConnectionString, PreserveDatabaseOnDispose = true,
         });
         using var interrupted = new CancellationTokenSource();
-        var cut = new FailedCommitCut(interrupted);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var sink = new RecordingSink();
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
+        var cut = new FailedCommitCut(taskId, interrupted);
         await using (var producer = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, clock, cut, false))
             await Should.ThrowAsync<OperationCanceledException>(() => TickAsync(producer, interrupted.Token));
         cut.Hits.ShouldBe(1);
@@ -507,29 +522,52 @@ public sealed class PreDispatchFailureDeliveryTests
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RemindUnacknowledgedFailuresAsync(ct);
     }
 
-    private sealed class FailedCommitCut(CancellationTokenSource interrupted) : SaveChangesInterceptor
+    private sealed class FailedCommitCut(Guid taskId, Action onCut, bool beforeCommit = false)
+        : SaveChangesInterceptor, IDbTransactionInterceptor
     {
+        public FailedCommitCut(Guid taskId, CancellationTokenSource interrupted, bool beforeCommit = false)
+            : this(taskId, () =>
+            {
+                interrupted.Cancel();
+                throw new OperationCanceledException(interrupted.Token);
+            }, beforeCommit)
+        { }
+
         public int Hits { get; private set; }
-        private bool _armed;
+        private Guid? _failureTransaction;
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            _armed = Hits == 0 && data.Context!.ChangeTracker.Entries<AgentTask>().Any(
-                e => e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed);
+            if (Hits == 0 && data.Context is AppDbContext db
+                && db.Database.CurrentTransaction is { } transaction
+                && db.ChangeTracker.Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added
+                    && e.Entity.AgentTaskId == taskId && e.Entity.Type == AgentTaskEventType.Failed))
+                _failureTransaction = transaction.TransactionId;
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
         {
-            if (_armed)
-            {
-                Hits++;
-                interrupted.Cancel();
-                throw new OperationCanceledException(interrupted.Token);
-            }
+            if (beforeCommit && _failureTransaction.HasValue
+                && data.Context?.Database.CurrentTransaction?.TransactionId == _failureTransaction)
+                ReachCut();
             return ValueTask.FromResult(result);
+        }
+
+        public Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
+        {
+            if (!beforeCommit && data.TransactionId == _failureTransaction)
+                ReachCut();
+            return Task.CompletedTask;
+        }
+
+        private void ReachCut()
+        {
+            Hits++;
+            onCut();
         }
     }
 

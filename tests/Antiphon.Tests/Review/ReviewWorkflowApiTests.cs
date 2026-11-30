@@ -702,6 +702,68 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
     }
 
     [Test]
+    public async Task GH61_decision_executions_carry_structured_fields_and_legacy_rows_read_null()
+    {
+        using var client = factory.CreateClient();
+        var run = await SeedAsync("test/gh61-decision-fields", ReviewWorkflowYaml.LoadDefault());
+        try
+        {
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                ReviewNodeExecution Row(string nodeId, ReviewNodeKind kind, int sequence, string? output) => new()
+                {
+                    Id = Guid.NewGuid(), RunId = run.Id, NodeId = nodeId, Kind = kind, Iteration = 1, Sequence = sequence,
+                    Status = ReviewNodeStatus.Succeeded, StartedAt = SeedTime.AddMinutes(sequence), CompletedAt = SeedTime.AddMinutes(sequence),
+                    Summary = nodeId, OutputJson = output,
+                };
+                db.ReviewNodeExecutions.AddRange(
+                    Row("categorise", ReviewNodeKind.Decision, 2, ReviewWalk.ToJson(
+                        new CategorisationOutcome("bugfix", 2, 4, 1, 3, 5, 2, ["bugfix", "external-contract"]))),
+                    Row("select", ReviewNodeKind.Decision, 3, ReviewWalk.ToJson(new SelectOutput("catalogue", [],
+                    [
+                        new CheckSelection("sec-01", "Validate input", "security", ReviewSeverity.Major, 0.9, true, "touches parsing"),
+                        new CheckSelection("perf-02", "Hot loop", "performance", ReviewSeverity.Minor, 0.1, false, "no loops"),
+                    ]))),
+                    Row("legacy-decision", ReviewNodeKind.Decision, 4, null),
+                    Row("odd-decision", ReviewNodeKind.Decision, 5, """{"changeKind":7,"candidates":"none","reach":"high"}"""),
+                    Row("group", ReviewNodeKind.Code, 6, ReviewWalk.ToJson(new GroupOutput([new ReviewGroup("fixture", [], false, "Low", 1)]))));
+                await db.SaveChangesAsync();
+            }
+
+            using var response = await client.GetAsync($"/api/review-runs/{run.Id}");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var nodes = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("nodes").EnumerateArray()
+                .ToDictionary(node => node.GetProperty("nodeId").GetString()!);
+
+            static bool Absent(JsonElement element, string name) =>
+                !element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null;
+            Absent(nodes["categorise"], "decision").ShouldBeFalse(nodes["categorise"].ToString());
+            var categorise = nodes["categorise"].GetProperty("decision");
+            categorise.GetProperty("changeKind").GetString().ShouldBe("bugfix");
+            var scores = categorise.GetProperty("scores");
+            new[] { "reach", "externalContract", "data", "rollbackAtRelease", "reversalAfterMonths", "exposure" }
+                .Select(name => scores.GetProperty(name).GetInt32()).ShouldBe([2, 4, 1, 3, 5, 2]);
+            categorise.GetProperty("categories").EnumerateArray().Select(c => c.GetString()).ShouldBe(["bugfix", "external-contract"]);
+            Absent(categorise, "selectedChecks").ShouldBeTrue();
+
+            var select = nodes["select"].GetProperty("decision");
+            Absent(select, "changeKind").ShouldBeTrue();
+            Absent(select, "scores").ShouldBeTrue();
+            var selected = select.GetProperty("selectedChecks").EnumerateArray().ToList();
+            selected.Select(c => (c.GetProperty("id").GetString(), c.GetProperty("title").GetString()))
+                .ShouldBe([("sec-01", "Validate input")]);
+
+            foreach (var other in new[] { "legacy-decision", "odd-decision", "group", "intake" })
+                Absent(nodes[other], "decision").ShouldBeTrue(other);
+        }
+        finally
+        {
+            await DeleteGateFixtureAsync(run);
+        }
+    }
+
+    [Test]
     public async Task C2109_S1_Gate_policy_uses_target_repo_and_optionality()
     {
         using var client = factory.CreateClient();

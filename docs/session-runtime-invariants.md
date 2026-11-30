@@ -1929,6 +1929,31 @@ only after fresh positive observations, independently of the answer.
 
 Durable global and per-project limits live in the revisioned dispatch-concurrency store, not in host budgets and not in a process restart. Startup imports `Delegation:MaxOpenTasks` and `Delegation:RolePolicy` once as the seed. `LegacyOpen` (the import) counts Queued with Dispatched and Working. `SeparateQueues` is an explicit opt-in: `maxParallel` bounds Dispatched and Working, including a retained capacity wait, and `maxQueued` bounds fresh Queued admission. Check, Distill, and Diagnose stay outside those counts. `GET /api/agent-tasks/pipeline` projects the stored policy and does not import, clear a pin, or write a task. A missing store leaves the older advisory `recommendedInFlight` in place until import. Lowering a limit holds new work; it does not cancel work that was already accepted. `--ignore-concurrency-limit` bypasses only a LegacyOpen open cap when the refusal says `population=open` and `canOverride=true`.
 
+CARD-2130 claims queued task rows with PostgreSQL `FOR UPDATE SKIP LOCKED`. A
+skipped claim can be retried on the next pass. A transient database fault
+spends one of three attempts for that queued revision. The next two attempts
+are due after 5 and 10 seconds. The retry record is writable while the task
+row is locked, so the pass can continue admitting later tasks. A permanent
+fault or exhausted retry budget records a terminal reason. Attention shows
+that reason while the failure write is waiting for the row. The failure,
+caller outbox and release of the observed capacity grant commit together only
+for the expected status and revision.
+
+The full and lease-ready passes share `Delegation:AdmissionPassBudgetSeconds`
+and log examined, dispatched, failed and skipped counts. The deadline stops
+preflight and new claims. An in-flight claim finishes its launch and brief
+handoff under the shutdown token. A committed launch accepted by the queue
+counts as dispatched as the pass ends.
+
+With `Delegation:StallDetection:Enabled`, the server raises a
+`dispatcher-admission` alert after `AdmissionFailurePasses` consecutive
+unsuccessful full passes or when a task has been queued for `QueuedMinutes`
+with capacity on an eligible host. A successful full pass resets the streak,
+and an unsuccessful streak retries its alert until persistence succeeds. The
+aged-queue alert commits with a receipt for the current queue entry. Alert
+retention preserves that receipt until later entries can raise their own
+alerts.
+
 ## Bounded phone-home observation (CARD-1523 / CARD-1524)
 
 Phone-home event credits are negotiated on registration and owned by that ticket's

@@ -440,7 +440,7 @@ public sealed class RolePolicyToolBundleDispatchTests
     // Shape of PinnedProfileLaunchSpecTests.BuildProvider. The launch sink records instead of
     // starting a process, and the claude definition names a path that does not exist. With a
     // parent harness the dispatcher shares its runtime and queue; the queue keeps the harness's
-    // system clock and the dispatcher's clock only drives the reminder ramp.
+    // system clock while the dispatcher's clock drives admission deadlines and recovery scheduling.
     internal static ServiceProvider BuildProvider(
         string connectionString, RecordingSink sink, string reviewBundle,
         BridgeQueueHarness? parent = null, TimeProvider? clock = null,

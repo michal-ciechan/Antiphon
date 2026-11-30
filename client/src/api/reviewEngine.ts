@@ -155,6 +155,31 @@ export interface NodeExecutionDto {
   summary: string | null
   /** Warnings recorded separately by the executor. Legacy summaries remain literal text. */
   warnings?: string[] | null
+  /** GH-61: a decision execution's structured output. Absent or null for other executions and older rows. */
+  decision?: NodeDecisionDto | null
+}
+
+/** The categorise blast radius, each on a 1-5 scale. */
+export interface DecisionScoresDto {
+  reach: number
+  externalContract: number
+  data: number
+  rollbackAtRelease: number
+  reversalAfterMonths: number
+  exposure: number
+}
+
+export interface DecisionCheckDto {
+  id: string
+  title: string | null
+}
+
+/** Categorise fills changeKind, scores and categories; select fills selectedChecks. */
+export interface NodeDecisionDto {
+  changeKind: string | null
+  scores: DecisionScoresDto | null
+  categories: string[] | null
+  selectedChecks: DecisionCheckDto[] | null
 }
 
 export interface GatePassDto {

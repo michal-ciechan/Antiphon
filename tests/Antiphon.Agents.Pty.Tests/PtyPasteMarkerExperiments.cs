@@ -288,6 +288,38 @@ public class PtyPasteMarkerExperiments
         }
     }
 
+    /// <summary>
+    /// The TUI half of re-measuring the inbox ceilings on Windows build 26300+, where the inbox
+    /// conhost forwards the markers to a VT-input client (docs/investigations/
+    /// 2026-11-29-paste-markers-follow-vt-input.md). The production object on the inbox backend at
+    /// the modern ceilings' sizes, two reps each, with a modern control row in the same run.
+    /// </summary>
+    [Test]
+    public async Task Real_claude_inbox_envelope_on_current_windows()
+    {
+        ClSession.SkipIfNotEligible();
+        var redist = ConPtyHost.FindRedistConPty();
+        if (redist is null) throw new SkipTestException("no redistributable conpty.dll on this machine");
+        Line($"# windows build: {Environment.OSVersion.Version}; claude: {ClSession.ResolveOrThrow()}");
+        Line("case\tsentLines\tsentBytes\tcaptured\tkept%\tverdict");
+
+        await RunAsync("production-modern-control", 1600, inbox: false);
+        foreach (var lines in new[] { 50, 600, 1600, 3200 })
+            for (var rep = 0; rep < 2; rep++)
+                await RunAsync("production-inbox", lines, inbox: true);
+
+        Flush("E7-inbox-envelope");
+
+        async Task RunAsync(string label, int lines, bool inbox)
+        {
+            var (captured, screen) = await ClaudeTrialAsync(inbox ? null : redist, lines, viaRunner: true);
+            var pct = captured * 100 / lines;
+            var verdict = captured >= lines ? "WHOLE" : captured <= 0 ? "NOTHING" : "LOST";
+            Line($"{label}\t{lines}\t{lines * 27}\t{captured}\t{pct}\t{verdict}");
+            SaveScreen($"{label}-{lines * 27}", screen);
+        }
+    }
+
     /// <summary>One trial = one fresh Claude process (a reused session makes the matrix alternate
     /// with the trial index — residue, not physics). Costs no model turns: the body is pasted into
     /// the composer and never submitted, and the composer's own counter is the oracle.</summary>
@@ -311,9 +343,18 @@ public class PtyPasteMarkerExperiments
         // Readiness must be POSITIVE evidence, not a quiet period: a slow launch is silent, and a
         // quiet-only gate fires before the TUI has attached to stdin — the body then vanishes into
         // a console buffer nobody is reading and every arm reads NOTHING for the wrong reason.
+        static bool Ready(string t) => t.Contains("for shortcuts") || t.Contains("bypass permissions on") || t.Contains("Try \"");
         var ready = await host.WaitForScreenAsync(
-            t => t.Contains("for shortcuts") || t.Contains("bypass permissions on") || t.Contains("Try \""),
-            TimeSpan.FromSeconds(90));
+            t => Ready(t) || t.Contains("Allow external CLAUDE.md file imports?"), TimeSpan.FromSeconds(90));
+        // The trial runs under the repo's bin directory, whose CLAUDE.md imports AGENTS.md from outside
+        // it; the TUI asks once per launch. Confirm the highlighted "No, disable external imports" with
+        // Enter (a lone ESC reads as the start of a sequence): the composer is all we measure.
+        if (ready && !Ready(host.ScreenText))
+        {
+            await host.WaitForQuietAsync(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10));
+            host.Write("\r");
+            ready = await host.WaitForScreenAsync(Ready, TimeSpan.FromSeconds(60));
+        }
         if (!ready) throw new SkipTestException("real Claude TUI did not reach a ready state: " + host.ScreenText);
         await host.WaitForQuietAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
         await Task.Delay(4000); // the backend socket, as ClaudeReadyDetector's MinTotalWait does
