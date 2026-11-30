@@ -485,6 +485,10 @@ task has a reviewer binding to a visible run. Fleet task lists and session or te
 an instance-wide cookie. A delegated reviewer can read its exact pack through the pack route
 using its launch task token. The pack route returns the same 404 for denied and missing packs.
 
+To end a run explicitly, `POST /api/review-runs/{id}/close` with an optional `{ reason }`: it stays
+`Closed` with its history (see the contract). GitHub writes need the repository identity captured at
+intake; a run from before 2026-11-29 has none, so its writes are refused and recorded.
+
 ```powershell
 $api = if ($env:ANTIPHON_API) { $env:ANTIPHON_API } else { 'http://localhost:17202' }
 $runs = Invoke-RestMethod "$api/api/review-runs?repo=acme%2Fwidgets&status=AtGate"

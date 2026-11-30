@@ -139,6 +139,28 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         await transaction.CommitAsync(ct);
         return true;
     }
+
+    /// <summary>
+    /// Saves the walk's changes unless the run was closed or merged under it (GH-56 D-6). The status is
+    /// re-read under the run's write lock, so a close that committed first is never overwritten: the
+    /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
+    /// </summary>
+    internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
+    {
+        await using var transaction = Db.Database.CurrentTransaction is null ? await Db.Database.BeginTransactionAsync(ct) : null;
+        await LockIterationWriteAsync(Db, Run.Id, ct);
+        var status = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id).Select(row => row.Status).SingleAsync(ct);
+        if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        {
+            Db.ChangeTracker.Clear();
+            return false;
+        }
+
+        await Db.SaveChangesAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return true;
+    }
     public WorkflowDefinition Workflow { get; } = workflow;
     public ReviewPolicySettings Policy => Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
 

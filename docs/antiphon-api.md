@@ -1242,7 +1242,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Run GUID, integer iteration, URL-encoded reviewer group key. No body or query. | 200 with the stored pack as `text/markdown; charset=utf-8`. In GitHub mode, accepts a repository-granted cookie or the active reviewer task token for the exact tuple. Denied and missing packs use the same 404 Problem Details. |
 | POST | `/api/review-runs/{id}/refresh` | No body | 202 with an empty body. Checks the code host and queues follow-up work when needed. |
 | POST | `/api/review-runs/{id}/rounds` | Optional body `{ steerPrompt? }` | `ReviewRunDetailDto` after requesting another review at the current head |
-| POST | `/api/review-runs/{id}/close` (pending GH-56) | Close request | See [GH-56](https://github.com/michal-ciechan/Antiphon/issues/56). |
+| POST | `/api/review-runs/{id}/close` | Optional body `{ reason? }` | `ReviewRunDetailDto` of the `Closed` run. Ends open gates and outstanding nodes, keeps the history and records a `review-run-close` audit node. Idempotent; 404 out of scope, 409 for a merged run. |
 | POST | `/api/review-runs/{id}/responses` | `{ responses: (FindingResponseRequest & { findingId })[] }` | `{ items: ReviewFindingDto[] }` |
 | POST | `/api/review-findings/{id}/responses` | `FindingResponseRequest` (`{ action, reasonCategory?, scope?, text? }`) | Updated `ReviewFindingDto` |
 | GET | `/api/review-queue` | Optional query `scope` (`Mine`, `Teams`, `All`, default `All`) and `login` (for `Mine`) | `{ items: QueueItemDto[], total }` with gate, run and SLA information |

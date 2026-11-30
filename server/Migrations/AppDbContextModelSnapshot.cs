@@ -8459,6 +8459,21 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("CommentId")
                         .HasColumnType("text");
 
+                    b.Property<int>("AckAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("PrNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reply")
+                        .HasColumnType("text");
+
                     b.HasKey("RepositoryKey", "CommentId");
 
                     b.ToTable("ReviewPollingCommandClaims", (string)null);

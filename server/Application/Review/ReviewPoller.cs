@@ -30,8 +30,9 @@ namespace Antiphon.Server.Application.Review;
 /// unchanged run is left alone, so a pass publishes nothing when nothing moved.</item>
 /// </list>
 /// A command is claimed by repository identity and comment id, and its review work (the run or round
-/// with its <c>comment:&lt;id&gt;</c> marker) is written in the claim's own transaction, so a lost claim
-/// connection rolls the work back with it and the next owner never meets work without its claim.
+/// with its <c>comment:&lt;id&gt;</c> marker) and its reply text are written in the claim's own
+/// transaction, so a lost claim connection rolls the work back with it and the next owner never meets
+/// work without its claim. The reply is sent after commit and a lost one is resent by a later pass.
 /// On start the poller looks back only two intervals. One
 /// repo's failure is logged and recorded in its pass result and never stops the others or the loop.
 /// The last pass is kept in memory (<see cref="ReviewPollingState"/>).
@@ -51,6 +52,12 @@ public sealed class ReviewPoller(
     public const string PollerActor = "antiphon";
 
     private const int MaxRememberedComments = 5000;
+
+    /// <summary>Pending acknowledgements resent per repository pass (an availability bound, GH-56 D-4).</summary>
+    internal const int MaxAcknowledgementsPerPass = 20;
+
+    /// <summary>Sends of one stored reply before it is left with a warning.</summary>
+    internal const int MaxAcknowledgementAttempts = 5;
 
     private readonly DateTime _startedAt = time.GetUtcNow().UtcDateTime;
     private readonly ConcurrentDictionary<string, CommentMemory> _comments = new(StringComparer.Ordinal);
@@ -224,6 +231,7 @@ public sealed class ReviewPoller(
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
+        await ReconcileAcknowledgementsAsync(db, binding, name, repositoryKey, floor, ct);
         var memory = _comments.GetOrAdd(repositoryKey, _ => new CommentMemory());
         var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
@@ -276,39 +284,132 @@ public sealed class ReviewPoller(
     {
         var target = binding.Target with { PrNumber = comment.PrNumber };
         var conversation = binding.Host.Capabilities.CanPostConversation;
-        // One transaction holds the claim and the review write (ActOnCommandAsync joins it): a second
-        // server blocks on the uncommitted claim row and either finds it committed with the work, or
-        // takes it after a rollback that also removed the work.
-        await using var claim = await db.Database.BeginTransactionAsync(ct);
-        var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "ReviewPollingCommandClaims" ("RepositoryKey", "CommentId")
-            VALUES ({repositoryKey}, {comment.Id}) ON CONFLICT DO NOTHING
-            """, ct);
-        if (claimed == 0)
-            return false;
-
-        // A marker with no claim row predates the shared transaction; the command is already handled.
-        if (await HandledAsync(db, repo.Host, repositoryKey, marker, ct))
+        // One transaction holds the claim, the review write (ActOnCommandAsync joins it) and the reply
+        // text: a second server blocks on the uncommitted claim row and either finds it committed with
+        // the work and its pending reply, or takes it after a rollback that also removed the work. The
+        // reply is sent only after commit, so it never announces work that a lost connection rolled
+        // back; a reply lost after commit is resent by a later pass, never the command (GH-56 D-4).
+        string? reply;
+        await using (var claim = await db.Database.BeginTransactionAsync(ct))
         {
+            var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "ReviewPollingCommandClaims" ("RepositoryKey", "CommentId", "PrNumber", "ClaimedAt", "AckAttempts")
+                VALUES ({repositoryKey}, {comment.Id}, {comment.PrNumber}, {Now()}, 0) ON CONFLICT DO NOTHING
+                """, ct);
+            if (claimed == 0)
+                return false;
+
+            // A marker with no claim row predates the shared transaction; the command is already handled.
+            if (await HandledAsync(db, repo.Host, repositoryKey, marker, ct))
+            {
+                await claim.CommitAsync(ct);
+                return false;
+            }
+
+            var (text, queuedRun) = await ActOnCommandAsync(db, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+            reply = conversation ? $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}" : null;
+            if (reply is not null)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE "ReviewPollingCommandClaims" SET "Reply" = {reply}
+                    WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {comment.Id}
+                    """, ct);
             await claim.CommitAsync(ct);
-            return false;
+            if (queuedRun is { } runId)
+                await AnnounceAsync(runId, name, ct);
         }
 
-        if (conversation)
+        if (reply is not null)
+        {
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
-        var (reply, queuedRun) = await ActOnCommandAsync(db, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
-        if (queuedRun is { } runId)
-        {
-            // Commit before the reply, so a reply never announces work that a lost connection rolled back.
-            await claim.CommitAsync(ct);
-            await AnnounceAsync(runId, name, ct);
+            await AcknowledgeAsync(db, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct);
         }
 
-        var replied = !conversation || await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target,
-            $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
-        if (queuedRun is null && replied)
-            await claim.CommitAsync(ct);
         return true;
+    }
+
+    /// <summary>
+    /// Resends the stored replies of commands this repository accepted but never acknowledged (a
+    /// crash after commit, or a failed send), oldest first and at most
+    /// <see cref="MaxAcknowledgementsPerPass"/> a pass. A reply already on the PR (its answer tag is in
+    /// a comment listed since the claim) is stamped instead. The command itself is never run again.
+    /// </summary>
+    private async Task ReconcileAcknowledgementsAsync(AppDbContext db, CodeHostBinding binding, string name, string repositoryKey,
+        DateTime floor, CancellationToken ct)
+    {
+        if (!binding.Host.Capabilities.CanPostConversation)
+            return;
+        var pending = await db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(claim => claim.RepositoryKey == repositoryKey && claim.Reply != null && claim.AcknowledgedAt == null
+                && claim.PrNumber != null && claim.AckAttempts < MaxAcknowledgementAttempts)
+            .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
+            .Take(MaxAcknowledgementsPerPass)
+            .ToListAsync(ct);
+        if (pending.Count == 0)
+            return;
+
+        HashSet<string> answered;
+        try
+        {
+            var since = pending.Min(claim => claim.ClaimedAt) ?? floor;
+            answered = (await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct))
+                .SelectMany(comment => ReviewCommand.AnsweredIds(comment.Body)).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (CodeHostException ex)
+        {
+            logger.LogInformation("Polling {Repo}: pending acknowledgements wait for the next pass: {Error}", name, ex.Message);
+            return;
+        }
+
+        foreach (var claim in pending)
+        {
+            if (answered.Contains(claim.CommentId))
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {Now()}
+                    WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {claim.CommentId} AND "AcknowledgedAt" IS NULL
+                    """, ct);
+                continue;
+            }
+
+            await AcknowledgeAsync(db, binding, name, repositoryKey, claim.CommentId, claim.PrNumber!.Value, claim.Reply!, ct);
+        }
+    }
+
+    /// <summary>
+    /// Sends a claimed command's stored reply under its claim row's lock and stamps it in the same
+    /// transaction, so another server waits and then finds it acknowledged. A failed send counts an
+    /// attempt; after <see cref="MaxAcknowledgementAttempts"/> the reply is left with a warning.
+    /// </summary>
+    private async Task AcknowledgeAsync(AppDbContext db, CodeHostBinding binding, string name, string repositoryKey,
+        string commentId, int prNumber, string reply, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var due = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "ReviewPollingCommandClaims" SET "AckAttempts" = "AckAttempts" + 1
+            WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId} AND "Reply" IS NOT NULL
+              AND "AcknowledgedAt" IS NULL AND "AckAttempts" < {MaxAcknowledgementAttempts}
+            """, ct);
+        if (due == 0)
+            return;
+
+        var target = binding.Target with { PrNumber = prNumber };
+        if (await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, reply, ct), name, commentId))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {Now()}
+                WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId}
+                """, ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+
+        var attempts = await db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(claim => claim.RepositoryKey == repositoryKey && claim.CommentId == commentId)
+            .Select(claim => claim.AckAttempts).SingleAsync(ct);
+        await transaction.CommitAsync(ct);
+        if (attempts >= MaxAcknowledgementAttempts)
+            logger.LogWarning("Polling {Repo}: the reply to comment {CommentId} on #{Pr} was not posted after {Attempts} attempts; it is no longer resent.",
+                name, commentId, prNumber, attempts);
     }
 
     /// <summary>

@@ -357,6 +357,9 @@ public sealed record ReviewRunChangedEvent(Guid RunId);
 /// <summary>A manual review round (<c>POST /api/review-runs/{id}/rounds</c>), with an optional steer prompt.</summary>
 public sealed record ReviewRoundRequest(string? SteerPrompt = null);
 
+/// <summary><c>POST /api/review-runs/{id}/close</c>: an optional reason, kept in the run's history.</summary>
+public sealed record CloseReviewRunRequest(string? Reason = null);
+
 /// <summary>Polling settings and the last pass (<c>GET /api/review-polling</c>, design 8.5).</summary>
 public sealed record ReviewPollingDto(
     bool Enabled,

@@ -17,6 +17,9 @@ public class GitHubCodeHostTests
 {
     private static readonly CodeHostTarget Target = new("ghe", ReviewHost.GitHub, "acme/widgets", 42);
 
+    /// <summary>The target with the repository identity captured at intake: every write needs one (GH-56 D-3).</summary>
+    private static readonly CodeHostTarget Bound = Target with { Repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501) };
+
     private const string PullRequest = """
         { "number": 42, "state": "closed", "merged": true, "draft": false,
           "title": "Release the lock after the save", "body": "Fixes the stuck lease.",
@@ -204,9 +207,9 @@ public class GitHubCodeHostTests
                 "/api/v3/repos/acme/widgets/pulls?state=open&per_page=100&page=1" => Json(HttpStatusCode.OK, firstPage),
                 "/api/v3/repos/acme/widgets/pulls?state=open&per_page=100&page=2" => Json(HttpStatusCode.OK, secondPage),
                 "/api/v3/repos/acme/widgets/issues/comments?since=2026-11-23T10:00:00Z&per_page=100&page=1" => Json(HttpStatusCode.OK, comments),
-                "/api/v3/repos/acme/widgets/issues/42/comments" => Json(HttpStatusCode.Created,
+                "/api/v3/repositories/501/issues/42/comments" => Json(HttpStatusCode.Created,
                     """{ "id": 9100, "html_url": "https://ghe.example/acme/widgets/pull/42#issuecomment-9100" }"""),
-                "/api/v3/repos/acme/widgets/issues/comments/9001/reactions" => Json(HttpStatusCode.Created, """{ "id": 1, "content": "eyes" }"""),
+                "/api/v3/repositories/501/issues/comments/9001/reactions" => Json(HttpStatusCode.Created, """{ "id": 1, "content": "eyes" }"""),
                 var other => throw new InvalidOperationException($"Unexpected request {r.Method} {other}"),
             };
         });
@@ -215,8 +218,8 @@ public class GitHubCodeHostTests
 
         var prs = await host.ListOpenPullRequestsAsync(repo, CancellationToken.None);
         var listed = await host.ListConversationCommentsAsync(repo, new DateTime(2026, 11, 23, 10, 0, 0, DateTimeKind.Utc), CancellationToken.None);
-        var reply = await host.PostConversationCommentAsync(Target, "Round 2 queued.", CancellationToken.None);
-        await host.AddCommentReactionAsync(Target, "9001", "eyes", CancellationToken.None);
+        var reply = await host.PostConversationCommentAsync(Bound, "Round 2 queued.", CancellationToken.None);
+        await host.AddCommentReactionAsync(Bound, "9001", "eyes", CancellationToken.None);
 
         (host.Capabilities.CanListPullRequests, host.Capabilities.CanPostConversation).ShouldBe((true, true));
         prs.Count.ShouldBe(101, "a full first page asks for the second");
@@ -235,7 +238,7 @@ public class GitHubCodeHostTests
 
         reply.CommentId.ShouldBe("9100");
         posted.Count.ShouldBe(2);
-        posted[0].Path.ShouldBe("/api/v3/repos/acme/widgets/issues/42/comments");
+        posted[0].Path.ShouldBe("/api/v3/repositories/501/issues/42/comments");
         System.Text.Json.JsonDocument.Parse(posted[0].Body).RootElement.GetProperty("body").GetString().ShouldBe("Round 2 queued.");
         System.Text.Json.JsonDocument.Parse(posted[1].Body).RootElement.GetProperty("content").GetString().ShouldBe("eyes");
         handler.Requests.ShouldAllBe(q => q.Authorization == "Bearer tok-ghe");
@@ -249,7 +252,7 @@ public class GitHubCodeHostTests
         var handler = new FakeHandler(r =>
         {
             r.Method.ShouldBe(HttpMethod.Put);
-            r.RequestUri!.PathAndQuery.ShouldBe("/api/v3/repos/acme/widgets/pulls/42/merge");
+            r.RequestUri!.PathAndQuery.ShouldBe("/api/v3/repositories/501/pulls/42/merge");
             body = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
             return System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("sha").GetString() == head
                 ? Json(HttpStatusCode.OK, """{ "sha": "cccccccccccccccccccccccccccccccccccccccc", "merged": true, "message": "Pull Request successfully merged" }""")
@@ -258,7 +261,7 @@ public class GitHubCodeHostTests
         var host = Host(handler);
         host.Capabilities.CanMerge.ShouldBeTrue();
 
-        var merged = await host.MergeAsync(Target, head, "rebase", CancellationToken.None);
+        var merged = await host.MergeAsync(Bound, head, "rebase", CancellationToken.None);
 
         merged.ShouldBe(new CodeHostMerge(true, new string('c', 40), "Pull Request successfully merged"));
         using (var sent = System.Text.Json.JsonDocument.Parse(body!))
@@ -267,7 +270,7 @@ public class GitHubCodeHostTests
             sent.RootElement.GetProperty("merge_method").GetString().ShouldBe("rebase");
         }
 
-        var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(Target, new string('d', 40), "rebase", CancellationToken.None));
+        var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(Bound, new string('d', 40), "rebase", CancellationToken.None));
         refused.StatusCode.ShouldBe(409);
         refused.Message.ShouldContain("Head branch was modified");
         handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");

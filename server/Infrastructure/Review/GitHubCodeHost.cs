@@ -215,6 +215,7 @@ public sealed class GitHubCodeHost(
     /// </summary>
     public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var number = RequirePr(target);
         var payload = new
         {
@@ -275,6 +276,7 @@ public sealed class GitHubCodeHost(
     /// </summary>
     public async Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var id = threadId.Trim();
         if (id.Length == 0)
             throw new CodeHostException(CodeHostFailureKind.InvalidRequest, "No thread id to resolve.");
@@ -434,6 +436,7 @@ public sealed class GitHubCodeHost(
     /// <summary><c>POST pulls/{n}/comments/{id}/replies</c>.</summary>
     public async Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var created = await SendAsync(target, HttpMethod.Post,
             $"{RepoPath(target)}/pulls/{RequirePr(target)}/comments/{Uri.EscapeDataString(commentId)}/replies", new { body }, ct);
         using var doc = Parse(created, "reply");
@@ -443,6 +446,7 @@ public sealed class GitHubCodeHost(
     /// <summary><c>POST statuses/{sha}</c>; the description is cut to GitHub's 140 characters.</summary>
     public async Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var description = status.Description.Length <= 140 ? status.Description : status.Description[..139] + "…";
         await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
         {
@@ -455,7 +459,7 @@ public sealed class GitHubCodeHost(
 
     /// <summary><c>POST pulls/{n}/reviews</c> with event <c>APPROVE</c> at the head.</summary>
     public async Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct) =>
-        await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews",
+        await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews",
             new { commit_id = headSha, body, @event = "APPROVE" }, ct);
 
     /// <summary>How long a rebase is waited for, and how often the head is re-read meanwhile.</summary>
@@ -481,6 +485,7 @@ public sealed class GitHubCodeHost(
     /// </summary>
     public async Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         if (!string.Equals(Host(target).UpdateMethod, "merge", StringComparison.OrdinalIgnoreCase))
         {
             var pr = await GetAsync(target, $"{RepoPath(target)}/pulls/{RequirePr(target)}", JsonMediaType, ct);
@@ -534,6 +539,7 @@ public sealed class GitHubCodeHost(
     /// </summary>
     public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var path = $"{RepoPath(target)}/pulls/{RequirePr(target)}/merge";
         for (var attempt = 1; ; attempt++)
         {
@@ -607,6 +613,7 @@ public sealed class GitHubCodeHost(
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
     public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
+        RequireCapturedRepository(target);
         var created = await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/issues/{RequirePr(target)}/comments", new { body }, ct);
         using var doc = Parse(created, "comment");
         return new CodeHostThreadReply(doc.RootElement.TryGetProperty("id", out var id) ? id.ToString() : "", Text(doc.RootElement, "html_url"));
@@ -614,7 +621,7 @@ public sealed class GitHubCodeHost(
 
     /// <summary><c>POST issues/comments/{id}/reactions</c>.</summary>
     public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
-        await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",
+        await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",
             new { content = reaction }, ct);
 
     public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
@@ -874,6 +881,17 @@ public sealed class GitHubCodeHost(
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The configured code host differs from the stored repository issuer.");
         return host;
     }
+
+    /// <summary>
+    /// Every write is addressed by the repository identity captured at intake (GH-56 D-3). A target with
+    /// none (a run from before 2026-11-29) has only its mutable slug, which may now name another
+    /// repository, so the write is refused before any request. Reads may still use the slug.
+    /// </summary>
+    private static CodeHostTarget RequireCapturedRepository(CodeHostTarget target) =>
+        target.Repository is not null
+            ? target
+            : throw new CodeHostException(CodeHostFailureKind.Rejected,
+                $"No repository identity was captured for {target.Repo}; GitHub writes by its name are refused.");
 
     private static int RequirePr(CodeHostTarget target) =>
         target.PrNumber ?? throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"A GitHub review of {target.Repo} needs a PR number.");

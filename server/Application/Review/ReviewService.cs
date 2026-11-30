@@ -479,6 +479,86 @@ public sealed class ReviewService(
         return await GetRunAsync(run.Id, ct);
     }
 
+    /// <summary>The longest close reason.</summary>
+    public const int MaxCloseReasonLength = 2000;
+
+    /// <summary>The audit node a close records, outside the executable iterations (iteration 0).</summary>
+    public const string CloseAuditNode = "review-run-close";
+
+    /// <summary>
+    /// An explicit close (<c>POST /api/review-runs/{id}/close</c>, GH-56 D-6). Under the run's write lock
+    /// it sets Closed (stage Done, waiting on nobody), marks open gates Done with the reason, skips
+    /// Pending, Running and Waiting nodes (agent items as superseded, so the retirement sweep releases
+    /// their reviewers) and records a <see cref="CloseAuditNode"/> node with the actor, reason and
+    /// previous status. The run's history stays. A walk in flight discards its next save, so it never
+    /// overwrites the close. Closing a Closed run changes nothing; a Merged run is refused. Pending
+    /// polling acknowledgements are still sent (D-5).
+    /// </summary>
+    public async Task<ReviewRunDetailDto> CloseAsync(Guid id, string? reason, CancellationToken ct)
+    {
+        var why = string.IsNullOrWhiteSpace(reason) ? $"closed by {viewer.Login}" : reason.Trim();
+        if (why.Length > MaxCloseReasonLength)
+            throw new ValidationException("reason", $"A close reason is at most {MaxCloseReasonLength} characters.");
+        if (!await reads.Runs(viewer, tracked: true).AnyAsync(r => r.Id == id, ct))
+            throw reads.RunNotFound(id);
+
+        var now = Now();
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            var run = await db.ReviewRuns.SingleAsync(r => r.Id == id, ct);
+            if (run.Status == ReviewRunStatus.Closed)
+                return await GetRunAsync(id, ct);
+            if (run.Status == ReviewRunStatus.Merged)
+                throw new ConflictException($"Review run {id} is Merged; a merged run stays merged.", "review_run_finished");
+
+            var previous = run.Status;
+            var gates = await db.ReviewGates.Where(g => g.RunId == id && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
+            foreach (var gate in gates)
+            {
+                gate.Status = ReviewQueueItemStatus.Done;
+                gate.DecidedAt = now;
+                gate.Reasons = [.. gate.Reasons, $"closed: {why}"];
+            }
+
+            var closed = $"closed: {why}";
+            await db.ReviewNodeExecutions.Where(node => node.RunId == id && (node.Status == ReviewNodeStatus.Pending
+                    || node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting))
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
+                    .SetProperty(node => node.Outcome, node => node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                        ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
+                    .SetProperty(node => node.CompletedAt, now)
+                    .SetProperty(node => node.Summary, node => node.Summary == null ? closed : node.Summary + "\n" + closed), ct);
+            var sequence = await db.ReviewNodeExecutions.Where(node => node.RunId == id).MaxAsync(node => (int?)node.Sequence, ct) ?? 0;
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = Guid.NewGuid(),
+                RunId = id,
+                NodeId = CloseAuditNode,
+                Iteration = 0,
+                Sequence = sequence + 1,
+                Kind = ReviewNodeKind.Completion,
+                Status = ReviewNodeStatus.Succeeded,
+                Outcome = "close",
+                StartedAt = now,
+                CompletedAt = now,
+                Summary = why,
+                OutputJson = JsonSerializer.Serialize(new { actor = viewer.Login, reason = why, previousStatus = previous.ToString(), closedAt = now }),
+            });
+            run.Status = ReviewRunStatus.Closed;
+            run.Stage = ReviewStage.Done;
+            run.WaitingOn = null;
+            run.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        await PublishAsync(id, ct);
+        await reviewTasks.ReconcileSupersededAsync(id, ct);
+        return await GetRunAsync(id, ct);
+    }
+
     /// <summary>
     /// A re-review revokes the approval, as a push does: <c>antiphon/approval</c> goes back to pending
     /// at the head. Best effort; the new round sets it again. A posted approving review stays on the
