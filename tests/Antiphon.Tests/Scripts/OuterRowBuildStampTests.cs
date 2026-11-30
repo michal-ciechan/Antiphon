@@ -18,6 +18,7 @@ public sealed class OuterRowBuildStampTests
         binding.Check().ShouldBe("verified", "c1050-child-source: outer row build stamp required");
         File.ReadAllText(binding.PathName).ShouldBe(JsonSerializer.Serialize(binding, CheckpointApp.Json),
             "c1050-child-source: stamp bytes are CheckpointBuildBinding.Write");
+        OwnedOutputLedger.CheckForReceipt(binding.OutputPath).ShouldContain("output_custody_unverified");
     }
 
     [Test]

@@ -1,3 +1,5 @@
+using Antiphon.HostCleanup.Checkpoints;
+
 namespace Antiphon.Checkpoints;
 
 public interface IPlatform
@@ -20,6 +22,8 @@ public sealed record DriverRequest(
 {
     // Stamps of files outside the build's write roots, taken before the build slot; the build stamps the others inside it.
     public BuildConfinement.Ledger? Ledger { get; init; }
+    internal CleanProjectBuild? CleanProject { get; init; }
+    internal CheckpointCleanupContext? OutputContext { get; init; }
     internal int GraphEvaluationParallelism { get; init; } = 1;
     // A non-null result refuses the already prepared request before the build child starts.
     internal Func<CancellationToken, Task<DriverResult?>>? BeforeBuildStart { get; init; }

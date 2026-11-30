@@ -716,6 +716,77 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 
 ### Checkpoint runner tool (CARD-0723)
 
+For a standalone project row, `--clean-source --expected-source-sha <full SHA>`
+builds and runs in a private detached Git worktree at that commit. Use a
+repository-relative project path and a new build. The PowerShell row launcher
+accepts `-CleanSource -ExpectedSourceSha <full SHA>`. The caller's tracked
+edits, ignored caches and generated dependencies stay in the caller's checkout.
+The build-slot lease covers checkout creation, SDK evaluation, build, test
+and checkout removal. Before Git registers the checkout, the tool writes an
+owner marker with the process generation, lease ID, Git common directory
+and directory identities. The next admitted clean-source row for that Git
+common directory can reclaim an abandoned checkout when it proves the
+owner dead and verifies the marker and filesystem identities. It unlinks
+entries without following links and removes the exact Git registration.
+The tool also removes the checkout after failure, cancellation or timeout
+and keeps the TRX, logs and receipt under the caller's `--results-root`.
+The receipt names the checkout that actually ran. A Git checkout failure
+reports `clean_source_checkout_failed`. A removal or ownership failure
+reports `clean_source_cleanup_failed` and invalidates the receipt with
+`cleanup_refused`.
+
+Before SDK evaluation, the tool checks the selected project's resolved path
+and recursively checks repository `ProjectReference` and `Import` paths.
+An escaping path reports `clean_source_project_outside` with the path. If the
+tool cannot resolve an import expression from the project and import paths
+available before evaluation, it reports `clean_source_project_invalid`.
+The active output needs a complete custody ledger for a receipt. A skipped
+entry, including a multiply linked file, reports `output_custody_unverified`
+with the entry's path. Clean-source cleanup retains that checkout for
+inspection. A standalone replay needs an output sealed with complete
+content records, so rebuild outputs produced with the earlier size-only
+ledger before reusing them in a checkpoint row.
+
+In a caller's checkout, a source ledger read still requires a regular file
+with one link. A count above one cannot establish where the other names are
+or who can write through them. Package-manager paths and read-only mode bits
+alone confer no custody. The tool emits `SOURCE SKIPPED <path>
+reason=hard-linked-source` for those files and `reason=source-read-skipped`
+for unprovable reads. The adjacent `UNREADABLE` line records the exact read
+failure. An initial cache scan stops after its first bounded read deadline.
+An unproved entry leaves the original build ineligible, with a remedy to
+rerun the row in `--clean-source`. The recovery excludes the caller's cache
+bytes by using the committed tree.
+
+`cleanup_refused` means the report recorded a cleanup refusal. Read
+`cleanupRefusals` in `report.json` or the output diagnostics in
+`report.md`. In the CARD-2122 Review evidence, `output-ledger-mismatch`
+named a generated `TestResults/*-report.html` whose bytes differed from the
+sealed record. `output-ledger-missing` named a build without the required
+ledger. Both retain the affected output. `report_failed` means the overall
+report failed even if a selected row was green. In the project recovery
+report, the build log named a stalled read of
+`Antiphon.CliLauncher.AssemblyInfoInputs.cache` under `obj/` and the row
+executed zero tests. Use the build log and row state to diagnose the failure.
+After a refusal, collect a new receipt from the exact missing row.
+
+The CARD-2122 round-1 scheduled Review first reached its 30-minute
+execution limit and ended after 31m56s. The five-row recheck at
+`af2569e23214cc1b66000430d283913fb94555be` took 34m31s. It recorded
+0.628s for evidence collection, 0.288s for output discovery, 695.459s for
+scheduled output cleanup and 0.565s for report publication. The scheduled
+cleanup performs repeated custody checks and anchored per-entry deletion.
+Standalone clean-source rows report separate output verification,
+checkout unlink and Git unregister durations on the `CLEAN SOURCE cleanup`
+line.
+On server2, the standalone Resilience SDK row at
+`9693f1bc8a416545f9f4bd6b129c5411637a47fc` verified its output in 5.928s,
+unlinked 13,665 checkout entries (574,549,153 file bytes) in 2.395s and
+removed its Git registration in 0.150s. The earlier 695.459s observation
+was from the scheduled executor's output cleanup. It covered three build
+outputs. Its logs did not time the repeated ledger checks, per-entry Git
+preflight and anchored unlink individually.
+
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
 `.antiphon/checkpoint-obj/obj/` directory, partitioned by source, entry project
 and build properties. The tool writes the per-project `BaseIntermediateOutputPath`

@@ -95,7 +95,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         context.Registry.RecordCreated(path);
         context.Registry.RecordIdentity(path, FilesystemIdentityReader.Read(Io, path));
     }
-    private string Describe(string path)
+    internal string Describe(string path)
     {
         if (Io.DirectoryExists(path)) return "directory";
         var digest = ReceiptFile.Digest(context, path);

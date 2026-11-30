@@ -765,6 +765,7 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         [FieldOffset(120)] public uint MtimeNsec;
         [FieldOffset(136)] public uint DevMajor;
         [FieldOffset(140)] public uint DevMinor;
+        [FieldOffset(144)] public ulong MountId;
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowsInfo

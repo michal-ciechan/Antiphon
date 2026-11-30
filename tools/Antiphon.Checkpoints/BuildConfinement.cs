@@ -1,3 +1,4 @@
+using Antiphon.HostCleanup.Checkpoints;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
@@ -132,6 +133,9 @@ public static class BuildConfinement
             if (UnderRoots(path, roots)) continue;
             stats[path] = stat(Combine(repository, path));
             files[path] = stamp(Combine(repository, path));
+            // Stop when the first read deadline expires. A partial ledger cannot admit a build.
+            if (ReadDeadlineExpired(files[path]))
+                return new LedgerCapture(null, "unreadable", CapturedUnreadable(repository, head.Stdout.Trim(), files).Detail);
         }
         var tracked = new HashSet<string>(entries.Value.Keys, StringComparer.Ordinal);
         return new LedgerCapture(new Ledger(repository, head.Stdout.Trim(), roots, tracked, files, stats, racyFrom, stat, stamp), null, "");
@@ -256,7 +260,15 @@ public static class BuildConfinement
         IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellationToken,
         Ledger? ledger = null,
-        int graphEvaluationParallelism = 1)
+        int graphEvaluationParallelism = 1,
+        Func<string, string>? stamp = null,
+        CheckpointCleanupContext? outputContext = null) =>
+        Prepare(workingDirectory, arguments, environment, cancellationToken, ledger, graphEvaluationParallelism, stamp, outputContext, null);
+
+    internal static Prepared Prepare(string workingDirectory, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken, Ledger? ledger,
+        int graphEvaluationParallelism, Func<string, string>? stamp, CheckpointCleanupContext? outputContext,
+        CleanProjectBuild? cleanProject)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -284,14 +296,22 @@ public static class BuildConfinement
             if (status.Paths.Count > 0)
                 return new Prepared("dirty-tracked", DirtyText(status.Paths), [], null);
 
-            captured = Capture(repository, ledger);
+            captured = Capture(repository, ledger, stamp ?? Stamp);
         }
+        if (captured.Refusal is { } readRefusal)
+            return new Prepared(readRefusal.Kind, readRefusal.Detail, [], null);
         if (captured.Error is not null || captured.Value is null)
             return Refuse("tracked-snapshot", captured.Error ?? "git-ls-files");
         var baseline = captured.Value;
+        if (baseline.Untracked.Values.Any(IsUnreadable))
+        {
+            var refusal = CapturedUnreadable(repository, baseline.Head, baseline.Untracked);
+            return new Prepared(refusal.Kind, refusal.Detail, [], null);
+        }
 
         var layout = LayoutFor(workingDirectory, project, outputValue);
-        var fresh = SafeWrite.WasCreated(layout.Owned) ? null : SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(layout.Owned));
+        var outputWrite = new CheckpointWrite(outputContext ?? CheckpointCleanupDefaults.Context);
+        var fresh = outputWrite.WasCreated(layout.Owned) ? null : outputWrite.CreateFreshDirectory(layout.Owned, outputWrite.Under(layout.Owned));
         if (fresh is not null) return Refuse(fresh, layout.Owned);
         var rewritten = Rewrite(arguments, layout.Owned, layout.Artifacts);
         var forwarded = Forwarded(arguments);
@@ -299,7 +319,7 @@ public static class BuildConfinement
         try
         {
             walked = Walk(projectFull, layout.Owned, layout.Artifacts, forwarded, workingDirectory, environment,
-                cancellationToken, Math.Max(1, graphEvaluationParallelism));
+                cancellationToken, Math.Max(1, graphEvaluationParallelism), cleanProject);
         }
         catch (OperationCanceledException)
         {
@@ -383,20 +403,45 @@ public static class BuildConfinement
                 else
                     text.Append("manual command: git -C ").Append(Quote(repository)).Append(" status --short -- ").Append(Quote(path)).Append("; inspect and recover user bytes from your backup\n");
             }
-            foreach (var path in unprovable)
-                text.Append(UnreadableLine(path, unreadable[path])).Append('\n');
+            AppendUnreadable(text, unprovable, unreadable);
             text.Append("manual restore required; Build-result bytes and index entries were left in place; no source recovery was attempted.\n");
             return new Settlement("tampered", text.ToString(), paths);
         }
 
         text.Append("refused: unreadable\n");
-        foreach (var path in unprovable)
-            text.Append(UnreadableLine(path, unreadable[path])).Append('\n');
+        AppendUnreadable(text, unprovable, unreadable);
         text.Append("no content difference was observed; nothing in the worktree or index was changed; no restore is needed; repeat the run.\n");
         return new Settlement("unreadable", text.ToString(), paths);
     }
 
-    private static string UnreadableLine(string path, string reason) => "UNREADABLE " + path + ": " + reason;
+    private static Settlement CapturedUnreadable(string repository, string head, Dictionary<string, string> stamps)
+    {
+        var unreadable = stamps.Where(entry => IsUnreadable(entry.Value))
+            .ToDictionary(entry => entry.Key, entry => ReasonOf(entry.Value), StringComparer.Ordinal);
+        return Classify(repository, head, [], unreadable, _ => false, _ => false);
+    }
+
+    private static void AppendUnreadable(StringBuilder text, IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> unreadable)
+    {
+        foreach (var path in paths)
+        {
+            var reason = unreadable[path];
+            var code = reason == "selected file has multiple links" ? "hard-linked-source" : "source-read-skipped";
+            text.Append(UnreadableLine(path, reason)).Append('\n');
+            text.Append("SOURCE SKIPPED ").Append(DisplayPath(path)).Append(" reason=").Append(code).Append('\n');
+        }
+        if (paths.Count > 0)
+            text.Append("remedy: rerun the row with --clean-source and --expected-source-sha <full SHA>.\n");
+    }
+
+    private static string DisplayPath(string path) => path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path;
+
+    private static string UnreadableLine(string path, string reason) => "UNREADABLE " + DisplayPath(path) + ": " + reason;
+
+    private static bool ReadDeadlineExpired(string stamp) => IsUnreadable(stamp) && IsReadDeadline(ReasonOf(stamp));
+
+    private static bool IsReadDeadline(string reason) =>
+        reason.Contains("read-stalled:", StringComparison.Ordinal) || reason.Contains("read-deadline-exceeded:", StringComparison.Ordinal);
 
     private static string Combine(string repository, string relative) => Path.Combine(repository, relative.Replace('/', Path.DirectorySeparatorChar));
 
@@ -422,14 +467,18 @@ public static class BuildConfinement
     }
 
     // Paths the ledger covers were stamped before the slot; the other listed paths are stamped here.
-    private static ManifestResult CaptureUntracked(string repository, IReadOnlyDictionary<string, string>? covered)
+    private static ManifestResult CaptureUntracked(string repository, IReadOnlyDictionary<string, string>? covered,
+        Func<string, string> stamp)
     {
         var listed = ListUntracked(repository);
         if (listed.Error is not null || listed.Value is null) return new ManifestResult(null, listed.Error ?? "git-ls-files");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relative in listed.Value)
-            if (covered?.ContainsKey(relative) != true)
-                files[relative] = Stamp(Combine(repository, relative));
+        {
+            if (covered?.ContainsKey(relative) == true) continue;
+            files[relative] = stamp(Combine(repository, relative));
+            if (ReadDeadlineExpired(files[relative])) break;
+        }
         return new ManifestResult(files, null);
     }
 
@@ -610,7 +659,7 @@ public static class BuildConfinement
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellationToken,
-        int parallelism)
+        int parallelism, CleanProjectBuild? cleanProject)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seen = new HashSet<string>(comparer);
@@ -627,13 +676,15 @@ public static class BuildConfinement
                     continue;
                 if (projects.Count >= WalkCap)
                     return new WalkResult([], "walk cap exceeded");
+                if (cleanProject is not null && !cleanProject.AdmitsProject(current))
+                    return new WalkResult([], "project was not statically admitted: " + current);
                 projects.Add(current);
                 batch.Add(current);
             }
             // These probes evaluate projects without running targets. Keep them within the
             // slot's CPU grant and join every probe before the actual build can start.
             EvalResult Probe(string project) =>
-                Evaluate(project, owned, artifacts, forwarded, workingDirectory, environment, cancellationToken);
+                Evaluate(project, owned, artifacts, forwarded, workingDirectory, environment, cancellationToken, cleanProject?.Sdk);
             var evaluated = batch.Count == 1
                 ? [Probe(batch[0])]
                 : Task.WhenAll(batch.Select(project => Task.Run(() => Probe(project), cancellationToken)))
@@ -644,6 +695,8 @@ public static class BuildConfinement
                     return new WalkResult([], eval.Error);
                 foreach (var reference in eval.References)
                 {
+                    if (cleanProject is not null && !cleanProject.AdmitsProject(reference))
+                        return new WalkResult([], "project was not statically admitted: " + reference);
                     if (!File.Exists(reference))
                         return new WalkResult([], "referenced project missing: " + reference);
                     queue.Enqueue(reference);
@@ -663,7 +716,7 @@ public static class BuildConfinement
         IReadOnlyList<string> forwarded,
         string workingDirectory,
         IReadOnlyDictionary<string, string>? environment,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, CleanSdkEnvironment? cleanSdk)
     {
         var args = new List<string>
         {
@@ -675,7 +728,8 @@ public static class BuildConfinement
         args.AddRange(forwarded);
         AddConfinedUseAppHost(args, forwarded.Any(token => token.StartsWith("--property:UseAppHost=", StringComparison.OrdinalIgnoreCase)));
 
-        var psi = new ProcessStartInfo("dotnet")
+        if (cleanSdk is not null) args.Add("-noAutoResponse");
+        var psi = new ProcessStartInfo(cleanSdk?.Dotnet ?? "dotnet")
         {
             WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? Environment.CurrentDirectory : workingDirectory,
             UseShellExecute = false,
@@ -683,6 +737,7 @@ public static class BuildConfinement
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+        cleanSdk?.Apply(psi);
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);
         if (environment is not null)
@@ -690,7 +745,8 @@ public static class BuildConfinement
                 psi.Environment[name] = value;
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         psi.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
-        new Antiphon.Build.BuildDriverEnvironment().Apply(psi);
+        if (cleanSdk is null)
+            new Antiphon.Build.BuildDriverEnvironment().Apply(psi);
         foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" })
             psi.Environment.Remove(name);
 
@@ -757,9 +813,9 @@ public static class BuildConfinement
         return true;
     }
 
-    private readonly record struct CaptureResult(Baseline? Value, string? Error);
+    private readonly record struct CaptureResult(Baseline? Value, string? Error, Settlement? Refusal = null);
 
-    private static CaptureResult Capture(string repository, Ledger? ledger)
+    private static CaptureResult Capture(string repository, Ledger? ledger, Func<string, string> stamp)
     {
         var covered = ledger is not null && SameRepository(ledger.Repository, repository) ? ledger.Files : null;
         var head = Git(repository, ["rev-parse", "HEAD"]);
@@ -771,11 +827,13 @@ public static class BuildConfinement
         var entries = ParseIndex(listed.Stdout);
         if (entries.Error is not null || entries.Value is null)
             return new CaptureResult(null, entries.Error ?? "index-record");
-        var untracked = CaptureUntracked(repository, covered);
+        var untracked = CaptureUntracked(repository, covered, stamp);
         if (untracked.Error is not null || untracked.Value is null)
             return new CaptureResult(null, untracked.Error ?? "git-ls-files");
+        if (untracked.Value.Values.Any(ReadDeadlineExpired))
+            return new CaptureResult(null, null, CapturedUnreadable(repository, head.Stdout.Trim(), untracked.Value));
         var content = entries.Value.Keys.Where(path => covered?.ContainsKey(path) != true)
-            .ToDictionary(path => path, path => Stamp(Combine(repository, path)), StringComparer.Ordinal);
+            .ToDictionary(path => path, path => stamp(Combine(repository, path)), StringComparer.Ordinal);
         var unreadable = content.Where(pair => IsUnreadable(pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToList();
         if (unreadable.Count > 0)
             return new CaptureResult(null, "tracked-unreadable\n" + string.Join("\n", unreadable.Select(pair => UnreadableLine(pair.Key, ReasonOf(pair.Value)))));
