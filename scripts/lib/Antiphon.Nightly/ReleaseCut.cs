@@ -294,8 +294,8 @@ namespace Antiphon.Nightly
             }
 
             // Task 17f33138: an Impact cut validates its selection before anything is journalled. It is qualification-only
-            // (coverageScope Impact, no release-gate credit). Until the executor dispatches the selected rows it refuses
-            // impact-executor-unavailable rather than run Full under an Impact label.
+            // (coverageScope Impact, no release-gate credit). Task 4996c6f8: the run's tests hop executes it
+            // (NightlyDispatch.RunImpact); the path travels to the run as --impact-selection-path.
             if (RcImpactSelection.Is(options.SelectionMode))
             {
                 result.RequestedMode = RcImpactSelection.Mode;
@@ -306,8 +306,8 @@ namespace Antiphon.Nightly
                     var selector = (host.ImpactSelector ?? (path => new RcImpactSelectionFile(path)))(options.ImpactSelectionPath);
                     var plan = RcImpactSelection.Plan(selector);
                     Say("impact selection: " + plan.Classes.Length.ToString(CultureInfo.InvariantCulture) + " classes in "
-                        + (plan.Rows.Count + plan.WindowsRows.Count).ToString(CultureInfo.InvariantCulture) + " filters (qualification-only; no release-gate credit).");
-                    throw new NightlyRefusal(RcImpactSelection.ExecutorUnavailable);
+                        + (plan.Rows.Count + plan.WindowsRows.Count).ToString(CultureInfo.InvariantCulture) + " filters" + (plan.Whole ? " (incomplete: every suite whole)" : "")
+                        + " (qualification-only; no release-gate credit).");
                 }
                 catch (Exception e) when (!(e is OutOfMemoryException))
                 {
@@ -416,7 +416,7 @@ namespace Antiphon.Nightly
                 SelectionAttemptDigest = attemptDigest, SelectionPath = selectionPath, SelectionDigest = selectionDigest, Attempt = options.Attempt,
                 CheckoutRoot = checkout, StateRoot = stateRoot, LogRoot = logRoot, Ref = result.Ref, RemoteUrl = options.RemoteUrl ?? "", Trigger = "rc",
                 Profile = "rc", ExpectedSha = result.Sha, CandidateId = result.CandidateId, ReleaseRoot = releaseRoot,
-                CoordinationRoot = options.CoordinationRoot ?? "", WhatIf = options.WhatIf,
+                CoordinationRoot = options.CoordinationRoot ?? "", WhatIf = options.WhatIf, ImpactSelectionPath = options.ImpactSelectionPath ?? "",
                 RequestedSelectionMode = requestedIncremental ? RcIncrementalCut.RequestedMode : "",
                 IncrementalApprovalDigest = admission?.Admitted == true ? admission.ApprovalDigest : "",
                 IncrementalBaselineSha = admission?.Admitted == true ? admission.BaselineSha : "",

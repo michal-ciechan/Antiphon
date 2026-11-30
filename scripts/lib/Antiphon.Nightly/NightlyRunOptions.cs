@@ -25,7 +25,7 @@ namespace Antiphon.Nightly
         {
             "--suites", "--checkout-root", "--log-root", "--ref", "--remote-url", "--state-root", "--selection-mode", "--repository", "--baseline-sha",
             "--baseline-receipt-path", "--qualification-path", "--timing-root", "--train-manifest-path", "--release-intent-path",
-            "--selection-attempt-path", "--selection-attempt-digest", "--selection-path", "--selection-digest", "--attempt", "--prior-failures-path",
+            "--selection-attempt-path", "--selection-attempt-digest", "--selection-path", "--selection-digest", "--attempt", "--prior-failures-path", "--impact-selection-path",
             "--prior-failures-digest", "--seed-source-candidate-id", "--trigger", "--profile", "--expected-sha", "--candidate-id", "--release-root",
             "--coordination-root", "--run-id", "--continue-run-id", "--continue-parent-pid", "--continue-parent-started-at", "--result-file",
             "--requested-selection-mode", "--incremental-approval-digest", "--incremental-baseline-sha",
@@ -138,6 +138,7 @@ namespace Antiphon.Nightly
             o.SelectionDigest = Text("--selection-digest", o.SelectionDigest);
             o.Attempt = flags.Int("--attempt", o.Attempt);
             o.PriorFailuresPath = Text("--prior-failures-path", o.PriorFailuresPath);
+            o.ImpactSelectionPath = Text("--impact-selection-path", o.ImpactSelectionPath);
             o.PriorFailuresDigest = Text("--prior-failures-digest", o.PriorFailuresDigest);
             o.AcceptCrossCandidateSeed = flags.Switch("--accept-cross-candidate-seed");
             o.SeedSourceCandidateId = Text("--seed-source-candidate-id", o.SeedSourceCandidateId);
@@ -195,6 +196,7 @@ namespace Antiphon.Nightly
             Add("--selection-digest", SelectionDigest, d.SelectionDigest);
             Add("--attempt", N(Attempt), N(d.Attempt));
             Add("--prior-failures-path", PriorFailuresPath, d.PriorFailuresPath);
+            Add("--impact-selection-path", ImpactSelectionPath, d.ImpactSelectionPath);
             Add("--prior-failures-digest", PriorFailuresDigest, d.PriorFailuresDigest);
             Add("--seed-source-candidate-id", SeedSourceCandidateId, d.SeedSourceCandidateId);
             Add("--trigger", Trigger, d.Trigger);

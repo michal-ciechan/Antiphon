@@ -19,7 +19,7 @@ namespace Antiphon.Nightly
             "--repo-root", "--log-root", "--suites", "--sha", "--git-ref", "--trigger", "--profile", "--expected-sha", "--run-id", "--selection-mode",
             "--release-root", "--candidate-id", "--repository", "--baseline-sha", "--baseline-receipt-path", "--qualification-path", "--timing-root",
             "--train-manifest-path", "--release-intent-path", "--selection-attempt-path", "--selection-attempt-digest", "--selection-path",
-            "--selection-digest", "--attempt", "--prior-failures-path", "--prior-failures-digest", "--seed-source-candidate-id", "--rc-evidence-root",
+            "--selection-digest", "--attempt", "--prior-failures-path", "--prior-failures-digest", "--impact-selection-path", "--seed-source-candidate-id", "--rc-evidence-root",
             "--policy-path",
             "--requested-selection-mode", "--incremental-approval-digest", "--incremental-baseline-sha",
             "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest",
@@ -126,6 +126,7 @@ namespace Antiphon.Nightly
             options.SelectionDigest = Text("--selection-digest", options.SelectionDigest);
             options.Attempt = flags.Int("--attempt", options.Attempt);
             options.PriorFailuresPath = Text("--prior-failures-path", options.PriorFailuresPath);
+            options.ImpactSelectionPath = Text("--impact-selection-path", options.ImpactSelectionPath);
             options.PriorFailuresDigest = Text("--prior-failures-digest", options.PriorFailuresDigest);
             options.AcceptCrossCandidateSeed = flags.Switch("--accept-cross-candidate-seed");
             options.SeedSourceCandidateId = Text("--seed-source-candidate-id", options.SeedSourceCandidateId);
@@ -179,6 +180,7 @@ namespace Antiphon.Nightly
             Add("--selection-digest", SelectionDigest, defaults.SelectionDigest);
             Add("--attempt", Attempt.ToString(CultureInfo.InvariantCulture), defaults.Attempt.ToString(CultureInfo.InvariantCulture));
             Add("--prior-failures-path", PriorFailuresPath, defaults.PriorFailuresPath);
+            Add("--impact-selection-path", ImpactSelectionPath, defaults.ImpactSelectionPath);
             Add("--prior-failures-digest", PriorFailuresDigest, defaults.PriorFailuresDigest);
             Add("--seed-source-candidate-id", SeedSourceCandidateId, defaults.SeedSourceCandidateId);
             Add("--rc-evidence-root", RcEvidenceRoot, defaults.RcEvidenceRoot);

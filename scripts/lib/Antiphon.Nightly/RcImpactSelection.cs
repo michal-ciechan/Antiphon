@@ -5,8 +5,9 @@
 // a tag or publish still needs an exact-SHA Full run. The selector is consumed through IRcImpactSelector; production reads
 // its JSON from the file named by --impact-selection-path (RcImpactSelectionFile). A selected set's treenode filter can pass
 // the Windows command line limit (32,767), so Batch splits every oversized row into filters under FilterLimit, each operand
-// exactly once. Not wired yet: the dispatch of the selected rows (the executor) - until it is, an Impact request refuses
-// impact-executor-unavailable before anything runs. Plain C#. ASCII only.
+// exactly once. Task 4996c6f8, the executor: SelectChunks maps the selection onto the rc schedule's chunks (each suite's
+// prepared chunks, by test project and class) and NightlyDispatch.RunImpact runs the prior failures, then those chunks; an
+// incomplete selection (complete false) runs every selected suite whole. Plain C#. ASCII only.
 #nullable disable
 using System;
 using System.Collections;
@@ -26,6 +27,13 @@ namespace Antiphon.Nightly
         public string Filter { get; set; } = "";
     }
 
+    /// <summary>One selected class of one test project (impacted-classes --release-uncapped: classes[].class and .project).</summary>
+    public sealed class RcImpactClass
+    {
+        public string Project { get; set; } = "";
+        public string Class { get; set; } = "";
+    }
+
     /// <summary>A validated impact selection: its rows already batched under the filter limit.</summary>
     public sealed class RcImpactPlan
     {
@@ -33,7 +41,7 @@ namespace Antiphon.Nightly
         public IReadOnlyList<RcImpactRow> Rows { get; set; } = Array.Empty<RcImpactRow>();
         public IReadOnlyList<RcImpactRow> WindowsRows { get; set; } = Array.Empty<RcImpactRow>();
         /// <summary>Each selected class with its test project ("" when the selector did not name one: any project).</summary>
-        public IReadOnlyList<RcImpactRow> Entries { get; set; } = Array.Empty<RcImpactRow>();
+        public IReadOnlyList<RcImpactClass> Entries { get; set; } = Array.Empty<RcImpactClass>();
         /// <summary>The selector could not name the complete set (complete false): every selected suite runs whole.</summary>
         public bool Whole { get; set; }
         public string[] IncompleteReasons { get; set; } = Array.Empty<string>();
@@ -74,10 +82,8 @@ namespace Antiphon.Nightly
         public const string SelectionRequired = "impact-selection-required";
         public const string SelectionMissing = "impact-selection-missing";
         public const string SelectionInvalid = "impact-selection-invalid";
-        public const string SelectionIncomplete = "impact-selection-incomplete";
         public const string SelectionOwed = "impact-selection-owed";
         public const string OperandTooLong = "impact-filter-operand-too-long";
-        public const string ExecutorUnavailable = "impact-executor-unavailable";
 
         // /*/*/(A*)|(B*)/* (a class group) or /*/*/Class/(m*)|(n*) (a method group), as impacted-classes writes them.
         private static readonly Regex RowShape = new Regex(
@@ -89,9 +95,11 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The selector's document as a plan: filters and windowsFilters ({project, treenodeFilter}) batched under limit,
-        /// classes kept. A document that is not one JSON object, a row of another shape, an explicit complete false or a
-        /// Full fallback (impact-selection-incomplete) and any owed path (impact-selection-owed: the release mode must
-        /// select every owed class) refuse.
+        /// classes kept with their projects (a class is a name or a release-uncapped {class, project} entry). An explicit
+        /// complete false, a Full fallback or an owed row that does not list its classes makes the plan Whole (every selected
+        /// suite runs whole). A document that is not one JSON object, says ok false or holds a row of another shape refuses
+        /// impact-selection-invalid; an owed path in a pre-land (capped) selection refuses impact-selection-owed (only the
+        /// release-uncapped mode selects every owed class).
         /// </summary>
         public static RcImpactPlan Plan(IRcImpactSelector selector, int limit = FilterLimit)
         {
@@ -99,14 +107,27 @@ namespace Antiphon.Nightly
             JsonObject document;
             try { document = JsonNode.Parse(selector.Read() ?? "") as JsonObject; }
             catch (System.Text.Json.JsonException) { document = null; }
-            if (document == null) throw new NightlyRefusal(SelectionInvalid);
-            if ((document["complete"] is JsonValue complete && complete.TryGetValue<bool>(out var done) && !done)
-                || string.Equals(Text(document["fallback"]), "Full", StringComparison.OrdinalIgnoreCase))
-                throw new NightlyRefusal(SelectionIncomplete);
-            if (document["owed"] is JsonArray owed && owed.Count > 0) throw new NightlyRefusal(SelectionOwed);
+            if (document == null || (document["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var fine) && !fine)) throw new NightlyRefusal(SelectionInvalid);
+            var reasons = (document["incompleteReasons"] as JsonArray ?? new JsonArray()).Select(Text).Where(r => r.Length > 0).ToList();
+            var whole = (document["complete"] is JsonValue complete && complete.TryGetValue<bool>(out var done) && !done)
+                || string.Equals(Text(document["fallback"]), "Full", StringComparison.OrdinalIgnoreCase);
+            var owed = document["owed"] as JsonArray ?? new JsonArray();
+            if (owed.Count > 0 && !string.Equals(Text(document["mode"]), "release-uncapped", StringComparison.Ordinal)) throw new NightlyRefusal(SelectionOwed);
+            foreach (var row in owed.OfType<JsonObject>().Where(row => !(row["listed"] is JsonValue listed && listed.TryGetValue<bool>(out var named) && named)))
+            {
+                whole = true;
+                reasons.Add("owed-classes-unlisted:" + Text(row["path"]));
+            }
+            var entries = (document["classes"] as JsonArray ?? new JsonArray()).Select(item => item is JsonObject entry
+                    ? new RcImpactClass { Project = Text(entry["project"]), Class = Text(entry["class"]) }
+                    : new RcImpactClass { Class = Text(item) })
+                .Where(entry => entry.Class.Length > 0).ToArray();
             return new RcImpactPlan
             {
-                Classes = (document["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(c => c.Length > 0).ToArray(),
+                Classes = entries.Select(entry => entry.Class).Distinct(StringComparer.Ordinal).ToArray(),
+                Entries = entries,
+                Whole = whole,
+                IncompleteReasons = whole ? reasons.Distinct(StringComparer.Ordinal).ToArray() : Array.Empty<string>(),
                 Rows = Batch(Rows(document["filters"]), limit),
                 WindowsRows = Batch(Rows(document["windowsFilters"]), limit),
             };
@@ -152,6 +173,49 @@ namespace Antiphon.Nightly
                 if (current.Length > 0) batched.Add(new RcImpactRow { Project = row.Project ?? "", Filter = prefix + current + suffix });
             }
             return batched;
+        }
+
+        /// <summary>
+        /// The chunk mapping: of one suite's prepared chunks (in order), those the Impact run executes. A Whole plan keeps
+        /// every chunk. Otherwise a chunk is kept when its id is a prior failure of the suite, or when the suite's test project
+        /// (its csproj or directory) is a project of a selected class and the chunk holds that class (its classes compared by
+        /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
+        /// project (client, scripts) keeps only its prior failures.
+        /// </summary>
+        public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds)
+        {
+            chunks = chunks ?? Array.Empty<object>();
+            if (plan == null) throw new NightlyRefusal(SelectionRequired);
+            if (plan.Whole) return chunks;
+            var project = ProjectDirectory(suiteProject);
+            var names = new HashSet<string>(plan.Entries
+                .Where(e => project.Length > 0 && (e.Project.Length == 0 || string.Equals(ProjectDirectory(e.Project), project, StringComparison.OrdinalIgnoreCase)))
+                .Select(e => SimpleName(e.Class)), StringComparer.Ordinal);
+            return chunks.Where(chunk =>
+            {
+                if (priorChunkIds != null && priorChunkIds.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))) return true;
+                if (names.Count == 0) return false;
+                var held = PsValue.Prop(chunk, "classes");
+                var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
+                return classes.Length == 0 || classes.Any(c => names.Contains(SimpleName(c)));
+            }).ToArray();
+        }
+
+        // tests/X/X.csproj, tests\X\ and tests/X are the project tests/X.
+        private static string ProjectDirectory(string project)
+        {
+            var path = (project ?? "").Trim().Replace('\\', '/').TrimEnd('/');
+            if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) path = path.Substring(0, Math.Max(0, path.LastIndexOf('/')));
+            return path;
+        }
+
+        // Antiphon.Tests.Scripts.ATests, Outer+ATests and ATests`1 are ATests.
+        private static string SimpleName(string name)
+        {
+            var text = name ?? "";
+            var cut = text.IndexOfAny(new[] { '<', '`', '(' });
+            if (cut >= 0) text = text.Substring(0, cut);
+            return text.Substring(text.LastIndexOfAny(new[] { '.', '+', '/' }) + 1);
         }
 
         /// <summary>

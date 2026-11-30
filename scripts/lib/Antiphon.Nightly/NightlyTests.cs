@@ -167,6 +167,7 @@ namespace Antiphon.Nightly
 
             object selection = null;
             NightlyRunOptions incremental;
+            RcImpactPlan impact = null;
             try
             {
                 if (!string.IsNullOrEmpty(options.SelectionAttemptPath))
@@ -185,8 +186,12 @@ namespace Antiphon.Nightly
                     if (head.ExitCode != 0 || !string.Equals((head.Output ?? "").Trim(), sha, StringComparison.Ordinal)) throw new NightlyRefusal("selection-hop-head");
                 }
                 else if (!string.Equals(options.SelectionMode, "Full", StringComparison.Ordinal)) throw new NightlyRefusal("selection-attempt-required");
-                // Task 17f33138: the Impact executor is not wired; never run Full under an Impact label.
-                if (RcImpactSelection.Is(options.SelectionMode)) throw new NightlyRefusal(RcImpactSelection.ExecutorUnavailable);
+                // Task 4996c6f8: an Impact run validates its selection before anything runs (NightlyDispatch.RunImpact executes it).
+                if (RcImpactSelection.Is(options.SelectionMode))
+                {
+                    if (string.IsNullOrWhiteSpace(options.ImpactSelectionPath)) throw new NightlyRefusal(RcImpactSelection.SelectionRequired);
+                    impact = RcImpactSelection.Plan(new RcImpactSelectionFile(options.ImpactSelectionPath));
+                }
                 incremental = RcIncrementalCut.BindTests(options, repoRoot, sha, profile, platform, host.UtcNow);
             }
             catch (Exception ex) { return new NightlyTestsResult { ExitCode = 3, Refusal = ex.Message, LaunchCount = 0 }; }
@@ -330,7 +335,7 @@ namespace Antiphon.Nightly
                 var lintOk = true;
                 var lintBlocksPipeline = false;
                 var activeNative = 0;
-                var coverageScope = incremental == null ? "Full" : "Incremental";
+                var coverageScope = impact != null ? RcImpactSelection.CoverageScope : incremental == null ? "Full" : "Incremental";
                 try
                 {
                     var docker = host.Probe.Docker() ?? new NightlyProbeRow { ExitCode = 1 };
@@ -512,7 +517,14 @@ namespace Antiphon.Nightly
                         try
                         {
                             var runner = new NightlySuiteRunner(state);
-                            if (incremental == null)
+                            if (impact != null)
+                            {
+                                dispatchFailure = null;
+                                NightlyDispatch.RunImpact(state, runner.Steps(), selectedSuites.Cast<object>().ToArray(), impact, null, null,
+                                    PsValue.Str(PsValue.Prop(dispatchInput, "Digest")), PsValue.Prop(dispatchInput, "History"),
+                                    PsValue.Str(PsValue.Prop(dispatchInput, "FallbackReason")));
+                            }
+                            else if (incremental == null)
                                 dispatchFailure = NightlyDispatch.CoordinateOrFailure(state, runner.Steps(), selectedSuites.Cast<object>().ToArray(), null, null,
                                     PsValue.Str(PsValue.Prop(dispatchInput, "Digest")), PsValue.Prop(dispatchInput, "History"), PsValue.Prop(dispatchInput, "PreviousRun"),
                                     PsValue.Str(PsValue.Prop(dispatchInput, "FallbackReason")));
