@@ -17,6 +17,102 @@ namespace Antiphon.Tests.Application;
 public partial class StandingResumeReceiptReadinessTests
 {
     [Test]
+    public async Task Upgrade_replay_preserves_the_legacy_prompt_below_the_delivery_floor()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        var generation = await OwnAsync(h);
+        var noteId = await EnqueueNoteAsync(h, generation);
+        var prompt = new SessionRunnerTranscriptEvent(h.SessionId, 1, TranscriptKinds.UserPrompt, null, null,
+            new DateTimeOffset(generation), "user", NoteBody, null, null, null, null, null);
+        // The pre-upgrade writer assigned a random ID to this UUID-less row.
+        await h.Runtime.ObserveTranscriptAsync(prompt, default);
+        await using var db = h.CreateObserverContext();
+        var oldRow = await db.TranscriptEntries.AsNoTracking().SingleAsync(t => t.AgentSessionId == h.SessionId);
+        oldRow.Id.Version.ShouldBe(4);
+        await db.SessionQueuedMessages.Where(m => m.Id == noteId).ExecuteUpdateAsync(u => u
+            .SetProperty(m => m.DeliveryAttempts, 1)
+            .SetProperty(m => m.LastDeliveryGeneration, generation)
+            .SetProperty(m => m.LastDeliveryStartedAt, generation)
+            .SetProperty(m => m.LastDeliveryBaselineSequence, oldRow.Sequence));
+        h.Runner.ReceiptTranscriptPull = (id, _, _, _) =>
+            Task.FromResult(new SessionRunnerTranscriptDto(id, [prompt], 1, AcceptedStartedAt: generation,
+                Readiness: new("Behind", "binding", 50, 100), Stream: "upgraded", PageStart: 0));
+
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+
+        await using var verify = h.CreateObserverContext();
+        (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.UserPrompt)
+            .Select(t => t.Id).ToListAsync()).ShouldBe([oldRow.Id]);
+        var note = await RowAsync(h, noteId);
+        note.Status.ShouldBe(QueuedMessageStatus.Pending);
+        note.DeliveryVerdictAt.ShouldBeNull();
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Same_launch_reader_readoption_after_rollback_delivers_once()
+    {
+        var commit = new CommitControl();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureDbContext = options => options.AddInterceptors(commit),
+            ConfigureDeliveryVerification = v =>
+            {
+                v.TranscriptConfirmTimeoutSeconds = 1;
+                v.PostFailureConfirmGraceSeconds = 0;
+            }
+        });
+        var generation = await OwnAsync(h);
+        var noteId = await EnqueueNoteAsync(h, generation);
+        var stream = "reader-a";
+        var entries = new List<SessionRunnerTranscriptEvent>
+        {
+            new(h.SessionId, 1, TranscriptKinds.UserPrompt, null, null,
+                new DateTimeOffset(generation), "user", "Earlier prompt in the same file", null, null, null, null, null)
+        };
+        h.Runner.ReceiptTranscriptPull = (id, since, knownStream, _) =>
+        {
+            var start = knownStream == stream ? since : 0;
+            return Task.FromResult(new SessionRunnerTranscriptDto(id, entries.Where(e => e.Sequence > start).ToArray(),
+                entries.Count, AcceptedStartedAt: generation, Readiness: new("Ready", stream, 100, 100),
+                Stream: stream, PageStart: start));
+        };
+        h.Adapter.OnSubmitted = body =>
+        {
+            entries.Add(new(h.SessionId, entries.Count + 1, TranscriptKinds.UserPrompt, "submitted-receipt", null,
+                h.Now, "user", body, null, null, null, null, null));
+            return Task.CompletedTask;
+        };
+
+        commit.Fail = true;
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        commit.Fail = false;
+        commit.Hits.ShouldBeGreaterThan(0);
+        (await RowAsync(h, noteId)).DeliveryAttempts.ShouldBe(0);
+        h.Adapter.Inputs.ShouldBeEmpty();
+        await using (var db = h.CreateObserverContext())
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId)).ShouldBeFalse();
+
+        stream = "reader-b";
+        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default))
+            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+
+        var note = await RowAsync(h, noteId);
+        note.DeliveryAttempts.ShouldBe(1);
+        note.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        h.Adapter.SubmittedBodies.ShouldBe([NoteBody]);
+        h.Adapter.Inputs.Count(input => input == "\r").ShouldBe(1);
+        await using var verify = h.CreateObserverContext();
+        (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.UserPrompt)
+            .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync()).ShouldBe(entries.Select(e => e.Text));
+    }
+
+    [Test]
     public async Task Replacement_page_replay_proves_the_rebased_uuidless_rows_after_a_lost_commit_ack()
     {
         var commit = new CommitControl();
@@ -149,6 +245,12 @@ public partial class StandingResumeReceiptReadinessTests
             && i.FailureReason == "resume-receipt-unavailable").ToListAsync())
             .SingleOrDefault(i => i.Message.Contains(note.ToString("D")));
         incident.ShouldNotBeNull("an old incident cannot consume the current note's refusal");
+        (await db.AgentIncidents.AnyAsync(i => i.Id == oldNote)).ShouldBeTrue("the old refusal is still present");
+        var attention = new AttentionService(db, h.Runner, Options.Create(new SupervisionSettings()),
+            Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
+        var beforePrune = (await attention.GetAsync(default, includeProgressProbe: false)).Items;
+        beforePrune.ShouldContain(i => i.MessageId == note && i.Evidence.Contains(note.ToString("D")));
+        beforePrune.ShouldNotContain(i => i.Evidence.Contains(oldNote.ToString("D")));
 
         var discoveryClosed = h.Now;
         await db.SessionQueuedMessages.Where(m => m.Id == note).ExecuteUpdateAsync(u => u
@@ -168,8 +270,6 @@ public partial class StandingResumeReceiptReadinessTests
         (await db.AgentIncidents.Where(i => i.SessionId == h.SessionId
             && i.FailureReason == "resume-receipt-unavailable").Select(i => i.Id).ToListAsync())
             .ShouldBe([incident.Id]);
-        var attention = new AttentionService(db, h.Runner, Options.Create(new SupervisionSettings()),
-            Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
         var items = (await attention.GetAsync(default, includeProgressProbe: false)).Items;
         items.ShouldContain(i => i.MessageId == note && i.Evidence.Contains(note.ToString("D")));
         items.ShouldNotContain(i => i.Evidence.Contains(oldNote.ToString("D")));
