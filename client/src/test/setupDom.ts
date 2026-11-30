@@ -4,6 +4,15 @@ import { vi } from 'vitest';
 import { releaseDetachedStyleSheets } from './detachedStyleSheets';
 import { installPollingElementError } from './pollingElementError';
 
+// Node 25+ has an experimental global localStorage/sessionStorage that is undefined without
+// --localstorage-file, and vitest keeps Node's global over jsdom's. Put jsdom's Storage back so
+// tests behave the same on every Node version.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom?.window;
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  if (jsdomWindow && (globalThis as Record<string, unknown>)[name] == null)
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: jsdomWindow[name] });
+}
+
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: vi.fn().mockImplementation((query: string) => ({
