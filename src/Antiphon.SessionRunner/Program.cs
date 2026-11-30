@@ -64,6 +64,7 @@ builder.Services.Configure<PhoneHomeSettings>(builder.Configuration.GetSection("
 builder.Services.PostConfigure<PhoneHomeSettings>(settings =>
 {
     settings.Validate();
+    settings.DirectWorkspaceSlotRoot = builder.Configuration["DirectWorkspaceSlots:Root"];
     // CARD-0679 R5 repair 2: the launch-generation fence lives on the state volume, so it survives a restart.
     if (settings.Enabled)
         settings.LaunchGenerationsPath = settings.ResolvedLaunchGenerationsPath();

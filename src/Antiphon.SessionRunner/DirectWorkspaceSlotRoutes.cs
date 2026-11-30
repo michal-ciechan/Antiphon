@@ -19,9 +19,11 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
     private readonly string? _repositoryIdentity;
     private readonly Guid _storeId;
     private readonly FileStream? _ownership;
+    private readonly RunnerWorkspaceSlotPool? _pool;
     internal RunnerWorkspaceSlotExecutor? Executor { get; }
 
-    internal DirectWorkspaceSlotHost(DirectWorkspaceSlotSettings settings, bool phoneHome, RunnerRepositoryActivity? activity)
+    internal DirectWorkspaceSlotHost(DirectWorkspaceSlotSettings settings, bool phoneHome, string phoneHomeRoot,
+        string? phoneHomeRepository, RunnerRepositoryActivity? activity)
     {
         if (!settings.Enabled || phoneHome || settings.TaskCapacity < 1 || string.IsNullOrWhiteSpace(settings.Root))
             return;
@@ -34,6 +36,9 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             var drive = Path.GetPathRoot(_root)!;
             if (_root.Length == drive.Length || OperatingSystem.IsWindows() && new DriveInfo(drive).DriveType != DriveType.Fixed)
                 return;
+            if (RunnerWorkspaceSlotLedger.Overlaps(_root, phoneHomeRoot)
+                || RunnerWorkspaceSlotLedger.Overlaps(_root, phoneHomeRepository))
+                return;
             _storeId = ReadStore();
             if (_storeId == Guid.Empty)
                 return;
@@ -45,17 +50,22 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             _rootIdentity = RunnerWorkspaceNoFollowDelete.Identity(_root);
             _repositoryIdentity = RunnerWorkspaceNoFollowDelete.Identity(Path.Combine(repository, ".git"));
             var workspace = new RunnerWorkspaceService(repository, _root, timeout: TimeSpan.FromSeconds(60)) { Activity = activity };
-            workspace.SlotPool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
-            _ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            if (File.Exists(lockPath))
+                _ownership = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var pool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
+            pool.Open(ReadStore, "direct");
+            _pool = workspace.SlotPool = pool;
             Executor = new RunnerWorkspaceSlotExecutor(() => workspace, RunnerPlatformWire.DesktopId, ReadStore, TimeProvider.System);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
         {
             // An unavailable slot root must not affect the ordinary session runner.
+            _ownership?.Dispose();
         }
     }
 
-    internal Guid StoreId => Executor is null ? Guid.Empty : ReadStore();
+    internal Guid StoreId => _pool?.HasValidStore() == true ? ReadStore() : Guid.Empty;
 
     private Guid ReadStore()
     {
@@ -103,7 +113,11 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
         catch (DirectoryNotFoundException) when (optional) { return true; }
     }
 
-    public void Dispose() => _ownership?.Dispose();
+    public void Dispose()
+    {
+        _pool?.Dispose();
+        _ownership?.Dispose();
+    }
 }
 
 internal static class DirectWorkspaceSlotRoutes
@@ -117,13 +131,16 @@ internal static class DirectWorkspaceSlotRoutes
     {
         var settings = builder.Configuration.GetSection("DirectWorkspaceSlots").Get<DirectWorkspaceSlotSettings>() ?? new();
         var phoneHome = builder.Configuration.GetValue<bool>("PhoneHome:Enabled");
+        var phoneHomeRoot = builder.Configuration["PhoneHome:AllowedCwd"] ?? new PhoneHomeSettings().AllowedCwd;
+        var phoneHomeRepository = builder.Configuration["PhoneHome:RunnerRepository"];
         var operatorPath = builder.Configuration[RunnerHttpCredentials.OperatorPathKey];
         if (string.IsNullOrWhiteSpace(operatorPath))
             operatorPath = builder.Configuration[RunnerHttpCredentials.LegacyOperatorPathKey];
         builder.Services.AddSingleton(new Credentials(settings.Enabled && !phoneHome,
             builder.Configuration[RunnerHttpCredentials.WorkspaceSecretPathKey],
             string.IsNullOrWhiteSpace(operatorPath) ? RunnerHttpCredentials.DefaultOperatorPath() : operatorPath));
-        builder.Services.AddSingleton(sp => new DirectWorkspaceSlotHost(settings, phoneHome, sp.GetService<RunnerRepositoryActivity>()));
+        builder.Services.AddSingleton(sp => new DirectWorkspaceSlotHost(settings, phoneHome, phoneHomeRoot,
+            phoneHomeRepository, sp.GetService<RunnerRepositoryActivity>()));
     }
 
     internal static RunnerCapabilitiesDto WithDirectWorkspaceSlots(HttpContext context, RunnerCapabilitiesDto capabilities) =>
@@ -197,7 +214,7 @@ internal static class DirectWorkspaceSlotRoutes
                     ? code : ex.Code;
             return Results.Problem(detail, statusCode: ex.StatusCode, type: detail);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException or System.Text.Json.JsonException)
         {
             return Results.Problem(statusCode: 503, type: "workspace_slot_unavailable");
         }

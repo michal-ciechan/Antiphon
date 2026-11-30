@@ -22,7 +22,7 @@ public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Pa
 /// (§3.12), never while leased. The ledger journals every transition before the git work it announces.
 /// Resets, re-homes and overflow creation are git and filesystem work only and take no build slot.
 /// </summary>
-public sealed class RunnerWorkspaceSlotPool
+public sealed class RunnerWorkspaceSlotPool : IDisposable
 {
     private const long GiB = 1024L * 1024 * 1024;
     private const int ErrorLimit = 4096;
@@ -83,6 +83,17 @@ public sealed class RunnerWorkspaceSlotPool
     internal Action? WaitingForRelease { get; set; }
 
     public WorkspaceSlotLedgerState Ledger() => _ledger.Read();
+
+    internal void Open(Func<Guid> store, string mode) =>
+        _ledger.Open(_service.AllowedRoot, _service.PrimaryRepository, store, mode);
+
+    internal bool HasValidStore()
+    {
+        try { _ledger.Read(); return true; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return false; }
+    }
+
+    public void Dispose() => _ledger.Dispose();
 
     /// <summary>True when a path names a slot directory (<c>ws-NN</c> or <c>ws-NN-dK</c>).</summary>
     public static bool IsSlotLeaf(string? leaf) => leaf is not null && SlotLeaf.IsMatch(leaf);

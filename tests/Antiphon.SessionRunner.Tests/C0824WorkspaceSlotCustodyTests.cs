@@ -181,10 +181,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
 
         if (scenario == "phone-home")
         {
-            var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+            using var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
             (phone.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
             await phone.WorkspaceForTest().SlotPool!.LeaseAsync(scratch.RequestA(), ct);
-            (phone as object as IDisposable)?.Dispose();
         }
 
         File.WriteAllText(storePath, store.ToString("D"));
@@ -228,9 +227,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
             reply.StatusCode.ShouldBe(HttpStatusCode.OK);
         }
 
-        var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+        using var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
         (reopened.Capabilities().Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
-        (reopened as object as IDisposable)?.Dispose();
     }
 
     [Test]

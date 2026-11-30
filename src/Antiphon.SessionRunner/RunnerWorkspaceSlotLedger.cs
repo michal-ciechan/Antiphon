@@ -94,6 +94,7 @@ public sealed class WorkspaceSlotAttention
 
 public sealed class WorkspaceSlotLedgerState
 {
+    public WorkspaceSlotLedgerOwner? Owner { get; set; }
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
     // Direct preparations already issued, including those whose slot was later freed or re-used.
     public HashSet<Guid> IssuedPreparations { get; set; } = [];
@@ -111,28 +112,147 @@ public sealed class WorkspaceSlotLedgerState
 /// Every state transition is written before the git work it announces, as the binding store does,
 /// so a crash leaves an intent that recovery evaluates. Writes are atomic replace.
 /// </summary>
-public sealed class RunnerWorkspaceSlotLedger(string stateRoot)
+public sealed record WorkspaceSlotLedgerOwner(Guid StoreId, string Mode, string RootIdentity, string RepositoryIdentity);
+
+public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public string StateRoot { get; } = stateRoot;
 
     public string LedgerPath => StateRoot + "/ledger.json";
+    private Func<WorkspaceSlotLedgerOwner>? _ownerSource;
+    private WorkspaceSlotLedgerOwner? _owner;
+    private FileStream? _ownership;
+    private bool _hasLedger;
+
+    internal void Open(string root, string repository, Func<Guid> storeId, string mode)
+    {
+        WorkspaceSlotLedgerOwner CurrentOwner()
+        {
+            var id = storeId();
+            if (id == Guid.Empty)
+                throw new InvalidDataException("Workspace slot store identity is unavailable.");
+            var git = Path.Combine(repository, ".git");
+            RequirePlainEntry(git, directory: true);
+            return new(id, mode, RunnerWorkspaceNoFollowDelete.Identity(root),
+                RunnerWorkspaceNoFollowDelete.Identity(git));
+        }
+
+        var expected = CurrentOwner();
+        var lockPath = Path.Combine(root, "workspace-slot-owner.lock");
+        RequirePlainEntry(lockPath, directory: false);
+        var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            RequirePlainEntry(StateRoot, directory: true);
+            RequirePlainEntry(LedgerPath, directory: false);
+            RequirePlainEntry(LedgerPath + ".tmp", directory: false);
+            if (CurrentOwner() != expected)
+                throw new InvalidDataException("Workspace slot store changed while opening.");
+            if (File.Exists(LedgerPath))
+            {
+                var state = Read();
+                // Pre-S1 phone-home stores have no header. A direct installation always has a separate store anchor.
+                if (state.Owner is null && mode == "phone-home"
+                    && !Path.Exists(Path.Combine(root, "workspace-store-id"))
+                    && !Path.Exists(Path.Combine(root, "direct-owner.lock")))
+                {
+                    state.Owner = expected;
+                    Write(state);
+                }
+                RequireHeader(state, expected);
+                _hasLedger = true;
+            }
+            _owner = expected;
+            _ownerSource = CurrentOwner;
+            _ownership = ownership;
+        }
+        catch
+        {
+            ownership.Dispose();
+            throw;
+        }
+    }
 
     public WorkspaceSlotLedgerState Read()
     {
+        RequireOwner();
         if (!File.Exists(LedgerPath))
-            return new WorkspaceSlotLedgerState();
+        {
+            if (_hasLedger)
+                throw new InvalidDataException("Workspace slot ledger is missing.");
+            return new WorkspaceSlotLedgerState { Owner = _owner };
+        }
         var text = File.ReadAllText(LedgerPath);
-        return JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
+        var state = JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
                ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
+        RequireHeader(state, _owner);
+        return state;
     }
 
     public void Write(WorkspaceSlotLedgerState state)
     {
+        RequireOwner();
+        RequireHeader(state, _owner);
         Directory.CreateDirectory(StateRoot);
         var temporary = LedgerPath + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(state, Json));
         File.Move(temporary, LedgerPath, overwrite: true);
+        _hasLedger = _owner is not null;
     }
+
+    private void RequireOwner()
+    {
+        if (_ownerSource is null)
+            return;
+        if (_ownerSource() != _owner)
+            throw new InvalidDataException("Workspace slot store owner changed.");
+        RequirePlainEntry(StateRoot, directory: true);
+        RequirePlainEntry(LedgerPath, directory: false);
+        RequirePlainEntry(LedgerPath + ".tmp", directory: false);
+    }
+
+    private static void RequireHeader(WorkspaceSlotLedgerState state, WorkspaceSlotLedgerOwner? expected)
+    {
+        if (expected is not null && state.Owner != expected)
+            throw new InvalidDataException("Workspace slot ledger belongs to another store, mode or repository.");
+    }
+
+    private static void RequirePlainEntry(string path, bool directory)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0
+                || attributes.HasFlag(FileAttributes.Directory) != directory)
+                throw new InvalidDataException("Workspace slot store path has unsafe type.");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+    }
+
+    internal static bool Overlaps(string first, string? second)
+    {
+        if (string.IsNullOrWhiteSpace(second))
+            return false;
+        var left = RunnerWorkspaceService.TryResolveFinal(first);
+        var right = RunnerWorkspaceService.TryResolveFinal(second);
+        return left is null || right is null || Contains(left, right) || Contains(right, left);
+    }
+
+    private static bool Contains(string root, string child)
+    {
+        if (RunnerWorkspaceService.PathsEqual(root, child) || RunnerWorkspaceService.IsInside(child, root))
+            return true;
+        if (!Directory.Exists(root))
+            return false;
+        var id = RunnerWorkspaceNoFollowDelete.Identity(root);
+        for (DirectoryInfo? current = new(child); current is not null; current = current.Parent)
+            if (current.Exists && RunnerWorkspaceNoFollowDelete.Identity(current.FullName) == id)
+                return true;
+        return false;
+    }
+
+    public void Dispose() => _ownership?.Dispose();
 }
