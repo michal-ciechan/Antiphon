@@ -1007,8 +1007,9 @@ internal sealed class ReleaseCutWorld : IDisposable
     /// <summary>ReleaseCut.Run of this world's options on its host.</summary>
     public ReleaseCutResult Cut(Action<ReleaseCutOptions>? edit = null) => ReleaseCut.Run(Options(edit), Host());
 
-    public ReleaseCutHost Host() => new()
+    public ReleaseCutHost Host(IRcImpactSelector? impactSelector = null) => new()
     {
+        ImpactSelector = impactSelector == null ? null : _ => impactSelector,
         Nightly = Fixture.Host(git: HostGit),
         Files = new System.IO.Abstractions.FileSystem(),
         CandidateRemote = CandidateRemote,

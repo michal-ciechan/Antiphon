@@ -57,7 +57,7 @@ namespace Antiphon.Nightly
             "--release-root", "--coordination-root", "--remote-url", "--repository", "--run-id", "--schedule-slot", "--job-id", "--ref",
             "--selection-mode", "--baseline-sha", "--baseline-receipt-path", "--qualification-path", "--timing-root", "--train-manifest-path",
             "--release-intent-path", "--selection-attempt-path", "--selection-attempt-digest", "--selection-path", "--selection-digest", "--attempt",
-            "--result-file",
+            "--result-file", "--impact-selection-path",
         };
 
         private static readonly string[] Switches = { "--skip-publish", "--what-if" };
@@ -97,6 +97,10 @@ namespace Antiphon.Nightly
         public string TimingRoot { get; set; } = "";
 
         public string TrainManifestPath { get; set; } = "";
+
+        /// <summary>An Impact cut: the release-mode impacted-classes JSON for &lt;last trusted rc&gt;..&lt;this rc&gt; (RcImpactSelectionFile).</summary>
+        public string ImpactSelectionPath { get; set; } = "";
+
         public string ReleaseIntentPath { get; set; } = "";
         public string SelectionAttemptPath { get; set; } = "";
         public string SelectionAttemptDigest { get; set; } = "";
@@ -162,6 +166,7 @@ namespace Antiphon.Nightly
             o.SkipPublish = flags.Switch("--skip-publish");
             o.WhatIf = flags.Switch("--what-if");
             o.ResultFile = Text("--result-file", o.ResultFile);
+            o.ImpactSelectionPath = Text("--impact-selection-path", o.ImpactSelectionPath);
             o.AntiphonApiUrl = variables("ANTIPHON_API") ?? "";
             o.TestMode = ReleaseGateRemote.TestMode(variables(ReleaseGateRemote.TestModeVariable));
             o.ScriptsRoot = scriptsRoot ?? "";
@@ -235,6 +240,9 @@ namespace Antiphon.Nightly
 
         /// <summary>The publisher's host.</summary>
         public required ReleaseGateHost Publisher { get; init; }
+
+        /// <summary>An Impact cut's selector for its --impact-selection-path; null reads the file (RcImpactSelectionFile).</summary>
+        public Func<string, IRcImpactSelector> ImpactSelector { get; init; }
 
         /// <summary>
         /// The command's host: the disk, production git for the candidate's remote, NightlyRun.Run on nightly with
