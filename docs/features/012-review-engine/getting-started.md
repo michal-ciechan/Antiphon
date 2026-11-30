@@ -731,6 +731,15 @@ Select a node to see its authored parameters and effective policy under current 
 The inspector identifies an instance failure override, a repository gate rule, a value authored in
 the workflow revision, or a step default.
 
+Choose **Edit workflow** to open a local draft, then select a step. Edit the description or, when
+supported by the step, its chain, failure action, fallback route and output declarations. The
+canvas shows the pinned execution with diagnostic markers for the draft. Validation runs
+after a short pause as you edit, or immediately when you choose **Validate**.
+
+Drafts stay with their run and pinned revision as you navigate within the same browser tab.
+Choose **Discard draft** to clear the preview. The draft lives in memory for the current page
+session.
+
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;
 - `gate` waits for a person;

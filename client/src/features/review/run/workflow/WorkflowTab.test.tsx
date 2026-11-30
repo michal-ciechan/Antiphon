@@ -4,7 +4,7 @@ import { Link, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
-import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
+import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowGraphDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { createSeed } from '../../fake/seed'
 import { DEFAULT_WORKFLOW } from '../../fake/workflowSeed'
 import { forceReviewApiMode } from '../../reviewApi'
@@ -64,12 +64,20 @@ function policy(run: ReviewRunDetailDto, gatesOff: boolean): WorkflowPolicyDto {
     revisionId: graph.revisionId,
     name: graph.name,
     hash: graph.hash,
-    nodes: [{
-      nodeId: 'human-approve',
-      onFailure: null,
-      chain: null,
-      gatesOff: { value: gatesOff, source: gatesOff ? 'RepoRule' : 'StepDefault' },
-    }],
+    nodes: [
+      {
+        nodeId: 'human-approve',
+        onFailure: null,
+        chain: null,
+        gatesOff: { value: gatesOff, source: gatesOff ? 'RepoRule' : 'StepDefault' },
+      },
+      {
+        nodeId: 'delta',
+        onFailure: { value: 'stop', source: 'InstanceOverride' },
+        chain: { value: 'decisions-default', source: 'StepDefault' },
+        gatesOff: null,
+      },
+    ],
   }
 }
 
@@ -115,7 +123,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forceReviewApiMode(null)
-  useReviewUiStore.setState({ sectionCollapse: {} })
+  useReviewUiStore.setState({ sectionCollapse: {}, workflowDrafts: {} })
 })
 
 test('C2109_S1_diagnostic_focus', async () => {
@@ -221,4 +229,77 @@ test('C2109_S1_no_policy_for_missing_revision', async () => {
   expect(screen.getByText('Could not load the workflow')).toBeVisible()
   expect(screen.queryByText('Effective policy')).not.toBeInTheDocument()
   expect(missingPolicyCalls).not.toHaveBeenCalled()
+})
+
+test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
+  const initialRequest = deferred<WorkflowGraphDto>()
+  const initialResponse = deferred<WorkflowValidationDto>()
+  const editedRequest = deferred<WorkflowGraphDto>()
+  const description = 'A draft description'
+  const originalDelta = graph.nodes.find((node) => node.id === 'delta')!
+  server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
+    const candidate = await request.json() as WorkflowGraphDto
+    const delta = candidate.nodes.find((node) => node.id === 'delta')
+    if (delta?.description === originalDelta.description && Object.keys(delta.params).length === 0) {
+      initialRequest.resolve(candidate)
+      return HttpResponse.json(await initialResponse.promise)
+    }
+    if (delta?.description !== description || delta.params.chain !== 'custom-chain') {
+      return HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })
+    }
+    editedRequest.resolve(candidate)
+    return HttpResponse.json<WorkflowValidationDto>({
+      valid: false,
+      diagnostics: [{ severity: 'Error', code: 'unknown-chain', message: 'Choose a configured chain.', nodeIds: ['delta'], edge: null }],
+    })
+  }))
+  const { queryClient } = renderWorkflow(first, second)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Select delta' }))
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+
+  try {
+    expect(await initialRequest.promise).toEqual(graph)
+    expect(screen.getByText('Instance override: stop')).toBeVisible()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'On failure' }), 'continue')
+    await user.type(screen.getByRole('textbox', { name: 'Output declarations' }), 'full{Enter}')
+    const notes = screen.getByRole('textbox', { name: 'Description' })
+    await user.clear(notes)
+    await user.type(notes, description)
+    await user.type(screen.getByRole('textbox', { name: 'Chain' }), 'custom-chain')
+    const submitted = await editedRequest.promise
+    expect(submitted.nodes.find((node) => node.id === 'delta')).toMatchObject({
+      description,
+      params: { chain: 'custom-chain', onFailure: 'continue', outputs: ['full'] },
+    })
+    expect(submitted.edges).toEqual(graph.edges)
+    expect(await screen.findByText(/Choose a configured chain/)).toBeVisible()
+    expect(within(screen.getByTestId('graph-node-delta')).getByLabelText('1 error')).toBeVisible()
+
+    initialResponse.resolve({ valid: true, diagnostics: [] })
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(screen.getByText(/Choose a configured chain/)).toBeVisible()
+    expect(screen.getByTitle(graph.hash)).toHaveTextContent('pr-review · 9c41e2b07d3a')
+
+    await user.click(screen.getByRole('link', { name: 'Open other run' }))
+    expect(screen.getByRole('button', { name: 'Edit workflow' })).toBeVisible()
+    await user.click(screen.getByRole('link', { name: 'Open other run' }))
+    await user.click(screen.getByRole('button', { name: 'Select delta' }))
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(description)
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+      expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(description)
+      await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+      expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument()
+      expect(confirm).toHaveBeenCalledTimes(2)
+    } finally {
+      confirm.mockRestore()
+    }
+  } finally {
+    initialResponse.resolve({ valid: true, diagnostics: [] })
+  }
 })
