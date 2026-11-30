@@ -437,6 +437,13 @@ public enum AgentTaskFailureCode
     /// </summary>
     CompactionRecoveryRetiredGeneration = 6,
     SubscriptionQuotaExceeded = 7,
+
+    /// <summary>
+    /// The task's turn was killed by a <c>cyber_policy</c> API error (Codex) more times than
+    /// <c>ApiErrorRecoverySettings.CyberPolicyResumeCap</c> allows resumes. It is not resumed
+    /// again; the caller re-dispatches it (on Claude). Reason prefix <c>cyber_policy_loop:</c>.
+    /// </summary>
+    CyberPolicyLoop = 8,
 }
 
 /// <summary>

@@ -1983,6 +1983,25 @@ public sealed partial class AgentTaskReplyService
                 ct, raiseIncident: false)
             : null;
 
+        // A cyber_policy kill is a new stub and a new recovery row each time, so the per-row
+        // Unknown cap never trips. Cap the resumes per task, cumulatively across resumes.
+        if (IsCyberPolicyKill(stub.ErrorClass))
+        {
+            var cap = Math.Max(0, services.GetService<IOptions<SupervisionSettings>>()?.Value
+                .ApiErrorRecovery.CyberPolicyResumeCap ?? new ApiErrorRecoverySettings().CyberPolicyResumeCap);
+            var priorKills = await CountPriorCyberPolicyKillsAsync(db, task.Id, stub.Sequence, ct);
+            if (priorKills >= cap)
+            {
+                await ResolveRecoveryAsync(db, recovery, ApiErrorRecoveryReasons.CyberPolicyLoop, ct);
+                await FailApiErrorTurnAsync(
+                    services, db, task, sessionId, stub, classification, recovery, errorText, now, ct,
+                    loop: $"{CyberPolicyLoopReason}: this is cyber_policy kill {priorKills + 1} of this task "
+                        + $"and only {cap} are resumed; the task is not resumed again. Re-dispatch it on "
+                        + "another agent kind (Claude).");
+                return;
+            }
+        }
+
         // The newest TurnEnd can still be the dead turn while its successor is working.
         // Adoption comes first; every classification then follows the transcript's verdict.
         if (await TranscriptPromptSpan.HasTurnPromptAfterAsync(db, sessionId, stub.Sequence, ct))
@@ -2104,6 +2123,54 @@ public sealed partial class AgentTaskReplyService
             }
         }
 
+        await FailApiErrorTurnAsync(
+            services, db, task, sessionId, stub, classification, recovery, errorText, now, ct);
+    }
+
+    /// <summary>Stable reason prefix and header value for <see cref="AgentTaskFailureCode.CyberPolicyLoop"/>.</summary>
+    internal const string CyberPolicyLoopReason = "cyber_policy_loop";
+
+    private static bool IsCyberPolicyKill(string? errorClass) =>
+        string.Equals(errorClass, "cyber_policy", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Earlier cyber_policy kills of this task: one <see cref="AgentTaskEventType.ApiErrorDeferred"/>
+    /// event per stub, tagged by <see cref="RecordApiErrorDeferredAsync"/>. Task-scoped events
+    /// survive resumes and are never reset by an intermediate turn.
+    /// </summary>
+    private static Task<int> CountPriorCyberPolicyKillsAsync(
+        AppDbContext db, Guid taskId, long stubSequence, CancellationToken ct)
+    {
+        var seqNeedle = $"(seq {stubSequence})";
+        return db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId
+            && e.Type == AgentTaskEventType.ApiErrorDeferred
+            && e.Detail.Contains(CyberPolicyEventTag)
+            && !e.Detail.Contains(seqNeedle), ct);
+    }
+
+    private const string CyberPolicyEventTag = "[cyber_policy]";
+
+    private async Task ResolveRecoveryAsync(
+        AppDbContext db, ApiErrorRecovery? recovery, string reason, CancellationToken ct)
+    {
+        if (recovery is null)
+            return;
+        var live = await db.ApiErrorRecoveries.FirstOrDefaultAsync(r => r.Id == recovery.Id, ct);
+        if (live is not { ResolvedAt: null })
+            return;
+        live.ResolvedAt = UtcNow();
+        live.ResolvedReason = reason;
+        live.NextAttemptAt = null;
+        recovery.ResolvedAt = live.ResolvedAt;
+        recovery.ResolvedReason = reason;
+        recovery.NextAttemptAt = null;
+    }
+
+    private async Task FailApiErrorTurnAsync(
+        IServiceProvider services, AppDbContext db, AgentTask task, Guid sessionId,
+        ApiErrorStubFacts stub, ApiErrorClassification classification, ApiErrorRecovery? recovery,
+        string errorText, DateTime now, CancellationToken ct, string? loop = null)
+    {
         var terminalReason = recovery?.ResolvedReason;
         var sessionLiveness = await SessionLivenessAsync(db, sessionId, ct);
         var sessionDescription = sessionLiveness switch
@@ -2113,7 +2180,8 @@ public sealed partial class AgentTaskReplyService
             _ => "already ended",
         };
         var reason =
-            $"The delegate's turn was killed by an API error ({classification}: "
+            (loop is null ? string.Empty : loop + " ")
+            + $"The delegate's turn was killed by an API error ({classification}: "
             + (stub.ErrorClass ?? "no error class")
             + (stub.ErrorStatus is int status ? $", HTTP {status}" : string.Empty)
             + $") — {errorText}"
@@ -2127,7 +2195,9 @@ public sealed partial class AgentTaskReplyService
 
         task.Status = AgentTaskStatus.Failed;
         task.FailureReason = reason;
-        if (stub.ErrorStatus == 401)
+        if (loop is not null)
+            task.FailureCode = AgentTaskFailureCode.CyberPolicyLoop;
+        else if (stub.ErrorStatus == 401)
             task.FailureCode = AgentTaskFailureCode.AuthenticationRequired;
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
@@ -2264,7 +2334,9 @@ public sealed partial class AgentTaskReplyService
                 && e.Type == AgentTaskEventType.ApiErrorDeferred && e.Detail.Contains(seqNeedle), ct))
             return false;
         db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.ApiErrorDeferred,
-            $"turn killed by {classification} — {detail} {seqNeedle}", now));
+            $"turn killed by {classification}"
+            + (IsCyberPolicyKill(stub.ErrorClass) ? $" {CyberPolicyEventTag}" : string.Empty)
+            + $" — {detail} {seqNeedle}", now));
         return true;
     }
 

@@ -729,6 +729,8 @@ public static class DelegationReportFormatter
         var bits = new List<string>();
         if (!string.IsNullOrWhiteSpace(sessionLiveness))
             bits.Add($"session={sessionLiveness.Trim()}");
+        if (task.Status == AgentTaskStatus.Failed && task.FailureCode == AgentTaskFailureCode.CyberPolicyLoop)
+            bits.Add("failure=cyber_policy_loop");
         if (task.Workspace == WorkspaceMode.Worktree)
             bits.Add($"delegate={task.Status.ToString().ToLowerInvariant()}; publication={land?.Publication ?? "Unconfirmed"}; cleanup={land?.Cleanup ?? "NotStarted"}; land={land?.Land ?? (task.LandRequestedAt is not null ? "Pending" : "NotRequested")}; receipt={land?.Receipt ?? "Unverified"}");
         if (!string.IsNullOrWhiteSpace(task.Title)) bits.Add(task.Title.Trim());

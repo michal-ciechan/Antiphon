@@ -223,6 +223,14 @@ public sealed class ApiErrorRecoverySettings
     public int UnknownAttemptCap { get; set; } = 3;
 
     /// <summary>
+    /// Per-task cumulative number of <c>cyber_policy</c> turn kills that are resumed. Every kill is
+    /// a new stub and so a new recovery row whose <see cref="UnknownAttemptCap"/> starts again,
+    /// which let one Review be killed 203 times (2026-11-30 dev-loop investigation). The next kill
+    /// settles the task Failed(<c>cyber_policy_loop</c>). Negative values clamp to 0.
+    /// </summary>
+    public int CyberPolicyResumeCap { get; set; } = 2;
+
+    /// <summary>
     /// Transient: the ladder runs hourly indefinitely, but a Warning incident (Critical when
     /// channel-bound) fires once total dead time crosses this threshold.
     /// </summary>
