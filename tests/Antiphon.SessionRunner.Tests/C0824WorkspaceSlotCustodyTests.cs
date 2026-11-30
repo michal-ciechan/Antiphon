@@ -314,6 +314,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
         Git(scratch.Clone, "clone", "--no-hardlinks", scratch.Origin, repository);
         var store = Guid.NewGuid();
         File.WriteAllText(Path.Combine(scratch.Work, "workspace-store-id"), store.ToString("D"));
+        var transportSecret = Guid.NewGuid().ToString("N");
+        var secretPath = Path.Combine(scratch.Root, "transport-secret");
+        File.WriteAllText(secretPath, transportSecret);
         var request = new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
             Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + BranchA),
             Slot: true);
@@ -330,6 +333,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 ["DirectWorkspaceSlots:Enabled"] = enabled.ToString(),
                 ["DirectWorkspaceSlots:Root"] = root ?? scratch.Work,
                 ["PhoneHome:Enabled"] = phoneHome.ToString(),
+                ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
                 ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
             });
             builder.AddDirectWorkspaceSlots();
@@ -346,6 +350,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         {
             await using var off = await StartAsync(enabled, phoneHome, root);
             using var http = new HttpClient { BaseAddress = new Uri(off.Urls.Single()) };
+            http.DefaultRequestHeaders.Add(PhoneHomeProtocol.SecretHeader, transportSecret);
             var caps = await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct);
             (caps!.Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
             caps.WorkspaceStoreId.ShouldBeNull();
@@ -358,6 +363,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         await using (var on = await StartAsync(true))
         {
             using var http = new HttpClient { BaseAddress = new Uri(on.Urls.Single()) };
+            http.DefaultRequestHeaders.Add(PhoneHomeProtocol.SecretHeader, transportSecret);
             var caps = await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct);
             (caps!.Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1,
                 "the enabled loopback runner advertises its validated slot executor");
@@ -374,6 +380,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
 
         await using var reopened = await StartAsync(true);
         using var retry = new HttpClient { BaseAddress = new Uri(reopened.Urls.Single()) };
+        retry.DefaultRequestHeaders.Add(PhoneHomeProtocol.SecretHeader, transportSecret);
         using var replay = await retry.PostAsJsonAsync(routes + "/lease", request, ct);
         replay.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await replay.Content.ReadFromJsonAsync<PhoneHomeWorkspaceMirrorResponse>(ct)).ShouldBe(first);

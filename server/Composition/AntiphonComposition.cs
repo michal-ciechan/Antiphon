@@ -396,6 +396,7 @@ internal static class AntiphonComposition
         });
         builder.Services.AddHttpClient(SessionRunnerHttpClient.WorkspaceSlotClientName,
                 client => client.Timeout = DirectWorkspaceSlotWire.MutationTimeout)
+            .RedactLoggedHeaders(_ => true)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
         builder.Services.AddTransient<IDirectWorkspaceSlotClient>(sp => sp.GetRequiredService<SessionRunnerHttpClient>());
         builder.Services.AddSingleton<RunnerAlarmState>();

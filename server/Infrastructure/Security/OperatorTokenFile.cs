@@ -4,6 +4,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Infrastructure.Security;
 
@@ -16,13 +17,13 @@ namespace Antiphon.Server.Infrastructure.Security;
 /// </summary>
 public static class OperatorTokenFile
 {
-    public const string Header = "X-Antiphon-Operator-Token";
+    public const string Header = RunnerHttpCredentials.OperatorHeader;
 
     /// <summary>CARD-0676 F-1: the setting. It guards every operator surface, not only the runner.</summary>
-    public const string PathKey = "Operator:TokenPath";
+    public const string PathKey = RunnerHttpCredentials.OperatorPathKey;
 
     /// <summary>The CARD-0653 key, still honoured when <see cref="PathKey"/> is not set.</summary>
-    public const string LegacyPathKey = "PhoneHomeRunner:OperatorTokenPath";
+    public const string LegacyPathKey = RunnerHttpCredentials.LegacyOperatorPathKey;
 
     /// <summary>The configured token path: <see cref="PathKey"/>, else its legacy alias, else empty.</summary>
     public static string ConfiguredPath(IConfiguration configuration)
@@ -35,18 +36,7 @@ public static class OperatorTokenFile
     public static string ResolvePath(string? configured) =>
         string.IsNullOrWhiteSpace(configured) ? DefaultPath() : configured;
 
-    public static string DefaultPath()
-    {
-        if (OperatingSystem.IsWindows())
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Antiphon",
-                "operator-token");
-        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        if (string.IsNullOrWhiteSpace(dataHome))
-            dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        return Path.Combine(dataHome, "antiphon", "operator-token");
-    }
+    public static string DefaultPath() => RunnerHttpCredentials.DefaultOperatorPath();
 
     /// <summary>
     /// Read the token, creating it with a fresh random value on first use. The value is written
@@ -119,14 +109,7 @@ public static class OperatorTokenFile
     private static extern int Link(string oldPath, string newPath);
 
     /// <summary>Constant-time comparison. An empty expectation never matches.</summary>
-    public static bool Matches(string expected, string? provided)
-    {
-        if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(provided))
-            return false;
-        var left = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
-        var right = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
-        return CryptographicOperations.FixedTimeEquals(left, right);
-    }
+    public static bool Matches(string expected, string? provided) => RunnerHttpCredentials.Matches(expected, provided);
 
     /// <summary>
     /// Windows briefly holds a just-renamed file (the rename itself, a scanner) and a plain read

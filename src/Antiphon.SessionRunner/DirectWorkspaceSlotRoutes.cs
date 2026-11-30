@@ -108,15 +108,27 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
 
 internal static class DirectWorkspaceSlotRoutes
 {
+    private sealed record Credentials(bool Enabled, string? SecretPath, string OperatorPath)
+    {
+        internal string? ReadSecret() => Enabled ? RunnerHttpCredentials.Read(SecretPath) : null;
+    }
+
     internal static void AddDirectWorkspaceSlots(this WebApplicationBuilder builder)
     {
         var settings = builder.Configuration.GetSection("DirectWorkspaceSlots").Get<DirectWorkspaceSlotSettings>() ?? new();
         var phoneHome = builder.Configuration.GetValue<bool>("PhoneHome:Enabled");
+        var operatorPath = builder.Configuration[RunnerHttpCredentials.OperatorPathKey];
+        if (string.IsNullOrWhiteSpace(operatorPath))
+            operatorPath = builder.Configuration[RunnerHttpCredentials.LegacyOperatorPathKey];
+        builder.Services.AddSingleton(new Credentials(settings.Enabled && !phoneHome,
+            builder.Configuration[RunnerHttpCredentials.WorkspaceSecretPathKey],
+            string.IsNullOrWhiteSpace(operatorPath) ? RunnerHttpCredentials.DefaultOperatorPath() : operatorPath));
         builder.Services.AddSingleton(sp => new DirectWorkspaceSlotHost(settings, phoneHome, sp.GetService<RunnerRepositoryActivity>()));
     }
 
     internal static RunnerCapabilitiesDto WithDirectWorkspaceSlots(HttpContext context, RunnerCapabilitiesDto capabilities) =>
-        IsDirectListener(context) && context.RequestServices.GetService<DirectWorkspaceSlotHost>()?.StoreId is { } store && store != Guid.Empty
+        IsDirectListener(context) && context.RequestServices.GetService<Credentials>()?.ReadSecret() is not null
+            && context.RequestServices.GetService<DirectWorkspaceSlotHost>()?.StoreId is { } store && store != Guid.Empty
             ? capabilities with
             {
                 Features = [.. capabilities.Features ?? [], RunnerCapabilityFeatures.WorkspaceSlotV1],
@@ -127,6 +139,28 @@ internal static class DirectWorkspaceSlotRoutes
     internal static void MapDirectWorkspaceSlots(this WebApplication app)
     {
         var group = app.MapGroup("/" + DirectWorkspaceSlotWire.Route);
+        group.AddEndpointFilter((invocation, next) =>
+        {
+            var context = invocation.HttpContext;
+            var credentials = context.RequestServices.GetRequiredService<Credentials>();
+            if (!IsDirectListener(context) || !credentials.Enabled)
+                return ValueTask.FromResult<object?>(Results.NotFound());
+
+            var secret = credentials.ReadSecret();
+            if (!RunnerHttpCredentials.Matches(secret, context.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString()))
+                return ValueTask.FromResult<object?>(Results.Problem(statusCode: 401, type: "workspace_slot_unauthorized"));
+
+            if (invocation.Arguments.Any(argument => argument is
+                DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> or
+                DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>))
+            {
+                var operatorToken = RunnerHttpCredentials.Read(credentials.OperatorPath);
+                if (RunnerHttpCredentials.Matches(secret, operatorToken)
+                    || !RunnerHttpCredentials.Matches(operatorToken, context.Request.Headers[RunnerHttpCredentials.OperatorHeader].ToString()))
+                    return ValueTask.FromResult<object?>(Results.Problem(statusCode: 403, type: "workspace_slot_operator_required"));
+            }
+            return next(invocation);
+        });
         group.MapPost("/lease", (HttpContext context, PhoneHomeWorkspaceMirrorRequest body) =>
             RunAsync(context, (executor, ct) => executor.LeaseAsync(body, ct)));
         group.MapPost("/publish", (HttpContext context, DirectWorkspaceSlotPublish body) =>
@@ -147,7 +181,7 @@ internal static class DirectWorkspaceSlotRoutes
 
     private static async Task<IResult> RunAsync<T>(HttpContext context, Func<RunnerWorkspaceSlotExecutor, CancellationToken, Task<T>> run)
     {
-        if (!IsDirectListener(context) || context.RequestServices.GetRequiredService<DirectWorkspaceSlotHost>().Executor is not { } executor)
+        if (context.RequestServices.GetRequiredService<DirectWorkspaceSlotHost>().Executor is not { } executor)
             return Results.NotFound();
         try
         {
