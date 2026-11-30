@@ -353,7 +353,14 @@ public sealed class PreDispatchFailureDeliveryTests
         await using var verify = parent.CreateObserverContext();
         var debt = await verify.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.TaskId == taskId);
         if (cut is not null)
+        {
             cut.Hits.ShouldBe(1, "the admission deadline must expire after the durable failure commit");
+            (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldBeEmpty();
+            // The short admission deadline can interrupt inline delivery after the outbox commits.
+            // Drive the outbox and queue recovery before exercising the transcript receipt.
+            await RecoverAsync(provider, CancellationToken.None);
+            await parent.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        }
         var prompt = (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem();
         var original = prompt.Text!;
         var headerOnly = original.Split('\n')[0];
