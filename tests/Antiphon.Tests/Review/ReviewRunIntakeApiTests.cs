@@ -61,7 +61,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
         using var left = responses[0];
         using var right = responses[1];
 
-        responses.Select(r => r.StatusCode).Order().ShouldBe(new[] { HttpStatusCode.OK, HttpStatusCode.Created },
+        string.Join(",", responses.Select(r => (int)r.StatusCode).Order()).ShouldBe("200,201",
             $"{await left.Content.ReadAsStringAsync(ct)}\n{await right.Content.ReadAsStringAsync(ct)}");
         Id(await left.Content.ReadFromJsonAsync<JsonElement>(ct)).ShouldBe(Id(await right.Content.ReadFromJsonAsync<JsonElement>(ct)));
         await AssertStoredRunsAsync(number, 1, ct);
