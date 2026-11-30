@@ -13,7 +13,9 @@ import {
   type ReviewRunDetailDto,
   type ReviewRunFilter,
   type RunFindingResponse,
+  type SaveWorkflowRevisionRequest,
   type WorkflowGraphDto,
+  type WorkflowScope,
 } from '../../api/reviewEngine'
 import { reviewProblem, notifyReviewError } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
@@ -247,4 +249,25 @@ export function usePollNow() {
 
 export function useValidateWorkflow() {
   return useMutation({ mutationFn: (graph: WorkflowGraphDto) => reviewApi().validateWorkflow(graph) })
+}
+
+export const WORKFLOW_REVISION_PAGE_SIZE = 10
+
+/** GH-62 S2: saved revisions of one scope, newest first. */
+export function useWorkflowRevisions(scope: WorkflowScope, repositoryKey: string | null, page: number, enabled: boolean) {
+  return useQuery({
+    queryKey: reviewEngineKeys.savedRevisionPage(scope, repositoryKey, page),
+    queryFn: () => reviewApi().listWorkflowRevisions(scope, repositoryKey, page, WORKFLOW_REVISION_PAGE_SIZE),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}
+
+/** Saves a new immutable revision; runs already pinned keep theirs. */
+export function useSaveWorkflowRevision() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: SaveWorkflowRevisionRequest) => reviewApi().saveWorkflowRevision(request),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: reviewEngineKeys.savedRevisions }),
+  })
 }

@@ -93,6 +93,11 @@ export interface ReviewSubjectDto {
   headSha: string
   /** code owners of the changed paths */
   owners: CodeOwnerDto[]
+  /**
+   * The immutable repository identity `issuer|id` a repository-scoped workflow save names. The server
+   * does not send it yet (GH-62 S2 follow-up); without it only the instance scope can be saved.
+   */
+  repositoryKey?: string | null
 }
 
 export interface CodeOwnerDto {
@@ -342,6 +347,40 @@ export interface WorkflowValidationDto {
   diagnostics: WorkflowDiagnosticDto[]
 }
 
+/** Where a saved workflow revision applies to fresh intake (GH-62 S2); a repository wins over the instance. */
+export type WorkflowScope = 'Instance' | 'Repository'
+
+/** Server limits for a saved revision (`ReviewWorkflowEditorService`). */
+export const WORKFLOW_REVISION_NAME_MAX = 200
+export const WORKFLOW_REVISION_NOTE_MAX = 2000
+
+export interface SaveWorkflowRevisionRequest {
+  scope: WorkflowScope
+  /** required for `Repository`, refused for `Instance` */
+  repositoryKey?: string
+  name: string
+  note: string
+  graph: WorkflowGraphDto
+}
+
+/** A saved revision's metadata; its graph is `getWorkflowRevision(id)`. */
+export interface WorkflowRevisionSummaryDto {
+  id: string
+  hash: string
+  name: string
+  scope: WorkflowScope | null
+  repositoryKey: string | null
+  note: string | null
+  authorLogin: string | null
+  createdAt: string
+}
+
+/** The 422 body of a refused save: the server-side validation; nothing was stored. */
+export interface WorkflowSaveRefusalDto {
+  error: 'workflow_invalid'
+  validation: WorkflowValidationDto
+}
+
 export type WorkflowPolicySource = 'InstanceOverride' | 'RepoRule' | 'WorkflowRevision' | 'StepDefault'
 
 export interface WorkflowPolicyValue<T> {
@@ -548,6 +587,10 @@ export interface ReviewApi {
   getWorkflowRevision(revisionId: string): Promise<WorkflowGraphDto>
   getWorkflowPolicy(runId: string, revisionId: string | null): Promise<WorkflowPolicyDto>
   validateWorkflow(graph: WorkflowGraphDto): Promise<WorkflowValidationDto>
+  /** 201 summary; 422 `WorkflowSaveRefusalDto` for an invalid graph; 403/404 outside the viewer's grants. */
+  saveWorkflowRevision(request: SaveWorkflowRevisionRequest): Promise<WorkflowRevisionSummaryDto>
+  /** Saved revisions of one scope, newest first (page size at most 100). */
+  listWorkflowRevisions(scope: WorkflowScope, repositoryKey: string | null, page: number, pageSize: number): Promise<ListResult<WorkflowRevisionSummaryDto>>
   /** Who the server acts as; mutations record this viewer as the actor. */
   getMe(): Promise<ReviewViewerDto>
   /**
@@ -592,6 +635,9 @@ export const httpReviewApi: ReviewApi = {
   getWorkflowPolicy: (runId, revisionId) =>
     apiGet('/review-runs/' + enc(runId) + '/workflow-policy' + (revisionId ? '?revisionId=' + enc(revisionId) : '')),
   validateWorkflow: (graph) => apiPost('/review-workflows/validate', graph),
+  saveWorkflowRevision: (request) => apiPost('/review-workflows/revisions', request),
+  listWorkflowRevisions: (scope, repositoryKey, page, pageSize) =>
+    apiGet('/review-workflows/revisions' + query({ scope, repositoryKey: repositoryKey ?? undefined, page: String(page), pageSize: String(pageSize) })),
   getMe: () => apiGet('/review-me'),
   seedDemo: () => apiPost('/review-runs/demo', {}),
 }
@@ -651,6 +697,8 @@ export const reviewEngineKeys = {
   defaultWorkflow: ['reviewWorkflows', 'default'] as const,
   workflowRevision: (revisionId: string) => ['reviewWorkflows', 'revisions', revisionId] as const,
   workflowPolicy: (runId: string, revisionId: string | null) => ['reviewWorkflows', 'policy', runId, revisionId] as const,
+  savedRevisions: ['reviewWorkflows', 'saved'] as const,
+  savedRevisionPage: (scope: WorkflowScope, repositoryKey: string | null, page: number) => ['reviewWorkflows', 'saved', scope, repositoryKey, page] as const,
   /** not in the SignalR list: the viewer changes only with identity (or the fake's viewer switch) */
   me: ['reviewMe'] as const,
   /** not in the SignalR list: polled, and replaced by the poll-now result */

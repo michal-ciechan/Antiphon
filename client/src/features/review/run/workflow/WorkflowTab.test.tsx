@@ -458,7 +458,7 @@ test('C2109_S2_save_refused_shows_diagnostics', async () => {
 
   expect(screen.getByText(/Edit node configuration only\./)).toBeVisible()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(screen.queryByText(/Saved revision/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/New runs use it/)).not.toBeInTheDocument()
 })
 
 test('C2109_S2_revisions_list', async () => {
