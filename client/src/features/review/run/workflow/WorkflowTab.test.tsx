@@ -4,7 +4,7 @@ import { Link, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
-import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
+import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowGraphDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { createSeed } from '../../fake/seed'
 import { DEFAULT_WORKFLOW } from '../../fake/workflowSeed'
 import { forceReviewApiMode } from '../../reviewApi'
@@ -221,4 +221,63 @@ test('C2109_S1_no_policy_for_missing_revision', async () => {
   expect(screen.getByText('Could not load the workflow')).toBeVisible()
   expect(screen.queryByText('Effective policy')).not.toBeInTheDocument()
   expect(missingPolicyCalls).not.toHaveBeenCalled()
+})
+
+test('C2109_S2_validates_local_edits_without_replacing_the_run_graph', async () => {
+  const firstDraft = deferred<WorkflowGraphDto>()
+  const secondDraft = deferred<WorkflowGraphDto>()
+  const lateValidation = deferred<WorkflowValidationDto>()
+  const original = graph.nodes.find((node) => node.id === 'human-approve')!
+  server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
+    const submitted = await request.json() as WorkflowGraphDto
+    const description = submitted.nodes.find((node) => node.id === original.id)?.description
+    if (description === 'First draft') {
+      firstDraft.resolve(submitted)
+      return HttpResponse.json(await lateValidation.promise)
+    }
+    secondDraft.resolve(submitted)
+    return HttpResponse.json({
+      valid: false,
+      diagnostics: [{ severity: 'Error', code: 'draft-error', message: 'Check this draft.', nodeIds: [original.id], edge: null }],
+    })
+  }))
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await selectGate(user)
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+
+  const editor = within(await screen.findByRole('dialog', { name: 'Edit workflow' }))
+  const description = editor.getByRole('textbox', { name: 'Description' })
+  expect(description).toHaveValue(original.description)
+
+  try {
+    await user.clear(description)
+    await user.paste('First draft')
+    await user.click(editor.getByRole('button', { name: 'Validate draft' }))
+    expect(await firstDraft.promise).toEqual({
+      ...graph,
+      nodes: graph.nodes.map((node) => node === original ? { ...node, description: 'First draft' } : node),
+    })
+
+    await user.clear(description)
+    await user.paste('Latest draft')
+    expect((await secondDraft.promise).nodes.find((node) => node.id === original.id)?.description).toBe('Latest draft')
+    expect(await editor.findByText(/Check this draft/)).toBeVisible()
+
+    await act(async () => lateValidation.resolve({ valid: true, diagnostics: [] }))
+    await settleQueries(queryClient)
+    expect(editor.getByText(/Check this draft/)).toBeVisible()
+    await user.click(editor.getByRole('button', { name: 'Close draft' }))
+    await user.click(editor.getByRole('button', { name: 'Keep editing' }))
+    expect(description).toHaveValue('Latest draft')
+    await user.click(editor.getByRole('button', { name: 'Close draft' }))
+    await user.click(editor.getByRole('button', { name: 'Discard draft' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit workflow' })).not.toBeInTheDocument())
+    expect(screen.getByText(original.description!)).toBeVisible()
+    expect(screen.getByTitle(graph.hash)).toBeVisible()
+  } finally {
+    lateValidation.resolve({ valid: true, diagnostics: [] })
+  }
 })
