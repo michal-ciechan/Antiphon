@@ -120,6 +120,7 @@ internal sealed partial class ReviewSummaryTemplate
         "defaultBody" or "findings" or "verification" or "belowBar" or "blastRadius" or "categories" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,
+        "composedText" => configuration?.Prompt is not null,
         _ => false,
     };
 
