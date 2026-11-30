@@ -145,7 +145,7 @@ public sealed class PlanCoveragePcTests
     [Test]
     public void c983_driver_aliases_bind_on_the_exit_assertion()
     {
-        var source = C983Source.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var source = C983Source.Replace("{C983_CLASS}", "RemoteScriptContractTests", StringComparison.Ordinal).Replace("\r\n", "\n", StringComparison.Ordinal);
         var exitLine = source.Split('\n').Select((line, index) => (line, number: index + 1))
             .Single(row => row.line.Contains("label + \": \" + run.Output", StringComparison.Ordinal)).number;
         var plan = PlanCoverageFixture.Plan(row: "", pc:
@@ -162,9 +162,11 @@ public sealed class PlanCoveragePcTests
     }
 
     // The C983 test method as it stood before unit 65 ported the server2 deploy to a command and
-    // deleted it (c0c33d51ed); kept inline so the analyzer case does not depend on a retired test.
+    // deleted it (c0c33d51ed); kept inline so the analyzer case does not depend on a retired test. The
+    // class name is substituted at run time so source scans (impact index, merge subset) do not count a
+    // second RemoteScriptContractTests declaration.
     private const string C983Source = """"
-        class RemoteScriptContractTests
+        class {C983_CLASS}
         {
             [Test]
             [ParallelLimiter<ProcessSpawnLimit>]

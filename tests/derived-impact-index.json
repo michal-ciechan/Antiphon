@@ -2592,14 +2592,14 @@
       "reason": "cap",
       "owed": 27,
       "first": [
+        "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "DevAspireTests",
-        "DindRunnerContractTests",
-        "GitDiffSpikeTests"
+        "DindRunnerContractTests"
       ]
     },
     {
@@ -30302,13 +30302,13 @@
         "C1817RunnerRepositoryMaintenanceTests",
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
-        "CardCliE2ETests",
         "CheckpointCleanSourceTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
         "LandGraphAuditCleanupTests",
         "LandNonCodeSkipTests",
+        "LibGit2WorktreeAddVsGitTests",
         "OutputCleanupTests",
         "PostLandEarlyWarningTests",
         "QualificationCheckoutSourceTests",
