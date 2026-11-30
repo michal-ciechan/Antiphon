@@ -4058,7 +4058,7 @@ public sealed partial class SessionMessageQueueService
                 return None;
             return new(true, fullInline
                 ? SpecialistInputPolicy.CompletePromptEquals(body!, recordText)
-                : true, recordText);
+                : PromptSubmissionMatch.IsCompleteIn(body, recordText), recordText);
         }
     }
 
