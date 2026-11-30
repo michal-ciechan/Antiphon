@@ -29,9 +29,13 @@ function execution(overrides: Partial<NodeExecutionDto> = {}): NodeExecutionDto 
 }
 
 function renderPanel(...execs: NodeExecutionDto[]) {
+  return renderFor(def, ...execs)
+}
+
+function renderFor(node: WorkflowNodeDto, ...execs: NodeExecutionDto[]) {
   return render(
     <MantineProvider forceColorScheme="dark">
-      <NodeSidePanel def={def} execs={execs} iteration={1} now={0} policyPending={false} policyUnavailable={false} />
+      <NodeSidePanel def={node} execs={execs} iteration={1} now={0} policyPending={false} policyUnavailable={false} />
     </MantineProvider>,
   )
 }
@@ -79,5 +83,67 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(screen.queryAllByRole('group', { name: 'Decision fields' })).toHaveLength(0)
     expect(screen.queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(screen.getByText('legacy summary')).toBeTruthy()
+  })
+})
+
+describe('NodeSidePanel prompt execution (GH-63)', () => {
+  const promptDef: WorkflowNodeDto = {
+    id: 'compose',
+    kind: 'Prompt',
+    run: null,
+    description: 'Compose the review summary.',
+    params: { inputs: ['verify', 'categorise'], prompt: 'Summarise {{input.verify}}.', outputSchema: { headline: 'string' } },
+  }
+
+  it('shows the input blocks, parsed output and call metadata, and a failed-continued fallback, with no raw view', () => {
+    renderFor(
+      promptDef,
+      execution({
+        nodeId: 'compose',
+        kind: 'Prompt',
+        outcome: null,
+        summary: null,
+        prompt: {
+          fields: [{ key: 'headline', value: 'Tighten the cache key' }, { key: 'risk', value: 'low' }],
+          attempts: [
+            { provider: 'primary', outcome: 'Malformed', model: 'gpt-5.6-luna', inputTokens: 120, outputTokens: 30, costUsd: 0.002, costBasis: 'metered', latencyMs: 900 },
+            { provider: 'fallback', outcome: 'Ok', model: 'claude-sonnet-5-5', inputTokens: 140, outputTokens: 40, costUsd: 0.004, costBasis: 'metered', latencyMs: 1500 },
+          ],
+          failureReason: null,
+        },
+      }),
+      execution({
+        id: 'execution-2',
+        nodeId: 'compose',
+        kind: 'Prompt',
+        iteration: 2,
+        status: 'FailedContinued',
+        outcome: null,
+        summary: null,
+        prompt: { fields: null, attempts: [], failureReason: "Prompt chain 'fast' failed (Exhausted): primary timeout" },
+      }),
+    )
+
+    const [answered, continued] = screen.getAllByRole('group', { name: 'Prompt execution' })
+    expect(within(within(answered).getByRole('list', { name: 'Input blocks' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['input.verify', 'input.categorise'])
+    expect(within(within(answered).getByRole('table', { name: 'Parsed output' })).getAllByRole('row').map((row) => row.textContent))
+      .toEqual(['headlineTighten the cache key', 'risklow'])
+    const calls = within(within(answered).getByRole('table', { name: 'Prompt calls' })).getAllByRole('row').map((row) => row.textContent)
+    expect(calls.slice(1)).toEqual(['primarygpt-5.6-lunaMalformed120/30$0.00200.9s', 'fallbackclaude-sonnet-5-5Ok140/40$0.00401.5s'])
+    expect(within(answered).queryByText(/legacy body used/)).toBeNull()
+    expect(within(answered).getByText('No raw prompt or response is stored.')).toBeTruthy()
+
+    expect(within(continued).getByText(/primary timeout/, { selector: '[data-field="failure-reason"]' })).toBeTruthy()
+    expect(within(continued).getByText('Continued: legacy body used.')).toBeTruthy()
+    expect(within(continued).queryByRole('table', { name: 'Parsed output' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /raw/i })).toBeNull()
+  })
+
+  it('renders no prompt block for other kinds or rows without prompt output', () => {
+    renderPanel(execution({ prompt: null }), execution({ id: 'legacy', iteration: 2, summary: 'legacy summary' }))
+
+    expect(screen.queryAllByRole('group', { name: 'Prompt execution' })).toHaveLength(0)
+    expect(screen.queryByText('No raw prompt or response is stored.')).toBeNull()
   })
 })

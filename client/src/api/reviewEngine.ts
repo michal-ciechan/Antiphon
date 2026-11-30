@@ -36,7 +36,7 @@ export type ReviewStage =
   | 'Approval'
   | 'BranchMaintenance'
   | 'Done'
-export type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait'
+export type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait' | 'Prompt'
 /** `FailedContinued`: the step failed and its onFailure: continue policy let the run go on. */
 export type NodeStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Skipped' | 'Waiting' | 'NotReached' | 'FailedContinued' | 'Superseded'
 export type Severity = 'Nit' | 'Minor' | 'Major' | 'Blocker'
@@ -157,6 +157,8 @@ export interface NodeExecutionDto {
   warnings?: string[] | null
   /** GH-61: a decision execution's structured output. Absent or null for other executions and older rows. */
   decision?: NodeDecisionDto | null
+  /** GH-63: a Prompt execution's parsed output and per-call metadata. Absent or null for other kinds and rows with no output. */
+  prompt?: NodePromptDto | null
   /**
    * GH-61: true when `summary` is only a preview of a longer stored summary; read the rest with
    * `getExecutionSummaryPage`. Not sent by the server yet (the payload cut is a later slice): absent means whole.
@@ -215,6 +217,28 @@ export interface NodeDecisionDto {
   scores: DecisionScoresDto | null
   categories: string[] | null
   selectedChecks: DecisionCheckDto[] | null
+}
+
+/** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */
+export interface PromptAttemptDto {
+  provider: string
+  outcome: string
+  model: string | null
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  costBasis: string
+  latencyMs: number
+}
+
+/**
+ * GH-63: what a Prompt execution stored. `fields` are the accepted schema values in ordinal key order (null after a
+ * failure); `failureReason` is set for a failed or failed-continued run. Raw prompts and responses are never stored.
+ */
+export interface NodePromptDto {
+  fields: { key: string; value: string }[] | null
+  attempts: PromptAttemptDto[]
+  failureReason: string | null
 }
 
 export interface GatePassDto {

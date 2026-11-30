@@ -92,7 +92,8 @@ public sealed record NodeExecutionDto(
     DateTime? CompletedAt,
     string? Summary,
     string[]? Warnings = null,
-    NodeDecisionDto? Decision = null);
+    NodeDecisionDto? Decision = null,
+    NodePromptDto? Prompt = null);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -108,6 +109,19 @@ public sealed record NodeDecisionDto(
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
 public sealed record DecisionCheckDto(string Id, string? Title);
+
+/// <summary>
+/// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every
+/// completion-chain call's metadata, and a failed run's reason. Raw prompts and responses are never stored.
+/// Null for other kinds and for rows with no readable output that did not fail.
+/// </summary>
+public sealed record NodePromptDto(IReadOnlyList<PromptFieldDto>? Fields, IReadOnlyList<PromptAttemptDto> Attempts, string? FailureReason);
+
+public sealed record PromptFieldDto(string Key, string Value);
+
+/// <summary>One chain call: the entry's provider alias, its stable outcome code, and its spend.</summary>
+public sealed record PromptAttemptDto(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
+    decimal CostUsd, string CostBasis, long LatencyMs);
 
 public sealed record FindingEventDto(
     Guid Id,

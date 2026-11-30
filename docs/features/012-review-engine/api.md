@@ -79,6 +79,14 @@ interface NodeExecutionDto {
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
   decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
+  prompt?: NodePromptDto | null /* GH-63: Prompt executions only */
+}
+
+interface NodePromptDto {
+  fields: { key: string; value: string }[] | null /* the accepted output-schema values in ordinal key order (jsonb keeps none); null after a failure */
+  attempts: { provider: string; outcome: string; model: string | null; inputTokens: number; outputTokens: number
+    costUsd: number; costBasis: string; latencyMs: number }[] /* every completion-chain call, in order */
+  failureReason: string | null /* Failed or FailedContinued: the executor's reason, without the continue prefix */
 }
 
 interface NodeDecisionDto {
@@ -230,6 +238,12 @@ interface ReviewIntakeResolutionDto {
 shape from the stored output of a Decision execution: a `changeKind` with the six scores and
 categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
 mistyped output read `null`, so older executions render as before.
+
+`NodeExecutionDto.prompt` (GH-63) is additive and may be absent or `null`. The server reads the
+stored `PromptOutput` of a Prompt execution: only the parsed values and per-call metadata are stored,
+never the prompt, the input data or the raw response, so the run view's inspector has no raw view. A
+failed or failed-continued Prompt carries `failureReason` even without stored output. Other kinds,
+and rows that did not fail and have no readable output, read `null`.
 
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
 before the warnings migration keep their literal summaries. New executions with a refused
