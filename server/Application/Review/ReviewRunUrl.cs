@@ -20,4 +20,11 @@ internal static class ReviewRunUrl
         var root = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         return $"{root.TrimEnd('/')}/reviews/{runId:D}";
     }
+
+    /// <summary>
+    /// The recipient backlink for the run (summary, inline comments and thread replies), or null when
+    /// <paramref name="publicBaseUrl"/> is absent or invalid, so the posted text stays as it was.
+    /// </summary>
+    public static string? Link(string? publicBaseUrl, Guid runId) =>
+        Create(publicBaseUrl, runId) is { } url ? $"[View this review in Antiphon](<{url}>)" : null;
 }

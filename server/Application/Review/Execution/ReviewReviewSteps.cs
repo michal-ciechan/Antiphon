@@ -443,7 +443,7 @@ public static class ReviewReviewSteps
         var canPost = walk.Host.Capabilities.CanPostReviews && run.Subject.PrNumber is not null;
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0))
         {
-            var runLink = walk.PublicRunUrl is { } url ? $"[View this review in Antiphon](<{url}>)" : null;
+            var runLink = walk.PublicRunLink;
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink);
             var body = rendered.Body;
