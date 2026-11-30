@@ -1046,9 +1046,7 @@ public sealed class RunnerWorkspaceServiceTests
             var clone = Path.Combine(root, "repo");
             // Through LibGit2Sharp (ScratchGit): no git process. The runner's own git is the code under test.
             Directory.CreateDirectory(origin);
-            LibGit2Sharp.Repository.Init(origin);
-            File.WriteAllText(Path.Combine(origin, ".git", "HEAD"), "ref: refs/heads/main\n");
-            SetIdentity(origin);
+            ScratchGit.InitOnMain(origin, "c604");
             File.WriteAllText(Path.Combine(origin, "README.md"), "c604");
             ScratchGit.CommitPath(origin, "README.md", "base", "c604");
             ScratchGit.CheckoutNewBranch(origin, Branch);
@@ -1058,17 +1056,8 @@ public sealed class RunnerWorkspaceServiceTests
             File.WriteAllText(Path.Combine(origin, "published.txt"), "landed");
             var publishedSha = ScratchGit.CommitPath(origin, "published.txt", "land", "c604");
 
-            LibGit2Sharp.Repository.Clone(origin, clone);
-            SetIdentity(clone);
+            ScratchGit.CloneWithIdentity(origin, clone, "c604");
             return new Dictionary<string, string>(StringComparer.Ordinal) { ["sha"] = sha, ["published"] = publishedSha };
-        }
-
-        // Both are main checkouts, so their local config is the one git reads for them and their worktrees.
-        private static void SetIdentity(string checkout)
-        {
-            using var repo = new LibGit2Sharp.Repository(checkout);
-            repo.Config.Set("user.email", "c604@localhost", LibGit2Sharp.ConfigurationLevel.Local);
-            repo.Config.Set("user.name", "c604", LibGit2Sharp.ConfigurationLevel.Local);
         }
 
         /// <summary>

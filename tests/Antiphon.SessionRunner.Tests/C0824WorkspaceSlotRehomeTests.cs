@@ -51,7 +51,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         ledger.Attention.ShouldContain(item => item.Key == WorkspaceSlotCodes.Rehomed && item.Path == a.Path);
         var slot = ledger.Slot("ws-01").ShouldNotBeNull("slot id ws-01");
         slot.Path.ShouldBe(scratch.Slot("ws-01-d2"), "path ws-01-d2");
-        Git(scratch.Slot("ws-01-d2"), "rev-parse", "HEAD").Trim().ShouldBe(scratch.Base);
+        ScratchGit.Head(scratch.Slot("ws-01-d2")).ShouldBe(scratch.Base);
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.SlotId.ShouldBe("ws-01");
@@ -171,9 +171,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var pool = scratch.Pool(settings);
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         Plant(lease.Path, "result.txt", "task result");
-        Git(lease.Path, "add", "result.txt");
-        Git(lease.Path, "commit", "-m", "task result");
-        Git(lease.Path, "push", "origin", BranchA);
+        ScratchGit.CommitPath(lease.Path, "result.txt", "task result", "c0824");
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
         Plant(lease.Path, ".antiphon/reports/task.md", "task evidence");
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
 
@@ -197,14 +196,13 @@ public sealed class C0824WorkspaceSlotRehomeTests
         scratch.Processes.Holders = _ => [];
 
         Plant(lease.Path, "local.txt", "only copy");
-        Git(lease.Path, "add", "local.txt");
-        Git(lease.Path, "commit", "-m", "local result");
+        ScratchGit.CommitPath(lease.Path, "local.txt", "local result", "c0824");
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
         File.ReadAllText(Path.Combine(lease.Path, "local.txt")).ShouldBe("only copy");
         var unpublishedOutcome = pool.Ledger().QuarantinedDirectories.Single().Outcome;
 
-        Git(lease.Path, "push", "origin", BranchA);
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
         Plant(lease.Path, "dirty.txt", "untracked work");
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -286,7 +284,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         Git(lease.Path, "-c", "protocol.file.allow=always", "submodule", "add", scratch.Origin, "child");
         Git(lease.Path, "commit", "-m", "add submodule");
-        Git(lease.Path, "push", "origin", BranchA);
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
         (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
             .Outcome.ShouldBe("quarantined");
@@ -317,10 +315,10 @@ public sealed class C0824WorkspaceSlotRehomeTests
         scratch.Processes.Holders = _ => [];
 
         // A published detached HEAD does not account for a distinct tip of the recorded task branch.
-        Git(lease.Path, "checkout", "--detach", scratch.ShaA);
+        ScratchGit.DetachAt(lease.Path, scratch.ShaA);
         var branchRef = "refs/heads/" + BranchA;
-        var unpublished = Git(lease.Path, "commit-tree", scratch.ShaA + "^{tree}", "-p", scratch.ShaA, "-m", "unpublished tip").Trim();
-        Git(lease.Path, "update-ref", branchRef, unpublished);
+        var unpublished = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "unpublished tip", "c0824");
+        ScratchGit.SetRef(lease.Path, branchRef, unpublished);
         var unreadable = new GitFault((directory, args) => directory == lease.Path
             && args[^1] == branchRef && args[2] is "rev-parse" or "show-ref",
             "fatal: unable to read branch tip");
@@ -334,7 +332,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Directory.Exists(lease.Path).ShouldBeTrue();
 
         // A genuinely absent local branch is allowed after the remaining known commits are proved.
-        Git(lease.Path, "update-ref", "-d", branchRef);
+        ScratchGit.DeleteRef(lease.Path, branchRef);
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Disposition.ShouldBe("Pushed");
@@ -427,8 +425,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         {
             case "Pushed":
                 Plant(a.Path, "unpushed.txt", "work");
-                Git(a.Path, "add", "unpushed.txt");
-                Git(a.Path, "commit", "-m", "unpushed");
+                ScratchGit.CommitPath(a.Path, "unpushed.txt", "unpushed", "c0824");
                 break;
             case "AcceptLoss":
                 File.WriteAllText(Path.Combine(a.Path, "a.txt"), "modified by A");
@@ -446,7 +443,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         {
             (await pool.ReleaseQuarantineAsync(Ask(), ct)).Outcome.ShouldBe("refused");
             Directory.Exists(a.Path).ShouldBeTrue();
-            Git(a.Path, "push", "origin", BranchA);
+            ScratchGit.Push(a.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
         }
 
         var retained = pool.RetainedRoot + "/quarantine/" + dirId;
@@ -520,9 +517,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         Plant(a.Path, "unpushed.txt", "only copy");
-        Git(a.Path, "add", "unpushed.txt");
-        Git(a.Path, "commit", "-q", "-m", "unpushed");
-        var head = Git(a.Path, "rev-parse", "HEAD").Trim();
+        ScratchGit.CommitPath(a.Path, "unpushed.txt", "unpushed", "c0824");
+        var head = ScratchGit.Head(a.Path);
         var before = Tree(a.Path);
         var fault = GitFault.In(a.Path, "rev-list", "fatal: unable to read refs/remotes/origin");
         scratch.Faults.Add(fault);
@@ -535,8 +531,8 @@ public sealed class C0824WorkspaceSlotRehomeTests
         entry.Reason.ShouldBe("unpushed");
         entry.Error.ShouldStartWith("unpushed check failed: ");
         Tree(a.Path).ShouldBe(before);
-        Git(a.Path, "rev-parse", "HEAD").Trim().ShouldBe(head);
-        Git(a.Path, "rev-parse", "refs/heads/" + BranchA).Trim().ShouldBe(head, "the task branch ref is kept");
+        ScratchGit.Head(a.Path).ShouldBe(head);
+        ScratchGit.RefSha(a.Path, "refs/heads/" + BranchA).ShouldBe(head, "the task branch ref is kept");
         Git(a.Path, "reflog", "show", "--format=%H", "HEAD").ShouldContain(head, Case.Sensitive, "the HEAD reflog is kept");
     }
 
@@ -598,7 +594,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         return string.Join("\n",
             "HEAD " + Bytes(gitDir + "/HEAD"),
             "reflog " + Bytes(gitDir + "/logs/HEAD"),
-            "refs " + Git(scratch.Clone, "for-each-ref", "--format=%(refname) %(objectname)"),
+            "refs " + ScratchGit.RefListing(scratch.Clone),
             "files " + string.Join(";", Tree(tree).Select(item => item.Key + "=" + item.Value)));
     }
 }

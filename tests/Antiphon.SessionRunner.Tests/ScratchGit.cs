@@ -49,14 +49,90 @@ internal static class ScratchGit
         return baseSha;
     }
 
-    /// <summary>An unforced push to origin over the local transport; a rejected ref throws as git push's nonzero exit.</summary>
+    /// <summary>
+    /// An unforced <c>git push origin &lt;src&gt;:&lt;dst&gt;</c> over the local transport; a rejected ref throws as git push's
+    /// nonzero exit. libgit2 cannot push into a non-bare repository, so there the destination fetches the ref instead,
+    /// after the checks git's receive side makes (not its checked-out branch, fast-forward only), and the pusher's
+    /// remote-tracking ref is updated as git push updates it.
+    /// </summary>
     public static void Push(string checkout, string refspec)
     {
         using var repo = new Repository(checkout);
-        repo.Network.Push(repo.Network.Remotes["origin"], refspec, new PushOptions
+        var remote = repo.Network.Remotes["origin"] ?? throw new IOException("no origin remote");
+        var url = remote.PushUrl ?? remote.Url;
+        if (Directory.Exists(Path.Combine(url, ".git")))
+        {
+            PushIntoNonBare(repo, checkout, url, refspec);
+            return;
+        }
+        repo.Network.Push(remote, refspec, new PushOptions
         {
             OnPushStatusError = e => throw new IOException("scratch push rejected " + e.Reference + ": " + e.Message)
         });
+    }
+
+    private static void PushIntoNonBare(Repository source, string checkout, string destination, string refspec)
+    {
+        if (refspec.StartsWith('+') || refspec.Split(':') is not [var src, var dst])
+            throw new ArgumentException("only an unforced <src>:<dst> push is emulated: " + refspec);
+        var tip = source.Refs[src]?.ResolveToDirectReference()?.Target as Commit
+            ?? throw new IOException("scratch push: no " + src);
+        using (var target = new Repository(destination))
+        {
+            if (!target.Info.IsHeadUnborn && target.Refs.Head.TargetIdentifier == dst)
+                throw new IOException("scratch push rejected " + dst + ": branch is currently checked out");
+            if (target.Refs[dst]?.ResolveToDirectReference()?.TargetIdentifier is { } before && before != tip.Sha)
+            {
+                var old = source.Lookup<Commit>(before);
+                if (old is null || source.ObjectDatabase.FindMergeBase(old, tip)?.Sha != before)
+                    throw new IOException("scratch push rejected " + dst + ": non-fast-forward");
+            }
+            // Commands.Fetch takes only a named remote: one for this fetch, removed again.
+            const string pusher = "scratch-push-source";
+            target.Network.Remotes.Add(pusher, checkout);
+            try
+            {
+                Commands.Fetch(target, pusher, ["+" + src + ":" + dst], new FetchOptions { TagFetchMode = TagFetchMode.None }, null);
+            }
+            finally
+            {
+                target.Network.Remotes.Remove(pusher);
+            }
+            if (target.Refs[dst]?.ResolveToDirectReference()?.TargetIdentifier != tip.Sha)
+                throw new IOException("scratch push: " + dst + " did not reach " + tip.Sha);
+        }
+        if (dst.StartsWith("refs/heads/", StringComparison.Ordinal))
+            source.Refs.Add("refs/remotes/origin/" + dst["refs/heads/".Length..], tip.Id, allowOverwrite: true);
+    }
+
+    /// <summary><c>git init --initial-branch=main</c> (non-bare) with user.name/user.email <paramref name="identity"/>.</summary>
+    public static void InitOnMain(string directory, string identity)
+    {
+        Repository.Init(directory);
+        File.WriteAllText(Path.Combine(directory, ".git", "HEAD"), "ref: refs/heads/main\n");
+        SetIdentity(directory, identity);
+    }
+
+    /// <summary><c>git clone &lt;source&gt; &lt;destination&gt;</c> then the identity in the clone's own config.</summary>
+    public static void CloneWithIdentity(string source, string destination, string identity)
+    {
+        Repository.Clone(source, destination);
+        SetIdentity(destination, identity);
+    }
+
+    /// <summary>user.name/user.email in a main checkout's config (the one git reads for it and its worktrees).</summary>
+    public static void SetIdentity(string mainCheckout, string identity)
+    {
+        using var repo = new Repository(mainCheckout);
+        repo.Config.Set("user.email", identity + "@localhost", ConfigurationLevel.Local);
+        repo.Config.Set("user.name", identity, ConfigurationLevel.Local);
+    }
+
+    /// <summary><c>git symbolic-ref HEAD</c>.</summary>
+    public static string HeadRef(string checkout)
+    {
+        using var repo = new Repository(checkout);
+        return repo.Refs.Head.TargetIdentifier;
     }
 
     /// <summary><c>git add &lt;path&gt;</c> then <c>git commit -m</c> on the current branch, as <paramref name="author"/>; returns the commit.</summary>
@@ -112,6 +188,43 @@ internal static class ScratchGit
     {
         using var repo = new Repository(repository);
         repo.Branches.Add(branch, sha);
+    }
+
+    /// <summary><c>git branch -D &lt;branch&gt;</c>: the ref and its branch.&lt;name&gt; config section.</summary>
+    public static void DeleteBranch(string repository, string branch)
+    {
+        using var repo = new Repository(repository);
+        repo.Branches.Remove(branch);
+    }
+
+    /// <summary><c>git branch &lt;branch&gt; origin/&lt;branch&gt;</c>: the local branch at the tracking tip, set to track it.</summary>
+    public static void BranchFromTracking(string repository, string branch)
+    {
+        using var repo = new Repository(repository);
+        var tracking = repo.Branches["origin/" + branch] ?? throw new IOException("no origin/" + branch);
+        var local = repo.Branches.Add(branch, tracking.Tip);
+        repo.Branches.Update(local, b => b.TrackedBranch = tracking.CanonicalName);
+    }
+
+    /// <summary><c>git rev-parse --verify -q &lt;full ref&gt;</c>: the commit it names, or null when absent.</summary>
+    public static string? TryRefSha(string repository, string fullRef)
+    {
+        using var repo = new Repository(repository);
+        return repo.Refs[fullRef]?.ResolveToDirectReference()?.TargetIdentifier;
+    }
+
+    public static bool HasRef(string repository, string fullRef)
+    {
+        using var repo = new Repository(repository);
+        return repo.Refs[fullRef] is not null;
+    }
+
+    /// <summary><c>git rm &lt;path&gt;</c> then <c>git commit -m</c>; returns the commit.</summary>
+    public static string RemovePathAndCommit(string checkout, string path, string message, string author)
+    {
+        using var repo = new Repository(checkout);
+        Commands.Remove(repo, path);
+        return repo.Commit(message + "\n", Sig(author), Sig(author), new CommitOptions()).Sha;
     }
 
     public static string[] RefNames(string repository, string glob)
@@ -309,6 +422,21 @@ internal static class ScratchGit
     {
         using var repo = new Repository(checkout);
         Commands.Checkout(repo, repo.Head.Tip);
+    }
+
+    /// <summary><c>git checkout --detach &lt;sha&gt;</c>.</summary>
+    public static void DetachAt(string checkout, string sha)
+    {
+        using var repo = new Repository(checkout);
+        Commands.Checkout(repo, (Commit)repo.Lookup(new ObjectId(sha)));
+    }
+
+    /// <summary><c>git for-each-ref --format='%(refname) %(objectname)'</c>: every ref, sorted, with the object it names.</summary>
+    public static string RefListing(string repository)
+    {
+        using var repo = new Repository(repository);
+        return string.Concat(repo.Refs.OrderBy(r => r.CanonicalName, StringComparer.Ordinal)
+            .Select(r => r.CanonicalName + " " + r.ResolveToDirectReference()?.TargetIdentifier + "\n"));
     }
 
     /// <summary><c>git checkout -b &lt;name&gt;</c> at the current commit.</summary>
