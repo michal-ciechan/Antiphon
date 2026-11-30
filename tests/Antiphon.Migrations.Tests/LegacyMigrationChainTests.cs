@@ -83,7 +83,7 @@ public sealed class LegacyMigrationChainTests
         var migrations = db.Database.GetMigrations().ToArray();
         migrations.Take(ExpectedMigrationOrder.Length).ShouldBe(ExpectedMigrationOrder);
         (await db.Database.GetPendingMigrationsAsync(ct)).ShouldBe(migrations.Skip(1));
-        await db.GetService<IMigrator>().MigrateAsync(ReviewMigrationOrder[^1], ct);
+        await db.GetService<IMigrator>().MigrateAsync(ExpectedMigrationOrder[^1], ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "ReviewNodeExecutions"
                 ("Id", "RunId", "NodeId", "Iteration", "Sequence", "Kind", "Status", "ItemKey",
