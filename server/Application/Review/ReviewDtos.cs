@@ -93,7 +93,9 @@ public sealed record NodeExecutionDto(
     string? Summary,
     string[]? Warnings = null,
     NodeDecisionDto? Decision = null,
-    NodePromptDto? Prompt = null);
+    NodePromptDto? Prompt = null,
+    bool SummaryTruncated = false,
+    int? SummaryLength = null);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and

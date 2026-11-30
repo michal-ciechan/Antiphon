@@ -1240,11 +1240,15 @@ public sealed class ReviewService(
         s.BaseRef, s.HeadRef, s.BaseSha, s.HeadSha,
         s.OwnerTeams.Select(t => new ReviewOwnerDto("Team", t)).Concat(s.OwnerUsers.Select(u => new ReviewOwnerDto("User", u))).ToList());
 
-    public static NodeExecutionDto ToDto(ReviewNodeExecution n) => new(
-        n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
-        n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
-        n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, n.Summary, n.Warnings, NodeDecisionFields.Read(n),
-        NodePromptFields.Read(n));
+    public static NodeExecutionDto ToDto(ReviewNodeExecution n)
+    {
+        var summary = ReviewExecutionPreview.Read(n);
+        return new(
+            n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
+            n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
+            n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
+            NodePromptFields.Read(n), summary.Truncated, summary.Length);
+    }
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
     private ReviewGateDto ToDto(ReviewGate g, GateSubject subject, WorkflowDefinition workflow)
