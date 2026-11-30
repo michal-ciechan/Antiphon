@@ -50,9 +50,6 @@ public class PtyBracketedPasteContractTests
         NodeStdinProbe.RequireVtInputRuntime();
     }
 
-    internal const string InboxForwardsMarkersReason =
-        "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client; this pins the older stripping conhost.";
-
     /// <summary>
     /// The inbox path (Porta.Pty → kernel32 <c>CreatePseudoConsole</c> → <c>%SystemRoot%\System32\
     /// conhost.exe</c>): what we write as a paste reaches the child as plain typing. Asserted on the
@@ -71,7 +68,7 @@ public class PtyBracketedPasteContractTests
     {
         SkipIfUnavailable();
         if (Environment.OSVersion.Version.Build >= FakeClaudeContractTests.InboxConhostChangedBuild)
-            throw new SkipTestException(InboxForwardsMarkersReason);
+            throw new SkipTestException("Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client; this pins the older stripping conhost.");
         await using var probe = await NodeStdinProbe.StartAsync(
             chunkLog: false, decset2004: true, backend: "inbox");
         probe.Runner.Backend!.Backend.ShouldBe(
