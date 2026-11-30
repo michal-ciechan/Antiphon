@@ -1240,6 +1240,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` with iterations, node executions and gates |
 | GET | `/api/review-runs/{id}/findings` | Optional query `status` | `{ items: ReviewFindingDto[], total }`, including response history |
 | GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Run GUID, integer iteration, URL-encoded reviewer group key. No body or query. | 200 with the stored pack as `text/markdown; charset=utf-8`. In GitHub mode, accepts a repository-granted cookie or the active reviewer task token for the exact tuple. Denied and missing packs use the same 404 Problem Details. |
+| GET | `/api/review-runs/{id}/workflow-policy` | Optional query `revisionId` | Effective node policy and value sources for the run's repository and chosen graph. Omit `revisionId` to use the run's graph. |
 | POST | `/api/review-runs/{id}/refresh` | No body | 202 with an empty body. Checks the code host and queues follow-up work when needed. |
 | POST | `/api/review-runs/{id}/rounds` | Optional body `{ steerPrompt? }` | `ReviewRunDetailDto` after requesting another review at the current head |
 | POST | `/api/review-runs/{id}/close` | Optional body `{ reason? }` | `ReviewRunDetailDto` of the `Closed` run. Ends open gates and outstanding nodes, keeps the history and records a `review-run-close` audit node. Idempotent; 404 out of scope, 409 for a merged run. |
@@ -1280,11 +1281,8 @@ POST   /api/review/threads/{threadId}/comments | /dispatch | /resolve
 
 ### Review engine workflow
 
-The default graph, stored revisions and validation are in the review engine table above.
-
-| Method | Route | Returns |
-|---|---|---|
-| GET | `/api/review-runs/{id}/workflow-policy?revisionId=` | Effective node policy and value sources for the run's repository and chosen graph. Omit `revisionId` to use the run's graph. |
+The default graph, stored revisions, validation and the effective workflow policy are in the review
+engine table above.
 
 The [review engine API contract](features/012-review-engine/api.md) defines validation diagnostics
 and policy fields.
