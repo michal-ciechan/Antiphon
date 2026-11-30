@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
-public sealed class WorktreeManager : IWorktreeManager
+public sealed partial class WorktreeManager : IWorktreeManager
 {
     private const string BranchPrefix = "feat/card-";
     private const string DirectoryPrefix = "card-";
@@ -50,6 +50,7 @@ public sealed class WorktreeManager : IWorktreeManager
         _creationLeases = leases ?? new RepositoryMutationLease(_creationGit);
         _settings = settings.Value;
         _timeProvider = timeProvider;
+        _healthProbes = new(timeProvider);
         _logger = logger;
         _cardFiles = cardFiles;
     }
@@ -234,14 +235,16 @@ public sealed class WorktreeManager : IWorktreeManager
         return worktrees;
     }
 
-    public async Task<IReadOnlyList<DelegateWorktreeScanEntry>> ScanDelegateWorktreesAsync(
-        string repoPath, CancellationToken ct)
+    private async Task<IReadOnlyList<DelegateWorktreeScanEntry>> ScanDelegateWorktreesCoreAsync(
+        string repoPath, Func<string, CancellationToken, Task<GitCommandResult?>> listWorktrees, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
             return [];
 
         var repoFullPath = Path.GetFullPath(repoPath);
-        var list = await RunGitAsync(repoFullPath, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
+        var list = await listWorktrees(repoFullPath, ct);
+        if (list is null)
+            return [];
         if (list.ExitCode != 0)
         {
             _logger.LogWarning(
@@ -307,6 +310,9 @@ public sealed class WorktreeManager : IWorktreeManager
         return result;
     }
 
+    private async Task<GitCommandResult?> ListRegisteredWorktreesAsync(string repository, CancellationToken ct) =>
+        await RunGitAsync(repository, ["worktree", "list", "--porcelain"], ct, throwOnError: false);
+
     public async Task<IReadOnlyList<string>> ListKnownDelegateRepoPathsAsync(CancellationToken ct)
     {
         var worktreeRoot = ResolveWorktreeRoot(create: false);
@@ -351,7 +357,7 @@ public sealed class WorktreeManager : IWorktreeManager
             IReadOnlyList<DelegateWorktreeScanEntry> scan;
             try
             {
-                scan = await ScanDelegateWorktreesAsync(repo, ct);
+                scan = await ScanDelegateWorktreesCoreAsync(repo, ListRegisteredWorktreesAsync, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1312,7 +1318,9 @@ public sealed class WorktreeManager : IWorktreeManager
         string workingDirectory,
         IReadOnlyList<string> arguments,
         CancellationToken ct,
-        bool throwOnError = true)
+        bool throwOnError = true,
+        bool useInProcess = true,
+        bool forceEnglish = false)
     {
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
@@ -1323,7 +1331,7 @@ public sealed class WorktreeManager : IWorktreeManager
         // every check before a mutation still reads the repository as it is now.
         // A caller that throws on failure gets only successes from here: a non-zero answer runs git, so the throw
         // (and its message, git's stderr) is exactly as before.
-        if (!mutating && InProcessReadsEligible()
+        if (!mutating && useInProcess && InProcessReadsEligible()
             && InProcessGitReads.TryAnswerSilently(workingDirectory, arguments) is { } answered
             && (!throwOnError || answered.ExitCode == 0))
         {
@@ -1346,6 +1354,8 @@ public sealed class WorktreeManager : IWorktreeManager
         };
 
         ServerGitProcess.DisableAutoMaintenance(psi);
+        if (forceEnglish)
+            psi.Environment["LC_ALL"] = "C";
         foreach (var argument in arguments)
             psi.ArgumentList.Add(argument);
 

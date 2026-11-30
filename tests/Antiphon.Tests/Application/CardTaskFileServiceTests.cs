@@ -1,4 +1,5 @@
 using System.Text;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -8,6 +9,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -135,6 +137,35 @@ public class CardTaskFileServiceTests
 
         result.WriteSkipReason.ShouldBe("not_a_git_repository");
         Directory.Exists(Path.Combine(dir, "docs")).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2137_Card_file_sync_takes_repository_lease_after_an_enclosing_init()
+    {
+        await using var world = new World();
+        var root = world.CreateNonRepoDir();
+        var child = Directory.CreateDirectory(Path.Combine(root, "child")).FullName;
+        var project = await world.AddProjectAsync(child);
+        var board = await world.AddBoardAsync(project.Id, "Lease");
+        await world.OptInAsync(board);
+        var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance, timeProvider: new FakeTimeProvider());
+        await using var db = world.CreateContext();
+        var service = world.CreateService(db, autoCommit: false, git);
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull();
+
+        var init = await ScratchGitRepo.GitInAsync(root, "init", "-b", "main");
+        init.Ok.ShouldBeTrue(init.StdErr);
+        (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBeNull("the discovery miss is still live");
+
+        using (var externalLease = (await world.TryHoldRepositoryAsync(root)).ShouldNotBeNull())
+        {
+            var conflict = await Should.ThrowAsync<ConflictException>(() => service.SyncBoardAsync(board.Id));
+            conflict.Code.ShouldBe("card_file_sync_running");
+        }
+
+        using var acquired = await service.EnterBoardAsync(board.Id, wait: false, CancellationToken.None);
+        using var competing = await world.TryHoldRepositoryAsync(root);
+        competing.ShouldBeNull("the board operation owns the live repository lease");
     }
 
     [Test]
@@ -738,7 +769,9 @@ public class CardTaskFileServiceTests
             return await CreateService(db, autoCommit).SyncAllAsync(dryRun, CancellationToken.None);
         }
 
-        private CardTaskFileService CreateService(AppDbContext db, bool autoCommit)
+        public ValueTask<IDisposable?> TryHoldRepositoryAsync(string repository) => _gate.TryEnterAsync(repository);
+
+        public CardTaskFileService CreateService(AppDbContext db, bool autoCommit, GitWorkspaceService? git = null)
         {
             IOptions<CardFileSyncSettings>? settings = autoCommit
                 ? Options.Create(new CardFileSyncSettings { AutoCommit = true })
@@ -746,7 +779,7 @@ public class CardTaskFileServiceTests
             return new CardTaskFileService(
                 db,
                 _gate,
-                new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+                git ?? new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 NullLogger<CardTaskFileService>.Instance,
                 new Antiphon.Server.Infrastructure.Git.CardFileRepository(new GitProcessGate(), Options.Create(new GitSettings()), NullLogger<Antiphon.Server.Infrastructure.Git.CardFileRepository>.Instance),
                 settings);
@@ -772,7 +805,7 @@ public class CardTaskFileServiceTests
             }
         }
 
-        private AppDbContext CreateContext() =>
+        public AppDbContext CreateContext() =>
             new(TestDbFixture.CreateDbContextOptions(_connectionString));
     }
 }

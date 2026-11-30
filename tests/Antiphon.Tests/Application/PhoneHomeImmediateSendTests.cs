@@ -360,7 +360,7 @@ public class PhoneHomeImmediateSendTests
             {
                 services.AddSingleton(sp => new PtyDeliveryProfile(
                     sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<PtyDeliveryProfile>.Instance,
-                    sp.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System, backendOverride: "inbox"));
+                    sp.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System, backendOverride: "inbox", windowsBuild: 19041));
                 services.AddSingleton<SessionDeliveryProfile>();
             }
         });

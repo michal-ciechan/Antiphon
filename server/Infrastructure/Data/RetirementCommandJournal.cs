@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Infrastructure.Data;
 

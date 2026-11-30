@@ -110,7 +110,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
     private static void UseStore(DbContextOptionsBuilder o, string connectionString) =>
         o.UseNpgsql(connectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         });
 
@@ -825,6 +825,11 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
 
         // Opt-in scheduling/fault seam. Legacy fake runners retain their unknown snapshots.
         public Func<Guid, CancellationToken, Task<SessionRunnerTranscriptDto>>? TranscriptPull { get; set; }
+        public Func<Guid, long, string?, CancellationToken, Task<SessionRunnerTranscriptDto>>? ReceiptTranscriptPull { get; set; }
+
+        public Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+            Guid sessionId, long since, string? stream, CancellationToken ct) =>
+            ReceiptTranscriptPull is { } pull ? pull(sessionId, since, stream, ct) : GetTranscriptAsync(sessionId, ct);
 
         public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct)
         {

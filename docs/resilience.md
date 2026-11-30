@@ -28,9 +28,22 @@ Admission is a code registry stamped on `HttpRequestMessage.Options`. An unknown
 
 The `host-stats` poll (`GET /host-stats` locally or phone-home operation 29) and
 `host-stats/series` read (operation 30) each make one attempt. `HostStats:RequestTimeoutMs`
-defaults to 3000 ms and `HostStats:SeriesTimeoutMs` to 5000 ms; a missed five-second poll is
-replaced by the next tick, and the Hosts page retains prior samples on a series failure.
-Neither read enters the admitted 120-second retry budget.
+defaults to 3000 ms and `HostStats:SeriesTimeoutMs` to 5000 ms. The Hosts page retains prior
+samples on a series failure. Neither read enters the admitted 120-second retry budget.
+
+Periodic host stats, history and desktop capabilities reads defer the next probe on an
+unavailable result. Delays per runner and read start at 10 seconds, then grow to 20 and
+30 seconds. The next scheduled tick at or after the deadline can try again. A disconnected
+phone-home runner has no socket to probe, and a newly recovered connection can be read
+on the next tick. Cache updates and history queue writes are accepted only while the
+polling connection owns the current epoch. Interactive desktop capabilities still use
+the admitted read client. A definite periodic capabilities fault withdraws the cached
+eligibility until a successful probe.
+
+When the desktop launch memory floor would hold a cold worker, admission can use a
+single direct host-stats read with a deadline of at most one second. The read bypasses
+the periodic delay. Admission keeps the hold when the read supplies no fresh memory
+evidence.
 
 Runner commands stay on the typed client with no standard handler: start, input, conditional input, kill, kill-generation, stop-compaction, attach, clear, resize, placement check, disposal preview POST, dispose, and verification-custody seal. Disposal still asks the read client whether the runner advertises the capability; an open read circuit is "no evidence" and does not become a command POST.
 
@@ -57,6 +70,8 @@ Strategy order, outer to inner, with no hedging: rate limiter, total timeout, re
 When `Enabled` is true, each named read client's `HttpClient.Timeout` is infinite so the pipeline owns the deadline, including response bodies. Runner reads still pass `SessionRunner:RequestTimeoutSeconds` (default 100) as an owner deadline, so that setting remains an upper bound inside the 120-second total. `ListTimeoutSeconds` and the capability probe keep their shorter caps. When `Enabled` is false, that timeout stays the normal client timeout and the handler makes one attempt. A test factory whose client timeout is not infinite keeps the primary handler, which is how existing wire tests avoid the new pipeline. Dynamic settings are read when the client is created and on each request. R1 does not reload a live circuit; a restart applies configuration.
 
 Circuit-open and limiter rejection surface as `HttpRequestException` for HTTP, so Application and Domain do not reference Polly. A pipeline timeout becomes `TaskCanceledException` when the caller token is not canceled. A database circuit-open throws `ResilienceAdmissionException` (`circuit-open`). A database deadline throws `TimeoutException`. Neither returns an empty successful result. An ambient `Transaction.Current`, an unknown database operation, or a delegate that leaves a transaction or unsaved changes is rejected. The ambient and unknown cases are rejected before the delegate runs.
+
+The runner transcript read must cover headers and body with one attempt deadline and one logical deadline. An allowed socket failure while reading the body retries the GET from the beginning with a fresh response. A premature transport EOF without an allowed socket cause fails as a transport error and malformed or incomplete JSON fails as a JSON error. Neither is eligible for a retry. Only a fully consumed, decoded body can supply transcript evidence.
 
 ## Telemetry
 

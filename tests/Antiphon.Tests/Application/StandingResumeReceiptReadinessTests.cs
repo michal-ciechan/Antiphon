@@ -298,7 +298,7 @@ public partial class StandingResumeReceiptReadinessTests
     }
     private sealed class CommitControl : DbTransactionInterceptor
     {
-        public bool Hold, Fail;
+        public bool Hold, Fail, LoseAcknowledgement;
         public int Hits;
         public TaskCompletionSource Entered { get; } = Signal();
         public TaskCompletionSource Release { get; } = Signal();
@@ -308,6 +308,13 @@ public partial class StandingResumeReceiptReadinessTests
             if (Hold) { Entered.TrySetResult(); await Release.Task.WaitAsync(ct); }
             if (Fail) { Hits++; throw new InvalidOperationException("fixture commit failure"); }
             return result;
+        }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction,
+            TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (LoseAcknowledgement) throw new InvalidOperationException("fixture lost the acknowledgement after commit");
+            return Task.CompletedTask;
         }
     }
 }

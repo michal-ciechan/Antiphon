@@ -32,10 +32,6 @@ server/Infrastructure/Review/GitHubSignIn.cs -> IReviewRepoAccess @ server/Appli
 server/Infrastructure/Review/GitHubSignIn.cs -> ReviewRepositoryPermission @ server/Application/Review/ReviewSignIn.cs
 server/Application/Services/AgentTuiMetrics.cs -> AgentTuiKeyProtectionReadiness @ server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs
 server/Application/Services/LandingVerifier.cs -> RepositoryChildJournal @ server/Infrastructure/Git/RepositoryChildJournal.cs
-server/Application/Dtos/AgentLaunchSpec.cs -> ProviderEndpoint @ server/Application/Services/ProviderEndpoint.cs
-server/Application/Dtos/AgentTaskDtos.cs -> CardWorktreeBaseSelection @ server/Application/Services/AgentTaskWorktreeBaseResolver.cs
-server/Application/Dtos/LandingEvidenceDto.cs -> AgentTaskLandingProtocol @ server/Application/Services/AgentTaskLandingProtocol.cs
-server/Application/Exceptions/RemoteLaunchAlreadyExitedException.cs -> SessionExitPolicy @ server/Application/Services/SessionExitPolicy.cs
 server/Application/Services/AgentTaskLandService.cs -> LandExecutionLease @ server/Infrastructure/Git/LandExecutionLease.cs
 server/Application/Services/AttentionService.cs -> ZombieCensusState @ server/Infrastructure/Agents/ZombieCensusState.cs
 server/Application/Services/DelegationWorktreeService.cs -> WorktreeRoots @ server/Infrastructure/Git/WorktreeRoots.cs
@@ -76,6 +72,7 @@ server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderD
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogObservationService @ server/Application/Services/ProviderDialogObservationService.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
 server/Infrastructure/Git/CardFileRepository.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
+server/Infrastructure/ExternalChanges/ChangeDetectionService.cs -> GitRepositoryProbeCache @ server/Application/Services/GitRepositoryProbeCache.cs
 server/Infrastructure/Git/FileSystemEvidenceRetention.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
 server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
 server/Infrastructure/Git/LandingGit.cs -> LandFailureDiagnostic @ server/Application/Services/LandFailureDiagnostic.cs

@@ -32,7 +32,7 @@ public sealed record LandingEvidenceDto(Guid OperationId, LandPhase Phase, LandO
         RecoveryRelationship: op.RecoveryRelationship,
         RecoveryPatchesContained: op.RecoveryPatchesContained,
         RecoveryUncontainedPatches: op.RecoveryUncontainedPatches,
-        VerificationBuildSlot: Services.AgentTaskLandingProtocol.BuildSlotNote(op.VerificationCommand),
+        VerificationBuildSlot: Services.LandingBuildSlotNote.Read(op.VerificationCommand),
         VerificationFailureStep: op.VerificationFailureStep,
         VerificationFailureOutput: op.VerificationFailureOutput);
 }

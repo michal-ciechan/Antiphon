@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
+using System.Text.Json.Serialization;
 
 namespace Antiphon.Server.Application.Dtos;
 
@@ -111,7 +112,10 @@ public sealed record SessionRunnerTranscriptDto(
     DateTime? AcceptedStartedAt = null,
     SessionRunnerTranscriptReadiness? Readiness = null,
     // Codex token_count time, UTC. Null when the runner did not report one. Not a transcript entry.
-    DateTime? CodexTokenCountAt = null);
+    DateTime? CodexTokenCountAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Stream = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PageStart = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PageRefusal = null);
 
 /// <summary>A restarted runner re-attached to a surviving pty-host; the session never stopped.</summary>
 public sealed record SessionRunnerAdoptedEvent(

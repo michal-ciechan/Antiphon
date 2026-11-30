@@ -1,3 +1,5 @@
+using Antiphon.HostCleanup.Checkpoints;
+
 namespace Antiphon.Checkpoints;
 
 public sealed class RowRequest
@@ -18,6 +20,7 @@ public sealed class RowRequest
     public List<string> Expect { get; init; } = [];
     public List<KeyValuePair<string, string>> Properties { get; init; } = [];
     internal IReadOnlyList<string>? ResolvedBuildProperties { get; init; }
+    internal CleanProjectBuild? CleanProject { get; init; }
     internal CheckpointIntermediateCache? IntermediateCache { get; init; }
     internal CheckpointBuildObservation.Attempt? BuildObservation { get; init; }
     public IReadOnlyList<string> KnownFlaky { get; init; } = [];
@@ -71,6 +74,7 @@ public sealed class RowRunResult
     public RepeatEvidence? Repeat { get; set; }
     public PhaseTimings? Timings { get; set; }
     public string? JournalDiagnostic { get; set; }
+    internal string? OutputCustodyRefusal { get; set; }
 }
 
 public sealed class RowRunner
@@ -78,12 +82,14 @@ public sealed class RowRunner
     private readonly IDriver _driver;
     private readonly IPlatform _platform;
     private readonly TimeProvider _time;
+    private readonly CheckpointCleanupContext _outputContext;
 
-    public RowRunner(IDriver driver, IPlatform platform, TimeProvider? timeProvider = null)
+    public RowRunner(IDriver driver, IPlatform platform, TimeProvider? timeProvider = null, CheckpointCleanupContext? outputContext = null)
     {
         _driver = driver;
         _platform = platform;
         _time = timeProvider ?? TimeProvider.System;
+        _outputContext = outputContext ?? CheckpointCleanupDefaults.Context;
     }
 
     public async Task<RowRunResult> RunAsync(RowRequest request, TextWriter output, CancellationToken cancellationToken)
@@ -131,6 +137,8 @@ public sealed class RowRunner
             return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "invalid");
         }
         var fileName = request.DotnetFileName ?? "dotnet";
+        var project = request.CleanProject?.Entry ?? request.Project;
+        var clean = request.CleanProject;
         var properties = (request.ResolvedBuildProperties ?? BuildStep.PropertyArguments(
             request.Properties, _platform.IsWindows, request.Repeat,
             request.Repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, request.Project!) : null)).ToList();
@@ -140,6 +148,7 @@ public sealed class RowRunner
         if (request.SourceBoundary?.Invoke() == false)
             return SourceFailure(request, buffer, combined);
         CheckpointBuildBinding? binding = null;
+        var outputLedger = new CheckpointOutputLedger(_outputContext);
         if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
         {
             var managedLayout = CheckpointIntermediateCache.UsesManagedRoot(properties);
@@ -149,7 +158,7 @@ public sealed class RowRunner
                 request.OutputPath, properties, request.Source.Start);
             if (request.NoBuild)
             {
-                request.Source.BuildSource = binding.Check();
+                request.Source.BuildSource = binding.Check(_outputContext);
                 if ((managedLayout || request.ExpectedSourceSha is not null || request.Repeat > 1)
                     && request.Source.BuildSource != "verified")
                     return SourceFailure(request, buffer, combined, "build_source_mismatch");
@@ -215,7 +224,8 @@ public sealed class RowRunner
             }
             if (binding is not null)
             {
-                var invalidated = binding.Invalidate() ?? SafeWrite.CreateFreshDirectory(binding.OutputPath, SafeWrite.Under(binding.OutputPath));
+                var write = new CheckpointWrite(_outputContext);
+                var invalidated = binding.Invalidate(_outputContext) ?? write.CreateFreshDirectory(binding.OutputPath, write.Under(binding.OutputPath));
                 if (invalidated is not null)
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {invalidated}");
@@ -226,14 +236,49 @@ public sealed class RowRunner
             if (request.BeforeLaunch is not null)
                 await request.BeforeLaunch(cancellationToken).ConfigureAwait(false);
 
+            if (clean is not null)
+            {
+                try
+                {
+                    clean.BeforeRestore(combined, cancellationToken);
+                    var restore = await RowTimeout.RunWithDeadlineAsync(_driver,
+                        Child(request, fileName, clean.RestoreArguments(request.MaxCpuCount), "restore.log", request.Environment),
+                        request.Deadline, _time, cancellationToken).ConfigureAwait(false);
+                    if (restore.TimedOut)
+                        return TimeoutResult(request, "failed", buffer, combined);
+                    if (restore.ExitCode != 0)
+                        return CleanRefusal("clean_source_restore_failed", "restore exited " + restore.ExitCode);
+                    var inputs = clean.AfterRestore(combined, cancellationToken);
+                    request.Source.ExternalInputs = inputs;
+                    binding!.ExternalInputs = inputs;
+                }
+                catch (OutsideCleanProject ex) { return CleanRefusal("clean_source_project_outside", ex.Message); }
+                catch (ForbiddenCleanProject ex) { return CleanRefusal("clean_source_forbidden_construct", ex.Message); }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                { return CleanRefusal("clean_source_project_invalid", "SDK import preflight timed out"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException
+                    or ArgumentException or System.ComponentModel.Win32Exception)
+                { return CleanRefusal("clean_source_project_invalid", ex.Message); }
+                if (request.SourceBoundary?.Invoke() == false)
+                    return SourceFailure(request, buffer, combined);
+            }
+
             await EnsureTimingAsync().ConfigureAwait(false);
             var buildWatch = System.Diagnostics.Stopwatch.StartNew();
-            var buildArgs = BuildStep.BuildArguments(request.Project!, request.OutputPath!, properties, request.MaxCpuCount);
+            var buildArgs = BuildStep.BuildArguments(project!, request.OutputPath!, properties, request.MaxCpuCount);
+            if (clean is not null)
+                buildArgs.AddRange(["--no-restore", "-noAutoResponse"]);
             if (request.BuildObservation is { } observedBuild && _driver is not ProcessDriver)
                 observedBuild.LaunchedAt = _time.GetUtcNow();
             var built = await RowTimeout.RunWithDeadlineAsync(
                 _driver,
-                Child(request, fileName, buildArgs, "build.log", request.Environment) with { BuildObservation = request.BuildObservation },
+                Child(request, fileName, buildArgs, "build.log", request.Environment) with
+                {
+                    BuildObservation = request.BuildObservation,
+                    BeforeBuildStart = clean is null ? null : token => Task.FromResult<DriverResult?>(
+                        request.Source.ExternalInputs?.MatchesDisk(token) == true ? null : new DriverResult(
+                            ExitCodes.Invalid, "", "refused: clean_source_external_inputs_changed")),
+                },
                 request.Deadline,
                 _time,
                 cancellationToken).ConfigureAwait(false);
@@ -258,14 +303,19 @@ public sealed class RowRunner
                 return WithTiming(Finish(code, "failed", "", buffer, 0, [], null, null, false, "build-failed"), BuildOutcome(code, buildSeconds, false));
             }
             if (!buildSourceOk) return WithTiming(SourceFailure(request, buffer, combined), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
+            if (clean is not null && request.Source.ExternalInputs?.MatchesDisk(cancellationToken) != true)
+                return WithTiming(CleanRefusal("clean_source_external_inputs_changed", "after build"),
+                    BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
             if (binding is not null)
             {
-                var written = binding.Write(built.Exited);
+                var written = binding.Write(built.Exited, _outputContext) ?? outputLedger.CheckForReceipt(binding.OutputPath);
                 if (written is not null)
                 {
                     combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");
                     combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-                    return WithTiming(Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed"), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
+                    var refused = Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
+                    refused.OutputCustodyRefusal = written;
+                    return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
                 }
             }
             request.Source.BuildSource = "verified";
@@ -280,7 +330,7 @@ public sealed class RowRunner
             return timing is null ? sourceFailed : WithTiming(sourceFailed, Unmeasured(sourceFailed.ExitCode, "source"));
         }
         await EnsureTimingAsync().ConfigureAwait(false);
-        var runArgs = BuildStep.RunArguments(request.Project!, runOutput, properties, request.Filter!, request.ResultsDirectory, "run.trx");
+        var runArgs = BuildStep.RunArguments(project!, runOutput, properties, request.Filter!, request.ResultsDirectory, "run.trx");
         var nonce = request.Repeat > 1 ? Guid.NewGuid().ToString("N") : null;
         var runEnvironment = request.Repeat > 1
             ? request.Environment.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
@@ -303,8 +353,8 @@ public sealed class RowRunner
         var hostExit = _time.GetUtcNow();
         var hostElapsed = _time.GetElapsedTime(hostStartTick);
         var sourceStable = request.SourceBoundary?.Invoke() != false;
-        if (binding is not null && !run.TimedOut) OwnedOutputLedger.Adopt(binding.OutputPath, run.Exited);
-        if (binding is not null && binding.Check() != "verified")
+        if (binding is not null && !run.TimedOut) outputLedger.Adopt(binding.OutputPath, run.Exited);
+        if (binding is not null && binding.Check(_outputContext) != "verified")
         {
             combined.WriteLine("refused: checkpoint-build-source.json receipt-missing-or-mismatching");
             request.Source.BuildSource = "mismatch";
@@ -312,6 +362,9 @@ public sealed class RowRunner
         }
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
+
+        if (binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } initialCustody)
+            return OutputRefused(initialCustody);
 
         if (!File.Exists(trxPath))
         {
@@ -356,7 +409,7 @@ public sealed class RowRunner
                 var rerunName = "rerun-" + (index + 1) + ".trx";
                 var rerunTrx = Path.Combine(request.ResultsDirectory, rerunName);
                 var rerunArgs = BuildStep.RunArguments(
-                    request.Project!, runOutput, properties, decision.Filters[index], request.ResultsDirectory, rerunName);
+                    project!, runOutput, properties, decision.Filters[index], request.ResultsDirectory, rerunName);
                 if (request.BeforeLaunch is not null)
                     await request.BeforeLaunch(cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) { sourceStable = false; break; }
@@ -374,7 +427,7 @@ public sealed class RowRunner
                 _time,
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
-                if (binding is not null && !second.TimedOut) OwnedOutputLedger.Adopt(binding.OutputPath, second.Exited);
+                if (binding is not null && !second.TimedOut) outputLedger.Adopt(binding.OutputPath, second.Exited);
                 var secondParsed = File.Exists(rerunTrx) ? TrxReport.Parse(rerunTrx) : null;
                 if (second.TimedOut || secondParsed is not { Ok: true })
                     sawOk = false;
@@ -416,6 +469,20 @@ public sealed class RowRunner
             }
         }
 
+        if (reruns > 0 && binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } finalCustody)
+            return OutputRefused(finalCustody);
+
+        if (clean is not null && request.Source.ExternalInputs?.MatchesDisk(cancellationToken) != true)
+            return WithTiming(CleanRefusal("clean_source_external_inputs_changed", "after test host"),
+                Unmeasured(ExitCodes.Invalid, "build-source"));
+
+        RowRunResult CleanRefusal(string reason, string detail)
+        {
+            combined.WriteLine("refused: " + reason + ": " + detail);
+            request.Source.BuildSource = "mismatch";
+            return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, reason);
+        }
+
         var misses = new List<string>();
         foreach (var token in request.Expect.Where(t => !string.IsNullOrWhiteSpace(t)))
         {
@@ -438,6 +505,16 @@ public sealed class RowRunner
         var zeroTests = exit == ExitCodes.RosterOrMin && parsed.Executed == 0
             && parsed.Failed == 0 && parsed.FailureNames.Count == 0
             && (request.MinExecuted > 0 || misses.Count > 0);
+
+        RowRunResult OutputRefused(string detail)
+        {
+            combined.WriteLine("refused: " + detail);
+            request.Source.BuildSource = "mismatch";
+            var refused = Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false,
+                "output_custody_unverified");
+            refused.OutputCustodyRefusal = detail;
+            return WithTiming(refused, Unmeasured(ExitCodes.Invalid, "output-custody"));
+        }
 
         var lineModel = CheckpointLine.Format(new CheckpointLineModel
         {
@@ -502,11 +579,13 @@ public sealed class RowRunner
         }
     }
 
-    private static DriverRequest Child(RowRequest request, string fileName, IReadOnlyList<string> arguments, string log,
+    private DriverRequest Child(RowRequest request, string fileName, IReadOnlyList<string> arguments, string log,
         IReadOnlyDictionary<string, string>? environment) =>
         new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
+            CleanProject = request.CleanProject,
+            OutputContext = _outputContext,
         };
 
     private static string? JournalDiagnosticFor(RowRequest request, IReadOnlyDictionary<string, string>? environment)
@@ -645,6 +724,9 @@ public sealed class RowRunner
         {
             var line = raw.TrimEnd('\r');
             if (line.StartsWith("refused:", StringComparison.Ordinal)
+                || line.StartsWith("UNREADABLE ", StringComparison.Ordinal)
+                || line.StartsWith("SOURCE SKIPPED ", StringComparison.Ordinal)
+                || line.StartsWith("remedy: ", StringComparison.Ordinal)
                 || line.StartsWith("TAMPERED ", StringComparison.Ordinal)
                 || line.StartsWith("DIRTY ", StringComparison.Ordinal)
                 || line.StartsWith("manual command:", StringComparison.Ordinal)

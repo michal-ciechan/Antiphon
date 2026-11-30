@@ -102,8 +102,13 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
         throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
+    /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
+    public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();
+
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) =>
-        throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+        FileContents.TryGetValue((sha, path), out var text)
+            ? Task.FromResult<string?>(text)
+            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
     public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {

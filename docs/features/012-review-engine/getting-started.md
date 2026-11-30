@@ -632,7 +632,7 @@ runs page also has **Check GitHub now**, which runs a poll pass straight away.
 
 ## 8. Policy
 
-These are the `Review:Policy` keys and their defaults. They apply to every repo.
+These are the `Review:Policy` keys and their defaults. They apply to every repo, except where a `Repos` entry (below the table) sets an approval rule for one repo.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -654,6 +654,89 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo.
 | `AuthorMayDecideRepos:<n>` | none | Section 7.2 |
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
+| `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Per-repo approval rules
+
+A deployment repo needs different gates from an application repo on the same instance: nearly
+every one of its PRs is `infra`, so the instance `infra` gate would stop every bot approval there.
+`Repos` sets the approval rules for one repo, or for every repo a glob matches, over the instance
+values:
+
+```json
+"Review": {
+  "Policy": {
+    "HumanRequiredCategories": ["migration", "auth", "security", "public-api", "infra"],
+    "Repos": {
+      "owner/deployments": {
+        "HumanRequiredCategories": ["security", "auth"],
+        "LargeSizes": ["L", "XL"],
+        "HumanRequiredExternalContractAtLeast": 4
+      }
+    }
+  }
+}
+```
+
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
+  `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
+  `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity` and
+  `SimpleChange` (next section).
+- An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
+  Rules the entry leaves out keep the instance value.
+- The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
+  key wins over a glob. Among globs, the one with the most literal characters wins.
+- The `NeedsHumanApproval` step output records the policy that applied (`instance` or
+  `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
+
+### Simple changes
+
+Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
+lets such a PR skip the model review. The `simple-change` step runs after `delta`. It reads each
+changed file at the base and at the head, with no model call. A PR is simple when one rule explains
+every changed file. Its run then skips categorise, select and review and goes straight to
+`needs-human-approval`. The bot approves it unless an approval rule needs a person.
+
+```json
+"Review": {
+  "Policy": {
+    "Repos": {
+      "owner/deployments": {
+        "SimpleChange": [
+          {
+            "Id": "release-image-bump",
+            "Files": ["tenants/**/values.yaml"],
+            "AllowedKeys": ["image.tag", "**.image.tag"],
+            "ValuePattern": "^\\d+(\\.\\d+){1,3}$"
+          },
+          {
+            "Id": "resources-only",
+            "Files": ["tenants/**/values.yaml"],
+            "AllowedKeys": ["**.resources.requests.*", "**.resources.limits.*", "**.replicas"]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+- `Files` are path globs. Every changed file must match one of them and be modified. An added,
+  deleted or renamed file is never simple.
+- `AllowedKeys` are dotted YAML paths. `*` is one segment and `**` is any number of segments,
+  including none. Sequence items are numbered, as in `containers.0.image`. Every YAML value that
+  differs between base and head must sit under an allowed key. Comment and formatting changes don't
+  count.
+- `ValuePattern`, when set, is a regular expression that every new value must match. Use it to
+  keep pre-release tags, such as branch builds, `-rc`, `-beta` or SHA tags, on the normal path. A
+  removed key never matches it.
+- One file must be explained by one rule. Different files may match different rules.
+- The step answers `simple` or `normal`. Its summary names the rules that matched or, for
+  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or
+  a file the code host cannot read, always take the normal path.
+- `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
+  set per repo.
+- The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
 
 ## 9. Tuning the review: checks and prompts
 
@@ -731,6 +814,15 @@ Select a node to see its authored parameters and effective policy under current 
 The inspector identifies an instance failure override, a repository gate rule, a value authored in
 the workflow revision, or a step default.
 
+Choose **Edit workflow** to open a local draft, then select a step. Edit the description or, when
+supported by the step, its chain, failure action, fallback route and output declarations. The
+canvas shows the pinned execution with diagnostic markers for the draft. Validation runs
+after a short pause as you edit, or immediately when you choose **Validate**.
+
+Drafts stay with their run and pinned revision as you navigate within the same browser tab.
+Choose **Discard draft** to clear the preview. The draft lives in memory for the current page
+session.
+
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;
 - `gate` waits for a person;
@@ -758,6 +850,10 @@ The YAML also accepts these params, but nothing acts on them yet:
 - `timeout` on waits;
 - `over` and `policy` on fan-outs;
 - `role`, `output` and `runner` on agent nodes.
+
+In **Edit workflow**, **Verify findings** accepts a draft timeout in whole seconds. Clear the value
+to use the step default. Runtime deadlines require server support. A legacy wait value such as
+`14d` is informational, and the wait ends when a configured event arrives.
 
 **Edges:**
 - `a -> b -> c` is a chain.
@@ -804,7 +900,15 @@ A new decision name, such as "approve with conditions", or a new gate kind needs
 uses. `GET /api/review-runs/{id}/workflow-policy` reads effective policy for that run's repository.
 Pass `?revisionId=` to inspect another stored graph in the same repository context.
 
+Choose **Compare with pinned workflow** while editing to see changed descriptions and parameters
+next to their pinned values. Expand the pinned workflow details for its revision ID and hash.
+The comparison is also available in fullscreen.
+
 ### Configuring the PR review summary
+
+In a run's Workflow tab, choose **Edit workflow**, select **Publish**, and turn on **Declare Publish
+inputs** to choose the producers. **Validate** checks the draft, including whether the required
+producers run before Publish. Turn the switch off to restore the default input lookup.
 
 Add the following parameters to the existing **Publish** node in the embedded workflow. Keep the
 existing edges and the other nodes.

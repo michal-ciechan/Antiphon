@@ -11,15 +11,16 @@ public sealed partial class AgentTaskDispatcher
     /// process stays outside the gate; a later <see cref="ReuseOutcome.SpawnFresh"/> is rechecked
     /// at the spawn boundary.
     /// </summary>
-    private async Task<DispatchOneResult?> HoldBeforeDesktopMemoryClaimAsync(AgentTask task, CancellationToken ct)
+    private async Task<(DispatchOneResult? Hold, HostStatsSample? Sample)> CheckDesktopMemoryBeforeClaimAsync(
+        AgentTask task, DesktopLaunchMemoryAdmission.Pass pass, CancellationToken ct)
     {
         if (!DesktopMemoryApplies(task) || await ExistingProcessCanTakeAsync(task, ct))
-            return null;
-        var detail = _desktopMemory!.HoldDetail(_settings.DesktopLaunchMemoryFloorMb);
+            return (null, null);
+        var (detail, sample) = await _desktopMemory!.CheckAsync(_settings.DesktopLaunchMemoryFloorMb, null, pass, ct);
         if (detail is null)
-            return null;
+            return (null, sample);
         _desktopMemoryHoldDetail = detail;
-        return DispatchOneResult.HeldOnMemory;
+        return (DispatchOneResult.HeldOnMemory, null);
     }
 
     private bool DesktopMemoryApplies(AgentTask task) =>

@@ -8,13 +8,14 @@
 workflow: pr-review
 version: 1
 sections:
-  intake:  { title: Intake, nodes: [intake, delta, categorise, select, group, packs] }
+  intake:  { title: Intake, nodes: [intake, delta, simple-change, categorise, select, group, packs] }
   review:  { title: Review, nodes: [review, reviewer, collate, verify, publish], collapsed: true }
   decide:  { title: Decide, nodes: [route, await-fixes, record-drift, needs-human-approval, bot-approve, human-approve, human-review] }
   branch:  { title: Branch maintenance, nodes: [merge-gate, base-moved, base-drift, update-branch, merge, await-merge], collapsed: true }
 nodes:
   intake:        { kind: code, run: Intake, description: "Pins the base and head SHAs, fetches the mirror and reads policy, checks and workflow at the base." }
   delta:         { kind: code, run: Delta, description: "Full review on the first iteration; afterwards limits the work to the change since the last reviewed SHA." }
+  simple-change: { kind: code, run: SimpleChange, outputs: [simple, normal], description: "Applies the repo's simple-change rules (Review:Policy SimpleChange) to the diff with no model call. A change they fully explain skips categorise, select and review." }
   categorise:    { kind: decision, run: Categorise, chain: decisions-default, onFailure: continue, description: "Asks Jev for the change kind, risk areas and blast radius in one batched call." }
   select:        { kind: decision, run: SelectChecks, chain: decisions-default, onFailure: continue, description: "Prefilters the check catalogue by triggers, then asks which candidate checks apply." }
   group:         { kind: code, run: GroupChecks, description: "Bin-packs the selected checks into reviewer groups by category and token budget." }
@@ -38,10 +39,12 @@ nodes:
   merge:         { kind: code, run: Merge, onFailure: continue, description: "Merges the approved, up-to-date PR at its approved head (Review:Policy:MergeMethod, rebase by default). A refused merge leaves the PR for a person." }
   await-merge:   { kind: wait, on: [merge, close, push, base-moved], description: "Holds the approved PR until it's merged or closed. Keeps the approval while only the base branch moves." }
 edges:
-  - intake -> delta -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
+  - intake -> delta -> simple-change
+  - simple-change[normal] -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
   - route[bot-round-limit] -> human-review
   - route[findings] -> await-fixes
   - route[clean] -> needs-human-approval
+  - { edge: "simple-change[simple] -> needs-human-approval", description: "A simple change (GitHub #86): no model review; the approval rules still apply." }
   - needs-human-approval[no] -> bot-approve -> merge-gate
   - needs-human-approval[yes] -> human-approve
   - human-approve[approve] -> merge-gate

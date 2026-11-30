@@ -17,11 +17,12 @@ namespace Antiphon.Migrations.Tests;
 [Category("Integration")]
 public sealed class LegacyMigrationChainTests
 {
-    private static readonly string[] ReviewMigrationOrder =
+    private static readonly string[] ExpectedMigrationOrder =
     [
         "20261128220532_Baseline",
         "20261128222819_AddReviewPackTaskBinding",
         "20261129075621_BindReviewRepositoryIdentity",
+        "20261129092214_AddDispatcherAdmissionReceipts",
     ];
 
     [Test]
@@ -80,9 +81,9 @@ public sealed class LegacyMigrationChainTests
 
         LegacyMigrationChain.EnsureBaselineRecorded(db, NullLogger.Instance);
         var migrations = db.Database.GetMigrations().ToArray();
-        migrations.Take(ReviewMigrationOrder.Length).ShouldBe(ReviewMigrationOrder);
+        migrations.Take(ExpectedMigrationOrder.Length).ShouldBe(ExpectedMigrationOrder);
         (await db.Database.GetPendingMigrationsAsync(ct)).ShouldBe(migrations.Skip(1));
-        await db.GetService<IMigrator>().MigrateAsync(ReviewMigrationOrder[^1], ct);
+        await db.GetService<IMigrator>().MigrateAsync(ExpectedMigrationOrder[^1], ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "ReviewNodeExecutions"
                 ("Id", "RunId", "NodeId", "Iteration", "Sequence", "Kind", "Status", "ItemKey",
@@ -129,9 +130,9 @@ public sealed class LegacyMigrationChainTests
             await DeleteAsync(db, LegacyMigrationChain.LegacyTip, ct);
         if (history == "none")
         {
-            var baseline = db.Database.GetMigrations().First();
+            var legacyIds = LegacyMigrationChain.LegacyIds.ToArray();
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" < {baseline}""", ct);
+                $"""DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = ANY({legacyIds})""", ct);
         }
         var ledger = await LedgerAsync(db, ct);
         var before = await CaptureAsync(schema, ct);
@@ -212,7 +213,7 @@ public sealed class LegacyMigrationChainTests
         await db.Database.MigrateAsync(ct);
 
         var migrations = db.Database.GetMigrations().ToArray();
-        migrations.Take(ReviewMigrationOrder.Length).ShouldBe(ReviewMigrationOrder);
+        migrations.Take(ExpectedMigrationOrder.Length).ShouldBe(ExpectedMigrationOrder);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(migrations);
     }
 

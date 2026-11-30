@@ -125,6 +125,24 @@ internal sealed class TranscriptReadHold
 /// </summary>
 internal static class TranscriptSinceRead
 {
+    internal static SessionRunnerTranscriptDto ReceiptPage(
+        RunnerTranscriptDto wire, long since, string? stream, SessionRunnerTranscriptDto mapped)
+    {
+        // Older runners ignore page=1. Their bounded, ordinary cursor replies remain usable.
+        var legacyDelta = TranscriptSince.IsCursor(since, stream) && wire.Stream == stream
+            && (mapped.Entries.Count == 0 ? wire.LastSequence == since : mapped.Entries[0].Sequence > since);
+        var start = wire.PageStart ?? (legacyDelta ? since : 0);
+        var refusal = wire.PageRefusal;
+        if (wire.PageStart is null && (mapped.Entries.Count == 0 ? start : mapped.Entries[^1].Sequence) != wire.LastSequence)
+            refusal = "incomplete_snapshot";
+        return mapped with
+        {
+            Stream = wire.Stream,
+            PageStart = start,
+            PageRefusal = refusal
+        };
+    }
+
     public static async Task<SessionRunnerTranscriptDto> ReadAsync(
         Guid sessionId,
         TranscriptReadHold hold,

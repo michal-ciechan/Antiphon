@@ -109,6 +109,10 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
     public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         Current.GetTranscriptAsync(sessionId, ct);
 
+    public Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct) =>
+        Current.GetReceiptTranscriptAsync(sessionId, since, stream, ct);
+
     public Task<SessionRunnerAbsencePrepareResult> PrepareAbsenceEvidenceAsync(
         Guid sessionId, DateTime acceptedStartedAt, Guid? expectedRunnerStoreId, CancellationToken ct) =>
         Current.PrepareAbsenceEvidenceAsync(sessionId, acceptedStartedAt, expectedRunnerStoreId, ct);

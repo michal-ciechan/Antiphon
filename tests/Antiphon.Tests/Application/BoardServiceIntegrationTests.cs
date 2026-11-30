@@ -1,4 +1,4 @@
-﻿using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -474,7 +474,7 @@ public class BoardServiceIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();

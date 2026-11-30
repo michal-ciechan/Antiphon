@@ -37,6 +37,9 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotColdResetTests), nameof(C0824WorkspaceSlotColdResetTests.C0824_ColdResetQuarantinesWhatALeaseWould), 1.319)]
     // CARD-0824 S3: five isolated Linux samples of the qualification-fence method.
     [Arguments(typeof(C0824WorkspaceSlotColdResetTests), nameof(C0824WorkspaceSlotColdResetTests.C0824_QualificationFenceDefersColdAndKeepsWarm), 1.171)]
+    // CARD-2140 R2 at ee7f74e2842c502a175cd0b6600fe91fec5fffd4. Windows TRX, one provisional sample per case:
+    // no re-home 3.566s, re-home 2.652s. Use the larger p95 for the method, under the existing 60s Git floor.
+    [Arguments(typeof(C0824WorkspaceSlotColdResetTests), nameof(C0824WorkspaceSlotColdResetTests.C2140_Deferred_direct_reset_stays_with_its_lease), 3.566)]
     [Arguments(typeof(C0824WorkspaceSlotNativeRehomeTests), nameof(C0824WorkspaceSlotNativeRehomeTests.C0824_Real0555DirectoryRehomes), 0.699)]
     [Arguments(typeof(C0824WorkspaceSlotOverflowTests), nameof(C0824WorkspaceSlotOverflowTests.C0824_AllLeasedGrowsOverflowSlot), 0.891)]
     [Arguments(typeof(C0824WorkspaceSlotOverflowTests), nameof(C0824WorkspaceSlotOverflowTests.C0824_ReleasingSlotWaitsBeforeGrowing), 1.392)]

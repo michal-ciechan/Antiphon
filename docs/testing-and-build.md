@@ -310,6 +310,8 @@ from CARD-0681's Unit-lane portability work. See the
 
 ### Default Code/Review recipe
 
+The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) defines current Code and Review scope. The previous Final recipe and guard counts below document historical briefs and receipts.
+
 `Antiphon.Tests` uses TUnit 1.44 reflection discovery. Its assembly scan rejects any
 assembly whose full location contains the case-sensitive substring `ref` or
 `runtimes`. Keep checkpoint output names and their parent paths free of those
@@ -338,6 +340,8 @@ dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --tr
 ```
 
 ### Impacted classes (CARD-1782)
+
+Use the lookup for impact analysis. The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) replaces the earlier execution scope described here.
 
 `scripts/antiphon impacted-classes` (the `antiphon-scripts` command; `scripts\antiphon.cmd impacted-classes` on Windows) reads `tests/impacted-classes.json` and names the test classes a high-blast-radius diff puts at risk. The command is read-only. It keeps no cache, so maximum staleness is zero. Code and Review Final scope includes the impacted-classes rows whose globs match `git diff --name-only base..HEAD`. A Merge batch appends the union for the whole batch diff. There is no merge-stage bundle; run the same command on that range:
 
@@ -515,8 +519,8 @@ On Windows run `scripts\antiphon.cmd test-duration-tripwire --trx path\to\run.tr
 A `Slow`-registered class is waived from a Merge's own verification: Merge runs only its subject's
 narrow witness rows, never a waived whole-class row. See
 [Merge verification is short (2026-11-18)](orchestration-loop.md#merge-verification-is-short-2026-11-18)
-for the full Merge verification scope. Code-stage repeat/stress blocks are capped at 10 runs of a
-class that fits the 570 s `wait --max-wait` cap and 5 runs of a set that does not.
+for the former Merge scope. The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules)
+sets the current witness and conflict-hunk scope. Put broad and repeated checks in rc qualification.
 
 For this Antiphon.Tests registry, `## ` header comments belong only at the top.
 Each fully-qualified class row must immediately follow its own single-`#`,
@@ -535,6 +539,8 @@ assumed to resolve its own first landing conflict. Other registries and Markdown
 files do not use this union rule.
 
 ### Checkpoint manifest (CARD-0585)
+
+Apply the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) when choosing checkpoint rows. Code and Review skip mutant cycles, including negative-control source mutations. Plan and TestDesign may design positive controls, and execution requires a separate operator-requested activity. Code records the red witness on the pre-fix source and runs one narrow green row per fix. Review inspects that evidence and runs at most one narrow row.
 
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
@@ -715,6 +721,77 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 `repeat-proof: at most 3 normal + 2 loaded repetitions per unchanged proof selection; none required after green. Exceed only for a flake already demonstrated by Review; cite that Review, filter, reason and revised budget.` Count total executions per case across proof invocations. Changing output paths does not reset the budget. A required first V/R run or a genuine code-change/failure-driven rerun is reported separately. Loaded means recorded ambient host load. CARD-0885's named five-repetition acceptance benchmark is a one-time exception, not a reusable limit increase.
 
 ### Checkpoint runner tool (CARD-0723)
+
+For a standalone project row, `--clean-source --expected-source-sha <full SHA>`
+builds and runs in a private detached Git worktree at that commit. Use a
+repository-relative project path and a new build. The PowerShell row launcher
+accepts `-CleanSource -ExpectedSourceSha <full SHA>`. The caller's tracked
+edits, ignored caches and generated dependencies stay in the caller's checkout.
+The build-slot lease covers checkout creation, SDK evaluation, build, test
+and checkout removal. Before Git registers the checkout, the tool writes an
+owner marker with the process generation, lease ID, Git common directory
+and directory identities. The next admitted clean-source row for that Git
+common directory can reclaim an abandoned checkout when it proves the
+owner dead and verifies the marker and filesystem identities. It unlinks
+entries without following links and removes the exact Git registration.
+The tool also removes the checkout after failure, cancellation or timeout
+and keeps the TRX, logs and receipt under the caller's `--results-root`.
+The receipt names the checkout that actually ran. A Git checkout failure
+reports `clean_source_checkout_failed`. A removal or ownership failure
+reports `clean_source_cleanup_failed` and invalidates the receipt with
+`cleanup_refused`.
+
+Before SDK evaluation, the tool checks the selected project's resolved path
+and recursively checks repository `ProjectReference` and `Import` paths.
+An escaping path reports `clean_source_project_outside` with the path. If the
+tool cannot resolve an import expression from the project and import paths
+available before evaluation, it reports `clean_source_project_invalid`.
+The active output needs a complete custody ledger for a receipt. A skipped
+entry, including a multiply linked file, reports `output_custody_unverified`
+with the entry's path. Clean-source cleanup retains that checkout for
+inspection. A standalone replay needs an output sealed with complete
+content records, so rebuild outputs produced with the earlier size-only
+ledger before reusing them in a checkpoint row.
+
+In a caller's checkout, a source ledger read still requires a regular file
+with one link. A count above one cannot establish where the other names are
+or who can write through them. Package-manager paths and read-only mode bits
+alone confer no custody. The tool emits `SOURCE SKIPPED <path>
+reason=hard-linked-source` for those files and `reason=source-read-skipped`
+for unprovable reads. The adjacent `UNREADABLE` line records the exact read
+failure. An initial cache scan stops after its first bounded read deadline.
+An unproved entry leaves the original build ineligible, with a remedy to
+rerun the row in `--clean-source`. The recovery excludes the caller's cache
+bytes by using the committed tree.
+
+`cleanup_refused` means the report recorded a cleanup refusal. Read
+`cleanupRefusals` in `report.json` or the output diagnostics in
+`report.md`. In the CARD-2122 Review evidence, `output-ledger-mismatch`
+named a generated `TestResults/*-report.html` whose bytes differed from the
+sealed record. `output-ledger-missing` named a build without the required
+ledger. Both retain the affected output. `report_failed` means the overall
+report failed even if a selected row was green. In the project recovery
+report, the build log named a stalled read of
+`Antiphon.CliLauncher.AssemblyInfoInputs.cache` under `obj/` and the row
+executed zero tests. Use the build log and row state to diagnose the failure.
+After a refusal, collect a new receipt from the exact missing row.
+
+The CARD-2122 round-1 scheduled Review first reached its 30-minute
+execution limit and ended after 31m56s. The five-row recheck at
+`af2569e23214cc1b66000430d283913fb94555be` took 34m31s. It recorded
+0.628s for evidence collection, 0.288s for output discovery, 695.459s for
+scheduled output cleanup and 0.565s for report publication. The scheduled
+cleanup performs repeated custody checks and anchored per-entry deletion.
+Standalone clean-source rows report separate output verification,
+checkout unlink and Git unregister durations on the `CLEAN SOURCE cleanup`
+line.
+On server2, the standalone Resilience SDK row at
+`9693f1bc8a416545f9f4bd6b129c5411637a47fc` verified its output in 5.928s,
+unlinked 13,665 checkout entries (574,549,153 file bytes) in 2.395s and
+removed its Git registration in 0.150s. The earlier 695.459s observation
+was from the scheduled executor's output cleanup. It covered three build
+outputs. Its logs did not time the repeated ledger checks, per-entry Git
+preflight and anchored unlink individually.
 
 Source-qualified plan runs keep MSBuild intermediates in the worktree's
 `.antiphon/checkpoint-obj/obj/` directory, partitioned by source, entry project

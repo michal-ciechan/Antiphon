@@ -89,6 +89,8 @@ public static class Program
 
         var verb = args[0];
         var options = Parse(args.Skip(1).ToArray());
+        if (options.Has("clean-source") && verb is "run" or "start")
+            throw new ManifestValidationException("clean-source", "--clean-source applies to the standalone row verb");
         // validate reads only the receipt (the server starts its launcher from a directory that need not be a checkout); a
         // placement skip asks git at the receipt's commit in this repository, else in the current directory.
         if (verb == "inspect-temp")

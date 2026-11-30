@@ -1039,14 +1039,25 @@ public sealed partial class RunnerWorkspaceService
     /// Its ls-remote (a null git dir) and its writes always start git.
     /// <c>ANTIPHON_GIT_INPROCESS=off</c> turns it off.
     /// </summary>
-    private static (int ExitCode, string Stdout, string Stderr)? InProcessAnswer(string workingDirectory,
-        Func<ProcessStartInfo, Process?> startProcess, ProcessStartInfo psi, string[] args, bool inspection)
+    private static async Task<(int ExitCode, string Stdout, string Stderr)?> InProcessAnswerAsync(string workingDirectory,
+        Func<ProcessStartInfo, Process?> startProcess, ProcessStartInfo psi, string[] args, bool inspection,
+        TimeSpan budget, CancellationToken ct)
     {
         if (!Antiphon.GitInProcess.InProcessGitReads.Enabled || args.Length == 0) return null;
         var observer = startProcess.Target as IInProcessGitStarter;
         if (observer is null && (startProcess.Target is not null || startProcess.Method != ProcessStart)) return null;
+        // Never for the inspection child: nothing it runs fetches or pushes.
+        var fetch = !inspection && (Antiphon.GitInProcess.InProcessGitReads.IsSingleBranchFetch(args)
+            || Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
+            || Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args));
         if (observer is not null && !observer.MayAnswerInProcess(psi)) return null;
         if (!Antiphon.GitInProcess.InProcessGitReads.ChildReadsSameRepository(psi)) return null;
+        if (fetch)
+        {
+            var fetched = await InProcessFetchAsync(workingDirectory, psi, args, budget, ct);
+            if (fetched is not null) observer?.AnsweredInProcess(psi);
+            return fetched;
+        }
         // A test starter may isolate its children's config (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL): ls-remote's URL
         // rewrites are then git's to read, and the status config is judged against that child's environment. The
         // inspection child's config is isolated the same way.
@@ -1064,6 +1075,79 @@ public sealed partial class RunnerWorkspaceService
             result = InProcessRead(workingDirectory, psi, args, childEnvironment: observer is not null || inspection);
         if (result is not null) observer?.AnsweredInProcess(psi);
         return result;
+    }
+
+    /// <summary>How long a cancelled in-process fetch is waited for before the caller stops waiting.</summary>
+    private static readonly TimeSpan CancelledFetchWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a caller past its budget waits for a write that has already committed to finish its last file writes.</summary>
+    private static readonly TimeSpan CommittedWriteWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// A single-branch fetch or single-ref push made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>,
+    /// <see cref="Antiphon.GitInProcess.InProcessGitReads.TryPush"/>; a push declines only before its destination is swapped),
+    /// under the same budget as the git child it replaces (and git, if it then runs, gets only what is left): a budget
+    /// spent is git's "timed out" admission, a caller cancellation is thrown. Only a local-path remote is fetched in
+    /// process, which calls its progress callbacks throughout, so a cancelled fetch stops promptly and puts back what
+    /// it wrote (tracking ref, FETCH_HEAD); the caller is answered once it has, or after <see cref="CancelledFetchWait"/>
+    /// for one that has not (a disk that stopped answering), which is then told to write nothing more. Null when
+    /// libgit2 declines or fails, and git runs the fetch; the reason is tagged on the command's span
+    /// (<c>git.inprocess.declined</c>).
+    /// </summary>
+    private static async Task<(int ExitCode, string Stdout, string Stderr)?> InProcessFetchAsync(string workingDirectory,
+        ProcessStartInfo psi, string[] args, TimeSpan budget, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(budget);
+        var child = ChildEnvironmentOf(psi);
+        var token = timeout.Token;
+        string? declined = null;
+        var abandoned = new Antiphon.GitInProcess.InProcessWriteState();
+        var work = Task.Factory.StartNew(() =>
+            {
+                var result = Antiphon.GitInProcess.InProcessGitReads.IsWorktreeAdd(args)
+                    ? Antiphon.GitInProcess.InProcessGitReads.TryAddWorktree(workingDirectory, args, child, token, abandoned)
+                    : Antiphon.GitInProcess.InProcessGitReads.IsSingleRefPush(args)
+                    ? Antiphon.GitInProcess.InProcessGitReads.TryPush(workingDirectory, args, child, token, abandoned)
+                    : Antiphon.GitInProcess.InProcessGitReads.TryFetch(workingDirectory, args, child, token, abandoned);
+                declined = Antiphon.GitInProcess.InProcessGitReads.LastFetchDecline;
+                return result;
+            },
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            var done = await work.WaitAsync(token);
+            if (done is null && declined is not null) System.Diagnostics.Activity.Current?.SetTag("git.inprocess.declined", declined);
+            return done is { } fetched ? (fetched.ExitCode, fetched.Output, "") : null;
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled local fetch stops at its next callback and undoes its writes; wait a little for that, then
+            // stop waiting (a disk that stopped answering) and tell it to write nothing more.
+            try { await work.WaitAsync(CancelledFetchWait, CancellationToken.None); }
+            catch (Exception) { /* cancelled, failed or still running */ }
+            // Exactly one side wins (InProcessWriteState): a write that has committed is the answer, even one past the
+            // budget, so its caller is told it happened rather than that it timed out (a caller's own cancellation
+            // still wins); otherwise it is abandoned and makes no further visible change.
+            if (!abandoned.TryAbandon())
+            {
+                // Its last steps are plain file writes; a disk that stops answering, or a failure after the commit
+                // (which undoes it), is answered as the timeout below rather than waited on or thrown through.
+                try
+                {
+                    var late = await work.WaitAsync(CommittedWriteWait, ct);
+                    if (late is { } done) return (done.ExitCode, done.Output, "");
+                }
+                catch (Exception) when (!ct.IsCancellationRequested) { /* undone, failed or still finishing */ }
+            }
+            _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            System.Diagnostics.Activity.Current?.SetTag("git.spawned", false);
+            System.Diagnostics.Activity.Current?.SetTag("git.inprocess.cancelled", true);
+            if (ct.IsCancellationRequested) throw;
+            throw new PhoneHomeAdmissionException(
+                PhoneHomeProblemTypes.UnsupportedTarget, "git " + string.Join(' ', args) + " timed out.", 409);
+        }
     }
 
     /// <summary>
@@ -1182,12 +1266,19 @@ public sealed partial class RunnerWorkspaceService
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
-        if (InProcessAnswer(workingDirectory, startProcess, psi, args, inspection) is { } answered)
+        var answering = Stopwatch.GetTimestamp();
+        if (await InProcessAnswerAsync(workingDirectory, startProcess, psi, args, inspection, budget, ct) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
             span?.SetTag("git.spawned", false);
             return answered;
         }
+        // One budget for the command: what an in-process attempt (a libgit2 fetch that failed slowly) spent is not
+        // given to git again.
+        budget -= Stopwatch.GetElapsedTime(answering);
+        if (budget <= TimeSpan.Zero)
+            throw new PhoneHomeAdmissionException(
+                PhoneHomeProblemTypes.UnsupportedTarget, "git " + string.Join(' ', args) + " timed out.", 409);
 
         if (!inspection)
         {

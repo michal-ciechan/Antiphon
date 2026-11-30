@@ -633,6 +633,29 @@ already been accepted adds a failure mode without protecting anything.
 re-validate the inputs it summarised on every start."
 
 ---
+## 2026-11-29 - Line endings: go with libgit2
+
+**Context:** In-process git reads (libgit2) answer a working-tree status only where libgit2 and the git child
+would read the same config, key by key (`GitStatusConfigAgreement`).
+
+**What the agent did:** It counted `core.autocrlf` as a disagreement whenever the runner's isolated git child
+(system config dropped) and libgit2 (which reads Git for Windows' system `core.autocrlf=true`) differed. On
+Windows every status fell back to the git child, and the agent reported this as an open note rather than
+choosing.
+
+**Why the agent picked it:** Strict agreement is the safe default; a different line-ending setting can in
+principle change a status verdict, so the check refused rather than guess which side was right.
+
+**What the owner preferred:** "We should be picking the autocrlf or happy to just go with whatever libgit2 does."
+
+**Principle (the agent's reading):** The child drops the system file for isolation, not to change line endings,
+and the slots were checked out under the system setting libgit2 reads. Where the child sets no value of its own,
+libgit2's view is the right one; only a value the child sets itself has to agree.
+
+**Candidate guidance:** "When a safety check disagrees only because one side left a setting unset, pick the
+value that matches how the data was produced instead of refusing; do not leave the choice as an open note."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

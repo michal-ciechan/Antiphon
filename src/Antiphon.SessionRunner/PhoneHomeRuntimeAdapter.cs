@@ -123,7 +123,8 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
             CodexCliVersionCheckedAtUtc: cli?.CodexCliVersionCheckedAtUtc,
             CodexCliVersionError: cli?.CodexCliVersionError,
             CodexCliLauncherFingerprint: cli?.CodexCliLauncherFingerprint,
-            PtyBackendDeprecated: decision.Deprecated);
+            PtyBackendDeprecated: decision.Deprecated,
+            PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend));
     }
 
     public string? VerificationCustodyBackend =>
@@ -168,6 +169,9 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public RunnerTranscriptDto GetTranscript(Guid sessionId) => _runtime.GetTranscript(sessionId);
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream) =>
         _runtime.GetTranscript(sessionId, since, stream);
+
+    public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        _runtime.GetPhoneHomeTranscript(sessionId, since, stream, paged);
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) =>
         _runtime.SendInputAsync(sessionId, input, ct);
     public Task<RunnerConditionalInputResult> SendConditionalInputAsync(

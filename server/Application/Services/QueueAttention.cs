@@ -79,11 +79,7 @@ internal static class QueueAttention
                     && m.LastDeliveryStartedAt >= windowFloor));
 
     public static Expression<Func<SessionQueuedMessage, bool>> ResumeReceiptAwaitingEvidence(DateTime cutoff) =>
-        m => m.Origin == QueuedMessageOrigin.System && m.RuntimeActionKey != null
-            && m.RuntimeActionKey.StartsWith(StandingResumeNote.KeyPrefix)
-            && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-            && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed
-            && m.CreatedAt <= cutoff;
+        And(StandingResumeNote.IsUnresolved(), m => m.CreatedAt <= cutoff);
 
     /// <summary>
     /// The ordinary delivery/retry union. Receipt-only spill obligations use

@@ -58,6 +58,7 @@ public sealed class ProcessDriver : IConfinedDriver
     public ProcessDriver(IProcessHandleFactory? factory = null) => _factory = factory ?? new SystemProcessHandleFactory();
 
     public string? DotnetShim { get; init; }
+    internal Func<string, string>? StandaloneStamp { get; init; }
 
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
@@ -78,7 +79,7 @@ public sealed class ProcessDriver : IConfinedDriver
     // An explicit request TMPDIR is left as the caller set it.
     private static bool OwnsLeaseTemp(DriverRequest request)
     {
-        if (!request.FileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        if (request.CleanProject is not null || !request.FileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             return false;
         if (request.Environment is not null)
         {
@@ -111,7 +112,7 @@ public sealed class ProcessDriver : IConfinedDriver
         if (Confines(request))
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                request.Ledger, request.GraphEvaluationParallelism);
+                request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext, request.CleanProject);
             if (confined.Refusal is not null)
             {
                 AppendLog(request.LogPath, confined.Detail);
@@ -123,8 +124,10 @@ public sealed class ProcessDriver : IConfinedDriver
             baseline = confined.Baseline;
         }
 
-        var (fileName, resolved) = Resolve(request with { Arguments = arguments });
+        var cleanSdk = request.CleanProject?.Sdk;
+        var (fileName, resolved) = cleanSdk is null ? Resolve(request with { Arguments = arguments }) : (cleanSdk.Dotnet, arguments);
         var psi = CreateStartInfo(fileName, workingDirectory);
+        cleanSdk?.Apply(psi);
         foreach (var argument in resolved)
             psi.ArgumentList.Add(argument);
         foreach (var prefix in request.ClearedEnvironmentPrefixes)
@@ -137,7 +140,8 @@ public sealed class ProcessDriver : IConfinedDriver
                 psi.Environment[name] = value;
 
         var buildEnvironment = new Antiphon.Build.BuildDriverEnvironment();
-        buildEnvironment.Apply(psi);
+        if (cleanSdk is null)
+            buildEnvironment.Apply(psi);
         if (!string.IsNullOrEmpty(buildEnvironment.Preparation))
             AppendLog(request.LogPath, buildEnvironment.Preparation);
 

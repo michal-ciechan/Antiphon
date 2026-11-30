@@ -74,6 +74,10 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
     public async Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct) =>
         await (await Route(sessionId, ct)).GetTranscriptAsync(sessionId, ct);
 
+    public async Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).GetReceiptTranscriptAsync(sessionId, since, stream, ct);
+
     // CARD-1153: the owning runner's transport answers; a remote owner is never judged locally.
     public async Task<SessionRunnerAbsencePrepareResult> PrepareAbsenceEvidenceAsync(
         Guid sessionId, DateTime acceptedStartedAt, Guid? expectedRunnerStoreId, CancellationToken ct)

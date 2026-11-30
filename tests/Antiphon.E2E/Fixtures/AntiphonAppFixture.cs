@@ -726,7 +726,7 @@ public class AntiphonAppFixture
                 services.AddDbContext<AppDbContext>(options =>
                     options.UseNpgsql(_connectionString, npgsql =>
                     {
-                        npgsql.MigrationsAssembly("Antiphon.Server");
+                        npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                         npgsql.SetPostgresVersion(16, 0);
                     })
                 );

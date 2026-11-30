@@ -1387,6 +1387,7 @@ public sealed partial class AgentSessionRuntime
         public static PersistResult Empty { get; } = new(null, false, false, false);
         public IReadOnlyList<TranscriptEntry> CommittedRows { get; init; } = [];
         public bool NeedsReload { get; init; }
+        public bool HasUnverifiedRows { get; init; }
         public DateTime? AcceptedGeneration { get; init; }
         public string? RecoveryFenceRejection { get; init; }
     }
@@ -1740,7 +1741,7 @@ public sealed partial class AgentSessionRuntime
                     needsReload = true;
                     var durable = await db.TranscriptEntries.AsNoTracking().FirstOrDefaultAsync(t =>
                         t.AgentSessionId == sessionId && (row.Uuid != null
-                            ? t.Uuid == row.Uuid && t.Kind == row.Kind : t.Sequence == row.Sequence));
+                            ? t.Uuid == row.Uuid && t.Kind == row.Kind : t.Sequence == row.Sequence), ct);
                     if (durable is not null)
                     {
                         landed.Add(source);
@@ -1784,7 +1785,10 @@ public sealed partial class AgentSessionRuntime
 
         if (!anyStubOrSkip)
             _persistFailures.TryRemove(sessionId, out _);
-        return ResultFrom(landed, lastStoredSeq) with { CommittedRows = committed, NeedsReload = needsReload };
+        return ResultFrom(landed, lastStoredSeq) with
+        {
+            CommittedRows = committed, NeedsReload = needsReload, HasUnverifiedRows = anyStubOrSkip
+        };
     }
 
     /// <summary>
@@ -2573,6 +2577,8 @@ public sealed partial class AgentSessionRuntime
         _manualTurns.TryRemove(sessionId, out _);
         _lastSequences.TryRemove(sessionId, out _);
         _persistFailures.TryRemove(sessionId, out _);
+        _failedReceiptReads.TryRemove(sessionId, out _);
+        _receiptReadRefusals.TryRemove(sessionId, out _);
         _firstDeltas.TryRemove(sessionId, out _);
         _testBuffers.TryRemove(sessionId, out _);
         _testAgentStatuses.TryRemove(sessionId, out _);

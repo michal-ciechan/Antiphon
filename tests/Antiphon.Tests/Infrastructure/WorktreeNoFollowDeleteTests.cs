@@ -1,12 +1,14 @@
 using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Security.Cryptography;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Infrastructure;
 
@@ -14,6 +16,52 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Integration")]
 public sealed class WorktreeNoFollowDeleteTests
 {
+    [Test]
+    public void C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup()
+    {
+        if (!OperatingSystem.IsWindows())
+            Skip.Test("CARD-2137: the Windows metadata fallback requires native Windows.");
+
+        var root = Directory.CreateTempSubdirectory("antiphon-c2137-not-ready-");
+        try
+        {
+            var child = root.CreateSubdirectory("child");
+            var preserved = Path.Combine(child.FullName, "bytes.txt");
+            File.WriteAllText(preserved, "keep");
+            var marker = Path.Combine(child.FullName, ".git");
+            WorktreeNoFollowDelete.ReadPathAttributes(marker).ShouldBeNull("an actually missing marker is absent");
+
+            const int errorNotReady = 21;
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(child.FullName)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Available);
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(marker)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Missing);
+            GitRepositoryProbeCache.ReadWindowsDirectoryAvailability(marker, _ => errorNotReady)
+                .ShouldBe(GitRepositoryProbeCache.DirectoryAvailability.Unavailable);
+
+            var nativeMarker = WorktreePathLimit.ExtendedWindowsPath(marker);
+            var reached = 0;
+            WorktreeNoFollowDelete.WindowsAttributeError.Value = path =>
+            {
+                if (path != nativeMarker) return null;
+                reached++;
+                return errorNotReady;
+            };
+
+            var error = Should.Throw<IOException>(() => WorktreeNoFollowDelete.ReadPathAttributes(marker));
+            error.HResult.ShouldBe(errorNotReady);
+            Should.Throw<IOException>(() => WorktreeNoFollowDelete.Delete(root.FullName, preserveNestedRepositories: true))
+                .HResult.ShouldBe(errorNotReady);
+            reached.ShouldBe(2, "both calls reached the Windows metadata fallback");
+            File.ReadAllText(preserved).ShouldBe("keep");
+        }
+        finally
+        {
+            WorktreeNoFollowDelete.WindowsAttributeError.Value = null;
+            if (root.Exists) root.Delete(recursive: true);
+        }
+    }
+
     [Test]
     [Timeout(5_000)]
     [NativeLinuxOnly("Linux-only by construction: real statx, no-follow directory descriptors and unlinkat are required; Windows has a separate native witness.")]

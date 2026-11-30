@@ -62,7 +62,9 @@ public static class NativeLinuxPolicyWitness
     // Unit 58 of the 2026-11-22 PowerShell-to-C# plan (W2 slice S22): the CARD-1545 LiveLaneIsolationTests record's reason
     // names the live-lane-isolation-rows command (test-live-lane-isolation.ps1 was ported); the record is otherwise unchanged.
     // CARD-0462 adds two opposite-platform exclusion records for the Herdr scheduling witnesses.
-    public const string LegacyExclusionDigest = "91084059495d4f35b6ff986146dce7b62d94bb357701b6af9f8684bba478ad94";
+    // CARD-2137 adds Linux exclusions for the case-alias refresh and unready-volume witnesses.
+    // Both remain required on Windows. The other 103 legacy records keep their order and content.
+    public const string LegacyExclusionDigest = "b9b5a7ac61ee910f424df3fc8dc7ebd1fb89d92b3680c1a6594a8b77e3a5997e";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

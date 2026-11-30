@@ -111,7 +111,7 @@ public sealed class DurableRunnerSpillReceiptTests
                     // the desktop's modern verdict; the runner queue still resolves its own 1 KB ceiling.
                     var settings = sp.GetRequiredService<IOptions<DelegationSettings>>().Value;
                     var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
-                        NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox");
+                        NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox", windowsBuild: 19041);
                     typeof(PtyDeliveryProfile).GetField("_ceilings",
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                         .SetValue(profile, settings.CeilingsFor(Antiphon.Agents.Pty.PtyBackend.ModernConPty,

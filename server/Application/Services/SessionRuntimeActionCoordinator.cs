@@ -96,6 +96,9 @@ public sealed class SessionRuntimeActionCoordinator(
 
     private async Task DiscoverAsync(CancellationToken ct)
     {
+        using var backstop = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
+        Task<bool>? tick = null;
+        Task<bool>? overflow = null;
         Guid? cursor = null;
         while (!ct.IsCancellationRequested)
         {
@@ -115,13 +118,13 @@ public sealed class SessionRuntimeActionCoordinator(
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { Diagnostic(ex, "Action discovery failed", Guid.Empty); }
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var backstop = Task.Delay(TimeSpan.FromSeconds(1), clock, wait.Token);
-            var overflow = _scan.Reader.ReadAsync(wait.Token).AsTask();
-            await Task.WhenAny(backstop, overflow);
-            await wait.CancelAsync();
-            try { await Task.WhenAll(backstop, overflow); }
-            catch (OperationCanceledException) { }
+            // Retain the pending wait across scans. A timer tick and an overflow signal are both
+            // normal wakeups, and canceling and awaiting the loser throws on every idle scan.
+            tick ??= backstop.WaitForNextTickAsync(ct).AsTask();
+            overflow ??= _scan.Reader.ReadAsync(ct).AsTask();
+            await Task.WhenAny(tick, overflow);
+            if (tick.IsCompleted) tick = null;
+            if (overflow.IsCompleted) overflow = null;
         }
     }
 

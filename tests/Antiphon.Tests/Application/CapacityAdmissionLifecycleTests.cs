@@ -249,6 +249,7 @@ public partial class CapacityAdmissionLifecycleTests
     [Arguments("pre-lock-deadlock-victim")]
     [Arguments("lost-commit-ack")]
     [Arguments("deterministic-consume-failure")]
+    [Arguments("check-constraint-consume-failure")]
     [Arguments("commit-server-error")]
     [Arguments("non-postgres-commit-fault")]
     [Timeout(120_000)]
@@ -272,10 +273,10 @@ public partial class CapacityAdmissionLifecycleTests
         }
 
         var commitFault = mode == "non-postgres-commit-fault" ? new NonPostgresCommitFault() : null;
-        IInterceptor interceptor = mode switch
+        IInterceptor? interceptor = mode switch
         {
             "deterministic-consume-failure" => new StartAcceptedSaveFault("XX000"),
-            "commit-server-error" => new CommitServerError(),
+            "commit-server-error" or "check-constraint-consume-failure" => null,
             "lost-commit-ack" => new LostCommitAck(),
             "pre-lock-deadlock-victim" => new AgentRowDeadlock(warmAgent!.Value),
             "non-postgres-commit-fault" => commitFault!,
@@ -284,6 +285,26 @@ public partial class CapacityAdmissionLifecycleTests
         await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(
             schema.ConnectionString, interceptor);
         var wait = await GrantAsync(provider, task.Id, ct);
+        if (mode == "check-constraint-consume-failure")
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "CapacityRecoveryWaits"
+                ADD CONSTRAINT "CK_dispatch_witness_reject_start" CHECK ("State" <> 4)
+                """, ct);
+        }
+        if (mode == "commit-server-error")
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            // PostgreSQL accepts the consume UPDATE and rejects COMMIT when it checks this FK.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE "DispatchWitnessSessions" ("Id" uuid PRIMARY KEY);
+                ALTER TABLE "CapacityRecoveryWaits"
+                ADD CONSTRAINT "FK_dispatch_witness_launch_session"
+                FOREIGN KEY ("LaunchSessionId") REFERENCES "DispatchWitnessSessions" ("Id")
+                DEFERRABLE INITIALLY DEFERRED
+                """, ct);
+        }
         Exception? tickError = null;
         AgentTaskDispatcher.TickResult? tick = null;
         try
@@ -372,6 +393,18 @@ public partial class CapacityAdmissionLifecycleTests
         }
 
         stored.Status.ShouldBe(AgentTaskStatus.Failed, detail);
+        if (mode == "check-constraint-consume-failure")
+        {
+            var reason = stored.FailureReason.ShouldNotBeNull();
+            reason.ShouldContain("23514");
+            reason.ShouldContain("CK_dispatch_witness_reject_start");
+        }
+        if (mode == "commit-server-error")
+        {
+            var reason = stored.FailureReason.ShouldNotBeNull();
+            reason.ShouldContain("23503");
+            reason.ShouldContain("FK_dispatch_witness_launch_session");
+        }
         (tick?.Failures ?? (tickError is null ? 0 : 1)).ShouldBe(1, detail);
         admitted.State.ShouldBe(CapacityRecoveryWaitState.Canceled);
         admitted.OutcomeReason.ShouldBe("claim-consume-failed");
@@ -796,32 +829,6 @@ public partial class CapacityAdmissionLifecycleTests
                 throw new IOException("injected non-postgres commit fault");
             }
 
-            return ValueTask.FromResult(result);
-        }
-    }
-
-    private sealed class CommitServerError : ISaveChangesInterceptor, IDbTransactionInterceptor
-    {
-        private int _claim;
-        private int _thrown;
-
-        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            var db = eventData.Context;
-            if (db is not null && db.ChangeTracker.Entries<AgentTask>().Any(e =>
-                    e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Dispatched))
-                Interlocked.Exchange(ref _claim, 1);
-            return ValueTask.FromResult(result);
-        }
-
-        public ValueTask<InterceptionResult> TransactionCommittingAsync(
-            System.Data.Common.DbTransaction transaction, TransactionEventData eventData,
-            InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            if (Volatile.Read(ref _claim) == 1 && Interlocked.CompareExchange(ref _thrown, 1, 0) == 0)
-                throw new PostgresException("injected commit server error", "ERROR", "ERROR", "XX000");
             return ValueTask.FromResult(result);
         }
     }

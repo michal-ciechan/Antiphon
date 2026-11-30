@@ -4754,7 +4754,7 @@ public sealed partial class SessionMessageQueueService
             // warm sessions too. CatchUp preserves native file order and never re-enters flush.
             if ((pointerAttempt is not null || fullInline || !observable) && UtcNow() - lastPull >= pullEvery)
             {
-                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+                await PullDeliveryEvidenceAsync(sessionId, resumeNote, ct);
                 lastPull = UtcNow();
             }
 
@@ -4916,7 +4916,10 @@ public sealed partial class SessionMessageQueueService
         var truncated = new HashSet<Guid>();
         var confirmedChannel = new HashSet<Guid>();
         var grace = TimeSpan.FromSeconds(Math.Max(0, _verification.PostFailureConfirmGraceSeconds));
-        if ((!_verification.TranscriptConfirmEnabled && !await HasResumeReceiptObligationAsync(sessionId, ct)) || grace <= TimeSpan.Zero)
+        if (grace <= TimeSpan.Zero)
+            return (confirmed, truncated, confirmedChannel);
+        var resumeNote = await HasResumeReceiptObligationAsync(sessionId, ct);
+        if (!_verification.TranscriptConfirmEnabled && !resumeNote)
             return (confirmed, truncated, confirmedChannel);
 
         var deadline = UtcNow() + grace;
@@ -4927,7 +4930,7 @@ public sealed partial class SessionMessageQueueService
             // sat unstored for 45s and only appeared when the session ended — i.e. the kill was
             // what produced the evidence that the kill was wrong. Waiting longer does not fix that
             // (90s was tried and still lost by 1.2s); asking the runner does.
-            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+            await PullDeliveryEvidenceAsync(sessionId, resumeNote, ct);
 
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
@@ -6215,7 +6218,8 @@ public sealed partial class SessionMessageQueueService
         var receiptFence = await ObserveResumeReceiptFenceAsync(
             receiptScope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct);
         if (!receiptFence.Ready || receiptFence.Confirmed) return false;
-        await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+        if (receiptFence.Note is null)
+            await _runtime.CatchUpTranscriptAsync(sessionId, ct);
         var snapshot = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct);
         if (snapshot is not null && GrokQuestionPopup.IsPresent(snapshot.RenderedScreen))
         {

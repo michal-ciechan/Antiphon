@@ -6,12 +6,12 @@ Change the EF model in `server/Infrastructure/Data` and its entity mappings. Fro
 
 ```text
 dotnet tool restore
-scripts/antiphon build-slot --label migration-scaffold -- dotnet ef migrations add <DescriptivePascalCaseName> --project server
+scripts/antiphon build-slot --label migration-scaffold -- dotnet ef migrations add <DescriptivePascalCaseName> --project src/Antiphon.Server.Persistence --startup-project server --output-dir ../../server/Migrations
 ```
 
 `dotnet-ef` is pinned to 9.0.20 in `.config/dotnet-tools.json`. `DotnetToolManifestContractTests` checks the exact pin and its major-version match with the server’s EF Design package. If desktop Aspire is holding the build outputs open, follow the stop and restart steps in [bootstrap](bootstrap.md#creating-ef-migrations).
 
-Keep the generated `yyyyMMddHHmmss_Name` ID, migration, designer and updated `AppDbContextModelSnapshot.cs` together in `server/Migrations`. Review the generated operations and any data SQL. Every new ID must sort after master’s latest migration. If master lands a newer migration first, remove and re-scaffold the unpublished migration on the updated base. Keep published history intact.
+Keep the generated `yyyyMMddHHmmss_Name` ID, migration, designer and updated `AppDbContextModelSnapshot.cs` together in `server/Migrations`. The migrations assembly is `Antiphon.Server.Persistence` (CARD-1729 phase 3), which compiles `server/Migrations` by link, so the EF CLI takes that project, the server as startup project, and `--output-dir ../../server/Migrations`. Review the generated operations and any data SQL. Every new ID must sort after master’s latest migration. If master lands a newer migration first, remove and re-scaffold the unpublished migration on the updated base. Keep published history intact.
 
 ## Keep upgrades additive
 
@@ -105,7 +105,7 @@ $env:Delegation__OutputDistillerEnabled = 'false'
 
 $fixture = 'tests/Antiphon.Migrations.Tests/Fixtures/legacy-chain.sql'
 New-Item -ItemType Directory -Force (Split-Path -Parent $fixture) | Out-Null
-dotnet ef migrations script 0 --project server --configuration Release --no-build --output (Join-Path $PWD $fixture)
+dotnet ef migrations script 0 --project src/Antiphon.Server.Persistence --startup-project server --configuration Release --no-build --output (Join-Path $PWD $fixture)
 if ($LASTEXITCODE) { throw 'EF migration script failed' }
 $sql = [IO.File]::ReadAllText((Resolve-Path $fixture)).ReplaceLineEndings("`n")
 $sql = [regex]::Replace($sql, '(?m)^[ \t]+$', '').TrimEnd("`n") + "`n"

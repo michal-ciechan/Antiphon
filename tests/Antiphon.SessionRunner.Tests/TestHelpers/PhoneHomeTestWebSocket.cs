@@ -32,6 +32,7 @@ internal sealed class PhoneHomeTestWebSocket : WebSocket
     public int Overlaps { get; private set; }
     public int PeakConcurrentSends { get; private set; }
     public Func<CancellationToken, Task>? BeforeClose { get; init; }
+    public Func<PhoneHomeTestWebSocket, PhoneHomeFrame, CancellationToken, Task>? AfterSend { get; init; }
     public Action? OnAbort { get; init; }
     public Action? OnDispose { get; init; }
 
@@ -202,6 +203,8 @@ internal sealed class PhoneHomeTestWebSocket : WebSocket
             var frame = JsonSerializer.Deserialize<PhoneHomeFrame>(buffer.AsSpan(), PhoneHomeFraming.Json)
                 ?? throw new InvalidOperationException("Sent an empty frame.");
             lock (_sync) _sent.Add(frame);
+            if (AfterSend is not null)
+                await AfterSend(this, frame, cancellationToken);
         }
         finally
         {

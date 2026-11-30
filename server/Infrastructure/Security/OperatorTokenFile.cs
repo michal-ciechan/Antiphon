@@ -1,9 +1,7 @@
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Infrastructure.Security;
 
@@ -16,13 +14,13 @@ namespace Antiphon.Server.Infrastructure.Security;
 /// </summary>
 public static class OperatorTokenFile
 {
-    public const string Header = "X-Antiphon-Operator-Token";
+    public const string Header = RunnerHttpCredentials.OperatorHeader;
 
     /// <summary>CARD-0676 F-1: the setting. It guards every operator surface, not only the runner.</summary>
-    public const string PathKey = "Operator:TokenPath";
+    public const string PathKey = RunnerHttpCredentials.OperatorPathKey;
 
     /// <summary>The CARD-0653 key, still honoured when <see cref="PathKey"/> is not set.</summary>
-    public const string LegacyPathKey = "PhoneHomeRunner:OperatorTokenPath";
+    public const string LegacyPathKey = RunnerHttpCredentials.LegacyOperatorPathKey;
 
     /// <summary>The configured token path: <see cref="PathKey"/>, else its legacy alias, else empty.</summary>
     public static string ConfiguredPath(IConfiguration configuration)
@@ -35,18 +33,7 @@ public static class OperatorTokenFile
     public static string ResolvePath(string? configured) =>
         string.IsNullOrWhiteSpace(configured) ? DefaultPath() : configured;
 
-    public static string DefaultPath()
-    {
-        if (OperatingSystem.IsWindows())
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Antiphon",
-                "operator-token");
-        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        if (string.IsNullOrWhiteSpace(dataHome))
-            dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        return Path.Combine(dataHome, "antiphon", "operator-token");
-    }
+    public static string DefaultPath() => RunnerHttpCredentials.DefaultOperatorPath();
 
     /// <summary>
     /// Read the token, creating it with a fresh random value on first use. The value is written
@@ -66,7 +53,7 @@ public static class OperatorTokenFile
         var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var stream = CreateOwnerOnly(temp))
+            using (var stream = OwnerPrivateCredentialFile.Create(temp))
             {
                 stream.Write(Encoding.ASCII.GetBytes(token));
                 stream.Flush(flushToDisk: true);
@@ -119,14 +106,7 @@ public static class OperatorTokenFile
     private static extern int Link(string oldPath, string newPath);
 
     /// <summary>Constant-time comparison. An empty expectation never matches.</summary>
-    public static bool Matches(string expected, string? provided)
-    {
-        if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(provided))
-            return false;
-        var left = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
-        var right = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
-        return CryptographicOperations.FixedTimeEquals(left, right);
-    }
+    public static bool Matches(string expected, string? provided) => RunnerHttpCredentials.Matches(expected, provided);
 
     /// <summary>
     /// Windows briefly holds a just-renamed file (the rename itself, a scanner) and a plain read
@@ -165,30 +145,4 @@ public static class OperatorTokenFile
     private static bool IsSharingViolation(IOException ex) =>
         (ex.HResult & 0xFFFF) is 32 or 33;
 
-    private static FileStream CreateOwnerOnly(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            return CreateWindowsOwnerOnly(path);
-        return new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-        });
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static FileStream CreateWindowsOwnerOnly(string path)
-    {
-        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var user = identity.User ?? throw new InvalidOperationException("The current Windows account has no SID.");
-        var security = new FileSecurity();
-        security.SetOwner(user);
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
-        return new FileInfo(path).Create(
-            FileMode.CreateNew, FileSystemRights.Write | FileSystemRights.ReadData, FileShare.None, 4096,
-            FileOptions.None, security);
-    }
 }

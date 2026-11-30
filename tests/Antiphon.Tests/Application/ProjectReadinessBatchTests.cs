@@ -97,7 +97,7 @@ public class ProjectReadinessBatchTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
         services.Configure<DelegationSettings>(_ => { });

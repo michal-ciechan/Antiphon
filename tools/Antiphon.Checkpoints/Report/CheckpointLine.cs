@@ -48,6 +48,8 @@ public static class CheckpointLine
         var start = model.Source.Start;
         line += $" dirty={(start.DirtyFiles is int count ? count.ToString() : "unknown")}" +
             $" source={SourceEvidence.Token(start)} sourceState={model.Source.State} buildSource={model.Source.BuildSource}";
+        if (model.Source.CleanSource)
+            line += " cleanSource=true externalInputs=" + (model.Source.ExternalInputs?.Digest ?? "missing");
         return line;
     }
 }

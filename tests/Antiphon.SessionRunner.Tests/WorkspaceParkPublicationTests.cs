@@ -18,13 +18,13 @@ public sealed class WorkspaceParkPublicationTests
         foreach (var branch in new[] { World.Branch, "feat/card-1213-code-deadbeef" })
         {
             using var world = await World.CreateAsync();
-            if (branch != World.Branch) await world.GitAsync(world.Mirror, "branch", "-m", branch);
+            if (branch != World.Branch) world.RenameBranch(branch);
             var request = world.Request with { Binding = world.Request.Binding with { FullRef = "refs/heads/" + branch } };
             var tip = await world.CommitAsync("work.txt", "owned park");
             var publisher = world.Publisher();
             var result = await publisher.PrepareAsync(request, default);
             result.Outcome.ShouldBe(WorkspaceParkOutcome.Published, "park-receipt: " + result.Reason);
-            (await world.GitAsync(world.Origin, "rev-parse", "refs/heads/" + branch)).Trim().ShouldBe(tip, "park-receipt");
+            world.OriginSha("refs/heads/" + branch).ShouldBe(tip, "park-receipt");
             (await publisher.VerifyAsync(result.Receipt!, default)).Outcome.ShouldBe(WorkspaceParkOutcome.Published);
             foreach (var fullRef in new[] { "refs/heads/feat/card-task-cafebabe", "refs/heads/feat/card-1213-code-cafebabe", "refs/heads/" + branch + "\n" })
             {
@@ -44,7 +44,7 @@ public sealed class WorkspaceParkPublicationTests
             using var world = await World.CreateAsync();
             var tip = await world.CommitAsync("work.txt", "committed WIP");
             if (relation == "equal") await world.PushAsync();
-            if (relation == "missing") await world.GitAsync(world.Origin, "update-ref", "-d", World.FullRef);
+            if (relation == "missing") world.DeleteOriginRef();
             await File.WriteAllTextAsync(Path.Combine(world.Mirror, "run.generated"), "ignored receipt");
             var result = await world.Publisher().PrepareAsync(world.Request, CancellationToken.None);
             result.Outcome.ShouldBe(WorkspaceParkOutcome.Published, "G-8 " + relation);
@@ -107,16 +107,14 @@ public sealed class WorkspaceParkPublicationTests
             using var world = await World.CreateAsync();
             if (dirty == "submodule")
             {
-                await world.GitAsync(world.Mirror, "-c", "protocol.file.allow=always", "submodule", "add", world.Origin, "module");
-                await world.GitAsync(world.Mirror, "commit", "-am", "add submodule");
+                world.AddCleanSubmodule("module");
                 await File.WriteAllTextAsync(Path.Combine(world.Mirror, "module", "source.txt"), "dirty module");
-                await world.GitAsync(world.Mirror, "config", "submodule.module.ignore", "all");
             }
             else
             {
                 var file = dirty == "ignore-policy" ? ".gitignore" : dirty == "untracked" ? "new.cs" : "source.txt";
                 await File.WriteAllTextAsync(Path.Combine(world.Mirror, file), "unpublished source");
-                if (dirty == "staged") await world.GitAsync(world.Mirror, "add", file);
+                if (dirty == "staged") world.Stage(file);
             }
             var witness = await world.SourceSnapshotAsync();
             var result = await world.Publisher().PrepareAsync(world.Request, CancellationToken.None);
@@ -129,7 +127,7 @@ public sealed class WorkspaceParkPublicationTests
         foreach (var flag in new[] { "--assume-unchanged", "--skip-worktree" })
         {
             using var world = await World.CreateAsync();
-            await world.GitAsync(world.Mirror, "update-index", flag, "source.txt");
+            world.SetIndexFlag("source.txt", skipWorktree: flag == "--skip-worktree");
             await File.WriteAllTextAsync(Path.Combine(world.Mirror, "source.txt"), "hidden source");
             AssertHeld(await world.Publisher().PrepareAsync(world.Request, CancellationToken.None),
                 "park_index_unverifiable", "hidden tracked bytes");
@@ -167,7 +165,7 @@ public sealed class WorkspaceParkPublicationTests
             AssertHeld(await world.Publisher().PrepareAsync(world.Request, CancellationToken.None),
                 "park_root_changed", "G-14");
             world.Commands.ShouldBeEmpty("G-14 resolved escape refuses before Git");
-            (await world.GitAsync(outside, "rev-parse", "HEAD")).Trim().ShouldBe(world.BaseSha);
+            World.HeadOf(outside).ShouldBe(world.BaseSha);
             Directory.Delete(world.Mirror);
         }
 
@@ -185,8 +183,8 @@ public sealed class WorkspaceParkPublicationTests
         foreach (var branch in new[] { "detached", "other" })
         {
             using var world = await World.CreateAsync();
-            if (branch == "detached") await world.GitAsync(world.Mirror, "checkout", "--detach");
-            else await world.GitAsync(world.Mirror, "checkout", "-b", "other");
+            if (branch == "detached") world.Detach();
+            else world.CheckoutNewBranch("other");
             AssertHeld(await world.Publisher().PrepareAsync(world.Request, CancellationToken.None),
                 "park_not_on_branch", "G-16 " + branch);
             await AssertNoPushAsync(world, "G-16");
@@ -195,7 +193,7 @@ public sealed class WorkspaceParkPublicationTests
         foreach (var marker in new[] { "rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD" })
         {
             using var world = await World.CreateAsync();
-            var gitDir = (await world.GitAsync(world.Mirror, "rev-parse", "--absolute-git-dir")).Trim();
+            var gitDir = world.MirrorGitDir();
             var markerPath = Path.Combine(gitDir, marker);
             if (marker.Contains('-') || marker == "sequencer") Directory.CreateDirectory(markerPath);
             else await File.WriteAllTextAsync(markerPath, world.BaseSha + "\n");
@@ -209,8 +207,7 @@ public sealed class WorkspaceParkPublicationTests
         {
             await world.CommitAsync("runner.txt", "runner branch");
             await world.PushAsync();
-            await world.GitAsync(world.Repo, "commit", "--allow-empty", "-m", "divergent baseline");
-            var other = (await world.GitAsync(world.Repo, "rev-parse", "HEAD")).Trim();
+            var other = world.CommitOnMain("divergent baseline");
             var request = world.Request with { Binding = world.Request.Binding with { BaselineSha = other } };
             AssertHeld(await world.Publisher().PrepareAsync(request, CancellationToken.None), "park_baseline_diverged", "G-19");
             world.Commands.ShouldNotContain(x => x[0] == "push", "G-19");
@@ -220,9 +217,8 @@ public sealed class WorkspaceParkPublicationTests
         {
             using var world = await World.CreateAsync();
             if (relation == "divergent") await world.CommitAsync("runner.txt", "runner branch");
-            await world.GitAsync(world.Repo, "commit", "--allow-empty", "-m", "remote writer");
-            var other = (await world.GitAsync(world.Repo, "rev-parse", "HEAD")).Trim();
-            await world.GitAsync(world.Repo, "push", "origin", "main:" + World.FullRef);
+            var other = world.CommitOnMain("remote writer");
+            world.PushMainToOwnedRef();
             var result = await world.Publisher().PrepareAsync(world.Request, CancellationToken.None);
             AssertHeld(result, "park_remote_not_ancestor", "G-20 " + relation);
             RunnerWorkspaceParkService.AncestryDecision(1, "park_remote_not_ancestor")!.Reason
@@ -240,12 +236,12 @@ public sealed class WorkspaceParkPublicationTests
         {
             await world.CommitAsync("runner.txt", "runner branch");
             string? other = null;
-            var result = await world.Publisher(async (boundary, _) =>
+            var result = await world.Publisher((boundary, _) =>
             {
-                if (boundary != WorkspaceParkBoundary.BeforePush) return;
-                await world.GitAsync(world.Repo, "commit", "--allow-empty", "-m", "concurrent remote writer");
-                other = (await world.GitAsync(world.Repo, "rev-parse", "HEAD")).Trim();
-                await world.GitAsync(world.Repo, "push", "origin", "main:" + World.FullRef);
+                if (boundary != WorkspaceParkBoundary.BeforePush) return Task.CompletedTask;
+                other = world.CommitOnMain("concurrent remote writer");
+                world.PushMainToOwnedRef();
+                return Task.CompletedTask;
             }).PrepareAsync(world.Request, CancellationToken.None);
             // The refused push reads the remote it lost to: the concurrent writer's commit is no ancestor of the tip.
             AssertHeld(result, "park_remote_not_ancestor", "G-21");
@@ -257,13 +253,13 @@ public sealed class WorkspaceParkPublicationTests
         {
             await world.CommitAsync("runner.txt", "runner branch");
             string? foreign = null;
-            var result = await world.Publisher(async (boundary, _) =>
+            var result = await world.Publisher((boundary, _) =>
             {
-                if (boundary != WorkspaceParkBoundary.BeforePush) return;
+                if (boundary != WorkspaceParkBoundary.BeforePush) return Task.CompletedTask;
                 // A foreign writer's commit exists only on the remote: this repository cannot run ancestry on it.
-                foreign = (await world.GitAsync(world.Origin, "-c", "user.name=foreign", "-c", "user.email=foreign@localhost", "commit-tree", world.BaseSha + "^{tree}", "-p", world.BaseSha,
-                    "-m", "foreign remote writer")).Trim();
-                await world.GitAsync(world.Origin, "update-ref", World.FullRef, foreign);
+                foreign = world.ForeignOriginCommit("foreign remote writer");
+                world.SetOriginRef(foreign);
+                return Task.CompletedTask;
             }).PrepareAsync(world.Request, CancellationToken.None);
             AssertHeld(result, "park_remote_not_ancestor", "G-21 foreign commit");
             (await world.RemoteShaAsync()).ShouldBe(foreign, "G-21 foreign writer preserved");
@@ -285,7 +281,7 @@ public sealed class WorkspaceParkPublicationTests
                 };
                 if (!fail) return;
                 if (fault == "start") throw new IOException("synthetic private endpoint must not escape");
-                ReplaceCommand(psi, "rev-parse", "--verify", "refs/heads/not-present");
+                ScratchGit.FailChild(psi);
             };
             var publisher = world.Publisher();
             if (fault == "head" || fault == "status")
@@ -312,7 +308,7 @@ public sealed class WorkspaceParkPublicationTests
             world.BeforeStart = psi =>
             {
                 if (psi.ArgumentList[0] != "push") return;
-                ReplaceCommand(psi, "rev-parse", "--verify", "refs/heads/not-present");
+                ScratchGit.FailChild(psi);
                 if (failure == "canceled") cancel.Cancel();
             };
             var result = await world.Publisher(async (boundary, _) =>
@@ -328,7 +324,8 @@ public sealed class WorkspaceParkPublicationTests
             await world.CommitAsync("work.txt", "unpublished");
             world.BeforeStart = psi =>
             {
-                if (psi.ArgumentList[0] == "push") ReplaceCommand(psi, "rev-parse", "HEAD");
+                // A push that "succeeds" (exit 0) without pushing, its output the source tip as rev-parse HEAD prints it.
+                if (psi.ArgumentList[0] == "push") ScratchGit.ShellChild(psi, 0, World.HeadOf(world.Mirror));
             };
             AssertHeld(await world.Publisher().PrepareAsync(world.Request, CancellationToken.None),
                 "park_publish_unconfirmed", "G-24 lying ACK");
@@ -341,17 +338,18 @@ public sealed class WorkspaceParkPublicationTests
             using var world = await World.CreateAsync();
             await world.CommitAsync("work.txt", "tip");
             if (initial == "equal") await world.PushAsync();
-            if (initial == "missing") await world.GitAsync(world.Origin, "update-ref", "-d", World.FullRef);
+            if (initial == "missing") world.DeleteOriginRef();
             var guard = initial == "equal" ? "G-25" : "G-24";
-            var result = await world.Publisher(async (boundary, _) =>
+            var result = await world.Publisher((boundary, _) =>
             {
-                if (boundary != WorkspaceParkBoundary.BeforeFinalObservation) return;
+                if (boundary != WorkspaceParkBoundary.BeforeFinalObservation) return Task.CompletedTask;
                 if (final == "unavailable") world.BeforeStart = psi =>
                 {
-                    if (psi.ArgumentList[0] == "ls-remote") ReplaceCommand(psi, "rev-parse", "--verify", "refs/heads/not-present");
+                    if (psi.ArgumentList[0] == "ls-remote") ScratchGit.FailChild(psi);
                 };
-                else if (final == "missing") await world.GitAsync(world.Origin, "update-ref", "-d", World.FullRef);
-                else await world.GitAsync(world.Origin, "update-ref", World.FullRef, world.BaseSha);
+                else if (final == "missing") world.DeleteOriginRef();
+                else world.SetOriginRef(world.BaseSha);
+                return Task.CompletedTask;
             }).PrepareAsync(world.Request, CancellationToken.None);
             result.Receipt.ShouldBeNull(guard + " " + initial + "/" + final);
             result.Outcome.ShouldBe(final == "unavailable" ? WorkspaceParkOutcome.Unknown : WorkspaceParkOutcome.Held, guard);
@@ -371,12 +369,11 @@ public sealed class WorkspaceParkPublicationTests
                 {
                     case "endpoint":
                         var replacement = Path.Combine(world.Root, "replacement.git");
-                        await world.GitAsync(world.Root, "clone", "--bare", world.Origin, replacement);
-                        await world.GitAsync(world.Repo, "remote", "set-url", "--push", "origin", replacement);
+                        world.ReplacePushEndpoint(replacement);
                         break;
                     case "head": await world.CommitAsync("later.txt", "new source"); break;
                     case "status": await File.WriteAllTextAsync(Path.Combine(world.Mirror, "late.cs"), "late bytes"); break;
-                    case "branch": await world.GitAsync(world.Mirror, "checkout", "-b", "replacement"); break;
+                    case "branch": world.CheckoutNewBranch("replacement"); break;
                 }
             }).PrepareAsync(world.Request, CancellationToken.None);
             var reason = drift switch
@@ -491,8 +488,8 @@ public sealed class WorkspaceParkPublicationTests
             var w = new World();
             try
             {
-                // Built with git once per test process, then cloned with file copies (ANTIPHON_TEST_GIT_TEMPLATE=off
-                // builds each with git again). Publication itself is the code under test and runs on every clone.
+                // Built once per test process (LibGit2Sharp plus git worktree add), then cloned with file copies
+                // (ANTIPHON_TEST_GIT_TEMPLATE=off builds each again). Publication itself is the code under test and runs on every clone.
                 if (GitTreeTemplate.Enabled)
                 {
                     var template = await GitTreeTemplate.BuildOnceAsync("c1065-park-world", [],
@@ -514,36 +511,18 @@ public sealed class WorkspaceParkPublicationTests
             catch { w.Dispose(); throw; }
         }
 
-        private async Task<string> BuildAsync()
-        {
-            Directory.CreateDirectory(Root);
-            Directory.CreateDirectory(Repo);
-            Directory.CreateDirectory(Path.GetDirectoryName(Mirror)!);
-            await File.WriteAllTextAsync(Path.Combine(Root, "empty.gitconfig"), "");
-            await GitAsync(Root, "init", "--bare", "--initial-branch=main", Origin);
-            await GitAsync(Repo, "init", "--initial-branch=main");
-            await GitAsync(Repo, "config", "user.name", "c1065");
-            await GitAsync(Repo, "config", "user.email", "c1065@localhost");
-            await File.WriteAllTextAsync(Path.Combine(Repo, "source.txt"), "base");
-            await File.WriteAllTextAsync(Path.Combine(Repo, ".gitignore"), "*.generated\n");
-            await GitAsync(Repo, "add", ".");
-            await GitAsync(Repo, "commit", "-m", "base");
-            var baseSha = (await GitAsync(Repo, "rev-parse", "HEAD")).Trim();
-            await GitAsync(Repo, "remote", "add", "origin", Origin);
-            await GitAsync(Repo, "push", "origin", "main", "main:" + FullRef);
-            await GitAsync(Repo, "worktree", "add", "-b", Branch, Mirror, baseSha);
-            return baseSha;
-        }
+        private Task<string> BuildAsync() =>
+            ScratchGit.BuildParkWorldAsync(Root, Repo, Origin, Mirror, Branch, (cwd, args) => GitAsync(cwd, args));
 
         public RunnerWorkspaceParkService Publisher(Func<WorkspaceParkBoundary, CancellationToken, Task>? barrier = null,
             Func<string, string?>? resolveFinal = null) =>
             new(new RunnerWorkspaceService(Repo, Work, Origin, Starter().Start, TimeSpan.FromSeconds(15)))
             { BoundaryAsync = barrier, ResolveFinal = resolveFinal ?? RunnerWorkspaceService.TryResolveFinal };
 
+        // Scenario set-up and observation through LibGit2Sharp (ScratchGit): no git process, and none of the runner's
+        // in-process readers under test.
         public async Task<string> CommitAsync(string file, string content)
         {
-            // Scenario set-up and observation through LibGit2Sharp directly (no git process, and none of the runner's
-            // in-process readers under test); SourceSnapshotAsync stays git's own view of the source.
             await File.WriteAllTextAsync(Path.Combine(Mirror, file), content);
             using var repo = new LibGit2Sharp.Repository(Mirror);
             LibGit2Sharp.Commands.Stage(repo, file);
@@ -551,23 +530,31 @@ public sealed class WorkspaceParkPublicationTests
             return repo.Commit("truthful WIP", author, author, new LibGit2Sharp.CommitOptions()).Sha;
         }
 
-        public Task<string> PushAsync() => GitAsync(Mirror, "push", "origin", FullRef + ":" + FullRef);
-        public Task<string> HeadAsync()
+        public Task PushAsync()
         {
-            using var repo = new LibGit2Sharp.Repository(Mirror);
-            return Task.FromResult(repo.Head.Tip.Sha);
+            ScratchGit.Push(Mirror, FullRef + ":" + FullRef);
+            return Task.CompletedTask;
         }
-        public Task<string> RemoteShaAsync()
-        {
-            using var repo = new LibGit2Sharp.Repository(Origin);
-            return Task.FromResult(repo.Refs[FullRef]?.ResolveToDirectReference()?.TargetIdentifier
-                ?? throw new IOException("scratch Git failed: no " + FullRef + " in origin"));
-        }
-        public async Task<string> SourceSnapshotAsync() =>
-            await GitAsync(Mirror, "diff", "HEAD", "--binary", "--ignore-submodules=none")
-            + await GitAsync(Mirror, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
-            + string.Join("|", Directory.EnumerateFiles(Mirror).Where(p => Path.GetFileName(p) != ".git")
-                .OrderBy(p => p).Select(p => Path.GetFileName(p) + ":" + File.ReadAllText(p)));
+
+        public void PushMainToOwnedRef() => ScratchGit.Push(Repo, "refs/heads/main:" + FullRef);
+        public string CommitOnMain(string message) => ScratchGit.CommitEmpty(Repo, message);
+        public string ForeignOriginCommit(string message) => ScratchGit.CommitOnTreeOf(Origin, BaseSha, message, "foreign");
+        public string OriginSha(string fullRef) => ScratchGit.RefSha(Origin, fullRef);
+        public void DeleteOriginRef() => ScratchGit.DeleteRef(Origin, FullRef);
+        public void SetOriginRef(string sha) => ScratchGit.SetRef(Origin, FullRef, sha);
+        public void ReplacePushEndpoint(string replacement) => ScratchGit.ReplacePushEndpoint(Origin, Repo, replacement);
+        public void AddCleanSubmodule(string name) => ScratchGit.AddCleanSubmodule(Origin, Repo, Mirror, name);
+        public void SetIndexFlag(string path, bool skipWorktree) => ScratchGit.SetIndexFlag(Mirror, path,
+            skipWorktree ? ScratchGit.IndexFlag.SkipWorktree : ScratchGit.IndexFlag.AssumeUnchanged);
+        public void Stage(string file) => ScratchGit.Stage(Mirror, file);
+        public void RenameBranch(string name) => ScratchGit.RenameBranch(Mirror, Branch, name);
+        public void Detach() => ScratchGit.Detach(Mirror);
+        public void CheckoutNewBranch(string name) => ScratchGit.CheckoutNewBranch(Mirror, name);
+        public string MirrorGitDir() => ScratchGit.GitDir(Mirror);
+        public static string HeadOf(string checkout) => ScratchGit.Head(checkout);
+        public Task<string> HeadAsync() => Task.FromResult(ScratchGit.Head(Mirror));
+        public Task<string> RemoteShaAsync() => Task.FromResult(ScratchGit.RefSha(Origin, FullRef));
+        public Task<string> SourceSnapshotAsync() => Task.FromResult(ScratchGit.SourceSnapshot(Mirror));
 
         public Task<string> GitAsync(string cwd, params string[] args)
         {

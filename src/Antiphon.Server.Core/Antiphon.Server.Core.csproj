@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 2: the server's Core layer (Domain, Dtos, Interfaces, Exceptions, Settings and the
+    Application/Core value types). Its files stay where they are under server/ and are compiled here by
+    link, so paths, namespaces, the layer map and every path-reading test are unchanged; the server
+    project removes the same globs and references this one. The layering guard
+    (tests/Antiphon.Tests/Layering) keeps Core free of references to the other layers.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Core</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Domain\**\*.cs" />
+    <Compile Include="..\..\server\Application\Interfaces\**\*.cs" />
+    <Compile Include="..\..\server\Application\Dtos\**\*.cs" />
+    <Compile Include="..\..\server\Application\Exceptions\**\*.cs" />
+    <Compile Include="..\..\server\Application\Settings\**\*.cs" />
+    <Compile Include="..\..\server\Application\Core\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Server.Persistence" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Persistence" />
+    <InternalsVisibleTo Include="Antiphon.Server.Persistence.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Core.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Observability.Tests" />
+    <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
+    <InternalsVisibleTo Include="Antiphon.ChannelOutbound.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The versions the server already resolves (Messaging.Client brings the 10.x abstractions). -->
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.5" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.GitApi\Antiphon.GitApi.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.Messaging\Antiphon.Messaging.csproj" />
+    <ProjectReference Include="..\Antiphon.Messaging.Client\Antiphon.Messaging.Client.csproj" />
+    <ProjectReference Include="..\Antiphon.Resilience\Antiphon.Resilience.csproj" />
+  </ItemGroup>
+</Project>

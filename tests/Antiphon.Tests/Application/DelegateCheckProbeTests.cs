@@ -826,7 +826,7 @@ public class DelegateCheckProbeTests
 
         await using var refusing = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql(TestDbFixture.ConnectionString, o => o.MigrationsAssembly("Antiphon.Server"))
+                .UseNpgsql(TestDbFixture.ConnectionString, o => o.MigrationsAssembly("Antiphon.Server.Persistence"))
                 .AddInterceptors(new RefuseToSaveInterceptor())
                 .Options);
 

@@ -6,12 +6,15 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.SessionRunner.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -23,6 +26,174 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
 {
     [Before(Class)]
     public static Task WarmDatabase() => TestDbFixture.Lifecycle.EnsureReadyAsync();
+
+    [Test, Arguments(false), Arguments(true), C1514ProgressBudget(30_000)]
+    public async Task Superseded_connection_cannot_apply_a_completed_poll(bool history)
+    {
+        await using var world = await fixture.WorldAsync(phoneHome: true);
+        world.Settings.IngestQueueCapacityPerRunner = 1;
+        var sample = await world.ProduceAsync(C1514HostLoadWorld.T0);
+        var current = world.Directory.SnapshotLive(world.Runner.RunnerId)!;
+        await world.DisconnectPeerAsync();
+
+        using var pump = world.CreateScheduledPump();
+        var statsSettings = new Antiphon.Server.Application.Settings.HostStatsSettings();
+        var cache = new HostStatsCache(statsSettings, world.Clock);
+        var baseline = HostStatsCacheTests.Sample(at: world.Clock.GetUtcNow().AddSeconds(-5), cpu: 20);
+        cache.Record(world.Runner.RunnerId, baseline);
+        using var statsPoll = new HostStatsPollService(world.Directory, cache, new EmptyCounters(),
+            new RecordingHostStatsEventBus(), Options.Create(statsSettings), world.Clock,
+            NullLogger<HostStatsPollService>.Instance);
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = history ? PhoneHomeOperation.HostLoadHistory : PhoneHomeOperation.HostStats;
+        var payload = history
+            ? JsonSerializer.SerializeToElement(world.History.ReadHistory(null, 120), PhoneHomeFraming.Json)
+            : JsonSerializer.SerializeToElement(HostStatsCacheTests.Sample(at: world.Clock.GetUtcNow(), cpu: 99), PhoneHomeFraming.Json);
+        using var socket = new PhoneHomeTestWebSocket
+        {
+            BeforeClose = ct => release.Task.WaitAsync(ct),
+            AfterSend = async (peer, request, ct) =>
+            {
+                request.Operation.ShouldBe(operation);
+                peer.Enqueue(new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation, payload));
+                peer.CompleteIncoming();
+                sent.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            },
+        };
+        var capabilities = current.Capabilities! with
+        {
+            Features = current.Capabilities!.Features!.Where(feature => feature != PhoneHomeEventWindowOptions.Capability).ToArray(),
+        };
+        var ticket = world.Directory.Register(new(PhoneHomeProtocol.Version, current.RunnerId,
+            current.ProcessBootId, current.RunnerStoreId, current.Platform ?? RunnerPlatformWire.Linux, current.Capacity, capabilities));
+        await using var old = await world.Directory.AcceptConnectAsync(current.RunnerId, ticket.Ticket, socket);
+        world.Directory.MarkRecovered(old);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(world.Token);
+        var receive = old.ReceiveLoopAsync(stop.Token);
+        var historyRead = history ? pump.PollScheduledRunnerAsync(old.RunnerId, stop.Token) : null;
+        Task pending = (Task?)historyRead ?? statsPoll.TickOnceAsync(stop.Token);
+        try
+        {
+            await world.WaitForAsync(sent.Task);
+            // The old socket has correlated the reply. Its caller remains suspended in the send.
+            await world.WaitForAsync(receive);
+            pending.IsCompleted.ShouldBeFalse();
+            var replacement = await world.ConnectPeerAsync();
+            replacement.Epoch.ShouldBeGreaterThan(old.Epoch);
+            (await world.Directory.DescribeAsync(replacement.RunnerId, world.Token))!.DispatchEligible.ShouldBeTrue();
+            release.SetResult();
+            await pending;
+
+            if (historyRead is not null)
+            {
+                (await historyRead).ShouldBeFalse("the old page never entered the ingest queue");
+                (await pump.PollScheduledRunnerAsync(replacement.RunnerId, world.Token)).ShouldBeTrue();
+                (await pump.ProcessOneAsync(world.Token)).Inserted.ShouldBe(1);
+                await using var db = world.Db(false);
+                var row = await db.HostLoadSamples.SingleAsync(world.Token);
+                (row.RunnerStoreId, row.BootId, row.Sequence)
+                    .ShouldBe((sample.Source.RunnerStoreId, sample.Source.BootId, sample.Source.Sequence));
+            }
+            else
+            {
+                cache.Latest(replacement.RunnerId)!.Snapshot.ShouldBeSameAs(baseline);
+                cache.Project().Single(row => row.HostId == replacement.RunnerId).State.ShouldBe("live");
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            await stop.CancelAsync();
+            await Task.WhenAll(receive, pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    [Test, C1514ProgressBudget(30_000)]
+    public async Task Scheduled_history_replays_refused_page_from_the_committed_cursor()
+    {
+        await using var world = await fixture.WorldAsync(phoneHome: true);
+        world.Settings.IngestQueueCapacityPerRunner = 1;
+        await world.ProduceAsync(C1514HostLoadWorld.T0.AddSeconds(-5));
+        var prefix = world.History.ReadHistory(null, 120);
+        await world.TransferAsync(derive: false);
+        await using var db = world.Db(false);
+        Task<string?> CursorAsync() => db.HostLoadIngestCursors.AsNoTracking()
+            .Select(row => row.Cursor).SingleAsync(world.Token);
+        var committed = await CursorAsync();
+        committed.ShouldNotBeNullOrEmpty();
+
+        var sql = new C1514HostLoadSqlProbe
+        {
+            Hold = command => command.Contains("INSERT INTO \"HostLoadSamples\"", StringComparison.Ordinal),
+        };
+        world.Interceptor = sql;
+        world.RecreateServices();
+        using var pump = world.CreateScheduledPump();
+        await world.DisconnectPeerAsync();
+        var sample = await world.ProduceAsync(C1514HostLoadWorld.T0);
+        var runnerId = world.Runner.RunnerId;
+        (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeFalse();
+        sql.Commands.ShouldBeEmpty("a disconnected runner skips the cursor query");
+
+        await world.ConnectPeerAsync();
+        // An acknowledged prefix still in the queue makes the first scheduled delivery of
+        // the new sample fail admission. The producer must retry from the unchanged cursor.
+        pump.TryEnqueue(new(runnerId, null, prefix)).ShouldBeTrue();
+        (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeFalse();
+        pump.RefusedBatches.ShouldBe(1);
+        world.LastHistoryRequest!.After.ShouldBe(committed);
+        (await CursorAsync()).ShouldBe(committed);
+        var prefixReplay = await pump.ProcessOneAsync(world.Token);
+        prefixReplay.Inserted.ShouldBe(0);
+        prefixReplay.Duplicates.ShouldBe(1);
+        prefixReplay.CommittedCursor.ShouldBe(committed);
+
+        (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
+        (await CursorAsync()).ShouldBe(committed, "enqueue cannot acknowledge an uncommitted sample");
+        var ingest = world.Own(pump.ProcessOneAsync(world.Token));
+        try
+        {
+            await world.WaitForAsync(sql.Entered.Task);
+            (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
+            world.LastHistoryRequest!.After.ShouldBe(committed);
+            (await CursorAsync()).ShouldBe(committed);
+            (await db.HostLoadSamples.CountAsync(row => row.Sequence == sample.Source.Sequence, world.Token)).ShouldBe(0);
+        }
+        finally
+        {
+            sql.Release.TrySetResult();
+            await ingest;
+        }
+
+        var receipt = await ingest;
+        receipt.Inserted.ShouldBe(1);
+        receipt.CommittedCursor.ShouldNotBe(committed);
+        (await CursorAsync()).ShouldBe(receipt.CommittedCursor);
+        var replay = await pump.ProcessOneAsync(world.Token);
+        replay.Inserted.ShouldBe(0);
+        replay.Duplicates.ShouldBe(1);
+        (await pump.PollScheduledRunnerAsync(runnerId, world.Token)).ShouldBeTrue();
+        world.LastHistoryRequest!.After.ShouldBe(receipt.CommittedCursor);
+        (await pump.ProcessOneAsync(world.Token)).Inserted.ShouldBe(0);
+
+        var stored = await db.HostLoadSamples.SingleAsync(row => row.Sequence == sample.Source.Sequence, world.Token);
+        (stored.RunnerStoreId, stored.BootId, stored.Sequence)
+            .ShouldBe((sample.Source.RunnerStoreId, sample.Source.BootId, sample.Source.Sequence));
+        await world.DeriveAsync();
+        using var read = await world.GetAsync("/api/hosts/grok-linux/load/history?from=2026-11-06T12:00:00Z&to=2026-11-06T12:00:05Z");
+        read.RootElement.GetProperty("items").EnumerateArray().Single()
+            .GetProperty("source").Deserialize<HostLoadSource>(PhoneHomeFraming.Json).ShouldBe(sample.Source);
+    }
+
+    private sealed class EmptyCounters : IHostStatsAntiphonCounters
+    {
+        public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(
+                new Dictionary<string, HostStatsAntiphonDto>());
+    }
     [Test, C1514ProgressBudget(60_000)]
     public async Task ReadyRecipientReadsDurableSample()
     {

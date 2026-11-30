@@ -132,6 +132,10 @@ public sealed class ServerDockerInputsTests
     [Arguments("""<Compile Include="../scripts/lib/Server.cs;../scripts/lib/Helper.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
     [Arguments("""<Compile Include="Local.cs" /><Compile Remove="../scripts/lib/Other.cs" />""", 0, "DOCKER INPUT projects=2 linked=1 missing=0")]
     [Arguments("<Compile", 2, "DOCKER INPUT error: ")]
+    // CARD-1729: a wildcard include stands for the files it matches, each checked like a literal one.
+    [Arguments("""<Compile Include="../scripts/lib/*.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
+    [Arguments("""<Compile Include="..\scripts\**\S*.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
+    [Arguments("""<Compile Include="../scripts/none/**/*.cs" />""", 2, "DOCKER INPUT error: Wildcard Compile Include matches no file: ../scripts/none/**/*.cs")]
     public void Linked_includes_are_read_from_every_project(string items, int expected, string line)
     {
         WithFixture(root =>

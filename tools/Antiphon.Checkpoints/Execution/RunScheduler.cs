@@ -1,3 +1,5 @@
+using Antiphon.HostCleanup.Checkpoints;
+
 namespace Antiphon.Checkpoints;
 
 public sealed class SchedulerRequest
@@ -44,17 +46,19 @@ public sealed class RunScheduler
     private readonly IPlatform _platform;
     private readonly RowRunner _rows;
     private readonly TimeProvider _buildTimeProvider;
+    private readonly CheckpointCleanupContext _outputContext;
 
     public RunScheduler(IDriver driver, IPlatform platform)
         : this(driver, platform, TimeProvider.System)
     {
     }
 
-    internal RunScheduler(IDriver driver, IPlatform platform, TimeProvider buildTimeProvider)
+    internal RunScheduler(IDriver driver, IPlatform platform, TimeProvider buildTimeProvider, CheckpointCleanupContext? outputContext = null)
     {
         _driver = driver;
         _platform = platform;
-        _rows = new RowRunner(driver, platform, buildTimeProvider);
+        _outputContext = outputContext ?? CheckpointCleanupDefaults.Context;
+        _rows = new RowRunner(driver, platform, buildTimeProvider, _outputContext);
         _buildTimeProvider = buildTimeProvider;
     }
 
@@ -451,6 +455,7 @@ public sealed class RunScheduler
         var properties = coldProperties;
         CheckpointIntermediateCache.Entry? intermediate = null;
         var log = Path.Combine(request.RunDirectory, "builds", build.Id, "build.log");
+        var outputWrite = new CheckpointWrite(_outputContext);
         // CARD-1241: files outside the write roots are stamped before the slot is taken, re-checked once
         // it is granted (AdmitLedger) and verified after release (VerifyLedger).
         BuildConfinement.Ledger? ledger = null;
@@ -460,6 +465,7 @@ public sealed class RunScheduler
                 BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log));
             if (captured.Refusal is not null)
             {
+                ProcessDriver.AppendLog(log, captured.Detail);
                 progress.AdmissionExitCode = ExitCodes.Invalid;
                 progress.SlotReason = "refused: " + captured.Refusal;
                 progress.State = "failed";
@@ -524,7 +530,7 @@ public sealed class RunScheduler
                 Publish(request);
                 return;
             }
-            var invalidated = binding.Invalidate() ?? SafeWrite.CreateFreshDirectory(binding.OutputPath, SafeWrite.Under(binding.OutputPath));
+            var invalidated = binding.Invalidate(_outputContext) ?? outputWrite.CreateFreshDirectory(binding.OutputPath, outputWrite.Under(binding.OutputPath));
             if (invalidated is not null)
             {
                 progress.AdmissionExitCode = ExitCodes.Invalid;
@@ -575,7 +581,7 @@ public sealed class RunScheduler
                     return refusal;
                 if (ProjectWriteRoots.Preflight(request.WorkingDirectory, build.Project, build.OutputPath) is string coldWriteRefusal)
                     return new DriverResult(ExitCodes.Invalid, "", "refused: " + coldWriteRefusal);
-                if (!SafeWrite.MatchesCreation(built.OutputPath))
+                if (!outputWrite.MatchesCreation(built.OutputPath))
                     return new DriverResult(ExitCodes.Invalid, "", "refused: output-identity-mismatch");
                 if (AdmitOriginalLedger() is { } declined)
                 {
@@ -619,6 +625,7 @@ public sealed class RunScheduler
                 var driven = await _driver.RunAsync(new DriverRequest("dotnet", args, request.WorkingDirectory, log)
                 {
                     Ledger = ledger,
+                    OutputContext = _outputContext,
                     GraphEvaluationParallelism = verificationParallelism,
                     BeforeBuildStart = defersLaunch ? beforeStart : null,
                     BuildObservation = observation,
@@ -656,7 +663,7 @@ public sealed class RunScheduler
             {
                 if (request.BeforeBuildReceiptWrite is not null)
                     await request.BeforeBuildReceiptWrite(built!, cancellationToken).ConfigureAwait(false);
-                var written = built!.Write(result.Exited);
+                var written = built!.Write(result.Exited, _outputContext) ?? new CheckpointOutputLedger(_outputContext).CheckForReceipt(built.OutputPath);
                 if (written is not null)
                 {
                     succeeded = false;

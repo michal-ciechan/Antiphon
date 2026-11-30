@@ -1171,7 +1171,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             CodexCliVersionCheckedAtUtc: cli?.CodexCliVersionCheckedAtUtc,
             CodexCliVersionError: cli?.CodexCliVersionError,
             CodexCliLauncherFingerprint: cli?.CodexCliLauncherFingerprint,
-            PtyBackendDeprecated: decision.Deprecated);
+            PtyBackendDeprecated: decision.Deprecated,
+            PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend));
     }
 
     public RunnerSessionDto Get(Guid sessionId) => GetSession(sessionId).ToDto();
@@ -1238,6 +1239,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// <summary>CARD-1764. See <see cref="TranscriptSince"/>.</summary>
     public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream) =>
         GetSession(sessionId).GetTranscript(since, stream);
+
+    public RunnerTranscriptDto GetTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        GetSession(sessionId).GetTranscript(since, stream, paged);
+
+    internal RunnerTranscriptDto GetPhoneHomeTranscript(Guid sessionId, long since, string? stream, bool paged) =>
+        GetSession(sessionId).GetTranscript(since, stream, paged, phoneHome: true);
 
     /// <summary>
     /// The runner's working/idle judgement for a session — <see cref="TranscriptWorkingState.Classify"/>
@@ -4589,7 +4596,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         /// CARD-1764. The rows after <paramref name="since"/> when <paramref name="stream"/> names the
         /// tailer bound now; the full transcript otherwise. The answer always carries the current stream.
         /// </summary>
-        public RunnerTranscriptDto GetTranscript(long since, string? stream)
+        public RunnerTranscriptDto GetTranscript(long since, string? stream, bool paged = false, bool phoneHome = false)
         {
             ITranscriptTailer? tailer;
             string? current;
@@ -4601,13 +4608,15 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             if (tailer is null)
                 return new RunnerTranscriptDto(_sessionId, Array.Empty<RunnerTranscriptEvent>(), 0)
-                    with { AcceptedStartedAt = _acceptedStartedAt };
+                    with { AcceptedStartedAt = _acceptedStartedAt, PageStart = paged ? 0 : null };
             var delta = TranscriptSince.IsCursor(since, stream) && string.Equals(stream, current, StringComparison.Ordinal);
-            var read = delta ? tailer.SnapshotAfter(since) : tailer.Snapshot();
-            // A cursor past this stream end is not one this stream gave out: answer in full.
+            var start = delta ? since : 0;
+            var format = new TranscriptPageFormat(_acceptedStartedAt, current, phoneHome);
+            var read = paged ? tailer.SnapshotPage(start, format) : tailer.SnapshotAfter(start);
+            // A stale cursor restarts at zero in the same read mode.
             if (delta && read.LastSequence < since)
-                read = tailer.Snapshot();
-            return read with { AcceptedStartedAt = _acceptedStartedAt, Stream = current };
+                read = paged ? tailer.SnapshotPage(0, format) : tailer.Snapshot();
+            return paged ? read : read with { AcceptedStartedAt = _acceptedStartedAt, Stream = current };
         }
 
         public async Task WriteAsync(string input, CancellationToken ct, Action? beforeBackendWrite = null)

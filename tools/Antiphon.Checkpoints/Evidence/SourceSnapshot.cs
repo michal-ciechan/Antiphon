@@ -24,6 +24,10 @@ public sealed class SourceEvidence
     public SourceObservation? End { get; set; }
     public string State { get; set; } = "unknown";
     public string BuildSource { get; set; } = "unknown";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CleanSource { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CleanExternalInputs? ExternalInputs { get; set; }
 
     public static string StateOf(SourceObservation start, SourceObservation? end)
     {

@@ -600,7 +600,7 @@ public class OutputDistillationDeliveryTests
                     s.AddSingleton(Options.Create(f.Settings)); s.AddSingleton<ISessionRunnerClient, FakeSessionRunnerClient>();
                     s.AddScoped<IModelAvailability, ModelAvailability>();
                     s.AddSingleton(p => new PtyDeliveryProfile(p.GetRequiredService<IServiceScopeFactory>(),
-                        NullLogger<PtyDeliveryProfile>.Instance, Options.Create(f.Settings), TimeProvider.System, modern ? "modern" : "inbox"));
+                        NullLogger<PtyDeliveryProfile>.Instance, Options.Create(f.Settings), TimeProvider.System, modern ? "modern" : "inbox", windowsBuild: 19041));
                     s.AddScoped(p => new OutputDistillerProvisioner(p.GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>(),
                         Options.Create(f.Settings), TimeProvider.System, NullLogger<OutputDistillerProvisioner>.Instance,
                         claudeConfigJsonPath: Path.Combine(f.Workspace.Root, "test-claude.json")));

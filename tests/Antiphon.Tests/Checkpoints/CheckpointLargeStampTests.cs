@@ -444,9 +444,11 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
                 var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, request.Ledger);
                 if (prepared.Refusal is not null) return Task.FromResult(new DriverResult(2, prepared.Detail, ""));
                 var output = request.Arguments.Single(a => a.StartsWith("--property:OutputPath=", StringComparison.Ordinal)).Split('=', 2)[1];
-                WriteLarge(Path.Combine(request.WorkingDirectory, "App", output, "large.dll"), Large);
+                var payload = Path.Combine(request.WorkingDirectory, "App", output, "large.dll");
+                WriteLarge(payload, Large);
+                var exited = CheckpointFixtures.AfterFileClock(payload);
                 var settled = BuildConfinement.Settle(prepared.Baseline!);
-                return Task.FromResult(new DriverResult(settled.Kind is null ? 0 : 2, settled.Detail, ""));
+                return Task.FromResult(new DriverResult(settled.Kind is null ? 0 : 2, settled.Detail, "") { Exited = exited });
             }
             Rows++;
             var filter = request.Arguments[request.Arguments.ToList().IndexOf("--treenode-filter") + 1];

@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -204,8 +207,124 @@ public sealed class DesktopCapabilitiesSnapshotTests
         descriptor.Capabilities.ShouldBeNull();
     }
 
+    [Test]
+    public async Task Dispatch_probe_bypasses_poll_backoff_and_cannot_use_known_offline_evidence()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, _) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+
+        (await directory.DescribeForPollingAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        factory.Status = HttpStatusCode.ServiceUnavailable;
+        time.Advance(TimeSpan.FromSeconds(5));
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        factory.Count.ShouldBe(2);
+        runner.Fail("deadline", definite: false);
+        AssertStale(await directory.DescribeAsync(null, ct));
+        runner.Answer(Windows);
+        (await directory.DescribeAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        factory.Count.ShouldBe(2, "dispatch used its explicit capabilities probe inside the poll delay");
+    }
+
+    [Test]
+    public async Task Periodic_http_500_leaves_healthy_snapshot_eligible_through_explicit_timeout()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, _) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+        var healthy = await directory.DescribeForPollingAsync(null, ct);
+        healthy!.DispatchEligible.ShouldBeTrue();
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        factory.Status = HttpStatusCode.InternalServerError;
+        HttpRequestException? periodicError = null;
+        try { await directory.DescribeForPollingAsync(null, ct); }
+        catch (HttpRequestException ex) { periodicError = ex; }
+
+        runner.Hang();
+        var probe = directory.DescribeAsync(null, ct);
+        probe.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(2));
+        var duringTimeout = await probe.WaitAsync(TimeSpan.FromSeconds(10));
+        duringTimeout!.DispatchEligible.ShouldBeTrue("a periodic 500 must leave the prior snapshot eligible");
+        duringTimeout.PlatformObservedAt.ShouldBe(healthy.PlatformObservedAt);
+        periodicError.ShouldNotBeNull();
+        periodicError.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+
+        factory.Status = HttpStatusCode.OK;
+        var recovered = await directory.DescribeForPollingAsync(null, ct);
+        recovered!.DispatchEligible.ShouldBeTrue();
+        recovered.PlatformObservedAt.ShouldBe(time.GetUtcNow());
+        factory.Count.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task Malformed_periodic_reply_withdraws_eligibility_through_explicit_timeout()
+    {
+        var factory = new PollFactory();
+        using var periodic = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" }));
+        var (directory, runner, time, log) = Build(desktopHostPoll: periodic);
+        var ct = CancellationToken.None;
+
+        (await directory.DescribeForPollingAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        factory.Malformed = true;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        log.Warnings.ShouldHaveSingleItem().ShouldContain("bad-body");
+
+        factory.Malformed = false;
+        factory.Status = HttpStatusCode.GatewayTimeout;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        var attempted = factory.Count;
+        AssertStale(await directory.DescribeForPollingAsync(null, ct));
+        factory.Count.ShouldBe(attempted, "the skipped poll cannot make withdrawn evidence current");
+
+        runner.Hang();
+        var probe = directory.DescribeAsync(null, ct);
+        probe.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(2));
+        AssertStale(await probe.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        factory.Status = HttpStatusCode.OK;
+        var recovered = await directory.DescribeForPollingAsync(null, ct);
+        recovered!.DispatchEligible.ShouldBeTrue();
+        recovered.PlatformObservedAt.ShouldBe(time.GetUtcNow());
+    }
+
+    private sealed class PollFactory : IHttpClientFactory
+    {
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public bool Malformed { get; set; }
+        public int Count { get; private set; }
+        public HttpClient CreateClient(string name) => new(new Handler(this));
+
+        private sealed class Handler(PollFactory factory) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                factory.Count++;
+                request.RequestUri!.AbsolutePath.ShouldBe("/capabilities");
+                return Task.FromResult(new HttpResponseMessage(factory.Status)
+                {
+                    Content = factory.Malformed
+                        ? new StringContent("{", Encoding.UTF8, "application/json")
+                        : JsonContent.Create(Windows),
+                });
+            }
+        }
+    }
+
     private static (PhoneHomeRunnerDirectory Directory, ScriptedRunner Runner, FakeTimeProvider Time, CapturingLogger Log) Build(
-        int graceSeconds = 180)
+        int graceSeconds = 180, DesktopRunnerHostPollClient? desktopHostPoll = null)
     {
         var time = new FakeTimeProvider(T0);
         var runner = new ScriptedRunner();
@@ -215,7 +334,7 @@ public sealed class DesktopCapabilitiesSnapshotTests
             Options.Create(new PhoneHomeRunnerSettings { Enabled = false, DesktopCapabilitiesGraceSeconds = graceSeconds }),
             new NoScopeFactory(),
             time,
-            inventoryLogger: log);
+            inventoryLogger: log, desktopHostPoll: desktopHostPoll);
         return (directory, runner, time, log);
     }
 

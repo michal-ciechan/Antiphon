@@ -14,6 +14,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -2904,6 +2905,116 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2137_Legacy_spill_requires_a_complete_caller_receipt(bool truncate)
+    {
+        using var workspace = new TempWorkspace();
+        var parent = await SeedSessionAsync(workspace.Path);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, parent);
+        using var factory = NewDeliveryFactory();
+        var terminal = AttachTerminal(factory, parent);
+        if (truncate)
+        {
+            terminal.OnSubmitted = async submitted =>
+            {
+                await SeedEntryAsync(parent, TranscriptKinds.UserPrompt, submitted[..250], DateTime.UtcNow);
+                await SeedEntryAsync(parent, TranscriptKinds.TurnEnd, null, DateTime.UtcNow);
+            };
+        }
+        await SeedParentHistoryAsync(parent);
+        var report = LegacySpillReport();
+        await SeedTurnAsync(session, DelegationReportFormatter.TaskMarker(task.Id), report);
+        await CreateService(factory, settings: new DelegationSettings()).OnTurnEndAsync(session, CancellationToken.None);
+        await Queue(factory).FlushSessionAsync(parent, CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var spill = await AssertLegacySpillAsync(verify, task, report);
+        var note = await verify.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == task.Id);
+        note.AgentSessionId.ShouldBe(parent);
+        note.ContentDigest.ShouldBe(DelegationNoteDigest.Compute(report));
+        note.Body.ShouldContain("EXCERPT");
+        note.Body.ShouldContain(spill);
+        note.Body.ShouldContain("First line of the legacy report.");
+        note.Body.ShouldContain("Last line of the legacy report.");
+        terminal.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(note.Body);
+        var floor = note.LastDeliveryBaselineSequence.ShouldNotBeNull();
+        var receipt = (await verify.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == parent && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > floor)
+            .ToListAsync()).ShouldHaveSingleItem();
+
+        if (truncate)
+        {
+            receipt.Text.ShouldBe(note.Body[..250]);
+            note.DeliveryVerdict.ShouldBe(DeliveryVerdict.Truncated, "a matching head alone must not confirm the spilled reply");
+            note.Status.ShouldBe(QueuedMessageStatus.Pending);
+            note.SentAt.ShouldBeNull();
+        }
+        else
+        {
+            receipt.Text.ShouldBe(note.Body);
+            note.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            note.Status.ShouldBe(QueuedMessageStatus.Sent);
+            note.SentAt.ShouldNotBeNull();
+        }
+    }
+
+    [Test]
+    public async Task C2137_Legacy_spill_survives_a_caller_enqueue_failure()
+    {
+        using var workspace = new TempWorkspace();
+        var parent = await SeedSessionAsync(workspace.Path);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, parent);
+        var fault = new CallerNoteInsertFault(task.Id);
+        using var factory = NewDeliveryFactory(saveInterceptor: fault);
+        var terminal = AttachTerminal(factory, parent);
+        await SeedParentHistoryAsync(parent);
+        var report = LegacySpillReport();
+        await SeedTurnAsync(session, DelegationReportFormatter.TaskMarker(task.Id), report);
+        await CreateService(factory, settings: new DelegationSettings()).OnTurnEndAsync(session, CancellationToken.None);
+        await Queue(factory).FlushSessionAsync(parent, CancellationToken.None);
+
+        fault.Throws.ShouldBe(1);
+        await using var verify = CreateContext();
+        await AssertLegacySpillAsync(verify, task, report);
+        (await verify.SessionQueuedMessages.AnyAsync(m => m.SourceTaskId == task.Id)).ShouldBeFalse();
+        (await verify.TranscriptEntries.CountAsync(t => t.AgentSessionId == parent && t.Kind == TranscriptKinds.UserPrompt))
+            .ShouldBe(1, "only the seeded caller prompt exists");
+        terminal.SubmittedBodies.ShouldBeEmpty();
+    }
+
+    private static string LegacySpillReport() =>
+        "First line of the legacy report. " + new string('x', 5_000) + " Last line of the legacy report.";
+
+    private static async Task<string> AssertLegacySpillAsync(AppDbContext db, AgentTask task, string report)
+    {
+        var settled = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        settled.Result.ShouldBe(report);
+        var path = Path.Combine(task.WorkingDirectory, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}.md");
+        settled.ResultFilePath.ShouldBe(path);
+        (await File.ReadAllTextAsync(path)).ShouldBe(report);
+        return path;
+    }
+
+    private sealed class CallerNoteInsertFault(Guid taskId) : SaveChangesInterceptor
+    {
+        public int Throws { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data,
+            InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (data.Context!.ChangeTracker.Entries<SessionQueuedMessage>().Any(e =>
+                e.State == EntityState.Added && e.Entity.SourceTaskId == taskId && e.Entity.Origin == QueuedMessageOrigin.Delegation))
+            {
+                Throws++;
+                throw new IOException("caller note insert refused");
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Test]
     public async Task a_task_with_no_parent_session_settles_without_delivering_anywhere()
     {
         // The manual entry point: the result lands on the board only.
@@ -5339,7 +5450,8 @@ public partial class AgentTaskReplyIntegrationTests
     /// report text itself arriving in the parent's transcript.
     /// </summary>
     internal static TestScopeFactory NewDeliveryFactory(
-        DeliverablesSettings? deliverables = null, LandDeliveryBoundary? boundary = null) => new(
+        DeliverablesSettings? deliverables = null, LandDeliveryBoundary? boundary = null,
+        SaveChangesInterceptor? saveInterceptor = null) => new(
         supervision: new SupervisionSettings
         {
             DeliveryVerification = new DeliveryVerificationSettings
@@ -5354,6 +5466,7 @@ public partial class AgentTaskReplyIntegrationTests
         },
         delegation: new DelegationSettings { PtySingleChunkBytes = 43_200 },
         boundary: boundary,
+        saveInterceptor: saveInterceptor,
         configureServices: deliverables is null ? null : services =>
             services.AddSingleton<IOptions<DeliverablesSettings>>(Options.Create(deliverables)));
 

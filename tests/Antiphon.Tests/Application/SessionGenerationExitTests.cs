@@ -228,7 +228,7 @@ public class SessionGenerationExitTests
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
         var provider = services.BuildServiceProvider();

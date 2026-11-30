@@ -27,7 +27,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
     }
 
-    internal static string Identity(string path)
+    internal static string Identity(string path, bool directStore = false)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -36,12 +36,12 @@ internal static class RunnerWorkspaceNoFollowDelete
             return WindowsMetadata(handle, path).Identity;
         }
         using var fd = OpenLinuxPath(path);
-        return LinuxMetadata(fd.DangerousGetHandle().ToInt32()).Identity;
+        return LinuxMetadata(fd.DangerousGetHandle().ToInt32(), directStore: directStore).Identity;
     }
 
     // C1032_TransportRequiredPayload exercises unreadable registration and a Linux link.
     // The read is bounded to 128 bytes and shares S5's pinned path/type metadata.
-    internal static Guid ReadStoreGuid(string path)
+    internal static Guid ReadStoreGuid(string path, bool directStore = false)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw new IOException("registration path");
         if (OperatingSystem.IsWindows())
@@ -53,12 +53,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
         using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var fd = parent.DangerousGetHandle().ToInt32(); var name = Path.GetFileName(path);
-        var listed = LinuxMetadata(fd, name);
+        var listed = LinuxMetadata(fd, name, directStore);
         if (!listed.Regular || listed.Size > 128) throw new IOException("registration type or size");
         using var file = OpenLinuxEntry(fd, name);
-        var opened = LinuxMetadata(file.DangerousGetHandle().ToInt32());
+        var opened = LinuxMetadata(file.DangerousGetHandle().ToInt32(), directStore: directStore);
         if (opened != listed) throw new IOException("registration changed");
-        return ReadGuid(file, opened, () => LinuxMetadata(file.DangerousGetHandle().ToInt32()));
+        return ReadGuid(file, opened, () => LinuxMetadata(file.DangerousGetHandle().ToInt32(), directStore: directStore));
     }
 
     private static Guid ReadGuid(SafeFileHandle file, Metadata before, Func<Metadata> after)
@@ -282,12 +282,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         catch { current.Dispose(); throw; }
     }
 
-    private static Metadata LinuxMetadata(int fd, string? name = null)
+    private static Metadata LinuxMetadata(int fd, string? name = null, bool directStore = false)
     {
         var buffer = Marshal.AllocHGlobal(256);
         try
         {
-            if ((name is null ? fstat(fd, buffer) : fstatat(fd, name, buffer, 0x100)) != 0) throw Failure("stat", name ?? "owned descriptor");
+            if (LinuxStat(fd, name, buffer, directStore) != 0) throw Failure("stat", name ?? "owned descriptor");
             var mode = Marshal.ReadInt32(buffer, 24) & 0xf000;
             var directory = mode == 0x4000; var regular = mode == 0x8000;
             return new($"{Marshal.ReadInt64(buffer, 0):x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
@@ -296,6 +296,20 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
+
+    private static int LinuxStat(int fd, string? name, IntPtr buffer, bool directStore)
+    {
+        const int noFollow = 0x100;
+        try { return name is null ? fstat(fd, buffer) : fstatat(fd, name, buffer, noFollow); }
+        catch (EntryPointNotFoundException) when (directStore)
+        {
+            // Before glibc 2.33 the public stat macros used the versioned x64 entry points.
+            const int statVersion = 1;
+            try { return name is null ? __fxstat(statVersion, fd, buffer) : __fxstatat(statVersion, fd, name, buffer, noFollow); }
+            catch (EntryPointNotFoundException ex) { throw new IOException("Direct store filesystem metadata is unavailable.", ex); }
+        }
+    }
+
     private static bool LinuxIsLink(int parent, string name)
     {
         var buffer = Marshal.AllocHGlobal(256);
@@ -310,6 +324,8 @@ internal static class RunnerWorkspaceNoFollowDelete
     [DllImport("libc", SetLastError = true)] private static extern int unlinkat(int fd, string path, int flags);
     [DllImport("libc", SetLastError = true)] private static extern int fstat(int fd, IntPtr stat);
     [DllImport("libc", SetLastError = true)] private static extern int fstatat(int fd, string path, IntPtr stat, int flags);
+    [DllImport("libc", SetLastError = true)] private static extern int __fxstat(int version, int fd, IntPtr stat);
+    [DllImport("libc", SetLastError = true)] private static extern int __fxstatat(int version, int fd, string path, IntPtr stat, int flags);
 
     private static async Task DeleteWindowsAsync(string path, string root, Dictionary<string, Entry> allowed,
         Action<string>? beforeEntry, string? rootIdentity, Action<string>? afterValidation, CancellationToken ct)

@@ -36,6 +36,30 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_StaleGenerationReleaseRefused), "single", 0.582, 1.535)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines), "single", 0.325, 1.17)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines), "single", 0.29, 0.879)]
+    // CARD-2140 S1 CP-1 on Windows at 91ea4c131c5b7169f168807875182e812e32f46c.
+    // One provisional sample for the direct transport case, measured at 5.0737044s in TRX.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_routes_gate_and_replay_bound_lease), "single", 5.074, 5.074)]
+    // CARD-2140 round 1 native witness row at e55e93bbfdc84e361b80f6b99c6914207a8ad72c.
+    // One provisional Windows sample per case. Keep the existing 60s Git floor.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_routes_require_credentials_before_custody), "single", 0.591, 0.591)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Task_cap_serializes_the_last_admission), "single", 1.643, 1.643)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Released_attempt_fences_older_admission_after_reopen), "single", 3.052, 3.052)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "True", 5.719, 5.719)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "False", 2.353, 2.353)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Quarantine_disposition_proves_the_directory_generation), "single", 2.110, 2.110)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "direct", 2.071, 2.071)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "phone-home", 1.163, 1.163)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "equal", 0.586, 0.586)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "ancestor", 0.563, 0.563)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "descendant", 0.584, 0.584)]
+    // Round 2 at ee7f74e2842c502a175cd0b6600fe91fec5fffd4, one provisional Windows TRX sample per case.
+    // The earlier phone-home intent/reply witness took 2.399s and expected the now-removed direct behavior.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply), "single", 1.506, 1.506)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_bootstraps_first_slot_without_header), "single", 0.970, 0.970)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Transport_credentials_require_native_owner_privacy), "single", 0.011, 0.011)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "fence", 1.725, 1.725)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "next-admission", 2.442, 2.442)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "startup", 2.097, 2.097)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {

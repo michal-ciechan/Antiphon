@@ -15,6 +15,12 @@ public interface IGitWorkspace
 
     Task<bool> IsRepositoryAsync(string workingDirectory, CancellationToken ct);
 
+    Task<bool> DiscoverGitRepositoryAsync(string directory, CancellationToken ct);
+
+    Task<string?> DiscoverGitRootAsync(string directory, CancellationToken ct);
+
+    Task<WorkspaceGitInfoDto> DiscoverWorkspaceGitInfoAsync(string directory, CancellationToken ct);
+
     Task<RepositoryInspection> InspectRepositoryAsync(string workingDirectory, CancellationToken ct);
 
     Task<string?> GetRepoToplevelAsync(string workingDirectory, CancellationToken ct);

@@ -5,12 +5,15 @@ namespace Antiphon.Checkpoints;
 
 public static class OwnedOutputLedger
 {
-    public static string? Seal(string root, DateTimeOffset? buildExited = null) =>
-        new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Seal(root, buildExited);
+    public static string? Seal(string root, DateTimeOffset? buildExited = null, bool recordContents = false) =>
+        new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Seal(root, buildExited, recordContents);
     public static int Adopt(string root, DateTimeOffset? hostExited) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Adopt(root, hostExited);
     public static string? Check(string root) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Check(root);
+    public static string? CheckForReceipt(string root) =>
+        new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).CheckForReceipt(root);
+    public static bool HasSeal(string root) => File.Exists(Path.Combine(root, CheckpointOutputLedger.Ledger));
     public static string? Remove(string root, bool dryRun = false) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Remove(root, dryRun);
 }
@@ -19,8 +22,8 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
 {
     private ICheckpointCleanupIo Io => context.Io;
     private CheckpointWrite SafeWrite => new(context);
-    private const string Ledger = ".checkpoint-output-ledger.json";
-    public string? Seal(string root, DateTimeOffset? buildExited = null)
+    internal const string Ledger = ".checkpoint-output-ledger.json";
+    public string? Seal(string root, DateTimeOffset? buildExited = null, bool recordContents = false)
     {
         try
         {
@@ -31,13 +34,66 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
             // the threat model). Later additions, changes and links still refuse; a root this
             // process did not create, or a seal without an observed exit, adopts nothing.
             var window = SafeWrite.WasCreated(root) ? OutputCustody.For(context, root, buildExited) : null;
-            if (window is not null)
-                foreach (var relative in entries.Keys)
-                    SafeWrite.AdoptCreated(Path.Combine(root, relative), window);
+            foreach (var relative in entries.Keys)
+            {
+                var full = Path.Combine(root, relative);
+                if (window is not null && SafeWrite.CreationRecord(full) is null)
+                    SafeWrite.AdoptCreated(full, window);
+                if (!recordContents) continue;
+                entries[relative] = SafeWrite.CreationRecord(full) ?? "";
+            }
             return SafeWrite.Text(Path.Combine(root, Ledger), JsonSerializer.Serialize(entries), SafeWrite.Under(root));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return "output-inventory-failed"; }
+    }
+
+    // A complete receipt seal carries the build-time content records for a later
+    // --no-build process. Replay can verify them but does not gain delete authority.
+    public string? CheckForReceipt(string root)
+    {
+        var ledgerPath = Path.Combine(root, Ledger);
+        try
+        {
+            if (SafeWrite.Preflight(root, [root]) is { } preflight) return Unverified(root, preflight);
+            if (!Io.FileExists(ledgerPath)) return Unverified(ledgerPath, "output-ledger-missing");
+            if (SafeWrite.WasCreated(root) && (!SafeWrite.MatchesIdentity(root) || !SafeWrite.MatchesCreation(ledgerPath)))
+                return Unverified(ledgerPath, "output-ledger-mismatch");
+            var expected = JsonSerializer.Deserialize<Dictionary<string, string>>(ReceiptFile.ReadText(context, ledgerPath));
+            if (expected is null || expected.Count == 0) return Unverified(ledgerPath, "output-ledger-incomplete");
+            var actual = Inventory(root);
+            foreach (var (relative, record) in expected)
+            {
+                if (!actual.ContainsKey(relative))
+                    return Unverified(root, "missing sealed entry " + relative);
+                var full = Path.Combine(root, relative);
+                if (string.IsNullOrEmpty(record)) return Unverified(full, "entry-skipped");
+                var memory = SafeWrite.CreationRecord(full);
+                if (memory is not null)
+                {
+                    if (record != memory || !SafeWrite.MatchesCreation(full))
+                        return Unverified(full, "output-ledger-mismatch");
+                }
+                else if (record != SafeWrite.Describe(full))
+                    return Unverified(full, "output-ledger-mismatch");
+            }
+            foreach (var relative in actual.Keys.Except(expected.Keys, StringComparer.Ordinal))
+            {
+                var full = Path.Combine(root, relative);
+                if (!SafeWrite.MatchesCreation(full))
+                    return Unverified(full, "entry-skipped");
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        { return Unverified(root, ex.Message); }
+    }
+
+    private string Unverified(string path, string reason)
+    {
+        if (OutputCustody.Stat(context, path) is { IsRegular: true, Links: > 1 })
+            reason = "multiple-links";
+        return "output_custody_unverified: " + path + " reason=" + reason;
     }
 
     // CARD-1368: adopt new host-written entries only inside the fresh root's custody window.

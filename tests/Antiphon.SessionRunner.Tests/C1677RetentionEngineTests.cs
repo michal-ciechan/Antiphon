@@ -135,8 +135,7 @@ public sealed class C1677RetentionEngineTests
     {
         // CARD-0824 S1 mutation survivor X47 (CARD-1677 guard 3b). The mirror is otherwise removable (clean, pushed,
         // its own task-<id8> leaf), but an unreadable slot ledger cannot prove the path is not a slot: kept, slot_managed.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var ledger = new RunnerWorkspaceSlotLedger(s.Work + "/workspace-slots");
         Directory.CreateDirectory(ledger.StateRoot);
         File.WriteAllText(ledger.LedgerPath, "{ \"slots\": [ not json");
@@ -156,8 +155,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Ownership_gates_refuse(string shape, CancellationToken ct)
     {
         // V-11 (G-7 where the gate is installed, M-13; G-8 by reason, M-3).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var expected = WorkspaceRetentionCodes.Locked;
         if (shape == "locked")
             Git(s.Repository, "worktree", "lock", m.Path);
@@ -256,8 +254,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Dirty_tree_is_kept(string shape, CancellationToken ct)
     {
         // V-2, V-3, V-16b (G-12, G-13, G-14). Git would also refuse phase B, but the data must never move (M-4).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var expected = WorkspaceRetentionCodes.Dirty;
         switch (shape)
         {
@@ -294,8 +291,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Unpushed_commit_is_kept(string shape, CancellationToken ct)
     {
         // V-4, V-4b (G-15). In the second case live origin equals HEAD, so only rev-list refuses (M-5).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         if (shape == "local-commit")
             s.CommitIn(m.Path, "local.txt");
         else
@@ -317,8 +313,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Live_origin_must_hold_the_branch(string shape, CancellationToken ct)
     {
         // V-5, V-5b, V-5c, V-6, V-6b (G-16..G-21). The tracking ref still contains HEAD in every case.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         string expected;
         switch (shape)
         {
@@ -359,8 +354,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Ls_remote_is_bounded(CancellationToken ct)
     {
         // V-25 (G-22). A stalled ls-remote is cut at its budget and keeps the tree.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         s.Faults.Add(RetentionFault.Sleep(m.Path, "ls-remote", 8));
         var engine = s.Engine();
         engine.LsRemoteBudget = TimeSpan.FromSeconds(1);
@@ -380,8 +374,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Holder_keeps_the_tree(string shape, CancellationToken ct)
     {
         // V-7, V-8 (G-24, G-25).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         s.Holders.Next = shape == "holder"
             ? _ => new HolderScan(true, [new WorkspaceSlotHolder(4242, "sleep", "cwd")])
             : _ => new HolderScan(false, []);
@@ -402,8 +395,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Dry_run_reports_would_remove_and_mutates_nothing(CancellationToken ct)
     {
         // V-12 (G-27).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var before = Tree(m.Path);
         var response = await s.Engine().RetainAsync(Request(m, WorkspaceRetainModes.DryRun), ct);
         response.Verdict.ShouldBe(WorkspaceRetentionCodes.WouldRemove, response.Detail);
@@ -424,8 +416,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Execute_rechecks_under_the_lock_before_the_move(string change, CancellationToken ct)
     {
         // V-26 (G-28). The dry pass passed; the change lands at phase A entry, before its recheck.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var engine = s.Engine();
         engine.PhaseCut = phase =>
         {
@@ -453,8 +444,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Phase_b_refusal_keeps_the_moved_tree_registered(CancellationToken ct)
     {
         // V-13 (G-32). A file written into the moved tree after phase A: git refuses, nothing is forced.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var engine = s.Engine();
         string? moved = null;
         engine.PhaseCut = phase =>
@@ -484,8 +474,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Move_failure_leaves_the_tree_in_place(CancellationToken ct)
     {
         // V-27 (G-31). A failed move never reaches phase B.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         s.Faults.Add(RetentionFault.InSub(s.Repository, "worktree", "move", "fatal: move"));
         var before = Tree(m.Path);
         var response = await s.Engine().RetainAsync(Request(m), ct);
@@ -503,8 +492,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Retiring_residue_is_retried_by_phase_b_only(CancellationToken ct)
     {
         // V-28 (G-34, G-35, S-5).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var engine = s.Engine();
         string? moved = null;
         engine.PhaseCut = phase =>
@@ -542,8 +530,7 @@ public sealed class C1677RetentionEngineTests
         // CARD-1677 D-3 (c) (review c238f9ca, S-5). The holder scan comes first on the residue retry too: a
         // live process with its cwd in the moved tree keeps it, and `git worktree remove` (which does not
         // look at processes) never runs.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var residue = s.Retiring + "/task-a1677001.0badf00d";
         Directory.CreateDirectory(s.Retiring);
         Git(s.Repository, "worktree", "move", m.Path, residue);
@@ -571,8 +558,7 @@ public sealed class C1677RetentionEngineTests
         // CARD-1684 R25 (guard (d), S-5). The leaf is gone and its retiring residue is clean and no process holds
         // it: a DryRun answers would_remove for the residue, hands the dispatcher no moved step, and never runs
         // phase B's `git worktree remove`. The residue and its registration stay.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var residue = s.Retiring + "/task-a1677001.0badf00d";
         Directory.CreateDirectory(s.Retiring);
         Git(s.Repository, "worktree", "move", m.Path, residue);
@@ -657,8 +643,7 @@ public sealed class C1677RetentionEngineTests
         // task-a1677001.0badf00d sits beside a stray task-a1677001.0badf00d-stray that sorts after it. The stray is
         // a doubt about this leaf's residues, so the residue is kept and reported: taking the first exact name
         // before the rest of the folder is read would remove it.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var residue = s.Retiring + "/task-a1677001.0badf00d";
         var stray = residue + "-stray";
         Directory.CreateDirectory(s.Retiring);
@@ -693,8 +678,7 @@ public sealed class C1677RetentionEngineTests
         // CARD-1677 S1 hardening mutation PC-C (task cde14651). A real, clean, registered, unheld worktree named
         // task-a1677001.0BADF00D holds no control character, so only the not-<leaf>.<8 hex> doubt refuses it:
         // without that doubt it falls through as this leaf's residue and is removed.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var residue = s.Retiring + "/task-a1677001.0BADF00D";
         Directory.CreateDirectory(s.Retiring);
         Git(s.Repository, "worktree", "move", m.Path, residue);
@@ -725,8 +709,7 @@ public sealed class C1677RetentionEngineTests
     {
         // CARD-1684 R26 (guard (d)). Only the two exact constants are modes; anything else (a case variant, an
         // unknown word, empty) is refused before any git, so it can never execute.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var before = Tree(m.Path);
         var response = await s.Engine().RetainAsync(Request(m, mode), ct);
         s.Kept(response, WorkspaceRetentionCodes.OutsideScope, m, before);
@@ -769,8 +752,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Cross_device_retiring_root_moves_nothing(CancellationToken ct)
     {
         // V-15 (G-29).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         s.Device = path => path.Replace('\\', '/').TrimEnd('/') == s.Retiring ? 2UL : 1UL;
         var before = Tree(m.Path);
         var response = await s.Engine().RetainAsync(Request(m), ct);
@@ -783,8 +765,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Retiring_root_inside_the_worktree_root_is_refused(CancellationToken ct)
     {
         // V-29 (G-30).
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var before = Tree(m.Path);
         var response = await s.Engine(retiringRoot: s.Worktrees + "/retiring").RetainAsync(Request(m), ct);
         s.Kept(response, WorkspaceRetentionCodes.RetiringRootInvalid, m, before);
@@ -797,8 +778,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Ignored_nested_repo_goes_with_the_tree(CancellationToken ct)
     {
         // V-16. A nested repository under ignored .antiphon/ is CARD-1590 evidence, not a refusal.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         Directory.CreateDirectory(m.Path + "/.antiphon/seed");
         Git(m.Path + "/.antiphon/seed", "init", "-q");
         Git(m.Path + "/.antiphon/seed", "-c", "user.email=x@y", "-c", "user.name=x", "commit", "-q", "--allow-empty", "-m", "seed");
@@ -916,8 +896,7 @@ public sealed class C1677RetentionEngineTests
     [Timeout(60_000)]
     public async Task Ignored_nested_repository_secret_keeps_bytes_and_registration(string nested, string secret, CancellationToken ct)
     {
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         Directory.CreateDirectory(m.Path + "/" + nested);
         Git(m.Path + "/" + nested, "init", "-q");
         Git(m.Path + "/" + nested, "-c", "user.email=x@y", "-c", "user.name=x", "commit", "-q", "--allow-empty", "-m", "seed");
@@ -949,8 +928,7 @@ public sealed class C1677RetentionEngineTests
     [Timeout(60_000)]
     public async Task Doubt_inside_collapsed_ignored_repository_keeps_the_tree(string shape, CancellationToken ct)
     {
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var nested = m.Path + "/bin/tool";
         Directory.CreateDirectory(nested);
         Git(nested, "init", "-q");
@@ -999,8 +977,7 @@ public sealed class C1677RetentionEngineTests
     {
         // B-1 removal. The tree was eligible at admission. A secret that appears in the moved
         // tree must survive phase B: no `git worktree remove`, registration kept, bytes kept.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var engine = s.Engine();
         string? moved = null;
         engine.PhaseBGate = path =>
@@ -1030,8 +1007,7 @@ public sealed class C1677RetentionEngineTests
         // B-1 recovery. The leaf is gone and its retiring residue holds an ignored secret.
         // DryRun never reaches phase B, so the refusal has to happen on the residue itself.
         // Execute keeps it here too, before `git worktree remove`.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var residue = s.Retiring + "/task-a1677001.0badf00d";
         Directory.CreateDirectory(s.Retiring);
         Git(s.Repository, "worktree", "move", m.Path, residue);
@@ -1053,8 +1029,7 @@ public sealed class C1677RetentionEngineTests
     public async Task Unavailable_ignored_list_keeps_the_tree(CancellationToken ct)
     {
         // B-1. A failed ignored-file listing is a doubt. The tree stays; it is not treated as empty.
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         Plant(m.Path, "bin/.env", "still-here");
         s.Faults.Add(RetentionFault.In(m.Path, "ls-files", "ls-files failed"));
 
@@ -1077,8 +1052,7 @@ public sealed class C1677RetentionEngineTests
     [Timeout(60_000)]
     public async Task Appsettings_secret_survives_every_retention_boundary(string boundary, CancellationToken ct)
     {
-        using var s = Create();
-        var m = s.Mirror();
+        using var s = Create(out var m);
         var engine = s.Engine();
         var keptPath = m.Path;
         const string relative = "bin/appsettings.Development.json";

@@ -14,8 +14,13 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
@@ -35,6 +40,124 @@ namespace Antiphon.Tests.Application;
 [Timeout(35_000)]
 public sealed class C0824WorkspaceSlotServerTests
 {
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C2140_Production_client_authenticates_and_replays_a_lost_slot_receipt(CancellationToken ct)
+    {
+        var task = Guid.NewGuid();
+        var branch = "feat/card-task-" + task.ToString("N")[..8];
+        await using var fixture = new LandingGitFixture(taskId: task, sourceBranch: branch);
+        await fixture.InitializeAsync();
+        var root = Path.Combine(fixture.Root, "desktop-slots");
+        var repository = Path.Combine(root, "repos", "antiphon");
+        Directory.CreateDirectory(Path.GetDirectoryName(repository)!);
+        await fixture.RequiredAsync(fixture.Root, "clone", "--no-hardlinks", "--branch", "master", "--", fixture.Remote, repository);
+        var store = Guid.NewGuid();
+        File.WriteAllText(Path.Combine(root, "workspace-store-id"), store.ToString("D"));
+        var secretPath = Path.Combine(fixture.Root, "transport-secret");
+        var operatorPath = Path.Combine(fixture.Root, "operator-token");
+        WriteCredential(secretPath, Guid.NewGuid().ToString("N"));
+        var operatorToken = Guid.NewGuid().ToString("N");
+        WriteCredential(operatorPath, operatorToken);
+        var leaseRequest = new PhoneHomeWorkspaceMirrorRequest(branch, fixture.SeedSha, "task-" + task.ToString("N")[..8],
+            Binding: new(task, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + branch), Slot: true);
+
+        using var drop = new LoseSlotReply { InnerHandler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false } };
+        await using (var app = await StartAsync())
+        {
+            using var baseClient = new HttpClient();
+            var missing = Client(app, baseClient, secretFile: null);
+            var unauthorized = await Should.ThrowAsync<RunnerProblemException>(() => missing.LeaseWorkspaceSlotAsync(leaseRequest, ct));
+            unauthorized.StatusCode.ShouldBe(401);
+            unauthorized.Code.ShouldBe("workspace_slot_unauthorized");
+            File.Exists(Path.Combine(root, "workspace-slots", "ledger.json")).ShouldBeFalse();
+            var producer = Client(app, baseClient, secretPath, drop);
+            await Should.ThrowAsync<HttpRequestException>(() => producer.LeaseWorkspaceSlotAsync(leaseRequest, ct));
+            drop.Receipt.ShouldNotBeNull();
+        }
+
+        await using var reopened = await StartAsync();
+        using var retryTransport = new HttpClient();
+        var retry = Client(reopened, retryTransport, secretPath);
+        var replay = await retry.LeaseWorkspaceSlotAsync(leaseRequest, ct);
+        replay.ShouldBe(drop.Receipt);
+        File.ReadAllText(Path.Combine(replay.Path, "fixture-owner.txt")).Trim().ShouldBe(task.ToString("N"));
+        var release = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>(
+            Guid.NewGuid(), new(replay.SlotId!, replay.Generation!.Value, task));
+        var conflict = await Should.ThrowAsync<ConflictException>(() => retry.ReleaseWorkspaceSlotAsync(release, ct));
+        conflict.Code.ShouldBe("runner_store_mismatch");
+        var quarantine = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(
+            Guid.NewGuid(), new("fixture-only", "Removed", "fixture"));
+        var forbidden = await Should.ThrowAsync<RunnerProblemException>(
+            () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: null, ct));
+        forbidden.StatusCode.ShouldBe(403);
+        forbidden.Code.ShouldBe("workspace_slot_operator_required");
+        var reset = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest>(
+            Guid.NewGuid(), new(Guid.NewGuid(), ["ws-01"], false, "fixture", "operator check"));
+        (await Should.ThrowAsync<RunnerProblemException>(
+            () => retry.ColdResetWorkspaceSlotsAsync(reset, operatorToken: null, ct))).StatusCode.ShouldBe(403);
+        (await Should.ThrowAsync<ConflictException>(() =>
+            retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken, ct))).Code.ShouldBe("runner_store_mismatch");
+        (await retry.LeaseWorkspaceSlotAsync(leaseRequest, ct)).ShouldBe(replay);
+
+        async Task<WebApplication> StartAsync()
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Logging.ClearProviders();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DirectWorkspaceSlots:Enabled"] = "true",
+                ["DirectWorkspaceSlots:Root"] = root,
+                ["PhoneHome:Enabled"] = "false",
+                ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
+                ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
+                ["Operator:TokenPath"] = operatorPath,
+            });
+            builder.AddDirectWorkspaceSlots();
+            var app = builder.Build();
+            app.MapDirectWorkspaceSlots();
+            await app.StartAsync(ct);
+            return app;
+        }
+
+        static void WriteCredential(string path, string value)
+        {
+            using var stream = OwnerPrivateCredentialFile.Create(path);
+            using var writer = new StreamWriter(stream);
+            writer.Write(value);
+        }
+
+        static SessionRunnerHttpClient Client(WebApplication app, HttpClient transport, string? secretFile, HttpMessageHandler? handler = null) =>
+            new(transport, new WorkspaceSlotHttpFactory(handler),
+                Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
+                {
+                    BaseUrl = app.Urls.Single(), WorkspaceSlotSecretPath = secretFile,
+                }));
+    }
+
+    private sealed class WorkspaceSlotHttpFactory(HttpMessageHandler? handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name)
+        {
+            name.ShouldBe(SessionRunnerHttpClient.WorkspaceSlotClientName);
+            return handler is null ? new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }) : new(handler, disposeHandler: false);
+        }
+    }
+
+    private sealed class LoseSlotReply : DelegatingHandler
+    {
+        internal PhoneHomeWorkspaceMirrorResponse? Receipt { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            using var response = await base.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            Receipt = await response.Content.ReadFromJsonAsync<PhoneHomeWorkspaceMirrorResponse>(ct);
+            throw new HttpRequestException("Fixture discarded the first reply after the runner answered.");
+        }
+    }
+
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(15);
 
     private static RunnerCapabilitiesDto SlotRunner() =>

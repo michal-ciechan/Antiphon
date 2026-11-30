@@ -144,7 +144,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run.GetProperty("botOnlyRounds").GetInt32().ShouldBe(1);
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "findings"), ("await-fixes", "Waiting", null),
         ]);
@@ -223,7 +223,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
 
         var gate = run.GetProperty("gates").EnumerateArray().ShouldHaveSingleItem();
         gate.GetProperty("kind").GetString().ShouldBe("ApprovalGate");
-        gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain("blast radius: external contract 5 >= 4");
+        gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain("blast radius: external contract 5 >= 4 (HumanRequiredExternalContractAtLeast)");
         var gateId = gate.GetProperty("id").GetString();
 
         // 5. The base moves while the gate is open; another user approves (the author may not).
@@ -267,7 +267,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         pr.Status("antiphon/approval", updatedHead)!.State.ShouldBe(CodeHostStatusState.Success);
         Outcomes(run, 2).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "incremental"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "yes"), ("human-approve", "Succeeded", "approve"), ("merge-gate", "Succeeded", "approve"),
@@ -307,7 +307,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         run = await WaitForAsync(client, id, "Merged");
         Outcomes(run, 1).ShouldBe(
         [
-            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
+            ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
             ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null), ("merge-gate", "Succeeded", "merge"),
@@ -479,6 +479,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             {
                 s.GatesOff.Clear();
                 s.GatesOff["merge-gate"] = [AutoMergeRepo];
+                s.Repos[DeploymentsRepo] = new() { SimpleChange = [ImageBumpRule] };
             });
         }
     }

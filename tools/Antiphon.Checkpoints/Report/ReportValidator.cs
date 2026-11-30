@@ -13,7 +13,8 @@ public static class ReportValidator
             return false;
         var start = source.Start;
         var end = source.End;
-        return source.State == "clean" && (source.BuildSource is "verified" or "notApplicable")
+        return (!source.CleanSource || source.ExternalInputs?.IsComplete() == true)
+            && source.State == "clean" && (source.BuildSource is "verified" or "notApplicable")
             && start.CaptureStatus == "known" && end.CaptureStatus == "known"
             && start.Commit == expectedSha && end.Commit == expectedSha
             && start.DirtyFiles == 0 && end.DirtyFiles == 0
@@ -46,6 +47,9 @@ public static class ReportValidator
             return "report_source_ineligible";
         if (!string.IsNullOrWhiteSpace(report.Reason))
             return "report_failed";
+        if (CleanRowCheckout.IsDetachedPath(report.Worktree) != report.Source.CleanSource
+            || report.Source.CleanSource && report.Source.ExternalInputs?.MatchesDisk() != true)
+            return "receipt_external_inputs_unverified";
         var rows = selectedIds is { Count: > 0 }
             ? report.Rows.Where(row => selectedIds.Contains(row.Id, StringComparer.Ordinal)).ToList()
             : report.Rows;
@@ -82,6 +86,13 @@ public static class ReportValidator
                 !fields.TryGetValue("buildSource", out var build) || build != row.Source.BuildSource ||
                 !fields.TryGetValue("commit", out var commit) || commit != expectedSha)
                 return "receipt_source_disagreement";
+            if (report.Source.CleanSource != row.Source.CleanSource
+                || row.Source.CleanSource && (row.Command is not null
+                    || row.Source.ExternalInputs?.Digest != report.Source.ExternalInputs?.Digest
+                    || !fields.TryGetValue("cleanSource", out var mode) || mode != "true"
+                    || !fields.TryGetValue("externalInputs", out var inputs) || inputs != report.Source.ExternalInputs?.Digest)
+                || !row.Source.CleanSource && (fields.ContainsKey("cleanSource") || fields.ContainsKey("externalInputs")))
+                return "receipt_external_inputs_disagreement";
             if (expectedRepeat == 1 && row.Command is null)
             {
                 foreach (var (key, actual) in new[]

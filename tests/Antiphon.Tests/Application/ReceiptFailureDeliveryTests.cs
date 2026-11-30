@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -62,6 +63,150 @@ public class ReceiptFailureDeliveryTests
     public async Task Delivered_caller_failure_is_confirmed_after_caller_stops_and_services_restart(SessionStatus terminalCaller) =>
         await VerifyCallerFailureAsync(false, "none", terminalCaller);
 
+    [Test]
+    public async Task Database_retry_exhaustion_survives_restarts_and_delivers_one_complete_caller_note()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+            schema.ConnectionString, workspace.Path, level: AgentModelLevel.High);
+        var (_, callerId) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
+            schema.ConnectionString, workspace.Path);
+        var task = await ModelAvailabilityDispatcherTests.SeedQueuedTaskAsync(
+            schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "locked admission");
+
+        var clock = new OffsetClock();
+        await using var db = CreateContext(schema);
+        await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session)
+            .SetProperty(t => t.ParentSessionId, callerId));
+        var revision = await db.AgentTasks.Where(t => t.Id == task.Id).Select(t => t.ConcurrencyToken).SingleAsync();
+        Guid waitId;
+        await using (var setup = CreateProvider(schema, null, clock))
+        {
+            var capacity = setup.GetRequiredService<CapacityRecoveryService>();
+            var wait = await capacity.EnsureWaitAsync(new CapacityWaitRegistration
+            {
+                ConsumerKey = $"task:{task.Id:N}", ConsumerKind = CapacityWaitConsumerKind.QueuedTask,
+                ExecutionKind = AgentKind.ClaudeCode, RequestedKind = AgentKind.ClaudeCode,
+                RequestedAlias = "opus", TaskId = task.Id, HoldAlreadyCleared = true,
+                BlockedAt = clock.GetUtcNow().UtcDateTime,
+            }, default);
+            waitId = wait.Id;
+            (await capacity.GrantReadyAsync(default)).ShouldBe(1);
+        }
+
+        await using (var holder = CreateContext(schema))
+        await using (var transaction = await holder.Database.BeginTransactionAsync())
+        {
+            await holder.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE");
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                // Recreate the dispatcher and its services between all attempts. Only PostgreSQL
+                // retains the retry count and the grant generation.
+                await using var restarted = CreateProvider(schema, new LockedAdmission(task.Id), clock);
+                await using var scope = restarted.CreateAsyncScope();
+                var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+                result.Dispatched.ShouldBe(0);
+                var retry = await db.AgentTaskAdmissionRetries.AsNoTracking()
+                    .SingleAsync(r => r.TaskId == task.Id && r.Revision == revision);
+                retry.Attempts.ShouldBe(attempt);
+                retry.WaitId.ShouldBe(waitId);
+                if (attempt < 3)
+                {
+                    retry.TerminalReason.ShouldBeNull();
+                    clock.Advance(TimeSpan.FromSeconds(5 * attempt));
+                }
+                else
+                {
+                    retry.TerminalReason.ShouldNotBeNull().ShouldContain("55P03");
+                }
+                (await db.AgentTasks.Where(t => t.Id == task.Id).Select(t => t.Status).SingleAsync())
+                    .ShouldBe(AgentTaskStatus.Queued);
+                (await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == task.Id)).ShouldBeFalse();
+            }
+            await transaction.RollbackAsync();
+        }
+
+        await using (var restarted = CreateProvider(schema, null, clock))
+        await using (var scope = restarted.CreateAsyncScope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+            result.Dispatched.ShouldBe(0);
+        }
+        var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        failed.FailureReason.ShouldNotBeNull().ShouldContain("3 attempts");
+        failed.AgentSessionId.ShouldBeNull();
+        var failedEvent = await db.AgentTaskEvents.AsNoTracking()
+            .SingleAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Failed);
+        var obligation = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.TaskId == task.Id);
+        obligation.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
+        obligation.SourceEventId.ShouldBe(failedEvent.Id);
+
+        await using var caller = new FakeAgentProtocolAdapter();
+        await caller.EnableClaudeDialogObservationAsync(schema.ConnectionString, callerId);
+        caller.OnSubmitted = async submitted =>
+        {
+            await BridgeQueueHarness.InsertEntryAsync(callerId, TranscriptKinds.UserPrompt, submitted,
+                timestamp: clock.GetUtcNow().UtcDateTime, connectionString: schema.ConnectionString);
+            await BridgeQueueHarness.InsertEntryAsync(callerId, TranscriptKinds.TurnEnd,
+                stopReason: TranscriptKinds.StopReasons.EndTurn, connectionString: schema.ConnectionString);
+        };
+        await using var recovered = CreateProvider(schema, null, clock);
+        recovered.GetRequiredService<AgentSessionRuntime>().Register(callerId, caller);
+        var queue = recovered.GetRequiredService<SessionMessageQueueService>();
+        // Recover an existing queue item or the outbox, then reconcile the complete prompt.
+        clock.Advance(TimeSpan.FromSeconds(40));
+        await using var recovery = recovered.CreateAsyncScope();
+        var dispatcher = recovery.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        await dispatcher.RemindUnacknowledgedFailuresAsync(default);
+        await queue.FlushStrandedQueuesAsync(default);
+        await dispatcher.RemindUnacknowledgedFailuresAsync(default);
+        await queue.FlushStrandedQueuesAsync(default);
+
+        var note = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == task.Id);
+        note.SourceLandNotificationId.ShouldBe(obligation.Id);
+        note.AgentSessionId.ShouldBe(callerId);
+        note.Body.ShouldBe(obligation.Body);
+        var prompt = (await db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == callerId && t.Kind == TranscriptKinds.UserPrompt).ToListAsync())
+            .ShouldHaveSingleItem();
+        caller.SubmittedBodies.ShouldHaveSingleItem();
+        PromptSubmissionMatch.IsCompleteIn(note.Body, prompt.Text!).ShouldBeTrue();
+        prompt.Sequence.ShouldBeGreaterThan(note.LastDeliveryBaselineSequence ?? 0);
+        var confirmed = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == obligation.Id);
+        confirmed.State.ShouldBe(LandNotificationState.Confirmed);
+        confirmed.QueueMessageId.ShouldBe(note.Id);
+        confirmed.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
+    }
+
+    private sealed class LockedAdmission(Guid taskId) : DbCommandInterceptor
+    {
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.Transaction is null || !command.CommandText.Contains("FOR UPDATE")
+                || !command.CommandText.Contains("\"ConcurrencyToken\"")
+                || !command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, taskId)))
+                return result;
+
+            // Force an actual PostgreSQL lock timeout at the claim cut. The failure writer still
+            // uses SKIP LOCKED and can record the retry without writing the locked task.
+            await using var claim = command.Connection!.CreateCommand();
+            claim.Transaction = command.Transaction;
+            claim.CommandText = "SET LOCAL lock_timeout = '100ms'; SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = @id FOR UPDATE";
+            var key = claim.CreateParameter();
+            key.ParameterName = "id";
+            key.Value = taskId;
+            claim.Parameters.Add(key);
+            await claim.ExecuteNonQueryAsync(cancellationToken);
+            return result;
+        }
+    }
+
     private static async Task VerifyCallerFailureAsync(bool busyCaller, string cut, SessionStatus? terminalCaller = null)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -104,18 +249,7 @@ public class ReceiptFailureDeliveryTests
 
             fault.ReceiptThrows.ShouldBe(1);
             fault.QueueThrows.ShouldBe(0);
-            await using (var pending = CreateContext(schema))
-            {
-                var queued = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
-                queued.Status.ShouldBe(AgentTaskStatus.Queued);
-                queued.FailureReason.ShouldBeNull();
-                queued.AgentSessionId.ShouldBeNull();
-                var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
-                reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
-                reservation.AdmissionCount.ShouldBe(0);
-                reservation.LaunchSessionId.ShouldBeNull();
-                (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == task.Id)).ShouldBe(0);
-            }
+            await AssertBackoffPreservesGrantAsync(schema, producer, clock, task.Id, waitId);
 
             using (var scope = producer.CreateScope())
             {
@@ -439,18 +573,7 @@ public class ReceiptFailureDeliveryTests
             }
 
             fault.ReceiptThrows.ShouldBe(1);
-            await using (var pending = CreateContext(schema))
-            {
-                var stored = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
-                stored.Status.ShouldBe(AgentTaskStatus.Queued);
-                stored.AgentSessionId.ShouldBeNull();
-                stored.FailureReason.ShouldBeNull();
-                var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == wait.Id);
-                reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
-                reservation.AdmissionCount.ShouldBe(0);
-                reservation.LaunchSessionId.ShouldBeNull();
-                (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == task.Id)).ShouldBe(0);
-            }
+            await AssertBackoffPreservesGrantAsync(schema, provider, clock, task.Id, wait.Id);
 
             using (var scope = provider.CreateScope())
             {
@@ -564,6 +687,42 @@ public class ReceiptFailureDeliveryTests
             await provider.DisposeAsync();
             await adapter.DisposeAsync();
         }
+    }
+
+    private static async Task AssertBackoffPreservesGrantAsync(IsolatedTestSchema schema, ServiceProvider provider,
+        OffsetClock clock, Guid taskId, Guid waitId)
+    {
+        await using var pending = CreateContext(schema);
+        var before = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
+        before.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
+        var grant = pending.CapacityRecoveryProviderStates.AsNoTracking()
+            .Where(s => s.Kind == before.ExecutionKind && s.GrantedWaitId == waitId);
+        var beforeGrant = await grant.SingleAsync();
+
+        await using var scope = provider.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+        result.Dispatched.ShouldBe(0);
+        result.Failures.ShouldBe(0);
+
+        var task = await pending.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
+        task.Status.ShouldBe(AgentTaskStatus.Queued);
+        task.AgentSessionId.ShouldBeNull();
+        task.FailureReason.ShouldBeNull();
+        var retry = await pending.AgentTaskAdmissionRetries.AsNoTracking()
+            .SingleAsync(r => r.TaskId == taskId && r.Revision == task.ConcurrencyToken);
+        retry.Attempts.ShouldBe(1);
+        retry.TerminalReason.ShouldBeNull();
+        var reservation = await pending.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == waitId);
+        reservation.State.ShouldBe(CapacityRecoveryWaitState.ActionPending);
+        reservation.ActionKey.ShouldBe(before.ActionKey);
+        var afterGrant = await grant.SingleAsync();
+        afterGrant.GrantVersion.ShouldBe(beforeGrant.GrantVersion);
+        afterGrant.GrantedActionKey.ShouldBe(beforeGrant.GrantedActionKey);
+        reservation.AdmissionCount.ShouldBe(0);
+        reservation.LaunchSessionId.ShouldBeNull();
+        (await pending.SessionQueuedMessages.CountAsync(m => m.ExecutionTaskId == taskId)).ShouldBe(0);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
     }
 
     private static ServiceProvider CreateProvider(IsolatedTestSchema schema, IInterceptor? fault, TimeProvider clock) =>

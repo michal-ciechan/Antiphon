@@ -276,7 +276,12 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             else json[collection]![0]!["id"] = " ";
             File.WriteAllText(path, json.ToJsonString());
             var before = Directory.GetFiles(run).ToDictionary(p => p, File.ReadAllBytes);
-            var result = await Child(root, run, verb);
+            // Exercise each native verb on one malformed state, including the rows/missing
+            // report-merge-json case. The rest of the matrix uses the same CLI dispatch
+            // with a fresh custody context and keeps the full exit and byte assertions.
+            var result = collection == "rows" && shape == "missing"
+                ? await Child(root, run, verb)
+                : await RunReceiptCommandAsync(root, run, verb);
             // validate accepts report only; malformed-state wait retains the documented dead-executor exit 6.
             var expected = verb == "validate" ? 0 : verb == "wait" && shape != "blank-identity" ? 6 : 2;
             var reason = verb == "validate" ? "CHECKPOINT SOURCE VALID" : expected == 6 ? "executor died without phase=done" : "refused:";
@@ -379,6 +384,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(testAssembly, ".runtimeconfig.json"),
             "--depsfile", Path.ChangeExtension(testAssembly, ".deps.json"), typeof(Antiphon.Checkpoints.Program).Assembly.Location }.Concat(Args(root, run, verb)))
             process.StartInfo.ArgumentList.Add(arg);
+        var launch = Stopwatch.StartNew();
         process.Start();
         RegisterCheckpointChild(process);
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -387,9 +393,11 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         try { await process.WaitForExitAsync(deadline.Token); }
         catch (OperationCanceledException)
         {
+            var elapsed = launch.Elapsed.TotalSeconds;
             process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync();
-            return (-1, "HUNG: killed and awaited at four-second hard bound " + await stdout + await stderr);
+            return (-1, FormattableString.Invariant($"HUNG: killed and awaited at four-second hard bound (wall={elapsed:F3}s) ")
+                + await stdout + await stderr);
         }
         return (process.ExitCode, await stdout + await stderr);
     }

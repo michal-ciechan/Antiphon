@@ -4,6 +4,7 @@ public sealed class SessionRunnerSettings
 {
     public string BaseUrl { get; set; } = "http://localhost:17204";
     public bool Enabled { get; set; } = true;
+    public string? WorkspaceSlotSecretPath { get; set; }
     public int EventReconnectDelayMs { get; set; } = 1000;
 
     /// <summary>

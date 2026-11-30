@@ -238,7 +238,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         var mirror = await first; mirror.Path.ShouldBe(inverse.Checkout.Replace('\\', '/'));
         mirror.Binding!.BindingId.ShouldBe(inverse.Binding.BindingId);
         await second;
-        CompletedCardRunnerFixture.Git(mirror.Path, "rev-parse", "HEAD").Trim().ShouldBe(inverse.Sha);
+        CompletedCardRunnerFixture.Head(mirror.Path).ShouldBe(inverse.Sha);
     }
 
     // PC-229: missing/torn/unreadable journal restored as open -> cleanup or a new start is admitted.

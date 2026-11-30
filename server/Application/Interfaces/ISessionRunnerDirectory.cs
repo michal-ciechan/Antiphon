@@ -54,6 +54,25 @@ public interface ISessionRunnerDirectory
     ISessionRunnerClient Local { get; }
     ISessionRunnerClient Resolve(string? runnerId);
 
+    /// <summary>Observations can skip an unavailable runner. Commands keep the typed refusal from <see cref="Resolve"/>.</summary>
+    IRunnerHostPollClient? TryResolveForPolling(string? runnerId) => Resolve(runnerId);
+
+    /// <summary>
+    /// Applies a synchronous poll update inside the connection's publication fence.
+    /// An epoch-free client has no remote connection to replace.
+    /// </summary>
+    bool TryApplyHostPollResult(string runnerId, long? epoch, Action apply)
+    {
+        if (epoch is not null)
+            return false;
+        apply();
+        return true;
+    }
+
+    /// <summary>Periodic catalogue reads may wait between failed probes. Explicit reads use <see cref="DescribeAsync"/>.</summary>
+    Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct) =>
+        DescribeAsync(runnerId, ct);
+
     /// <summary>
     /// CARD-0727 D-7. <see cref="Resolve"/> plus a refusal when the slot is draining or retired.
     /// Existing-session calls stay on <see cref="Resolve"/>. The default body is <see cref="Resolve"/>

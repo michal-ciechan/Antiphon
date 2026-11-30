@@ -36,7 +36,7 @@ public sealed class LandNonCodeSkipTests
         await File.WriteAllTextAsync(Path.Combine(source.Repository, "Directory.Build.props"), "<Project>\n</Project>\n");
         await File.WriteAllBytesAsync(Path.Combine(source.Repository, "executable.targets"), [0, 255, 10, 13, 0]);
         await source.RequiredAsync(source.Repository, "add", "--", "Directory.Build.props", "executable.targets");
-        await source.RequiredAsync(source.Repository, "update-index", "--chmod=+x", "executable.targets");
+        GitIndexModes.SetExecutable(source.Repository, true, "executable.targets");
         await source.RequiredAsync(source.Repository, "commit", "-m", "committed graph bytes and modes");
         await source.RequiredAsync(source.Repository, "config", "core.autocrlf", "true");
         await source.RequiredAsync(source.Repository, "config", "core.eol", "crlf");
@@ -199,7 +199,7 @@ public sealed class LandNonCodeSkipTests
         {
             // core.fileMode=false keeps the checkout portable while the committed mode is explicit.
             await h.Fixture.RequiredAsync(h.Fixture.Source, "config", "core.fileMode", "false");
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "update-index", "--chmod=+x", original);
+            GitIndexModes.SetExecutable(h.Fixture.Source, true, original);
         }
         await CommitAsync(h);
         await LandAndAssertAsync(h, build: true);
@@ -2990,9 +2990,9 @@ public sealed class LandNonCodeSkipTests
         await fixture.RequiredAsync(fixture.Repository, ["-c", "core.autocrlf=false", "add", "-f", "--", .. graphPaths]);
         // Index modes work on Windows and with core.filemode=false, without trusting checkout permissions.
         if (regularPaths.Count > 0)
-            await fixture.RequiredAsync(fixture.Repository, ["update-index", "--chmod=-x", "--", .. regularPaths]);
+            GitIndexModes.SetExecutable(fixture.Repository, false, regularPaths);
         if (executablePaths.Count > 0)
-            await fixture.RequiredAsync(fixture.Repository, ["update-index", "--chmod=+x", "--", .. executablePaths]);
+            GitIndexModes.SetExecutable(fixture.Repository, true, executablePaths);
         var tree = (await fixture.RequiredAsync(fixture.Repository, "write-tree")).Trim();
         var seededRows = (await fixture.RequiredAsync(fixture.Repository, "ls-tree", "-r", "-z", tree))
             .Split('\0', StringSplitOptions.RemoveEmptyEntries)

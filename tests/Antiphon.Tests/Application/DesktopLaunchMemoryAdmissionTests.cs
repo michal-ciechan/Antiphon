@@ -1,15 +1,19 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -25,6 +29,117 @@ namespace Antiphon.Tests.Application;
 [NotInParallel]
 public sealed class DesktopLaunchMemoryAdmissionTests
 {
+    [Test, Arguments(true), Arguments(false)]
+    [Timeout(180_000)]
+    public async Task Cold_dispatch_requires_fresh_memory_after_runner_recovers_during_backoff(
+        bool refreshAnswers, CancellationToken ct)
+    {
+        var transport = new DesktopTransport();
+        await using var world = await World.OpenAsync(floorMb: 6144, transport: transport);
+        world.RecordDesktop(6145);
+        world.Advance(TimeSpan.FromSeconds(16));
+        using var poll = world.CreatePoll();
+        await poll.TickOnceAsync(ct);
+        transport.StatsReads.ShouldBe(1);
+
+        world.Advance(TimeSpan.FromSeconds(1));
+        transport.CapabilitiesAvailable = true;
+        if (refreshAnswers)
+            transport.Sample = World.MemorySample(world.Now, 6145);
+        (await world.RunnerDirectory.DescribeAsync(null, ct))!.DispatchEligible.ShouldBeTrue();
+        await poll.TickOnceAsync(ct);
+        transport.StatsReads.ShouldBe(1, "the scheduled stats read is still in backoff");
+
+        var task = await world.SeedQueuedAsync(platform: RequiredPlatform.Windows);
+        await world.DispatchQueuedAsync(ct);
+
+        (await world.ReloadAsync(task.Id)).Status.ShouldBe(
+            refreshAnswers ? AgentTaskStatus.Dispatched : AgentTaskStatus.Queued);
+        world.Sink.Count.ShouldBe(refreshAnswers ? 1 : 0);
+        transport.StatsReads.ShouldBe(2, "admission makes one independent memory read");
+        var holds = await world.MemoryHoldsAsync(task.Id);
+        if (refreshAnswers)
+            holds.ShouldBeEmpty();
+        else
+            holds.ShouldHaveSingleItem().ShouldBe(Hold("stale", world.SampleAt, null, 6144));
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    public async Task Five_cold_memory_holds_spend_one_refresh_budget_before_warm_reuse(CancellationToken ct)
+    {
+        var transport = new DesktopTransport();
+        await using var world = await World.OpenAsync(floorMb: 6144, transport: transport);
+        world.RecordDesktop(6143);
+        var cold = new List<AgentTask>();
+        for (var i = 0; i < 5; i++)
+        {
+            cold.Add(await world.SeedQueuedAsync(directory: world.NewCheckout()));
+            world.Advance(TimeSpan.FromMilliseconds(1));
+        }
+        await world.SeedWarmAsync(world.Checkout);
+        var warm = await world.SeedQueuedAsync();
+        var started = world.Now;
+        transport.ReadStats = token =>
+        {
+            world.Advance(TimeSpan.FromSeconds(1));
+            token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("the direct read must be cancelled at one second");
+        };
+
+        await world.DispatchQueuedAsync(ct);
+
+        (await world.ReloadAsync(warm.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        foreach (var task in cold)
+        {
+            (await world.ReloadAsync(task.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
+            (await world.MemoryHoldsAsync(task.Id)).ShouldHaveSingleItem();
+        }
+        world.Sink.Count.ShouldBe(0, "only the warm task can run");
+        (transport.StatsReads, world.Now - started).ShouldBe((1, TimeSpan.FromSeconds(1)));
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    public async Task Spawn_refuses_an_older_high_reply_after_newer_low_memory_is_cached(CancellationToken ct)
+    {
+        var transport = new DesktopTransport();
+        await using var world = await World.OpenAsync(floorMb: 6144, transport: transport);
+        world.RecordDesktop(6143);
+        // A live pin bypasses pre-claim admission. The different Claude effort forces a fresh spawn.
+        var pinned = await world.SeedWarmAsync(world.Checkout, effort: "high");
+        var task = await world.SeedQueuedAsync(pinnedAgentId: pinned);
+        world.Advance(TimeSpan.FromSeconds(1));
+        var staleHigh = World.MemorySample(world.Now, 7000);
+        var pending = new TaskCompletionSource<RunnerHostStatsDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.ReadStats = token =>
+        {
+            reading.TrySetResult();
+            return pending.Task.WaitAsync(token);
+        };
+
+        var dispatch = world.DispatchQueuedAsync(ct);
+        try
+        {
+            var first = await Task.WhenAny(reading.Task, dispatch).WaitAsync(ct);
+            first.ShouldBeSameAs(reading.Task);
+            world.Advance(TimeSpan.FromMilliseconds(1));
+            world.RecordDesktop(6142);
+        }
+        finally
+        {
+            pending.TrySetResult(staleHigh);
+            await dispatch;
+        }
+
+        world.Sink.Count.ShouldBe(0, "the latest sample is below the floor at the spawn check");
+        (await world.ReloadAsync(task.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
+        (await world.MemoryHoldsAsync(task.Id)).ShouldHaveSingleItem()
+            .ShouldBe(Hold("fresh", world.SampleAt, 6142, 6144));
+        transport.StatsReads.ShouldBe(1);
+    }
+
     [Test]
     [Timeout(180_000)]
     public async Task Low_memory_holds_before_launch(CancellationToken ct)
@@ -244,6 +359,38 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             Count++;
     }
 
+    private sealed class DesktopTransport : IHttpClientFactory
+    {
+        public RunnerHostStatsDto? Sample { get; set; }
+        public Func<CancellationToken, Task<RunnerHostStatsDto>>? ReadStats { get; set; }
+        public bool CapabilitiesAvailable { get; set; }
+        public int StatsReads { get; private set; }
+        public HttpClient CreateClient(string name) => new(new Handler(this));
+
+        private sealed class Handler(DesktopTransport transport) : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/host-stats")
+                {
+                    transport.StatsReads++;
+                    var sample = transport.ReadStats is { } read ? await read(cancellationToken) : transport.Sample;
+                    if (sample is not null)
+                        return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(sample) };
+                }
+                else if (path == "/capabilities" && transport.CapabilitiesAvailable)
+                {
+                    var capabilities = new RunnerCapabilitiesDto("ConPty", "ConPty", "", false,
+                        Features: [RunnerPlatformWire.Feature], Platform: RunnerPlatformWire.Windows);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(capabilities) };
+                }
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+        }
+    }
+
     private sealed class World : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
@@ -283,10 +430,23 @@ public sealed class DesktopLaunchMemoryAdmissionTests
         public CountingSink Sink { get; }
         public RecordingSessionStopper Stopper { get; }
         public string Checkout => _directory;
+        public DateTimeOffset Now => _clock.GetUtcNow();
         public DateTimeOffset SampleAt =>
             _cache.Latest(RunnerPlatformWire.DesktopId)!.ObservedAt;
+        public ISessionRunnerDirectory RunnerDirectory => _scope.ServiceProvider.GetRequiredService<ISessionRunnerDirectory>();
 
-        public static async Task<World> OpenAsync(int floorMb, bool remoteRunners = false)
+        public HostStatsPollService CreatePoll() =>
+            new(RunnerDirectory, _cache, new EmptyCounters(), new MockEventBus(),
+                Options.Create(new HostStatsSettings()), _clock, NullLogger<HostStatsPollService>.Instance);
+
+        private sealed class EmptyCounters : IHostStatsAntiphonCounters
+        {
+            public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
+                Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(new Dictionary<string, HostStatsAntiphonDto>());
+        }
+
+        public static async Task<World> OpenAsync(int floorMb, bool remoteRunners = false,
+            DesktopTransport? transport = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider();
@@ -327,12 +487,24 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddSingleton<IAgentTaskLaunchSink>(sink);
             services.AddSingleton(cache);
-            services.AddSingleton(new DesktopLaunchMemoryAdmission(cache, stats, clock));
+            services.AddSingleton(sp => new DesktopLaunchMemoryAdmission(
+                cache, stats, clock, sp.GetService<DesktopRunnerHostPollClient>()));
             services.AddDelegationWorktreeGraph(new GitSettings
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-mem-admit-wt"),
             });
-            if (remoteRunners)
+            if (transport is not null)
+            {
+                var runnerSettings = Options.Create(new SessionRunnerSettings { BaseUrl = "http://runner.test" });
+                services.AddSingleton(_ => new DesktopRunnerHostPollClient(transport, runnerSettings));
+                services.AddSingleton(_ => transport.CreateClient(nameof(SessionRunnerHttpClient)));
+                services.AddSingleton<ISessionRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
+                    new SessionRunnerHttpClient(sp.GetRequiredService<HttpClient>(), transport, runnerSettings),
+                    Options.Create(new PhoneHomeRunnerSettings { Enabled = false }),
+                    sp.GetRequiredService<IServiceScopeFactory>(), clock,
+                    desktopHostPoll: sp.GetRequiredService<DesktopRunnerHostPollClient>()));
+            }
+            else if (remoteRunners)
             {
                 services.AddSingleton<ISessionRunnerDirectory>(new ConcurrencyRunnerDirectory());
                 services.AddSingleton<RemoteWorkspaceService>();
@@ -362,11 +534,14 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             _waiters.SignalReady();
         }
 
-        public void RecordDesktop(long? availableMb)
+        public void RecordDesktop(long? availableMb) =>
+            _cache.Record(RunnerPlatformWire.DesktopId, MemorySample(Now, availableMb));
+
+        public static RunnerHostStatsDto MemorySample(DateTimeOffset at, long? availableMb)
         {
             var bytes = availableMb is long mb ? mb * 1024L * 1024L : (long?)null;
-            _cache.Record(RunnerPlatformWire.DesktopId, new RunnerHostStatsDto(
-                At: _clock.GetUtcNow(),
+            return new RunnerHostStatsDto(
+                At: at,
                 IntervalSeconds: 5,
                 RetentionMinutes: 30,
                 Cores: 8,
@@ -375,14 +550,15 @@ public sealed class DesktopLaunchMemoryAdmissionTests
                     null, bytes, 32L * 1024 * 1024 * 1024,
                     null, null, [], null, []),
                 Rollups: new Dictionary<string, RunnerHostWindowRollups>(),
-                BuildSlots: null));
+                BuildSlots: null);
         }
 
         public async Task<AgentTask> SeedQueuedAsync(
             string? directory = null,
             RequiredPlatform platform = RequiredPlatform.Any,
             string? runnerId = null,
-            string? remoteWorktreePath = null)
+            string? remoteWorktreePath = null,
+            Guid? pinnedAgentId = null)
         {
             var id = Guid.NewGuid();
             var now = _clock.GetUtcNow().UtcDateTime;
@@ -403,6 +579,7 @@ public sealed class DesktopLaunchMemoryAdmissionTests
                 CreatedAt = now,
                 ReplyTo = AgentTaskReplyTo.None,
                 RequiredPlatform = platform,
+                AgentId = pinnedAgentId,
                 RunnerId = runnerId,
                 RemoteWorktreePath = remoteWorktreePath,
             };
@@ -412,7 +589,7 @@ public sealed class DesktopLaunchMemoryAdmissionTests
             return task;
         }
 
-        public async Task SeedWarmAsync(string directory)
+        public async Task<Guid> SeedWarmAsync(string directory, string effort = "medium")
         {
             var sessionId = Guid.NewGuid();
             var agentId = Guid.NewGuid();
@@ -432,13 +609,14 @@ public sealed class DesktopLaunchMemoryAdmissionTests
                 Kind = AgentKind.ClaudeCode,
                 IsPoolDelegate = true,
                 PoolIdleSince = now.AddMinutes(-10),
-                PoolClaudeEffort = "medium",
+                PoolClaudeEffort = effort,
                 PersistentSessionId = sessionId.ToString("D"),
                 AlwaysOn = false,
                 CreatedAt = now,
                 UpdatedAt = now,
             });
             await db.SaveChangesAsync();
+            return agentId;
         }
 
         public async Task<(Guid TaskId, Guid SessionId)> SeedWorkingAsync(string directory)

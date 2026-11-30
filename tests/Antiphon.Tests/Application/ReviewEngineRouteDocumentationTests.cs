@@ -83,6 +83,27 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
     }
 
     [Test]
+    public void Unregistered_route_after_a_pipe_less_body_row_is_reported()
+    {
+        var registered = new HashSet<string>(StringComparer.Ordinal) { "GET /api/review-me" };
+        string[] rows =
+        [
+            .. RouteTable("| GET | `/api/review-me` | Viewer |"),
+            "",
+            "### Additional routes",
+            "",
+            "| Method | Route | Description |",
+            "| --- | --- | --- |",
+            "ordinary body line without pipes",
+            "| POST | /api/review-me | Probe |",
+        ];
+
+        var failure = Should.Throw<ShouldAssertException>(() => AssertDocumentedRoutes("fixture", rows, registered, registered));
+        failure.Message.ShouldContain("Unregistered in fixture");
+        failure.Message.ShouldContain("POST /api/review-me");
+    }
+
+    [Test]
     public void Only_rendered_table_rows_are_validated()
     {
         const string viewer = "| GET | `/api/review-me` | Viewer |";
@@ -198,7 +219,14 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
     private static IEnumerable<(string Route, string Annotation)> ReadTableRoutes(string[] lines)
     {
         var markdown = string.Join('\n', lines);
-        foreach (var table in Markdown.Parse(markdown, MarkdownTables).Descendants<Table>())
+        var document = Markdown.Parse(markdown, MarkdownTables);
+        if (PadPipeLessTableRows(lines, markdown, document) is { } paddedMarkdown)
+        {
+            markdown = paddedMarkdown;
+            document = Markdown.Parse(markdown, MarkdownTables);
+        }
+
+        foreach (var table in document.Descendants<Table>())
         {
             foreach (var row in table.OfType<TableRow>().Where(row => !row.IsHeader))
             {
@@ -219,6 +247,32 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
                     yield return ($"{method} {match.Groups["path"].Value}", match.Groups["annotation"].Value.Trim());
             }
         }
+    }
+
+    private static string? PadPipeLessTableRows(string[] lines, string markdown, MarkdownDocument document)
+    {
+        string[]? paddedLines = null;
+        foreach (var paragraph in document.Descendants<ParagraphBlock>())
+        {
+            var firstBodyLine = paragraph.Line + 2;
+            if (paragraph.Parent is TableCell || firstBodyLine >= lines.Length
+                || !lines[paragraph.Line].Contains('|') || !lines[paragraph.Line + 1].Contains('|'))
+                continue;
+
+            // Markdig leaves tables with pipe-less body rows as paragraphs. Pad only body lines
+            // so the next parse still validates the original header and delimiter.
+            var lastLine = paragraph.Line + markdown.AsSpan(paragraph.Span.Start, paragraph.Span.Length).Count('\n');
+            for (var line = firstBodyLine; line <= lastLine; line++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[line]) || lines[line].Contains('|'))
+                    continue;
+
+                paddedLines ??= lines.ToArray();
+                paddedLines[line] += " |";
+            }
+        }
+
+        return paddedLines is null ? null : string.Join('\n', paddedLines);
     }
 
     private static string CellText(TableCell cell, string markdown)

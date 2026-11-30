@@ -53,7 +53,7 @@ public sealed class C0824RunnerBranchRefsTests
     public async Task C0824_checked_out_branch_refuses_and_keeps_refs(CancellationToken ct)
     {
         using var s = Scratch.Create();
-        Scratch.Git(s.Repo, "branch", "-D", Branch);
+        ScratchGit.DeleteBranch(s.Repo, Branch);
         Scratch.Git(s.Repo, "worktree", "add", "-B", Branch, Path.Combine(s.Work, "worktrees", "task-0824beef"), s.Sha);
         var result = await s.Service().DeleteBranchRefsAsync(new(Branch, s.Sha), ct);
         result.Outcome.ShouldBe(WorkspaceBranchRefsCodes.Refused);
@@ -71,7 +71,7 @@ public sealed class C0824RunnerBranchRefsTests
         using var s = Scratch.Create();
         var ahead = s.Child(s.Sha, family);
         var moved = family == "local-branch-ahead" ? Local : Tracking;
-        Scratch.Git(s.Repo, "update-ref", moved, ahead);
+        ScratchGit.SetRef(s.Repo, moved, ahead);
         var result = await s.Service().DeleteBranchRefsAsync(new(Branch, s.Sha), ct);
         result.Outcome.ShouldBe(WorkspaceBranchRefsCodes.Refused, family);
         result.Code.ShouldBe(WorkspaceBranchRefsCodes.UnpublishedLocalRef, family);
@@ -99,8 +99,8 @@ public sealed class C0824RunnerBranchRefsTests
     public async Task C0824_non_delegate_branch_refused(string branch, CancellationToken ct)
     {
         using var s = Scratch.Create();
-        Scratch.Git(s.Repo, "update-ref", "refs/heads/" + branch, s.Sha);
-        Scratch.Git(s.Repo, "update-ref", "refs/remotes/origin/" + branch, s.Sha);
+        ScratchGit.SetRef(s.Repo, "refs/heads/" + branch, s.Sha);
+        ScratchGit.SetRef(s.Repo, "refs/remotes/origin/" + branch, s.Sha);
         var result = await s.Service().DeleteBranchRefsAsync(new(branch, s.Sha), ct);
         result.Outcome.ShouldBe(WorkspaceBranchRefsCodes.Refused, branch);
         result.Code.ShouldBe(WorkspaceBranchRefsCodes.ProtectedBranch, branch);
@@ -121,7 +121,7 @@ public sealed class C0824RunnerBranchRefsTests
             if (!fired && name == Local)
             {
                 fired = true;
-                Scratch.Git(s.Repo, "update-ref", Local, elsewhere);
+                ScratchGit.SetRef(s.Repo, Local, elsewhere);
             }
             return Task.CompletedTask;
         };
@@ -237,20 +237,18 @@ public sealed class C0824RunnerBranchRefsTests
             var seed = Path.Combine(root, "seed");
             var origin = Path.Combine(root, "origin.git");
             var repo = Path.Combine(root, "repo");
+            // Through LibGit2Sharp (ScratchGit): no git process. The runner's own git is the code under test.
             Directory.CreateDirectory(seed);
-            Git(seed, "init", "--initial-branch=main");
+            ScratchGit.InitOnMain(seed, "c0824");
             File.WriteAllText(Path.Combine(seed, "README.md"), "c0824");
-            Git(seed, "add", "README.md");
-            Git(seed, "commit", "-m", "base");
-            Git(seed, "checkout", "-b", Branch);
+            ScratchGit.CommitPath(seed, "README.md", "base", "c0824");
+            ScratchGit.CheckoutNewBranch(seed, Branch);
             File.WriteAllText(Path.Combine(seed, "task.txt"), "task work");
-            Git(seed, "add", "task.txt");
-            Git(seed, "commit", "-m", "task");
-            var sha = Git(seed, "rev-parse", "HEAD").Trim();
-            Git(seed, "checkout", "main");
-            Git(root, "clone", "--bare", seed, origin);
-            Git(root, "clone", origin, repo);
-            Git(repo, "branch", Branch, "origin/" + Branch);
+            var sha = ScratchGit.CommitPath(seed, "task.txt", "task", "c0824");
+            ScratchGit.CheckoutBranch(seed, "main");
+            ScratchGit.BareClone(seed, origin);
+            LibGit2Sharp.Repository.Clone(origin, repo);
+            ScratchGit.BranchFromTracking(repo, Branch);
             return sha;
         }
 
@@ -263,15 +261,10 @@ public sealed class C0824RunnerBranchRefsTests
                 return Process.Start(psi);
             });
 
-        public string? Ref(string name)
-        {
-            var (code, output) = TryGit(Repo, "rev-parse", "--verify", "-q", name);
-            return code == 0 ? output.Trim() : null;
-        }
+        public string? Ref(string name) => ScratchGit.TryRefSha(Repo, name);
 
         /// <summary>A new commit whose parent is <paramref name="parent"/>, reachable from no ref.</summary>
-        public string Child(string parent, string message) =>
-            Git(Repo, "commit-tree", parent + "^{tree}", "-p", parent, "-m", message).Trim();
+        public string Child(string parent, string message) => ScratchGit.CommitOnTreeOf(Repo, parent, message, "c0824");
 
         private static void Configure(ProcessStartInfo psi, string root)
         {

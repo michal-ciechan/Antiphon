@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -15,8 +16,56 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class SessionRunnerHttpClient : ISessionRunnerClient
+public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorkspaceSlotClient
 {
+    public const string WorkspaceSlotClientName = "session-runner-workspace-slots";
+
+    public async Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(
+        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
+    {
+        var lease = await SendWorkspaceSlotAsync<PhoneHomeWorkspaceMirrorResponse>("lease", request, ct);
+        if (!WorkspaceSlotCodes.IsSlotPath(lease.Path) || string.IsNullOrWhiteSpace(lease.SlotId) || lease.Generation is null or <= 0)
+            throw new JsonException("Invalid workspace slot lease receipt.");
+        return lease;
+    }
+
+    public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);
+
+    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotReleaseResponse>("release", request, ct);
+
+    public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotColdResetResponse>("cold-reset", request, ct, operatorToken);
+
+    public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseWorkspaceSlotQuarantineAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>("quarantine-release", request, ct, operatorToken);
+
+    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object request, CancellationToken ct, string? operatorToken = null)
+    {
+        var address = _httpClient.BaseAddress!;
+        if (!address.IsLoopback)
+            throw new InvalidOperationException("Direct workspace operations require the loopback runner.");
+        using var client = _httpClientFactory.CreateClient(WorkspaceSlotClientName);
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
+            { Content = JsonContent.Create(request, options: JsonOptions) };
+        if (RunnerHttpCredentials.Read(_settings.WorkspaceSlotSecretPath) is { } secret)
+            message.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+        if (operatorToken is not null)
+            message.Headers.Add(RunnerHttpCredentials.OperatorHeader, operatorToken);
+        using var response = await client.SendAsync(message, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new RunnerProblemException(401, "Direct workspace slot authentication failed.", "workspace_slot_unauthorized");
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required");
+        await ThrowForRunnerProblemAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
+            ?? throw new JsonException("Missing workspace slot receipt.");
+    }
+
     public async Task<WorkspaceRepositoryIdentityResult> ReadWorkspaceRepositoryIdentityAsync(WorkspaceRepositoryIdentityRequest request, CancellationToken ct)
     {
         if (request.Version != 1 || !WorkspaceRepositoryIdentityRequest.Supported(await GetCapabilitiesAsync(ct)))
@@ -125,6 +174,13 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
     {
         var client = ResilienceReadClients.Select(
             _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead);
+        using var request = CreateReadRequest(relative, operation, budget, ifNoneMatch);
+        return await client.SendAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private HttpRequestMessage CreateReadRequest(
+        string relative, string operation, ResilienceBudget? budget, string? ifNoneMatch = null)
+    {
         var request = new HttpRequestMessage(HttpMethod.Get, relative);
         if (!string.IsNullOrEmpty(ifNoneMatch))
             request.Headers.TryAddWithoutValidation("If-None-Match", "\"" + ifNoneMatch + "\"");
@@ -139,7 +195,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
             TimeSpan.FromSeconds(Math.Max(1, _settings.RequestTimeoutSeconds)));
         ResilienceRequest.Stamp(request, operation, budget);
         ResilienceRequest.CopyDefaultHeaders(_httpClient, request);
-        return await client.SendAsync(request, ct).ConfigureAwait(false);
+        return request;
     }
 
     private async Task<T?> ReadJsonAsync<T>(string relative, string operation, CancellationToken ct, ResilienceBudget? budget = null)
@@ -158,13 +214,30 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
     }
 
     private async Task<T> ReadGeneratedAsync<T>(
-        string relative, string operation, JsonTypeInfo<T> type, CancellationToken ct, ResilienceBudget? budget = null)
+        string relative, string operation, JsonTypeInfo<T> type, bool boundedTranscript, CancellationToken ct)
         where T : class
     {
-        using var response = await SendReadAsync(relative, operation, ct, budget).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync(RunnerReadJson.Use(type), ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Session runner returned an empty response.");
+        var client = ResilienceReadClients.Select(
+            _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead);
+        using var request = CreateReadRequest(relative, operation, budget: null);
+        return await AdmittedResponseStream.ReadAsync(client, request,
+            async (stream, token) =>
+            {
+                var input = boundedTranscript ? new TranscriptPageReadStream(stream) : stream;
+                try
+                {
+                    return await JsonSerializer.DeserializeAsync(input, RunnerReadJson.Use(type), token)
+                        .ConfigureAwait(false) ?? throw new InvalidOperationException("Session runner returned an empty response.");
+                }
+                catch (JsonException)
+                {
+                    // The buffered read observed transport failures before JSON failures. Finish the
+                    // failed stream under the same limits so a socket reset keeps its retry verdict.
+                    await input.CopyToAsync(Stream.Null, token).ConfigureAwait(false);
+                    throw;
+                }
+            },
+            ct).ConfigureAwait(false);
     }
 
     public async Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
@@ -715,8 +788,23 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
         TranscriptSinceRead.ReadAsync(sessionId, _transcriptHold, cursorEnabled: true,
             (since, stream, token) => ReadGeneratedAsync(
                 $"sessions/{sessionId:D}/transcript" + (stream is null ? "" : TranscriptSince.Query(since, stream)),
-                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpOf<RunnerTranscriptDto>(), token),
+                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpOf<RunnerTranscriptDto>(), boundedTranscript: false, token),
             MapTranscriptDto, ct);
+
+    public async Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct)
+    {
+        try
+        {
+            var wire = await ReadGeneratedAsync($"sessions/{sessionId:D}/transcript" + TranscriptPage.Query(since, stream),
+                ResilienceOperations.RunnerTranscript, RunnerReadJson.HttpTranscript, boundedTranscript: true, ct);
+            return TranscriptSinceRead.ReceiptPage(wire, since, stream, MapTranscriptDto(wire));
+        }
+        catch (TranscriptPageReadStream.LimitExceededException)
+        {
+            return new(sessionId, [], 0, PageRefusal: TranscriptPage.TooLarge);
+        }
+    }
 
     private static SessionRunnerTranscriptDto MapTranscriptDto(RunnerTranscriptDto transcript) =>
         new SessionRunnerTranscriptDto(

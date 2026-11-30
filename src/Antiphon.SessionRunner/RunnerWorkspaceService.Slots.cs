@@ -15,8 +15,8 @@ public sealed partial class RunnerWorkspaceService
     /// <summary>Set only when <c>PhoneHome:WorkspaceSlots:Enabled</c> is true.</summary>
     internal RunnerWorkspaceSlotPool? SlotPool { get; set; }
 
-    private async Task<PhoneHomeWorkspaceMirrorResponse> MirrorSlotAsync(
-        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
+    internal async Task<PhoneHomeWorkspaceMirrorResponse> MirrorSlotAsync(
+        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct, bool direct = false)
     {
         var pool = SlotPool ?? throw Refuse(WorkspaceSlotCodes.Disabled);
         if (!NamePattern.IsMatch(request.Name ?? ""))
@@ -33,11 +33,18 @@ public sealed partial class RunnerWorkspaceService
         var (repository, cloneSource, named, secondary) = ResolveRepository(request.Repository);
         if (secondary)
             throw Refuse("Workspace slots cover the primary repository only.");
-        await EnsureRepositoryAsync(repository, cloneSource, ct);
+        if (direct)
+        {
+            if (!Directory.Exists(Path.Combine(repository, ".git")))
+                throw Refuse("slot_repository_unavailable");
+        }
+        else
+            await EnsureRepositoryAsync(repository, cloneSource, ct);
         if (named)
             await VerifyOriginAsync(repository, cloneSource, ct);
         var lease = await pool.LeaseAsync(
-            new WorkspaceSlotLeaseRequest(binding.TaskId, binding.PreparationId, request.Branch!, request.Sha!, request.Cold == true), ct);
+            new WorkspaceSlotLeaseRequest(binding.TaskId, binding.PreparationId, request.Branch!, request.Sha!,
+                request.Cold == true, direct ? binding.Attempt : null), ct);
         return new PhoneHomeWorkspaceMirrorResponse(lease.Path, null, lease.SlotId, lease.Generation);
     }
 }

@@ -95,7 +95,7 @@ public sealed class AgentTaskWorktreeLockOutcomeTests
                     ConnectionString = producer.Schema.ConnectionString, ConfigureServices = services => {
                         services.AddSingleton<CompletionNoteFlushQueue>(); services.AddSingleton<SpecialistFailureQueue>();
                         services.AddSingleton(sp => new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
-                            NullLogger<PtyDeliveryProfile>.Instance, backendOverride: backend));
+                            NullLogger<PtyDeliveryProfile>.Instance, backendOverride: backend, windowsBuild: 19041));
                         services.AddScoped<AgentTaskLandNotificationService>(); } });
                 // Off Windows every selector resolves to UnixPty. CARD-1224 measured that
                 // arm at 86_400 bytes and stopped the inbox fall-through. Windows still

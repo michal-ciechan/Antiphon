@@ -32,6 +32,67 @@ public class HttpReadResilienceTests
     }
 
     [Test]
+    public async Task Socket_failure_after_a_partial_stream_restarts_the_get()
+    {
+        var time = Clock();
+        var attempt = 0;
+        var handler = new ScriptHandler((_, _) => Task.FromResult(
+            Interlocked.Increment(ref attempt) == 1
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new FailAfterRead(new IOException("body read failed",
+                        new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset))))
+                }
+                : ResilienceTestHost.Status(HttpStatusCode.OK, "complete")));
+        await using var provider = ResilienceTestHost.Build(
+            handler, ResilienceClientNames.RunnerRead, time: time, jitter: new FixedResilienceJitter(0));
+        using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
+        ResilienceTestHost.Stamp(request, ResilienceOperations.RunnerTranscript);
+        var opened = 0;
+        var result = await ResilienceTestHost.Pump(time, AdmittedResponseStream.ReadAsync(client, request,
+            async (stream, ct) =>
+            {
+                opened++;
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                return await reader.ReadToEndAsync(ct);
+            }, default), TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(8));
+
+        result.ShouldBe("complete");
+        opened.ShouldBe(2);
+        handler.Sends.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task Premature_transport_eof_keeps_its_terminal_transport_error()
+    {
+        var handler = new ScriptHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new FailAfterRead(new HttpIOException(HttpRequestError.ResponseEnded)))
+        }));
+        await using var provider = ResilienceTestHost.Build(handler, ResilienceClientNames.RunnerRead);
+        using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
+        ResilienceTestHost.Stamp(request, ResilienceOperations.RunnerTranscript);
+
+        var failure = await Should.ThrowAsync<HttpRequestException>(() => AdmittedResponseStream.ReadAsync(client, request,
+            async (stream, ct) =>
+            {
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                return await reader.ReadToEndAsync(ct);
+            }, default));
+
+        failure.HttpRequestError.ShouldBe(HttpRequestError.ResponseEnded);
+        handler.Sends.ShouldBe(1);
+    }
+
+    private sealed class FailAfterRead(IOException failure) : MemoryStream("partial"u8.ToArray())
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position == Length ? ValueTask.FromException<int>(failure) : base.ReadAsync(buffer, cancellationToken);
+    }
+
+    [Test]
     public async Task Internal_server_error_sends_once()
     {
         var handler = new ScriptHandler((_, _) => Task.FromResult(ResilienceTestHost.Status(HttpStatusCode.InternalServerError, "nope")));

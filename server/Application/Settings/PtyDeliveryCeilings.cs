@@ -34,19 +34,24 @@ namespace Antiphon.Server.Application.Settings;
 /// raises <c>AgentIncidentKind.OversizedTerminalDelivery</c> instead of going quietly.
 /// </param>
 /// <param name="Reason">Why this backend was chosen; carried so a log line can explain the numbers.</param>
+/// <param name="ForwardsPasteMarkers">
+/// Set when the backend's own default does not say: the inbox conhost on Windows 26300+ forwards
+/// the markers and carries the paste-path set (<see cref="DelegationSettings.InboxForwardingMarkersCeilings"/>).
+/// </param>
 public sealed record PtyDeliveryCeilings(
     DeliveryBackend Backend,
     int BriefInlineMaxBytes,
     int ReplyInlineMaxChars,
     int SingleWriteMaxBytes,
-    string Reason)
+    string Reason,
+    bool? ForwardsPasteMarkers = null)
 {
     /// <summary>
     /// True when these are the paste-path ceilings. Read it as "the markers reach the TUI", not as
     /// "large bodies are safe": everything here is a SINGLE-WRITE envelope. Herdr is a paste path
     /// (CARD-0161 M1/M2 measured placeholder collapse and marker survival).
     /// </summary>
-    public bool IsPastePath => Backend != DeliveryBackend.InboxConhost;
+    public bool IsPastePath => ForwardsPasteMarkers ?? Backend != DeliveryBackend.InboxConhost;
 
     /// <summary>
     /// True when this agent kind's delivery must be rendered JOIN-SAFE: brief and refinement

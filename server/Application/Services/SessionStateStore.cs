@@ -136,6 +136,7 @@ public sealed class SessionStateStore : IDisposable
                 leases.Add(lease);
                 // CARD-1888 rule 5: an in-process bulk delete invalidates the ingest prefix memo.
                 lease._entry.IngestPrefix = null;
+                lease.ReceiptCursor = null;
             }
 
             return new SessionStateMutation(this, leases);
@@ -204,7 +205,11 @@ public sealed class SessionStateStore : IDisposable
         _misses.Add(1);
         Interlocked.Increment(ref _loadCount);
         // CARD-1888 rule 5: every reconcile or reset starts the ingest prefix memo cold.
-        foreach (var entry in entries) entry.IngestPrefix = null;
+        foreach (var entry in entries)
+        {
+            entry.IngestPrefix = null;
+            entry.ReceiptCursor = null;
+        }
         try
         {
             var loaded = await _loader.LoadAsync(entries.Select(e => e.Id).ToArray(), ct);
@@ -284,6 +289,7 @@ public sealed class SessionStateStore : IDisposable
         public ExceptionDispatchInfo? Fault;
         // CARD-1888: process-local, under the session gate; never part of the snapshot.
         public TranscriptIngestPrefix? IngestPrefix;
+        public ReceiptTranscriptCursor? ReceiptCursor;
     }
 
     internal sealed class Lease(SessionStateStore owner, Entry entry) : IDisposable
@@ -312,6 +318,8 @@ public sealed class SessionStateStore : IDisposable
 
         /// <summary>CARD-1888: the session's ingest prefix memo, read and replaced only under this lease.</summary>
         internal TranscriptIngestPrefix? IngestPrefix { get => entry.IngestPrefix; set => entry.IngestPrefix = value; }
+        /// <summary>The source sequence of a committed receipt page, scoped to the runner launch.</summary>
+        internal ReceiptTranscriptCursor? ReceiptCursor { get => entry.ReceiptCursor; set => entry.ReceiptCursor = value; }
         public void RecordIngest(long previousCount, bool duplicate) =>
             owner.RecordIngest(Math.Max(0, Snapshot.Count - previousCount), duplicate);
         public void Dispose()

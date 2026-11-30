@@ -26,13 +26,9 @@ public sealed class CardFileRepository(
         // Include every ancestor: an alias/junction above the configured root is unsafe too.
         for (var current = fullPath; current is not null; current = Path.GetDirectoryName(current))
         {
-            try
-            {
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    throw UnsafePath();
-            }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            if (WorktreeNoFollowDelete.ReadPathAttributes(current) is { } attributes
+                && (attributes & FileAttributes.ReparsePoint) != 0)
+                throw UnsafePath();
         }
     }
 

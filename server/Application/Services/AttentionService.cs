@@ -1478,13 +1478,16 @@ public sealed partial class AttentionService
         var items = new List<AttentionItemDto>();
         var queued = await _db.AgentTasks.AsNoTracking()
             .Where(t => t.Status == AgentTaskStatus.Queued)
-            .Where(AgentTaskRoles.NotSpecialist)
             .ToListAsync(ct);
         if (queued.Count == 0)
             return items;
         var ids = queued.Select(t => t.Id).ToList();
+        var admissionFaults = (await _db.AgentTaskAdmissionRetries.AsNoTracking()
+            .Where(r => ids.Contains(r.TaskId) && r.TerminalReason != null)
+            .ToListAsync(ct)).ToDictionary(r => (r.TaskId, r.Revision));
+        var holdIds = queued.Where(task => !AgentTaskRoles.IsSpecialist(task.Role)).Select(task => task.Id).ToList();
         var events = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.AgentTaskId)
+            .Where(e => holdIds.Contains(e.AgentTaskId)
                 && (e.Type == AgentTaskEventType.Held
                     || e.Type == AgentTaskEventType.HeldAged
                     || e.Type == AgentTaskEventType.Dispatched))
@@ -1493,6 +1496,15 @@ public sealed partial class AttentionService
         var byTask = events.GroupBy(e => e.AgentTaskId).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var task in queued)
         {
+            if (admissionFaults.TryGetValue((task.Id, task.ConcurrencyToken), out var fault))
+            {
+                items.Add(new AttentionItemDto(AttentionKind.DispatchHeld, AlertSeverity.Error,
+                    task.Id, null, task.AgentId, null, task.Title,
+                    "Waiting to record the dispatcher failure.", fault.TerminalReason!,
+                    fault.FirstFaultAt, null, [AttentionAction.OpenDrawer], task.CardId,
+                    ConditionKey: $"dispatch-held:{task.Id:N}"));
+                continue;
+            }
             if (!byTask.TryGetValue(task.Id, out var rows))
                 continue;
             var latest = rows.OrderByDescending(e => e.At).ThenByDescending(e => e.Id).First();
@@ -2229,9 +2241,11 @@ public sealed partial class AttentionService
         DateTime since, HashSet<Guid> attachedIncidents, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
 
         var recent = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Severity >= AlertSeverity.Error && i.CreatedAt >= since
+            .Where(i => i.Severity >= AlertSeverity.Error
+                && (i.CreatedAt >= since || i.FailureReason == StandingResumeNote.RefusalReason)
                 && i.Kind != AgentIncidentKind.HerdrSupervisionHeld
                 && i.Kind != AgentIncidentKind.StandingSpecialistHealth
                 && i.Kind != AgentIncidentKind.StandingContinuityHeld)
@@ -2243,10 +2257,13 @@ public sealed partial class AttentionService
                     && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
                     && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
                     && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
+            .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
+                || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id))
             .Select(i => new
             {
                 i.Id, i.AgentId, i.SessionId, i.Kind, i.Severity, i.Message, i.CreatedAt, i.FailureReason,
-                TaskId = _db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
+                TaskId = i.FailureReason == StandingResumeNote.RefusalReason ? null
+                    : _db.AgentTasks.Where(t => i.SessionId != null && t.AgentSessionId == i.SessionId
                         && t.CreatedAt <= i.CreatedAt)
                     .OrderByDescending(t => t.CreatedAt).Select(t => (Guid?)t.Id).FirstOrDefault()
             })
@@ -2289,7 +2306,8 @@ public sealed partial class AttentionService
         // DeliveryVerificationFailed into DeliveryTransportFailed on the same agent and lose the
         // diagnosis; per (agent, kind) collapsed 107 live rows into 4 without merging two different
         // problems into one line (measured 2026-08-17).
-        foreach (var group in fresh.GroupBy(i => (i.AgentId, i.Kind)))
+        foreach (var group in fresh.GroupBy(i => (i.AgentId, i.Kind,
+                     ResumeNoteId: i.FailureReason == StandingResumeNote.RefusalReason ? (Guid?)i.Id : null)))
         {
             var newest = group.OrderByDescending(i => i.CreatedAt).First();
             var oldest = group.Min(i => i.CreatedAt);
@@ -2311,9 +2329,11 @@ public sealed partial class AttentionService
                 newest.TaskId,
                 newest.SessionId,
                 group.Key.AgentId,
-                null,
+                group.Key.ResumeNoteId,
                 name,
-                group.Count() == 1
+                group.Key.ResumeNoteId is not null
+                    ? "Standing Claude resume receipt is blocked."
+                    : group.Count() == 1
                     ? $"{severity} {group.Key.Kind} in the last 24h."
                     : $"{group.Count()} x {severity} {group.Key.Kind} in the last 24h, most recently "
                       + $"{Duration(_timeProvider.GetUtcNow().UtcDateTime - newest.CreatedAt)} ago.",

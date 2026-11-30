@@ -42,6 +42,29 @@ public static class PtyBackendPolicy
     /// <summary>The configuration key the daemon composes with its environment once at startup.</summary>
     public const string ConfigKey = "SessionRunner:PtyBackend";
 
+    /// <summary>
+    /// The first Windows build whose inbox conhost forwards <c>ESC[200~</c>/<c>ESC[201~</c> to a
+    /// client with <c>ENABLE_VIRTUAL_TERMINAL_INPUT</c>, as OpenConsole does. Measured on 26300
+    /// (conhost 10.0.26100.10068): real Claude kept 86 400 bytes in one write through the inbox
+    /// backend, 2/2 (docs/investigations/2026-11-29-paste-markers-follow-vt-input.md).
+    /// </summary>
+    public const int InboxForwardsPasteMarkersBuild = 26300;
+
+    /// <summary>
+    /// Whether a TUI that asked for VT input receives the paste markers on this backend, so it
+    /// takes its paste path. The modern pair always forwards them; the inbox conhost does from
+    /// <see cref="InboxForwardsPasteMarkersBuild"/>. Unix ptys have their own measured set.
+    /// </summary>
+    public static bool ForwardsPasteMarkers(PtyBackend backend) =>
+        ForwardsPasteMarkers(backend, OperatingSystem.IsWindows() ? Environment.OSVersion.Version.Build : null);
+
+    public static bool ForwardsPasteMarkers(PtyBackend backend, int? windowsBuild) => backend switch
+    {
+        PtyBackend.ModernConPty => true,
+        PtyBackend.InboxConhost => windowsBuild >= InboxForwardsPasteMarkersBuild,
+        _ => false,
+    };
+
     public static bool IsInboxRequest(string requested) => requested.Trim().ToLowerInvariant()
         is "inbox" or "0" or "off" or "false" or "no";
 

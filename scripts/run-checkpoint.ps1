@@ -40,7 +40,8 @@ param(
     [string]$DotnetShim,
     [double]$SlotWaitMinutes = 45,
     [switch]$NoSlot,
-    [string]$TimingRoot
+    [string]$TimingRoot,
+    [switch]$CleanSource
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,6 +57,7 @@ $row.AddRange([string[]]@('row', '--name', $Name, '--project', $Project, '--outp
     '--results-root', $results, '--repeat', $Repeat.ToString($invariant), '--min-executed', $MinExecuted.ToString($invariant),
     '--slot-wait-minutes', $SlotWaitMinutes.ToString($invariant)))
 if ($NoBuild) { $row.Add('--no-build') }
+if ($CleanSource) { $row.Add('--clean-source') }
 if ($NoSlot) { $row.Add('--no-slot') }
 foreach ($token in @($Expect)) { if (-not [string]::IsNullOrEmpty([string]$token)) { $row.Add('--expect'); $row.Add([string]$token) } }
 foreach ($token in @($MsBuildProperty)) { if (-not [string]::IsNullOrEmpty([string]$token)) { $row.Add('--msbuild-property'); $row.Add([string]$token) } }

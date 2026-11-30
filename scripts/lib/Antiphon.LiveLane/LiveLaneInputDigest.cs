@@ -95,8 +95,17 @@ namespace Antiphon.LiveLane
         /// tests/test-execution-policy.json lost the two Windows rows of VolumeRetirementHostProofTests (the retirement coordinator
         /// and the desktop origin proof run in process now, C1609Coordinator and C1609HostProof), and its policy hash was resealed.
         /// CARD-0462 moved it from 7276a6e6 to e0c39917 for the two platform-scoped Herdr scheduling exclusion records.
+        /// CARD-2137 records native Windows case-alias and unavailable-volume witnesses in the execution policy.
+        /// 2026-11-30 moved it from 83d6234a to 394f4fe8: the PtyDeliveryCeilingsTests Linux row names the two
+        /// inbox-conhost-on-26300 profile methods, and the policy hash was resealed.
+        /// CARD-1729 phase 2 moved it from 394f4fe8 to e499cc0c: Antiphon.Server.Core.Tests became a suite (required by the
+        /// default, nightly and rc profiles) and a primary project, the selection catalog gained server.core, and the
+        /// catalog and policy hashes were resealed.
+        /// CARD-1729 phase 3 moved it from e499cc0c to cd51d6fe: Antiphon.Server.Persistence.Tests became the server-persistence
+        /// suite (default, nightly and rc) and a primary project, the selection catalog gained server.persistence, and the
+        /// catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "759c90c63e77413d834b175b487d577baa92786a1b877f9486b5d989a745f046";
+        public const string Pinned = "cd51d6feb7142c0ef72c177e06e55add528856a024750f827cbcc980cfa77b57";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

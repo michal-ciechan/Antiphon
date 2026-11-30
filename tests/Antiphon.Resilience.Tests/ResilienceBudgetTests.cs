@@ -56,6 +56,92 @@ public class ResilienceBudgetTests
     }
 
     [Test]
+    public async Task Streaming_body_uses_the_original_deadline_after_headers()
+    {
+        var time = new ControlledTimeProvider();
+        var handler = new ScriptHandler((_, _) => Task.FromResult(ResilienceTestHost.Status(HttpStatusCode.OK, "body")));
+        await using var provider = ResilienceTestHost.Build(handler, ResilienceClientNames.RunnerRead, time: time);
+        using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
+        var budget = ResilienceBudget.Start(time, new(), profile: null, ownerDeadline: TimeSpan.FromSeconds(2));
+        ResilienceTestHost.Stamp(request, ResilienceOperations.RunnerTranscript, budget);
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = AdmittedResponseStream.ReadAsync(client, request,
+            async (_, ct) =>
+            {
+                opened.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return "body";
+            }, default);
+
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        time.Advance(TimeSpan.FromSeconds(1));
+        work.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Should.ThrowAsync<TaskCanceledException>(() => work.WaitAsync(TimeSpan.FromSeconds(5)));
+        handler.Sends.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Retried_streaming_body_still_cancels_at_the_original_owner_deadline()
+    {
+        var time = new ControlledTimeProvider();
+        var deadline = time.GetUtcNow().AddSeconds(2);
+        var settings = new ResilienceSettings { BaseDelayMilliseconds = 100 };
+        var handler = new ScriptHandler((_, _) => Task.FromResult(ResilienceTestHost.Status(HttpStatusCode.OK, "body")));
+        await using var provider = ResilienceTestHost.Build(handler, ResilienceClientNames.RunnerRead,
+            settings, time, new FixedResilienceJitter(1));
+        using var client = ResilienceTestHost.Client(provider, ResilienceClientNames.RunnerRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "sessions/1/transcript");
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        ResilienceTestHost.Stamp(request, ResilienceOperations.RunnerTranscript,
+            ResilienceBudget.Start(time, settings, profile: null, ownerDeadline: TimeSpan.FromSeconds(2)));
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var work = AdmittedResponseStream.ReadAsync(client, request, async (stream, ct) =>
+        {
+            await stream.ReadExactlyAsync(new byte[1], ct);
+            if (++calls == 1)
+            {
+                first.TrySetResult();
+                await failFirst.Task.WaitAsync(ct);
+                throw new IOException("partial body lost",
+                    new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset));
+            }
+            second.TrySetResult(ct);
+            await releaseSecond.Task.WaitAsync(ct);
+            return "body";
+        }, bound.Token);
+
+        try
+        {
+            await first.Task.WaitAsync(bound.Token);
+            var after = time.Events[^1].Sequence;
+            time.Advance(TimeSpan.FromSeconds(1));
+            failFirst.TrySetResult();
+            var retry = await time.WaitForTimerAsync(e => e.Action == "create" && e.Deadline < deadline,
+                afterSequence: after, ct: bound.Token);
+            time.AdvanceTo(retry.Deadline);
+            var retryToken = await second.Task.WaitAsync(bound.Token);
+            handler.Sends.ShouldBe(2);
+            time.AdvanceTo(deadline.AddMilliseconds(-1));
+            retryToken.IsCancellationRequested.ShouldBeFalse();
+            time.AdvanceTo(deadline);
+            retryToken.IsCancellationRequested.ShouldBeTrue("the retry body uses the original request deadline");
+            await Should.ThrowAsync<TaskCanceledException>(() => work.WaitAsync(bound.Token));
+        }
+        finally
+        {
+            failFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            await ((Task)work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    [Test]
     public async Task Slow_first_attempt_consumes_the_same_budget()
     {
         var time = new ControlledTimeProvider();

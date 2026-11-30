@@ -11,6 +11,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Antiphon.Resilience;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Infrastructure.Resilience;
 using Serilog;
 using Antiphon.Messaging.Client;
@@ -68,7 +69,7 @@ internal static class AntiphonComposition
                 applicationPostgres,
                 npgsqlOptions =>
                 {
-                    npgsqlOptions.MigrationsAssembly("Antiphon.Server");
+                    npgsqlOptions.MigrationsAssembly("Antiphon.Server.Persistence");
                     // Transaction isolation to prevent concurrent writes to the same workflow stage (NFR15)
                     npgsqlOptions.SetPostgresVersion(16, 0);
                 }));
@@ -183,7 +184,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton(sp => new DesktopLaunchMemoryAdmission(
             sp.GetRequiredService<HostStatsCache>(),
             sp.GetRequiredService<IOptions<HostStatsSettings>>().Value,
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<DesktopRunnerHostPollClient>()));
         builder.Services.AddSingleton<IHostStatsAntiphonCounters, HostStatsAntiphonCounters>();
         Antiphon.Server.Infrastructure.HostLoad.HostLoadRegistration.AddHostLoadHistory(builder.Services, builder.Configuration);
         builder.Services.Configure<DiagnosticsSettings>(builder.Configuration.GetSection("Diagnostics"));
@@ -388,11 +390,17 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<RemoteWorkspaceService>();
         // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
         builder.Services.AddScoped<IRemoteSettlementSync>(sp => sp.GetRequiredService<RemoteWorkspaceService>());
-        builder.Services.AddHttpClient<SessionRunnerHttpClient>((sp, client) =>
+        builder.Services.AddHttpClient<SessionRunnerHttpClient>(nameof(SessionRunnerHttpClient), (sp, client) =>
         {
             var runnerSettings = sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value;
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, runnerSettings.RequestTimeoutSeconds));
         });
+        builder.Services.AddSingleton<DesktopRunnerHostPollClient>();
+        builder.Services.AddHttpClient(SessionRunnerHttpClient.WorkspaceSlotClientName,
+                client => client.Timeout = DirectWorkspaceSlotWire.MutationTimeout)
+            .RedactLoggedHeaders(_ => true)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        builder.Services.AddTransient<IDirectWorkspaceSlotClient>(sp => sp.GetRequiredService<SessionRunnerHttpClient>());
         builder.Services.AddSingleton<RunnerAlarmState>();
         builder.Services.AddSingleton<AlarmWakeQueue>();
         builder.Services.AddSingleton<OrchestratorInstructionsService>();
@@ -409,7 +417,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<RemoteSpillCourier>(),
             sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
-            sp.GetService<IRunnerEligibilityObserver>()));
+            sp.GetService<IRunnerEligibilityObserver>(),
+            sp.GetRequiredService<DesktopRunnerHostPollClient>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
@@ -735,6 +744,7 @@ internal static class AntiphonComposition
         // CARD-0633 D-3: which sweeps are still running on an abandoned owned scope. Its presence is
         // also what arms owned-scope sweeps (and abandonment) at all; see RunSweepAsync.
         builder.Services.AddSingleton<SweepInFlightState>();
+        builder.Services.AddSingleton<QueuedAdmissionAlertCursor>();
         // CARD-0633 D-4: runner-bound remote preparation runs here, off the serial dispatch tick.
         builder.Services.AddSingleton<RemoteWorkspacePreparer>();
         // CARD-0824 S1: the workspace slot release reconciler (inert unless Delegation:WorkspaceSlotsEnabled).
@@ -1007,6 +1017,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<ReviewReadScope>();
+        builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;

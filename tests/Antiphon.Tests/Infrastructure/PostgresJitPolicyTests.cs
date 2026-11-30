@@ -292,7 +292,7 @@ public sealed class PostgresJitPolicyTests
         var factoryShape = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(isolated.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             })
             .Options;
