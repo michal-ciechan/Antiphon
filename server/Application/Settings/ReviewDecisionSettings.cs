@@ -327,6 +327,9 @@ public sealed class ReviewSettings
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Code owners at intake: CODEOWNERS, then fallbacks (GitHub #75).</summary>
+    public ReviewOwnerSettings Owners { get; set; } = new();
+
     /// <summary>
     /// The instance check catalogue: a folder of <c>&lt;category&gt;/&lt;id&gt;.md</c> check files (design 9).
     /// Repo checks at the base SHA override it by id; with neither, the built-in seed set is used.
