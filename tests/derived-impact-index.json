@@ -2246,9 +2246,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 62,
+      "classes": 61,
       "reason": "cap",
-      "owed": 37,
+      "owed": 36,
       "first": [
         "BuildSlotClientTests",
         "TimingJournalTests",
