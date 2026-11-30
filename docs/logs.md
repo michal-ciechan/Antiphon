@@ -55,6 +55,14 @@ libpq connection string in the named environment variable. `--json` writes one
 object. Exit 3 means the database could not be reached, 4 a partial window (a reset or deallocation). The server samples the same statistics once a minute and serves them
 at `GET /api/diagnostics/db-rate`.
 
+The sampler needs `pg_stat_statements` in the server's database: `shared_preload_libraries =
+pg_stat_statements` in the Postgres configuration (a restart), then
+`CREATE EXTENSION pg_stat_statements;`. The desktop compose file and the migrations do both. On a
+managed or container Postgres without it, the server logs one warning at startup (`pg_stat_statements
+is not installed; database rate sampling is off`), stops sampling and checks again every hour
+(`DbRateSampler:UnavailableRecheckMinutes`). While it is off, `db-rate` answers `available: false`
+with `unavailableReason: extension-missing` instead of a gap a minute (GitHub #83).
+
 ## Agent-task detail pollers (CARD-1972)
 
 `GET /api/diagnostics/agent-task-polls` counts `GET /api/agent-tasks/{id}` in the current process, by caller label. The counter is memory only: it does not query Postgres, and it does not keep the raw `X-Antiphon-Caller` header, tokens, task ids, or SQL. A header is kept only when it is one of the registered labels. `kind:*`, `session`, and bare `capability` have their own slots, so other labels cannot push them out. Read it twice to see which label is polling. The registered labels and the caps are in [ops-http.md](ops-http.md).

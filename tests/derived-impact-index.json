@@ -21307,6 +21307,7 @@
     {
       "path": "server/Application/Review/Checks/ReviewCheckCatalogue.cs",
       "classes": [
+        "ReviewCheckCatalogueInstanceTests",
         "ReviewCheckParserTests"
       ]
     },
@@ -21604,6 +21605,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Workflows/ReviewWorkflowOverlay.cs",
+      "classes": [
+        "ReviewWorkflowOverlayTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Workflows/ReviewWorkflowSteps.cs",
       "classes": [
         "ReviewPromptNodeTests",
@@ -21615,6 +21622,7 @@
       "classes": [
         "ReviewEndToEndApiTests",
         "ReviewPromptNodeTests",
+        "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
@@ -21626,6 +21634,7 @@
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
@@ -30739,6 +30748,7 @@
     {
       "path": "server/Infrastructure/Data/DbRateWindow.cs",
       "classes": [
+        "DbRateAvailabilityTests",
         "DbRateSamplerTests"
       ]
     },
@@ -31741,6 +31751,12 @@
       "classes": [
         "ChannelOutboundDiscoveryTests",
         "ChannelOutboundTrailingRecoveryTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Supervision/DbRateSampler.cs",
+      "classes": [
+        "DbRateAvailabilityTests"
       ]
     },
     {

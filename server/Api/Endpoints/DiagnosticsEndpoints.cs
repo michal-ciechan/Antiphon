@@ -70,6 +70,8 @@ public static class DiagnosticsEndpoints
         return Results.Ok(new
         {
             minutes = n,
+            available = report.Unavailable is null,
+            unavailableReason = report.Unavailable,
             rollups = report.Rollups.Select(r => new
             {
                 minutes = r.Minutes, qps = r.Qps, dbMsPerSecond = r.DbMsPerSecond, rowsPerSecond = r.RowsPerSecond

@@ -173,6 +173,7 @@ public sealed class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
+        var effective = await EnsureEffectiveRevisionAsync(ct);
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(),
@@ -185,8 +186,8 @@ public sealed class ReviewService(
             Round = 1,
             WaitingOn = ReviewWaitingOn.Bot,
             WorkflowName = workflows.Default.Name,
-            WorkflowHash = workflows.DefaultHash,
-            WorkflowRevisionId = await EnsureDefaultRevisionAsync(ct),
+            WorkflowHash = effective.Hash,
+            WorkflowRevisionId = effective.Id,
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
@@ -647,19 +648,44 @@ public sealed class ReviewService(
 
     // ---- Workflow revisions ----
 
+    /// <summary>
+    /// The revision a new run pins (GitHub #81): the default with the instance overlay applied, the last
+    /// good overlay graph while the overlay conflicts with the current default, else the default.
+    /// </summary>
+    public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
+    {
+        var (workflow, name, overlay) = workflows.ResolveEffective();
+        if (overlay is null && workflow is not null)
+            return (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+        if (workflow is not null)
+        {
+            var hash = workflow.Hash();
+            return (await EnsureRevisionAsync(workflow, name, hash, ct), hash);
+        }
+
+        var prefix = workflows.OverlayRevisionPrefix + " ";
+        var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Name.StartsWith(prefix))
+            .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
+        return lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
+    }
+
     /// <summary>The stored revision of the default workflow, created on first use (design 3.3).</summary>
     public async Task<Guid> EnsureDefaultRevisionAsync(CancellationToken ct)
     {
-        var hash = workflows.DefaultHash;
+        return await EnsureRevisionAsync(workflows.Default, workflows.Default.Name, workflows.DefaultHash, ct);
+    }
+
+    private async Task<Guid> EnsureRevisionAsync(WorkflowDefinition workflow, string name, string hash, CancellationToken ct)
+    {
         var existing = await db.ReviewWorkflowRevisions.Where(w => w.Hash == hash).Select(w => (Guid?)w.Id).SingleOrDefaultAsync(ct);
         if (existing is { } id)
             return id;
         var revision = new ReviewWorkflowRevision
         {
             Id = Guid.NewGuid(),
-            Name = workflows.Default.Name,
+            Name = name,
             Hash = hash,
-            GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(workflows.Default, revisionId: null), GraphJson),
+            GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(workflow, revisionId: null), GraphJson),
             CreatedAt = Now(),
         };
         db.ReviewWorkflowRevisions.Add(revision);

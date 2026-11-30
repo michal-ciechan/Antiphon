@@ -9,7 +9,8 @@ namespace Antiphon.Server.Infrastructure.Supervision;
 
 /// <summary>
 /// One <c>pg_stat_statements</c> sample a minute, in memory only. A failed tick records a gap and
-/// does not retry. The exception text is not logged: it can carry a connection string.
+/// does not retry. A missing extension turns sampling off, with one warning, until an hourly recheck
+/// (<see cref="DbRateAvailability"/>, GitHub #83). The exception text is not logged: it can carry a connection string.
 /// </summary>
 public sealed class DbRateSampler : BackgroundService
 {
@@ -21,6 +22,7 @@ public sealed class DbRateSampler : BackgroundService
     private readonly ILogger<DbRateSampler> _logger;
     private readonly string _countersSql;
     private readonly string _textSql;
+    private readonly DbRateAvailability _availability;
 
     public DbRateSampler(
         IServiceScopeFactory scopes,
@@ -39,6 +41,7 @@ public sealed class DbRateSampler : BackgroundService
         var (counters, text) = PgStatStatementsSql.Split(PgStatStatementsSql.Load());
         _countersSql = "-- rt.diag.pgss\n" + counters;
         _textSql = "-- rt.diag.pgss\n" + text;
+        _availability = new DbRateAvailability(_settings.UnavailableRecheckOrDefault);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -56,11 +59,32 @@ public sealed class DbRateSampler : BackgroundService
 
     private async Task SampleAsync(CancellationToken ct)
     {
+        var now = DateTimeOffset.UtcNow;
+        var tick = _availability.Next(now);
+        if (tick == DbRateTick.Skip)
+            return;
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.Database.SetCommandTimeout(5);
+            if (tick == DbRateTick.Probe)
+            {
+                // A query that cannot fail, so a missing extension costs no logged command error.
+                var installed = await db.Database.SqlQueryRaw<bool>(ProbeSql).ToListAsync(ct);
+                if (installed is not [true])
+                {
+                    TurnOff(now);
+                    return;
+                }
+
+                if (_availability.TurnOn())
+                {
+                    _window.SetUnavailable(null);
+                    _logger.LogInformation("pg_stat_statements is available; database rate sampling resumed");
+                }
+            }
+
             var rows = await db.Database.SqlQueryRaw<PgssCounterRow>(_countersSql).ToListAsync(ct);
             if (rows.Count == 0)
             {
@@ -81,7 +105,27 @@ public sealed class DbRateSampler : BackgroundService
             _window.Observe(DateTimeOffset.UtcNow, snapshot, texts, Process());
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { Gap(Reason(ex)); }
+        catch (Exception ex)
+        {
+            var reason = Reason(ex);
+            if (reason == DbRateWindow.GapExtension)
+                TurnOff(now);
+            else
+                Gap(reason);
+        }
+    }
+
+    private const string ProbeSql = "-- rt.diag.pgss\nSELECT (to_regclass('pg_stat_statements_info') IS NOT NULL AND to_regprocedure('pg_stat_statements(boolean)') IS NOT NULL) AS \"Value\"";
+
+    /// <summary>Stops sampling until the next recheck, with one warning when it was running (GitHub #83).</summary>
+    private void TurnOff(DateTimeOffset now)
+    {
+        if (!_availability.TurnOff(now))
+            return;
+        _window.SetUnavailable(DbRateWindow.GapExtension);
+        _logger.LogWarning(
+            "pg_stat_statements is not installed; database rate sampling is off and is rechecked every {Minutes} minutes. It needs shared_preload_libraries = pg_stat_statements and CREATE EXTENSION pg_stat_statements",
+            _settings.UnavailableRecheckOrDefault.TotalMinutes);
     }
 
     private async Task<Dictionary<long, string>> ReadTextsAsync(AppDbContext db, List<long> ids, CancellationToken ct)
@@ -120,8 +164,51 @@ public sealed class DbRateSampler : BackgroundService
     private static string Reason(Exception ex)
     {
         for (var cursor = ex; cursor is not null; cursor = cursor.InnerException)
-            if (cursor is PostgresException pg && pg.SqlState is "42883" or "42P01")
+            if (cursor is PostgresException pg && pg.SqlState is "42883" or "42P01" or "55000")
                 return DbRateWindow.GapExtension;
         return DbRateWindow.GapUnavailable;
+    }
+}
+
+/// <summary>What the sampler does on a tick: sample, check that the extension is there first, or nothing.</summary>
+public enum DbRateTick
+{
+    Sample,
+    Probe,
+    Skip,
+}
+
+/// <summary>
+/// Whether <c>pg_stat_statements</c> is there to sample (GitHub #83). The first tick checks; a missing
+/// extension turns sampling off until a recheck after <paramref name="recheck"/>, instead of a failed
+/// query and a gap every minute.
+/// </summary>
+public sealed class DbRateAvailability(TimeSpan recheck)
+{
+    private DateTimeOffset? _offUntil;
+    private bool _checked;
+
+    public bool IsOff => _offUntil is not null;
+
+    public DbRateTick Next(DateTimeOffset now) => _offUntil is { } until
+        ? now < until ? DbRateTick.Skip : DbRateTick.Probe
+        : _checked ? DbRateTick.Sample : DbRateTick.Probe;
+
+    /// <summary>Off until the next recheck; true when sampling was on (the caller warns once).</summary>
+    public bool TurnOff(DateTimeOffset now)
+    {
+        var wasOn = _offUntil is null;
+        _offUntil = now + recheck;
+        _checked = true;
+        return wasOn;
+    }
+
+    /// <summary>On; true when sampling was off (the caller notes it resumed).</summary>
+    public bool TurnOn()
+    {
+        var wasOff = _offUntil is not null;
+        _offUntil = null;
+        _checked = true;
+        return wasOff;
     }
 }
