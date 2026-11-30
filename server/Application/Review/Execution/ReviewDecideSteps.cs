@@ -73,6 +73,11 @@ public static class ReviewDecideSteps
         if (run.BlastReversalAfterMonths is { } reversal && reversal >= policy.HumanRequiredReversalAtLeast)
             reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast} (HumanRequiredReversalAtLeast)");
 
+        // GitHub #99: a simple-change rule with OnPatternMismatch: human decides this by itself, whatever the model scored.
+        var simple = ReviewWalk.Output<SimpleChangeOutput>(walk.LatestOf("SimpleChange"));
+        foreach (var mismatch in simple?.Mismatches?.Where(m => m.RequiresHuman) ?? [])
+            reasons.Add($"{mismatch.Reason} (OnPatternMismatch: human)");
+
         var selected = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
         foreach (var check in selected.Where(c => c.RequiresHuman))
             reasons.Add($"check {check.Id} requires a human");
