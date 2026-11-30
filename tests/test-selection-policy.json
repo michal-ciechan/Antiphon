@@ -181,6 +181,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Tests\\.Invariants/.*$",
+      "sets": [
+        "tests.invariants"
+      ],
+      "full": false,
+      "id": "P-TESTS-INVARIANTS"
+    },
+    {
+      "partition": "",
       "pattern": "^client/.*$",
       "sets": [
         "client",
@@ -3256,6 +3265,34 @@
       "members": [],
       "prerequisites": [],
       "id": "antiphon.scripts",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-2082 follow-up: edits under the server-free repository invariant project run it. Every Merge also runs its RepositoryInvariant rows, whatever the diff.",
+      "owner": "CARD-2082",
+      "members": [],
+      "prerequisites": [],
+      "id": "tests.invariants",
       "platforms": [
         "any"
       ],

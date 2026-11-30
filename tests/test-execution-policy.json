@@ -14,6 +14,7 @@
     "observability",
     "server-core",
     "server-persistence",
+    "invariants",
     "server-git",
     "resilience",
     "git-in-process",
@@ -34,6 +35,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -58,6 +60,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -1897,6 +1900,7 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
   ],
@@ -2000,6 +2004,13 @@
       "name": "Antiphon.Server.Persistence.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "invariants": {
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "name": "Antiphon.Tests.Invariants",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Invariants",
       "mode": "unattended"
     },
     "server-core": {
@@ -2223,6 +2234,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
       "reason": "CARD-1729 phase 3 mirrored test assembly for Antiphon.Server.Persistence: the classes whose system under test is Persistence alone, on the Postgres test fixture. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "reason": "CARD-2082 follow-up: the server-free repository invariants (tracked-file scanners: layering, lane categories, cleanup rules, policy and documentation pins). The always-run invariant lane needs no Antiphon.Tests build for them. Namespaces and categories stay. Its own nightly and rc suite."
     },
     {
       "role": "primary",
