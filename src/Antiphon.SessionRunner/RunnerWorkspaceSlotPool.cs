@@ -121,10 +121,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 throw Refuse("slot_preparation_mismatch");
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
         }
-        if (request.BoundAttempt is not null && (current.IssuedPreparations.Contains(request.PreparationId)
-            || current.Slots.Any(slot => slot.TaskId == request.TaskId
-                && slot.State is WorkspaceSlotStates.Leased or WorkspaceSlotStates.Releasing)))
-            throw Refuse("slot_preparation_mismatch");
+        RequireNewAttempt(current, request);
         var openQuarantines = current.QuarantinedDirectories.Count(entry => entry.IsOpen);
         if (openQuarantines > Settings.MaxQuarantinedDirectories)
         {
@@ -173,8 +170,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             {
                 var record = state.Slot(slot.Id)!;
                 record.State = WorkspaceSlotStates.Leased;
-                if (request.BoundAttempt is not null)
+                if (request.BoundAttempt is { } admittedAttempt)
+                {
                     state.IssuedPreparations.Add(request.PreparationId);
+                    state.HighestAdmittedAttempt[request.TaskId] = admittedAttempt;
+                }
                 record.LeasedAt = _clock.GetUtcNow();
                 record.LastResetKind = cold ? "cold" : "warm";
                 if (cold)
@@ -202,6 +202,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         throw Refuse(WorkspaceSlotCodes.Unavailable + ": no slot passed verification.");
     }
 
+    private static void RequireNewAttempt(WorkspaceSlotLedgerState state, WorkspaceSlotLeaseRequest request)
+    {
+        if (request.BoundAttempt is { } attempt && (attempt <= state.HighestAdmittedAttempt.GetValueOrDefault(request.TaskId)
+            || state.IssuedPreparations.Contains(request.PreparationId)
+            || state.Slots.Any(slot => slot.TaskId == request.TaskId && !IsReleased(slot))))
+            throw Refuse("slot_preparation_mismatch");
+    }
+
     private async Task<(WorkspaceSlotRecord Slot, bool Created)> PickAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct)
     {
         var waited = false;
@@ -213,6 +221,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             try
             {
                 var state = _ledger.Read();
+                RequireNewAttempt(state, request);
                 if (request.BoundAttempt is not null && state.Slots.Count(slot =>
                     slot.TaskId is not null && WorkspaceSlotStates.IsActive(slot.State)) >= Capacity)
                     throw Refuse(WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.TaskCapacity));
