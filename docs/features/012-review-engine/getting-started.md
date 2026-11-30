@@ -815,6 +815,10 @@ Pass `?revisionId=` to inspect another stored graph in the same repository conte
 
 ### Configuring the PR review summary
 
+In a run's Workflow tab, choose **Edit workflow**, select **Publish**, and turn on **Declare Publish
+inputs** to choose the producers. **Validate** checks the draft, including whether the required
+producers run before Publish. Turn the switch off to restore the default input lookup.
+
 Add the following parameters to the existing **Publish** node in the embedded workflow. Keep the
 existing edges and the other nodes.
 

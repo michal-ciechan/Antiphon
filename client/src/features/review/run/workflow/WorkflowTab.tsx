@@ -406,7 +406,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
         <WorkflowNodeDraftFields
           key={draftNode.id}
           node={draftNode}
-          edges={graph.edges}
+          graph={candidate}
           policy={selectedPolicy}
           onChange={changeDraftNode}
         />
