@@ -551,7 +551,9 @@ public sealed class C1514LandingSplitBudgetTests
             // Slow in a Check type: 3 s each), so the fixed listing's nodes for them now count.
             // Unit 51: +1.5 s. RefreshGithubTokenRemoteCommandTests' rc Windows row left with that class (its cases run in process
             // in RefreshGithubTokenScriptTests), so the fixed listing's three nodes for it (not Slow: 0.5 s each) now count.
-            if (Math.Abs(suiteSeconds - 106375.3397645542) > 0.11) reasons.Add("suite-hours");
+            // rc run 7f01f9b0: -275 s. The S4 migration lane (e60c78259, merged in 2397d9aec) rewrote
+            // scripts/lib/nightly-class-costs.json: the migration classes' measured rows left for Antiphon.Migrations.Tests.
+            if (Math.Abs(suiteSeconds - 106100.33976455439) > 0.11) reasons.Add("suite-hours");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");
@@ -561,7 +563,8 @@ public sealed class C1514LandingSplitBudgetTests
             if (!family) reasons.Add("family-anywhere");
             if (!nightlyOk || !emptyOk || watchdog != 3600000) reasons.Add("nightly-watchdog");
             ok = reasons.Count == 0;
-            detail = "launches=" + launches + " suiteHours=" + Math.Round(suiteSeconds / 3600, 2).ToString(CultureInfo.InvariantCulture) + " methodGroups=" + methodGroups
+            detail = "launches=" + launches + " suiteHours=" + Math.Round(suiteSeconds / 3600, 2).ToString(CultureInfo.InvariantCulture)
+                + " suiteSeconds=" + suiteSeconds.ToString("R", CultureInfo.InvariantCulture) + " methodGroups=" + methodGroups
                 + " maxEstimatedSeconds=" + Math.Round(maxSeconds, 1).ToString(CultureInfo.InvariantCulture) + " maxLaunch=" + maxId + " overTarget=" + overTarget.Count
                 + " required=" + required.Count + " missing=" + missing + " double=" + doubled + " extra=" + extra + " splitClasses=" + splitIds.Count
                 + " invalid=" + string.Join(",", invalid) + " watchdog=" + watchdog + " reasons=" + string.Join(",", reasons);

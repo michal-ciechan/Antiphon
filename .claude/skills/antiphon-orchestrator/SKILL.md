@@ -95,7 +95,8 @@ owner: Build slots in `docs/testing-and-build.md`). Paste this sentence:
 > bash, sh or PowerShell; in PowerShell quote each -x:y token after --); build in your worktree's NATIVE default output (no -o, --output or OutputPath), one build at a time
 > per worktree, with the same properties on the build and its --no-build run; explicit generous
 > --total-timeout WITH UNITS, UseAppHost=false, TEMP=/tmp. Checkpoint runs and land verification keep
-> their own cold outputs.
+> their own cold outputs. A loop of builds re-leases PER BUILD, never one lease around a loop
+> (CARD-1627).
 
 Use these counts when reporting historical guard batches:
 

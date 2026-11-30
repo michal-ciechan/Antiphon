@@ -52,6 +52,7 @@
     <Compile Include="../Antiphon.Tests/Scripts/AppHostWorld.cs" Link="Scripts/AppHostWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/BoardCommandRun.cs" Link="Scripts/BoardCommandRun.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/C590BridgeWorld.cs" Link="Scripts/C590BridgeWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/DelegateCommandRun.cs" Link="Scripts/DelegateCommandRun.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/C590Harness.cs" Link="Scripts/C590Harness.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/C849FrontDoorWorld.cs" Link="Scripts/C849FrontDoorWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/CardCommandRun.cs" Link="Scripts/CardCommandRun.cs" />

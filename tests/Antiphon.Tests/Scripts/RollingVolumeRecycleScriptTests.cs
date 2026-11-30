@@ -3307,7 +3307,9 @@ internal sealed class C1008HostFixture : IDisposable
     internal static JsonObject LoadComposeV218(string root)
     {
         var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot,
-            "scripts/fixtures/c1105-compose-v218-config.json")).Replace("/inert/c1105", root, StringComparison.Ordinal);
+            // The root lands inside JSON strings: a Windows root's backslashes must be escaped or the parse throws
+            // (rc run 7f01f9b0: the RepositoryInvariant row runs this on Windows too).
+            "scripts/fixtures/c1105-compose-v218-config.json")).Replace("/inert/c1105", root.Replace("\\", "\\\\"), StringComparison.Ordinal);
         return JsonNode.Parse(text)!.AsObject();
     }
 
