@@ -152,9 +152,9 @@ public sealed class HostStatsPollService : BackgroundService
 
             var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
             alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
-                severity, "workspace-disk", $"Runner {id} disk space is low",
+                severity, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
                 $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                $"workspace-disk-low:{id}:{disk.Path}:{severity}")));
+                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{severity}")));
         }
 
         foreach (var (volume, alerts) in _diskAlerts.ToArray())

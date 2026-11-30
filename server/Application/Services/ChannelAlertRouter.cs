@@ -48,12 +48,12 @@ public sealed class ChannelAlertRouter : IAlertRouter
             if (alert is null)
                 return false;
 
-            var sinks = await _db.ChatChannels
-                .AsNoTracking()
-                .Where(c => c.AlertMinSeverity != null && alert.Severity >= c.AlertMinSeverity)
-                .Select(c => c.Id)
-                .ToListAsync(ct);
+            var sinks = await EligibleSinks(_db, alert.Severity).ToListAsync(ct);
 
+            // The flusher reads these alerts from the persisted rows. Keeping
+            // a single enqueue owner avoids racing replay against live intake.
+            if (WorkspaceDiskPressure.IsRecoverableCriticalAlert(alert.Severity, alert.Source, alert.DedupKey))
+                return true;
             foreach (var sinkId in sinks)
                 _throttle.Enqueue(sinkId, alert);
             return true;
@@ -64,6 +64,11 @@ public sealed class ChannelAlertRouter : IAlertRouter
             return false;
         }
     }
+
+    internal static IQueryable<Guid> EligibleSinks(AppDbContext db, AlertSeverity severity) =>
+        db.ChatChannels.AsNoTracking()
+            .Where(channel => channel.AlertMinSeverity != null && severity >= channel.AlertMinSeverity)
+            .Select(channel => channel.Id);
 }
 
 /// <summary>
@@ -110,10 +115,9 @@ public sealed class AlertDigestFlusher
     public async Task<int> FlushDueAsync(CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var (recovered, recoverySinks) = await EnqueuePersistedCriticalDiskAlertsAsync(now, ct);
         var window = TimeSpan.FromMinutes(_settings.MinMinutesBetweenSends);
         var due = _throttle.DueSinks(now, window, _settings.CriticalBypassWindow);
-        if (due.Count == 0)
-            return 0;
 
         var sent = 0;
         foreach (var sinkId in due)
@@ -158,15 +162,47 @@ public sealed class AlertDigestFlusher
 
             foreach (var group in groups)
             {
-                await _db.Alerts
-                    .Where(a => a.Id == group.ExemplarAlertId)
-                    .ExecuteUpdateAsync(u => u
+                var exemplar = _db.Alerts.Where(a => a.Id == group.ExemplarAlertId);
+                if (group.Recoverable)
+                    await exemplar.ExecuteUpdateAsync(u => u.SetProperty(a => a.SuppressedCount, group.Count - 1), ct);
+                else
+                    await exemplar.ExecuteUpdateAsync(u => u
                         .SetProperty(a => a.RoutedAt, now)
                         .SetProperty(a => a.SuppressedCount, group.Count - 1), ct);
             }
         }
 
+        if (recovered.Length != 0)
+        {
+            var delivered = _throttle.AcceptedByEverySink(recoverySinks, recovered);
+            if (delivered.Length != 0)
+            {
+                await _db.Alerts.Where(alert => delivered.Contains(alert.Id) && alert.RoutedAt == null)
+                    .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, now), ct);
+                _throttle.ForgetAccepted(delivered);
+            }
+        }
         return sent;
+    }
+
+    private async Task<(Guid[] Alerts, Guid[] Sinks)> EnqueuePersistedCriticalDiskAlertsAsync(DateTime now, CancellationToken ct)
+    {
+        if (!_settings.RoutingEnabled)
+            return ([], []);
+        var cut = now.AddDays(-_settings.AlertRetentionDays);
+        var pending = await _db.Alerts.AsNoTracking()
+            .Where(alert => alert.RoutedAt == null && alert.CreatedAt >= cut && alert.Severity == AlertSeverity.Critical
+                && alert.Source == WorkspaceDiskPressure.AlertSource && alert.DedupKey.StartsWith(WorkspaceDiskPressure.AlertKeyPrefix))
+            .OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id).Take(128).ToArrayAsync(ct);
+        if (pending.Length == 0)
+            return ([], []);
+        var sinks = await ChannelAlertRouter.EligibleSinks(_db, AlertSeverity.Critical).ToArrayAsync(ct);
+        if (sinks.Length == 0)
+            return ([], []);
+        foreach (var alert in pending)
+        foreach (var sink in sinks)
+            _throttle.Enqueue(sink, alert);
+        return (pending.Select(alert => alert.Id).ToArray(), sinks);
     }
 
     private static string Format(IReadOnlyList<AlertThrottle.PendingGroup> groups)

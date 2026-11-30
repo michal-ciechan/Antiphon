@@ -17,13 +17,16 @@ public sealed class AlertThrottle
         public required string Source { get; init; }
         public required string Title { get; init; }
         public string? Detail { get; set; }
-        public int Count { get; set; }
+        internal HashSet<Guid> AlertIds { get; } = [];
+        public int Count => AlertIds.Count;
+        internal bool Recoverable => WorkspaceDiskPressure.IsRecoverableCriticalAlert(Severity, Source, DedupKey);
     }
 
     private sealed class SinkState
     {
         public Dictionary<string, PendingGroup> Pending = new(StringComparer.Ordinal);
         public IReadOnlyList<PendingGroup>? Reserved;
+        public HashSet<Guid> AcceptedRecoverableAlerts { get; } = [];
         public bool Sending;
         public DateTime LastSentUtc = DateTime.MinValue;
         public bool HasCritical;
@@ -39,16 +42,20 @@ public sealed class AlertThrottle
             if (!_sinks.TryGetValue(sinkChannelId, out var sink))
                 _sinks[sinkChannelId] = sink = new SinkState();
 
+            if (sink.AcceptedRecoverableAlerts.Contains(alert.Id)
+                || sink.Reserved?.Any(group => group.AlertIds.Contains(alert.Id)) == true)
+                return;
             if (sink.Pending.TryGetValue(alert.DedupKey, out var group))
             {
-                group.Count++;
+                if (!group.AlertIds.Add(alert.Id))
+                    return;
                 group.Detail = alert.Detail ?? group.Detail;
                 if (alert.Severity > group.Severity)
                     group.Severity = alert.Severity;
             }
             else
             {
-                sink.Pending[alert.DedupKey] = new PendingGroup
+                group = new PendingGroup
                 {
                     DedupKey = alert.DedupKey,
                     ExemplarAlertId = alert.Id,
@@ -56,8 +63,9 @@ public sealed class AlertThrottle
                     Source = alert.Source,
                     Title = alert.Title,
                     Detail = alert.Detail,
-                    Count = 1,
                 };
+                group.AlertIds.Add(alert.Id);
+                sink.Pending[alert.DedupKey] = group;
             }
 
             if (alert.Severity == AlertSeverity.Critical)
@@ -103,10 +111,27 @@ public sealed class AlertThrottle
         {
             var sink = _sinks[sinkId];
             sink.Sending = false;
+            if (sent && sink.Reserved is { } reserved)
+                foreach (var group in reserved.Where(group => group.Recoverable))
+                    sink.AcceptedRecoverableAlerts.UnionWith(group.AlertIds);
             if (sent || disabled)
                 sink.Reserved = null;
             if (sent)
                 sink.LastSentUtc = nowUtc;
         }
+    }
+
+    internal Guid[] AcceptedByEverySink(IReadOnlyList<Guid> sinks, IEnumerable<Guid> alertIds)
+    {
+        lock (_gate)
+            return alertIds.Where(id => sinks.All(sink =>
+                _sinks.TryGetValue(sink, out var state) && state.AcceptedRecoverableAlerts.Contains(id))).ToArray();
+    }
+
+    internal void ForgetAccepted(IReadOnlyCollection<Guid> alertIds)
+    {
+        lock (_gate)
+            foreach (var sink in _sinks.Values)
+                sink.AcceptedRecoverableAlerts.ExceptWith(alertIds);
     }
 }

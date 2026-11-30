@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -6,6 +7,12 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<WorkspaceDiskAlarmSettings> options, TimeProvider time)
 {
+    internal const string AlertSource = "workspace-disk";
+    internal const string AlertKeyPrefix = "workspace-disk-low:";
+
+    internal static bool IsRecoverableCriticalAlert(AlertSeverity severity, string source, string dedupKey) =>
+        severity == AlertSeverity.Critical && source == AlertSource && dedupKey.StartsWith(AlertKeyPrefix, StringComparison.Ordinal);
+
     public sealed record Reading(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt, bool Warn, bool Emergency, bool Hold);
 
     public Reading? Read(string runnerId, bool retainStaleHold = false) =>
