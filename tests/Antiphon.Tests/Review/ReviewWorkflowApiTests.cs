@@ -726,7 +726,7 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
                         new CheckSelection("perf-02", "Hot loop", "performance", ReviewSeverity.Minor, 0.1, false, "no loops"),
                     ]))),
                     Row("legacy-decision", ReviewNodeKind.Decision, 4, null),
-                    Row("broken-decision", ReviewNodeKind.Decision, 5, "{not json"),
+                    Row("odd-decision", ReviewNodeKind.Decision, 5, """{"changeKind":7,"candidates":"none","reach":"high"}"""),
                     Row("group", ReviewNodeKind.Code, 6, ReviewWalk.ToJson(new GroupOutput([new ReviewGroup("fixture", [], false, "Low", 1)]))));
                 await db.SaveChangesAsync();
             }
@@ -754,7 +754,7 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
             selected.Select(c => (c.GetProperty("id").GetString(), c.GetProperty("title").GetString()))
                 .ShouldBe([("sec-01", "Validate input")]);
 
-            foreach (var other in new[] { "legacy-decision", "broken-decision", "group", "intake" })
+            foreach (var other in new[] { "legacy-decision", "odd-decision", "group", "intake" })
                 Absent(nodes[other], "decision").ShouldBeTrue(other);
         }
         finally
