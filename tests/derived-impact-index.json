@@ -7025,6 +7025,7 @@
     {
       "path": "server/Application/Review/Checks/ReviewCheckCatalogue.cs",
       "classes": [
+        "ReviewCheckCatalogueInstanceTests",
         "ReviewCheckParserTests"
       ]
     },
