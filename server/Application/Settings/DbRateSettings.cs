@@ -13,6 +13,11 @@ public sealed class DbRateSettings
     /// <summary>Ring length in minutes. Values outside 1..1440 stay on 24 hours.</summary>
     public int RetentionMinutes { get; set; } = 1440;
 
+    /// <summary>Minutes between checks for <c>pg_stat_statements</c> while it is missing. Values outside 1..1440 stay on 60.</summary>
+    public int UnavailableRecheckMinutes { get; set; } = 60;
+
+    public TimeSpan UnavailableRecheckOrDefault => TimeSpan.FromMinutes(UnavailableRecheckMinutes is >= 1 and <= 1440 ? UnavailableRecheckMinutes : 60);
+
     public int IntervalSecondsOrDefault => IntervalSeconds is >= 1 and <= 3600 ? IntervalSeconds : 60;
 
     public int RetentionOrDefault => RetentionMinutes is >= 1 and <= 1440 ? RetentionMinutes : 1440;

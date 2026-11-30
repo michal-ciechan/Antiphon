@@ -54,4 +54,5 @@ public sealed record DbRateReport(
     IReadOnlyList<RateGap> Gaps,
     CommandRate DbCommands,
     CallSiteReport CallSites,
-    TransactionRate Transactions);
+    TransactionRate Transactions,
+    string? Unavailable = null);

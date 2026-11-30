@@ -26,6 +26,7 @@ public sealed class DbRateWindow
     private PgssSnapshot? _previous;
     private DateTimeOffset _previousAt;
     private ProcessSample? _previousProcess;
+    private string? _unavailable;
 
     public DbRateWindow(int retentionMinutes = RingMinutes)
     {
@@ -34,6 +35,14 @@ public sealed class DbRateWindow
 
     public int LabelCount { get { lock (_gate) return _labels.Count; } }
     public int MinuteCount { get { lock (_gate) return _minutes.Count; } }
+
+    /// <summary>
+    /// Why sampling is off, or null while it runs (GitHub #83): with <c>pg_stat_statements</c> missing the
+    /// sampler stops instead of recording a gap a minute, and the report says the rates are not available.
+    /// </summary>
+    public string? Unavailable { get { lock (_gate) return _unavailable; } }
+
+    public void SetUnavailable(string? reason) { lock (_gate) _unavailable = reason; }
 
     internal bool KnowsLabel(long id) { lock (_gate) return _labels.ContainsKey(id); }
 
@@ -108,7 +117,8 @@ public sealed class DbRateWindow
                     Rate(selected.Sum(m => m.Commit), elapsed),
                     Rate(selected.Sum(m => m.Rollback), elapsed),
                     Rate(selected.Sum(m => m.Savepoint), elapsed),
-                    Rate(selected.Sum(m => m.Release), elapsed)));
+                    Rate(selected.Sum(m => m.Release), elapsed)),
+                _unavailable);
         }
     }
 
