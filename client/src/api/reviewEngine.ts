@@ -157,6 +157,41 @@ export interface NodeExecutionDto {
   warnings?: string[] | null
   /** GH-61: a decision execution's structured output. Absent or null for other executions and older rows. */
   decision?: NodeDecisionDto | null
+  /**
+   * GH-61: true when `summary` is only a preview of a longer stored summary; read the rest with
+   * `getExecutionSummaryPage`. Not sent by the server yet (the payload cut is a later slice): absent means whole.
+   */
+  summaryTruncated?: boolean
+  /**
+   * GH-61: the stored summary's length in Unicode scalars (the paged read's offset unit) before the executor's
+   * appended warning block. Paging stops here so the warnings, shown separately, are not shown twice.
+   */
+  summaryLength?: number | null
+}
+
+/** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */
+export interface ExecutionTextPageDto {
+  text: string
+  nextOffset: number | null
+}
+
+/** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
+export type ExecutionArtifactPart = 'pack' | 'input' | 'output'
+
+export interface ExecutionArtifactDto {
+  part: ExecutionArtifactPart
+  attempt: number | null
+  taskId: string | null
+  available: boolean
+  /** Why the part is unavailable: a sentence, `expired` (retention removed the task) or `pending` (no answer yet). */
+  reason: string | null
+}
+
+/** The raw parts an execution keeps. Only a reviewer (Agent) run through delegation keeps any. */
+export interface ExecutionArtifactsDto {
+  executionId: string
+  kind: NodeKind
+  items: ExecutionArtifactDto[]
 }
 
 /** The categorise blast radius, each on a 1-5 scale. */
@@ -551,6 +586,14 @@ export interface ReviewApi {
    */
   resolveIntake(text: string): Promise<ReviewIntakeResolutionDto>
   getRun(runId: string): Promise<ReviewRunDetailDto>
+  /** One page of an execution's stored summary, from `offset` (Unicode scalars). 404 outside the run. */
+  getExecutionSummaryPage(runId: string, executionId: string, offset?: number, limit?: number): Promise<ExecutionTextPageDto>
+  /** The raw parts (pack, and per attempt input and output) one execution keeps. 404 outside the run. */
+  listExecutionArtifacts(runId: string, executionId: string): Promise<ExecutionArtifactsDto>
+  /** One page of a raw part; `attempt` defaults to the last. 404 for an unavailable part or attempt. */
+  getExecutionArtifactPage(
+    runId: string, executionId: string, part: ExecutionArtifactPart, attempt: number | null, offset?: number, limit?: number,
+  ): Promise<ExecutionTextPageDto>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   refreshRun(runId: string): Promise<void>
   /**
@@ -601,6 +644,12 @@ export const httpReviewApi: ReviewApi = {
   createRun: (request) => apiPost('/review-runs', request),
   resolveIntake: (text) => apiPost('/review-runs/resolve', { text }),
   getRun: (runId) => apiGet(`/review-runs/${enc(runId)}`),
+  getExecutionSummaryPage: (runId, executionId, offset, limit) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/summary${query({ offset: offset?.toString(), limit: limit?.toString() })}`),
+  listExecutionArtifacts: (runId, executionId) => apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/artifacts`),
+  getExecutionArtifactPage: (runId, executionId, part, attempt, offset, limit) =>
+    apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/artifacts/${enc(part)}${
+      query({ attempt: attempt?.toString(), offset: offset?.toString(), limit: limit?.toString() })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
@@ -676,6 +725,10 @@ export const reviewEngineKeys = {
   defaultWorkflow: ['reviewWorkflows', 'default'] as const,
   workflowRevision: (revisionId: string) => ['reviewWorkflows', 'revisions', revisionId] as const,
   workflowPolicy: (runId: string, revisionId: string | null) => ['reviewWorkflows', 'policy', runId, revisionId] as const,
+  /** not in the SignalR list: a stored summary or raw part page, read when the viewer opens it */
+  executionText: (runId: string, executionId: string, part: 'summary' | ExecutionArtifactPart, attempt: number | null) =>
+    ['reviewExecutionText', runId, executionId, part, attempt] as const,
+  executionArtifacts: (runId: string, executionId: string) => ['reviewExecutionArtifacts', runId, executionId] as const,
   /** not in the SignalR list: the viewer changes only with identity (or the fake's viewer switch) */
   me: ['reviewMe'] as const,
   /** not in the SignalR list: polled, and replaced by the poll-now result */
