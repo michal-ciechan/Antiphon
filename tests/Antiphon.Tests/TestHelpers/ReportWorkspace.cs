@@ -12,12 +12,6 @@ using Shouldly;
 
 namespace Antiphon.Tests.TestHelpers;
 
-internal sealed class ReportTempWorkspace : IDisposable
-{
-    public string Path { get; } = Directory.CreateTempSubdirectory("antiphon-c419-").FullName;
-    public void Dispose() => Directory.Delete(Path, true);
-}
-
 /// <summary>Every mutation/removal is confined to one disposable, persistent-root Git fixture.</summary>
 internal sealed class ReportWorkspace : IAsyncDisposable
 {

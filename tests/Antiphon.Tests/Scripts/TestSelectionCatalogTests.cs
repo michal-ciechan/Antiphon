@@ -40,6 +40,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "checkpoints", Project: "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"),
             (Suite: "server-core", Project: "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj"),
             (Suite: "server-persistence", Project: "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj"),
+            (Suite: "antiphon-scripts", Project: "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;

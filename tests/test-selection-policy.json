@@ -172,6 +172,15 @@
     },
     {
       "partition": "",
+      "pattern": "^(tests/Antiphon\\.Tests\\.Scripts/).*$",
+      "sets": [
+        "antiphon.scripts"
+      ],
+      "full": false,
+      "id": "P-ANTIPHON-SCRIPTS"
+    },
+    {
+      "partition": "",
       "pattern": "^client/.*$",
       "sets": [
         "client",
@@ -246,7 +255,7 @@
       "full": true,
       "id": "P-AUTHORITY",
       "paths": [
-        "tests/Antiphon.Tests/Scripts/RcFailureHistoryTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/RcFailureHistoryTests.cs"
       ]
     },
     {
@@ -3239,6 +3248,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 4: edits under the server-free scripts test project run it. Its helpers linked from tests/Antiphon.Tests and the scripts libraries it tests stay on their own rules (P-AUTHORITY runs everything for scripts/lib/Antiphon.Nightly and Antiphon.Scripts).",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "antiphon.scripts",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj"
       ],
       "sourceInputs": [
@@ -3719,7 +3756,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "4939b4fa0083846603e985774cf140577951f6660c372a34ef694e193f87a810",
+  "catalogHash": "b3a673f986ebf141669c390114861e123852cbc0a4b8f0adb810e066d5e64f9b",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -1,9 +1,10 @@
 {
   "schemaVersion": 4,
-  "policyHash": "15e5e5b7ddc8b8331ae30ba4960e52f3dee507fbe4fe3c03d0dc3b0772f4dadd",
+  "policyHash": "f42f7eceab9ed8e004acf7608e489d0ea419b55061ccefe55370e3db23dc79ee",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
+    "antiphon-scripts",
     "session-runner",
     "pty-host",
     "agents-pty",
@@ -23,6 +24,7 @@
       "requiredSuites": [
         "antiphon",
         "checkpoints",
+        "antiphon-scripts",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -44,6 +46,7 @@
       "requiredSuites": [
         "antiphon",
         "checkpoints",
+        "antiphon-scripts",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -1888,6 +1891,7 @@
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+    "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
@@ -1912,6 +1916,13 @@
       "mode": "unattended",
       "processGroup": "native-dotnet",
       "slowRegistry": "tests/Antiphon.Tests.Checkpoints/slow-tests-allowlist.txt"
+    },
+    "antiphon-scripts": {
+      "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+      "name": "Antiphon.Tests.Scripts",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Scripts",
+      "mode": "unattended"
     },
     "session-runner": {
       "name": "Antiphon.SessionRunner.Tests",
@@ -2107,6 +2118,12 @@
       "project": "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
     },
     {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+      "reason": "CARD-1729 phase 4 server-free scripts test assembly: the Scripts classes that compile without the server or Antiphon.Tests.Support. Namespaces stay. It is its own nightly and rc suite (antiphon-scripts: the id scripts is the scripts process group suite)."
+    },
+    {
       "reason": "Primary test assembly; profile defines execution obligations.",
       "consumers": [],
       "role": "primary",
@@ -2239,7 +2256,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "4939b4fa0083846603e985774cf140577951f6660c372a34ef694e193f87a810",
+    "hash": "b3a673f986ebf141669c390114861e123852cbc0a4b8f0adb810e066d5e64f9b",
     "path": "tests/test-selection-policy.json"
   }
 }

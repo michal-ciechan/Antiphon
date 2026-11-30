@@ -23485,6 +23485,71 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/C590BridgeCaptures.cs",
+      "classes": [
+        "C590BridgeCaptureTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/C849FrontDoorCaptures.cs",
+      "classes": [
+        "C849FrontDoorCaptureTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/C849SavedDonorImportCaptures.cs",
+      "classes": [
+        "C849SavedDonorImportTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/CardFilePrivacyScriptTests.cs",
+      "classes": [
+        "MigrateStagePinsScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/DelegateCommandRun.cs",
+      "classes": [
+        "DelegateCommandTests",
+        "DelegateScriptInterruptSwitchTests",
+        "DelegateScriptRunnerSwitchTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/RetireRunnerVolumesCaptures.cs",
+      "classes": [
+        "RetireRunnerVolumesCaptureTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/Server2RollingCaptures.cs",
+      "classes": [
+        "Server2RollingDeployTests",
+        "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/Server2RollingCapturesC1008.cs",
+      "classes": [
+        "Server2RollingDeployTests",
+        "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Scripts/Scripts/Server2RollingCapturesDriver.cs",
+      "classes": [
+        "Server2RollingDeployTests",
+        "Server2RollingStubTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/AgentTui/AgentTuiLaunchResolverTests.cs",
       "classes": [
         "CodexCliObservationTests",
@@ -26507,12 +26572,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/C590BridgeCaptures.cs",
-      "classes": [
-        "C590BridgeCaptureTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/C590BridgeWorld.cs",
       "classes": [
         "C590BridgeCaptureTests",
@@ -26547,22 +26606,10 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/C849FrontDoorCaptures.cs",
-      "classes": [
-        "C849FrontDoorCaptureTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/C849FrontDoorWorld.cs",
       "classes": [
         "C849FrontDoorCaptureTests",
         "RemoteScriptContractTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/C849SavedDonorImportCaptures.cs",
-      "classes": [
-        "C849SavedDonorImportTests"
       ]
     },
     {
@@ -26603,12 +26650,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/CardFilePrivacyScriptTests.cs",
-      "classes": [
-        "MigrateStagePinsScriptTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/CardListSearchScriptTests.cs",
       "classes": [
         "CardRelationshipScriptTests",
@@ -26625,14 +26666,6 @@
       "path": "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
       "classes": [
         "RunnerLinuxCompilerPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/DelegateCommandRun.cs",
-      "classes": [
-        "DelegateCommandTests",
-        "DelegateScriptInterruptSwitchTests",
-        "DelegateScriptRunnerSwitchTests"
       ]
     },
     {
@@ -27342,12 +27375,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Scripts/RetireRunnerVolumesCaptures.cs",
-      "classes": [
-        "RetireRunnerVolumesCaptureTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Scripts/RetireRunnerVolumesWorld.cs",
       "classes": [
         "RetireRunnerVolumesCaptureTests",
@@ -27499,27 +27526,6 @@
         "Server2PostgresComposeInvariantTests",
         "Server2PostgresComposeTests",
         "Server2PostgresDeployTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Server2RollingCaptures.cs",
-      "classes": [
-        "Server2RollingDeployTests",
-        "Server2RollingStubTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Server2RollingCapturesC1008.cs",
-      "classes": [
-        "Server2RollingDeployTests",
-        "Server2RollingStubTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Scripts/Server2RollingCapturesDriver.cs",
-      "classes": [
-        "Server2RollingDeployTests",
-        "Server2RollingStubTests"
       ]
     },
     {
@@ -29423,6 +29429,13 @@
         "AgentReportStoreBudgetTests",
         "AgentReportStoreLoadTests",
         "ReportBudgetWorkspacePortabilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs",
+      "classes": [
+        "AgentReportStoreTests",
+        "OutputDistillationDeliveryTests"
       ]
     },
     {
