@@ -1528,9 +1528,9 @@
         "AgentTaskLandNotificationRecoveryTests",
         "CapacityRecoveryTaskTests",
         "DispatchHeldAttentionTests",
+        "ReviewSignInApiTests",
         "SessionStatePinQueryTests",
-        "TaskInputAttentionCostTests",
-        "TerminalRunnerSeatReleaseTests"
+        "TaskInputAttentionCostTests"
       ]
     },
     {
@@ -1738,38 +1738,22 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 615,
+      "classes": 616,
       "reason": "cap",
-      "owed": 590,
+      "owed": 591,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
+        "ReviewSignInApiTests",
         "SessionQueueReceiptPlumbingTests",
-        "AgentTaskLandQueueAgingTests",
-        "PostLandMutationWorktreeTests"
+        "AgentTaskLandQueueAgingTests"
       ]
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 614,
-      "reason": "cap",
-      "owed": 589,
-      "first": [
-        "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "RolePolicyToolBundleDispatchTests",
-        "SessionQueueReceiptPlumbingTests",
-        "AgentTaskLandQueueAgingTests",
-        "PostLandMutationWorktreeTests"
-      ]
-    },
-    {
-      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
       "classes": 615,
       "reason": "cap",
       "owed": 590,
@@ -1779,9 +1763,25 @@
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
+        "ReviewSignInApiTests",
         "SessionQueueReceiptPlumbingTests",
-        "AgentTaskLandQueueAgingTests",
-        "PostLandMutationWorktreeTests"
+        "AgentTaskLandQueueAgingTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
+      "classes": 616,
+      "reason": "cap",
+      "owed": 591,
+      "first": [
+        "CapacityLockOrderTests",
+        "ChannelOutboundDispatchIntegrationTests",
+        "PhoneHomeQueuedTurnTests",
+        "PostLandMutationDeliveryTests",
+        "RolePolicyToolBundleDispatchTests",
+        "ReviewSignInApiTests",
+        "SessionQueueReceiptPlumbingTests",
+        "AgentTaskLandQueueAgingTests"
       ]
     },
     {
@@ -2370,9 +2370,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -7007,6 +7007,7 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
+        "CompletionModelTests",
         "DecisionChainTests",
         "ReviewCliFailureWorkflowTests"
       ]
@@ -7135,7 +7136,8 @@
     {
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewSignInApiTests"
       ]
     },
     {
@@ -7202,6 +7204,12 @@
       "path": "server/Application/Review/SelectedReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Workflows/ReviewPromptOutputSchema.cs",
+      "classes": [
+        "ReviewPromptOutputSchemaTests"
       ]
     },
     {
@@ -15337,9 +15345,12 @@
       "path": "server/Domain/Entities/ReviewEngine.cs",
       "classes": [
         "AppDbContextModelTests",
+        "LegacyMigrationChainTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
+        "ReviewExecutionSummaryApiTests",
         "ReviewPackDispatchApiTests",
+        "ReviewPollingApiTests",
         "ReviewPublishSummaryTests",
         "ReviewRoundsPolicyTests",
         "ReviewSignInApiTests",
