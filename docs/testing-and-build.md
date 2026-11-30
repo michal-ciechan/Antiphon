@@ -536,6 +536,19 @@ files do not use this union rule.
 
 ### Checkpoint manifest (CARD-0585)
 
+**Analyzers off in inner-loop rows (2026-11-30).** The checkpoint tool's `row`, `run`
+and `start` verbs build with `RunAnalyzers=false` by default, because analyzers cost
+41 s of a 231 s `Antiphon.Tests` rebuild (`docs/investigations/2026-11-30-dev-loop-speed.md`).
+Source generators, including TUnit's, still run. A build keeps analyzers when it gets
+`--analyzers`, names `RunAnalyzers` itself (`--msbuild-property RunAnalyzers=true`, or
+the manifest's `build.properties`; that value wins), or selects a Merge or rc-cut
+`CP-merge-subset-*` row. `report.json` records `analyzers: on|off`, and the row prints an
+`ANALYZERS` line before its trailer, so an analyzer-free receipt cannot pass for a full
+build. A `--no-build` row also replays a producer that kept analyzers. The decision is
+`tools/Antiphon.Checkpoints/Execution/AnalyzerPolicy.cs`. `Directory.Build.props` is
+unchanged, so a plain `dotnet build`, including the Merge's solution compile, still runs
+analyzers.
+
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
 not include them. Under root `.antiphon/` (case-insensitive), permitted formats are
