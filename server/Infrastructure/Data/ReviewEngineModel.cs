@@ -20,6 +20,12 @@ public partial class AppDbContext
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewPollingCommandClaim>(e =>
+        {
+            e.ToTable("ReviewPollingCommandClaims");
+            e.HasKey(claim => new { claim.RepositoryKey, claim.CommentId });
+        });
+
         model.Entity<ReviewSubject>(e =>
         {
             e.ToTable("ReviewSubjects");

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
@@ -333,6 +334,8 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
                 .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key)
                 .SelectMany(run => run.Iterations).Select(iteration => iteration.Trigger).ToListAsync(ct);
             triggers.Count(trigger => trigger == ReviewCommand.Marker(commentId)).ShouldBe(1);
+            (await db.Set<ReviewPollingCommandClaim>().CountAsync(
+                claim => claim.RepositoryKey == identity.Key && claim.CommentId == commentId, ct)).ShouldBe(1);
         }
         finally
         {

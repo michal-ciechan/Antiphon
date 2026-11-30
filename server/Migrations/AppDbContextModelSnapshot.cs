@@ -8451,6 +8451,19 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewPackLedgerEntries", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPollingCommandClaim", b =>
+                {
+                    b.Property<string>("RepositoryKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CommentId")
+                        .HasColumnType("text");
+
+                    b.HasKey("RepositoryKey", "CommentId");
+
+                    b.ToTable("ReviewPollingCommandClaims", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewRun", b =>
                 {
                     b.Property<Guid>("Id")

@@ -129,6 +129,12 @@ public sealed class ReviewWorkflowRevision
     public DateTime CreatedAt { get; set; }
 }
 
+public sealed class ReviewPollingCommandClaim
+{
+    public string RepositoryKey { get; set; } = "";
+    public string CommentId { get; set; } = "";
+}
+
 /// <summary>One execution of a workflow node in one iteration (design 3.4).</summary>
 public sealed class ReviewNodeExecution
 {

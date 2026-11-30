@@ -1,7 +1,11 @@
 using System.Text;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -49,6 +53,7 @@ public sealed class LegacyMigrationChainTests
         var taskId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
         var runId = Guid.NewGuid();
+        var retiredNodeId = Guid.NewGuid();
         const string summary = "A renamed-file\nstatus antiphon/review not posted: from file name\nA next-file";
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -77,6 +82,14 @@ public sealed class LegacyMigrationChainTests
         var migrations = db.Database.GetMigrations().ToArray();
         migrations.Take(ReviewMigrationOrder.Length).ShouldBe(ReviewMigrationOrder);
         (await db.Database.GetPendingMigrationsAsync(ct)).ShouldBe(migrations.Skip(1));
+        await db.GetService<IMigrator>().MigrateAsync(ReviewMigrationOrder[^1], ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewNodeExecutions"
+                ("Id", "RunId", "NodeId", "Iteration", "Sequence", "Kind", "Status", "ItemKey",
+                 "InputTokens", "OutputTokens", "CostUsd", "CompletedAt", "Summary")
+            VALUES ({retiredNodeId}, {runId}, 'reviewer', 1, 2, 'Agent', 'Superseded', 'fixture',
+                    0, 0, 0, now(), 'superseded by iteration 2');
+            """, ct);
         await db.Database.MigrateAsync(ct);
 
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(LegacyMigrationChain.LegacyIds.Concat(migrations));
@@ -88,9 +101,14 @@ public sealed class LegacyMigrationChainTests
         var subject = await db.ReviewSubjects.SingleAsync(item => item.Id == subjectId, ct);
         subject.Repo.ShouldBe("fixture/legacy");
         subject.ProviderRepositoryKey.ShouldBeNull();
-        var execution = await db.ReviewNodeExecutions.SingleAsync(item => item.RunId == runId, ct);
+        var execution = await db.ReviewNodeExecutions.SingleAsync(item => item.RunId == runId && item.NodeId == "delta", ct);
         execution.Summary.ShouldBe(summary);
         execution.Warnings.ShouldBeNull();
+        var retired = await db.ReviewNodeExecutions.SingleAsync(item => item.Id == retiredNodeId, ct);
+        retired.Status.ShouldBe(ReviewNodeStatus.Skipped);
+        retired.Outcome.ShouldBe(ReviewNodeExecution.SupersededOutcome);
+        retired.Summary.ShouldBe("superseded by iteration 2");
+        retired.CompletedAt.ShouldNotBeNull();
 
         await using var fresh = await MigrationDatabase.CloneTipAsync();
         await using var freshDb = MigrationDatabase.Open(fresh.ConnectionString);
