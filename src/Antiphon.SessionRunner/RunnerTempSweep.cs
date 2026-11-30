@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.SessionRunner;
 
@@ -145,7 +146,7 @@ public sealed class RunnerTempSweep
         "postgres", "docker", "reports", "deliverables",
     ];
 
-    private static readonly string[] DeniedPrefixes = ["antiphon-pty-", "CoreFxPipe_", "dotnet-diagnostic-", ".X", "systemd-"];
+    private static readonly string[] DeniedPrefixes = ["antiphon-pty-", "CoreFxPipe_", "dotnet-diagnostic-", "clr-debug-pipe-", ".X", "systemd-"];
 
     private static readonly Regex HexRun = new("[0-9a-f]{8,}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DigitRun = new(@"(?<![A-Za-z0-9])[0-9]+(?![A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -164,6 +165,8 @@ public sealed class RunnerTempSweep
     private Func<Guid, bool>? _sessionKnown;
     private Func<Guid, Action, bool>? _withUntrackedSession;
     private RunnerScratchClonePolicy? _scratchPolicy;
+    private readonly RunnerEvidenceRetention _evidenceRetention;
+    internal Func<Guid, CancellationToken, Task<bool>>? OwnerIsTerminal { get; init; }
 
     public RunnerTempSweep(string tempRoot, IReadOnlyList<TempFamily> families, IWorkspaceHolderScan holders,
         Func<string, int?> ownerUid, int runnerUid, TimeProvider clock, TempSweepLimits limits,
@@ -178,22 +181,30 @@ public sealed class RunnerTempSweep
         _limits = limits;
         _mirrorPresent = mirrorPresent;
         _retiringRoot = retiringRoot.Replace('\\', '/').TrimEnd('/');
+        _evidenceRetention = new RunnerEvidenceRetention(Path.GetDirectoryName(_retiringRoot)!, _tempRoot,
+            holders, ownerUid, runnerUid, clock, VerifyTerminalAsync);
     }
+
+    private Task<bool> VerifyTerminalAsync(Guid taskId, CancellationToken ct) =>
+        OwnerIsTerminal?.Invoke(taskId, ct) ?? Task.FromResult(false);
 
     /// <summary>The production sweep: <c>/tmp</c>, the shipped families, the real /proc scan and lstat owner.</summary>
     public static RunnerTempSweep CreateDefault(string retiringRoot) => CreateDefault(retiringRoot, "/tmp");
 
     /// <summary>The production composition over another temp root (the native witnesses bind it to a test root, never /tmp).</summary>
-    internal static RunnerTempSweep CreateDefault(string retiringRoot, string tempRoot) =>
+    internal static RunnerTempSweep CreateDefault(string retiringRoot, string tempRoot,
+        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null) =>
         new(tempRoot, RegisteredFamilies, new ProcWorkspaceSlotProcessProbe(), TempSweepNative.LstatUid,
             TempSweepNative.EffectiveUid(), TimeProvider.System, new TempSweepLimits(), DefaultMirrorPresent, retiringRoot)
-        { _sessionKnown = _ => true }; // Without the runtime's census, log ownership is unknown.
+        { _sessionKnown = _ => true, OwnerIsTerminal = ownerIsTerminal }; // Without the runtime's census, log ownership is unknown.
 
     /// <summary>The same factory is used by Program and the native witness over private roots.</summary>
     internal static RunnerTempSweep CreateForRunner(string retiringRoot, string tempRoot,
-        SessionRunnerSettings settings, SessionRunnerRuntime runtime, RunnerWorkspaceService workspace)
+        SessionRunnerSettings settings, SessionRunnerRuntime runtime, RunnerWorkspaceService workspace,
+        Func<Guid, CancellationToken, Task<bool>>? ownerIsTerminal = null, int slotReceiptAgeDays = 7)
     {
-        var sweep = CreateDefault(retiringRoot, tempRoot);
+        var sweep = CreateDefault(retiringRoot, tempRoot, ownerIsTerminal);
+        sweep._evidenceRetention.SlotReceiptAgeDays = slotReceiptAgeDays;
         sweep._sessionLogRoot = Path.GetFullPath(settings.SessionLogPath).Replace('\\', '/').TrimEnd('/');
         // Keep every tracked session, including one awaiting release after process exit.
         sweep._sessionKnown = id => !runtime.TryWithUntrackedSession(id, static () => { });
@@ -207,13 +218,27 @@ public sealed class RunnerTempSweep
     /// <summary>Test seam (review 12ba9a25 A-2): runs between the delete-time inventory and the validated delete.</summary>
     internal Action<string>? AfterDeleteInventory { get; set; }
 
-    private sealed record Facts(string Name, string Path, TempFamily Family, bool IsFile, long Bytes, DateTime Newest, string? Root);
+    internal Func<int, string, ulong?> ReadMountId { get; set; } = TempSweepNative.MountId;
+    internal Func<TempSweepAuthorityCheck, CancellationToken, Task<TempSweepAuthorityStatus>>? CheckExecutionAsync { get; set; }
+    internal RunnerTempSweepDispositionJournal? Dispositions { get; set; }
+    private readonly SemaphoreSlim _sweepTurn = new(1, 1);
+
+    private sealed record Facts(string Name, string Path, TempFamily Family, bool IsFile, long Bytes, DateTime Newest,
+        string? Root, RunnerWorkspaceNoFollowDelete.LinuxLeaf? LinuxLeaf);
 
     public async Task<PhoneHomeTempSweepResponse> SweepAsync(PhoneHomeTempSweepRequest request, CancellationToken ct)
     {
+        await _sweepTurn.WaitAsync(ct);
+        try { return await SweepUnderTurnAsync(request, ct); }
+        finally { _sweepTurn.Release(); }
+    }
+
+    private async Task<PhoneHomeTempSweepResponse> SweepUnderTurnAsync(PhoneHomeTempSweepRequest request, CancellationToken ct)
+    {
         var started = Stopwatch.GetTimestamp();
         var execute = request.Mode == TempSweepModes.Execute;
-        if ((!execute && request.Mode != TempSweepModes.DryRun) || request.MinAgeHours < 1 || request.MaxEntries < 1 || request.MaxBytes < 1)
+        if ((!execute && request.Mode != TempSweepModes.DryRun) || request.MinAgeHours is < 1 or > 87_600
+            || request.MaxEntries < 1 || request.MaxBytes < 1)
             return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Reason: TempSweepCodes.RequestInvalid,
                 Detail: "mode must be DryRun or Execute; MinAgeHours, MaxEntries and MaxBytes must be positive", Root: _tempRoot);
         if (_tempRoot.Length < 2 || !_tempRoot.StartsWith('/') && !Path.IsPathFullyQualified(_tempRoot))
@@ -224,6 +249,55 @@ public sealed class RunnerTempSweep
         var separateLogs = _sessionLogRoot is not null && _sessionLogRoot != _tempRoot;
         var maxEntries = Math.Min(request.MaxEntries, _limits.MaxEntries);
         var maxBytes = Math.Min(request.MaxBytes, _limits.MaxBytes);
+        var evidence = request.Evidence;
+        if (evidence is not null && (!OperatingSystem.IsLinux() || evidence.Owners is null
+                || evidence.Exemptions is null || evidence.ReceiptAgeHours is < 1 or > 87_600
+                || evidence.Exemptions.Any(path => !ValidExemption(path))))
+            return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Reason: TempSweepCodes.RequestInvalid,
+                Detail: "invalid or unsupported evidence policy", Root: _tempRoot);
+        async Task AuthorizeUnlinkAsync(Guid? owner, string path, CancellationToken token)
+        {
+            if (!execute || CheckExecutionAsync is null)
+                return;
+            if (request.Execution is not { OwnerGenerations: not null, RunId: var run } authority || run == Guid.Empty)
+                throw new RetentionAuthorityUnavailableException();
+            Guid? generation = null;
+            if (owner is { } id)
+            {
+                if (!authority.OwnerGenerations.TryGetValue(id, out var expected) || expected == Guid.Empty)
+                    throw new RunnerWorkspaceNoFollowDelete.Refusal("owner_not_terminal", path);
+                generation = expected;
+            }
+            var status = await CheckExecutionAsync(new(run, request.RequestId, owner, generation), token);
+            if (!status.Active)
+                throw new RetentionAuthorityUnavailableException();
+            if (owner is not null && !status.OwnerCurrent)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal("owner_not_terminal", path);
+        }
+
+        try
+        {
+            if (Dispositions is not null)
+                await Dispositions.ReconcileAsync(ct);
+            await AuthorizeUnlinkAsync(null, _tempRoot, ct);
+        }
+        catch (RetentionAuthorityUnavailableException)
+        {
+            return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false,
+                Reason: "retention_authority_unavailable", Root: _tempRoot);
+        }
+
+        var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
+        var evidenceResult = evidence is null
+            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
+            : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, path => holderSnapshot.Value(path),
+                CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct);
+        if (evidenceResult.AuthorityLost)
+            return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
+                Removed: evidenceResult.Count, RemovedBytes: evidenceResult.Bytes,
+                Reason: "retention_authority_unavailable", Root: _tempRoot);
+        maxEntries -= evidenceResult.Count;
+        maxBytes -= evidenceResult.Bytes;
         var kept = new List<TempSweepCandidate>();
         var acted = new List<TempSweepCandidate>();
         var unregistered = new Dictionary<string, (int Count, long Bytes, bool Complete)>(StringComparer.Ordinal);
@@ -302,6 +376,8 @@ public sealed class RunnerTempSweep
                 // Hard deny regardless of family; a denied name is never measured or touched.
                 if (match is not null)
                     Keep(new TempSweepCandidate(name, match.Id, TempSweepCodes.Kept, TempSweepCodes.Denied));
+                else if (evidence is null && name.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
+                    Unregistered(name, _tempRoot + "/" + name);
                 continue;
             }
             if (match is null)
@@ -340,24 +416,42 @@ public sealed class RunnerTempSweep
 
         void Evaluate(string name, TempFamily family, string? root = null)
         {
+            var path = (root ?? _tempRoot) + "/" + name;
+            if (evidence is not null && RunnerEvidenceRetention.IsExempt(path, evidence.Exemptions))
+            {
+                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, "exempt", Root: root));
+                return;
+            }
             var enabled = request.Families is not null && request.Families.TryGetValue(family.Id, out var flag) ? flag : family.DefaultEnabled;
             if (!enabled)
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.FamilyDisabled, Root: root));
                 return;
             }
-            if (family.RequiresMirrorAbsent)
+            if (family.RequiresMirrorAbsent && MirrorPresent(name))
             {
-                var id8 = name[^8..];
-                if (_mirrorPresent("/work/worktrees/task-" + id8) || _mirrorPresent(_retiringRoot + "/task-" + id8 + ".*"))
+                Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
+                return;
+            }
+
+            var reviewClone = family.Id == ReviewClone;
+            RunnerWorkspaceNoFollowDelete.LinuxLeaf? leaf = null;
+            if (OperatingSystem.IsLinux())
+            {
+                try { leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path, ReadMountId); }
+                catch (RunnerWorkspaceNoFollowDelete.Refusal denied)
                 {
-                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.MirrorPresent));
+                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, denied.Reason, Root: root));
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.UnprovenContent,
+                        Detail: ex.GetType().Name, Root: root));
                     return;
                 }
             }
-
-            var path = (root ?? _tempRoot) + "/" + name;
-            var walk = Walk(path);
+            var walk = Walk(path, evidence is not null, reviewClone);
             if (walk.Reason is not null)
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, walk.Reason, walk.Bytes, walk.Newest, Detail: walk.Detail, Root: root));
@@ -382,12 +476,13 @@ public sealed class RunnerTempSweep
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.AgeUnknown, walk.Bytes, Root: root));
                 return;
             }
-            if (newest > now - TimeSpan.FromHours(Math.Max(request.MinAgeHours, family.MinAgeHours)))
+            var familyFloor = evidence is not null && family.Id == ReviewClone ? 24 : family.MinAgeHours;
+            if (newest > now - TimeSpan.FromHours(Math.Max(request.MinAgeHours, familyFloor)))
             {
                 Keep(new TempSweepCandidate(name, family.Id, TempSweepCodes.Kept, TempSweepCodes.TooYoung, walk.Bytes, newest, Root: root));
                 return;
             }
-            eligible.Add(new Facts(name, path, family, walk.IsFile, walk.Bytes, newest, root));
+            eligible.Add(new Facts(name, path, family, walk.IsFile, walk.Bytes, newest, root, leaf));
         }
 
         // Each family gets one turn per round. Large entries lead each round and each
@@ -398,6 +493,7 @@ public sealed class RunnerTempSweep
                 .ThenBy(f => f.Name, StringComparer.Ordinal).Select((facts, round) => (facts, round)))
             .OrderBy(item => item.round).ThenByDescending(item => item.facts.Bytes)
             .ThenBy(item => item.facts.Newest).ThenBy(item => item.facts.Name, StringComparer.Ordinal);
+        var authorityLost = false;
         foreach (var (facts, _) in ordered)
         {
             ct.ThrowIfCancellationRequested();
@@ -412,7 +508,7 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var scan = _holders.Scan(facts.Path);
+            var scan = holderSnapshot.Value(facts.Path);
             if (!scan.Complete)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, TempSweepCodes.HolderScanUnknown));
@@ -427,7 +523,9 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var special = await SpecialRefusalAsync(facts, ct);
+            string? special;
+            try { special = await SpecialRefusalAsync(facts, evidence, ct); }
+            catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (special is not null)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, special));
@@ -441,7 +539,12 @@ public sealed class RunnerTempSweep
                 continue;
             }
 
-            var failure = await DeleteAsync(facts, ct);
+            (string Reason, string? Detail)? failure;
+            try
+            {
+                failure = await DeleteAsync(facts, request, CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, ct);
+            }
+            catch (RetentionAuthorityUnavailableException) { authorityLost = true; break; }
             if (failure is not null)
             {
                 Keep(Candidate(facts, TempSweepCodes.Kept, failure.Value.Reason) with { Detail = failure.Value.Detail });
@@ -453,23 +556,44 @@ public sealed class RunnerTempSweep
 
         return new PhoneHomeTempSweepResponse(
             request.Mode,
-            [.. acted, .. kept],
+            [.. evidenceResult.Rows, .. acted, .. kept],
             unregistered.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => new TempSweepUnregistered(pair.Key, pair.Value.Count, pair.Value.Bytes, pair.Value.Complete)).ToList(),
-            Complete: true,
-            Truncated: keptCount > kept.Count,
-            Removed: acted.Count,
-            RemovedBytes: removedBytes,
+            Complete: !authorityLost,
+            Truncated: evidenceResult.Truncated || keptCount > kept.Count,
+            Removed: evidenceResult.Count + acted.Count,
+            RemovedBytes: evidenceResult.Bytes + removedBytes,
+            Reason: authorityLost ? "retention_authority_unavailable" : null,
             Root: _tempRoot);
+    }
+
+    public static bool ValidExemption(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !HasControl(path)
+        && string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) && path.Length > 1 && !path.EndsWith('/');
+
+    private bool MirrorPresent(string name)
+    {
+        var leaf = "task-" + name[^8..];
+        return _mirrorPresent(Path.Combine(Path.GetDirectoryName(_retiringRoot)!, "worktrees", leaf).Replace('\\', '/'))
+            || _mirrorPresent(_retiringRoot + "/" + leaf + ".*");
     }
 
     private static TempSweepCandidate Candidate(Facts facts, string verdict, string? reason) =>
         new(facts.Name, facts.Family.Id, verdict, reason, facts.Bytes, facts.Newest, Root: facts.Root);
 
-    private async Task<string?> SpecialRefusalAsync(Facts facts, CancellationToken ct)
+    private async Task<string?> SpecialRefusalAsync(Facts facts, EvidenceRetentionRequest? evidence, CancellationToken ct)
     {
         if (facts.Family.Id == SessionAnsi && _sessionKnown?.Invoke(Guid.ParseExact(facts.Name[..32], "N")) == true)
             return TempSweepCodes.LiveProcess;
+        if (evidence is not null && facts.Family.Id is ReviewClone or ClaudeScratch)
+        {
+            var owners = evidence.Owners.Where(id => facts.Name.Contains(id.ToString("N")[..8], StringComparison.Ordinal))
+                .Distinct().Take(2).ToArray();
+            if (owners is not [var owner] || !await VerifyTerminalAsync(owner, ct))
+                return "owner_not_terminal";
+            if (facts.Family.RequiresMirrorAbsent && MirrorPresent(facts.Name))
+                return TempSweepCodes.MirrorPresent;
+        }
         if (facts.Family.Id != ReviewClone)
             return null;
         if (!File.Exists(Path.Combine(facts.Path, RunnerScratchClonePolicy.OwnerFile)))
@@ -551,8 +675,9 @@ public sealed class RunnerTempSweep
     /// newest regular-file write (the newest directory write only when there is no regular file at all).
     /// A link is never descended; a socket, FIFO or device keeps the entry.
     /// </summary>
-    private WalkResult Walk(string path)
+    private WalkResult Walk(string path, bool protectedContent = false, bool reviewClone = false)
     {
+        var cloneGitDepth = reviewClone && Directory.Exists(Path.Combine(path, ".git")) ? 1 : 2;
         FileSystemInfo root;
         try
         {
@@ -578,6 +703,10 @@ public sealed class RunnerTempSweep
             var (info, depth) = stack.Pop();
             if (++entries > _limits.InventoryEntries)
                 return new WalkResult(TempSweepCodes.InventoryLimit, bytes, null, false, "entries");
+            if (depth > 0 && (info.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                    || protectedContent && RunnerEvidenceRetention.IsProtectedName(info.Name))
+                && !(reviewClone && info.Name == ".git" && depth == cloneGitDepth))
+                return new WalkResult("protected_content", bytes, null, false, Relative(path, info.FullName));
             var owner = _ownerUid(info.FullName);
             if (owner is null)
                 return new WalkResult(TempSweepCodes.OwnerUnknown, bytes, null, false, Relative(path, info.FullName));
@@ -585,6 +714,8 @@ public sealed class RunnerTempSweep
                 return new WalkResult(TempSweepCodes.ForeignOwner, bytes, null, false, Relative(path, info.FullName));
             try
             {
+                if (OperatingSystem.IsLinux() && depth > 0)
+                    RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(info.FullName, ReadMountId);
                 if (IsLink(info))
                     continue;
                 if (info is DirectoryInfo directory)
@@ -600,9 +731,13 @@ public sealed class RunnerTempSweep
                 if (!IsRegular(file))
                     return new WalkResult(TempSweepCodes.UnprovenContent, bytes, null, false, "non-regular " + Relative(path, info.FullName));
                 bytes += file.Length;
-                if (bytes > _limits.InventoryBytes)
+                if (bytes > (protectedContent && reviewClone ? Math.Max(_limits.InventoryBytes, 20L << 30) : _limits.InventoryBytes))
                     return new WalkResult(TempSweepCodes.InventoryLimit, bytes, null, false, "bytes");
                 newestFile = Max(newestFile, file.LastWriteTimeUtc);
+            }
+            catch (RunnerWorkspaceNoFollowDelete.Refusal refused)
+            {
+                return new WalkResult(refused.Reason, bytes, null, false, Relative(path, info.FullName));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -643,19 +778,58 @@ public sealed class RunnerTempSweep
         }
     }
 
-    private async Task<(string Reason, string? Detail)?> DeleteAsync(Facts facts, CancellationToken ct)
+    private async Task<(string Reason, string? Detail)?> DeleteAsync(Facts facts, PhoneHomeTempSweepRequest request,
+        Func<Guid?, string, CancellationToken, Task>? authorize, CancellationToken ct)
     {
+        var evidence = request.Evidence;
+        Guid? owner = null;
+        if (authorize is not null && facts.Family.Id is ReviewClone or ClaudeScratch)
+        {
+            var owners = evidence?.Owners.Where(id => facts.Name.Contains(id.ToString("N")[..8], StringComparison.Ordinal))
+                .Distinct().Take(2).ToArray() ?? [];
+            if (owners is not [var unique])
+                return ("owner_not_terminal", null);
+            owner = unique;
+        }
+
+        void ConfirmHolders(bool forUnlink = false)
+        {
+            var scan = forUnlink ? _holders.ScanForUnlink(facts.Path, ct) : _holders.Scan(facts.Path, ct);
+            if (!scan.Complete || scan.Holders.Count != 0)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal(
+                    scan.Complete ? TempSweepCodes.LiveProcess : TempSweepCodes.HolderScanUnknown, facts.Path);
+        }
+
+        Task DisposeAsync(Func<Task> remove) =>
+            Dispositions is { } journal && facts.LinuxLeaf is { } leaf
+                ? journal.RemoveAsync(request, facts.Path, facts.Family.Id, leaf, facts.Bytes, remove, ct)
+                : remove();
+
         try
         {
             if (facts.IsFile)
             {
-                if (await SpecialRefusalAsync(facts, ct) is { } refusal)
+                if (await SpecialRefusalAsync(facts, evidence, ct) is { } refusal)
                     return (refusal, null);
                 (string Reason, string? Detail)? fileFailure = null;
-                void DeleteFile()
+                async Task DeleteFileAsync()
                 {
-                    // Re-read without following a link, then unlink while a session
-                    // log's identity is still protected against concurrent creation.
+                    if (facts.LinuxLeaf is { } leaf)
+                    {
+                        if (leaf.Kind != 0x8000 || leaf.Size != facts.Bytes || leaf.ModifiedUtc != facts.Newest)
+                            throw new RunnerWorkspaceNoFollowDelete.Refusal(TempSweepCodes.ChangedSinceInventory, facts.Path);
+                        await DisposeAsync(async () =>
+                        {
+                            ConfirmHolders();
+                            if (authorize is not null)
+                                await authorize(owner, facts.Path, ct);
+                            RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(facts.Path, leaf, ReadMountId,
+                                confirmBeforeUnlink: () => ConfirmHolders(forUnlink: true));
+                        });
+                        return;
+                    }
+                    ConfirmHolders();
+                    // Portable sweep fixtures use the existing Windows branch.
                     var file = new FileInfo(facts.Path);
                     if (IsLink(file) || !IsRegular(file) || file.Length != facts.Bytes || file.LastWriteTimeUtc != facts.Newest)
                         fileFailure = (TempSweepCodes.ChangedSinceInventory, null);
@@ -664,29 +838,51 @@ public sealed class RunnerTempSweep
                 }
                 if (facts.Family.Id == SessionAnsi && _withUntrackedSession is not null)
                 {
-                    if (!_withUntrackedSession(Guid.ParseExact(facts.Name[..32], "N"), DeleteFile))
+                    if (!_withUntrackedSession(Guid.ParseExact(facts.Name[..32], "N"),
+                            () => DeleteFileAsync().GetAwaiter().GetResult()))
                         return (TempSweepCodes.LiveProcess, null);
                 }
-                else DeleteFile();
+                else await DeleteFileAsync();
                 if (fileFailure is not null) return fileFailure;
             }
             else
             {
-                var identity = RunnerWorkspaceNoFollowDelete.Identity(facts.Path);
-                var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(facts.Path, identity, ct, allowLinks: true);
+                var identity = facts.LinuxLeaf?.Identity ?? RunnerWorkspaceNoFollowDelete.Identity(facts.Path);
+                var metadataOnly = evidence is not null && facts.Family.Id == ReviewClone;
+                var cloneGitDepth = Directory.Exists(Path.Combine(facts.Path, ".git")) ? 0 : 1;
+                bool RefuseEntry(string path) => Path.GetFileName(path).Equals(".git", StringComparison.OrdinalIgnoreCase)
+                    && !(facts.Family.Id == ReviewClone && path.Count(ch => ch == '/') == cloneGitDepth);
+                var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(facts.Path, identity, ct,
+                    allowLinks: true, metadataOnly, readMount: ReadMountId, refuseEntry: RefuseEntry);
                 // Bind the publication/ownership audit to the exact inventory the delete
                 // revalidates; an edit during that audit cannot be silently deleted.
-                if (await SpecialRefusalAsync(facts, ct) is { } refusal)
+                if (await SpecialRefusalAsync(facts, evidence, ct) is { } refusal)
                     return (refusal, null);
                 AfterDeleteInventory?.Invoke(facts.Path);
-                await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(facts.Path, identity, entries, null, null, ct, allowLinks: true);
+                if (evidence is not null)
+                {
+                    if (!RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(facts.Path))
+                        return (TempSweepCodes.Symlink, null);
+                    var latest = Walk(facts.Path, protectedContent: true, reviewClone: facts.Family.Id == ReviewClone);
+                    if (latest.Reason is not null || latest.Newest != facts.Newest || latest.Bytes != facts.Bytes)
+                        return (TempSweepCodes.ChangedSinceInventory, null);
+                }
+                await DisposeAsync(() => RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(facts.Path, identity, entries, null, null, ct,
+                    allowLinks: true, metadataOnly, beforeDisposition: _ =>
+                    {
+                        ConfirmHolders();
+                        return Task.CompletedTask;
+                    }, expectedLeaf: facts.LinuxLeaf, readMount: ReadMountId, refuseEntry: RefuseEntry,
+                    authorizeUnlink: authorize is null ? null : token => authorize(owner, facts.Path, token),
+                    confirmBeforeUnlink: () => ConfirmHolders(forUnlink: true)));
             }
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal refusal)
         {
             var reason = refusal.Message.Contains("(inventory limit)", StringComparison.Ordinal)
                 ? TempSweepCodes.InventoryLimit
-                : refusal.Reason == TempSweepCodes.ChangedSinceInventory ? TempSweepCodes.ChangedSinceInventory : TempSweepCodes.UnprovenContent;
+                : refusal.Reason is TempSweepCodes.ChangedSinceInventory or TempSweepCodes.LiveProcess or TempSweepCodes.HolderScanUnknown or "owner_not_terminal"
+                    ? refusal.Reason : TempSweepCodes.UnprovenContent;
             return (reason, Tail(refusal.Message));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
@@ -760,6 +956,7 @@ internal static class TempSweepNative
     private const int AtFdCwd = -100;
     private const int AtSymlinkNoFollow = 0x100;
     private const uint TypeModeUid = 0x1 | 0x2 | 0x8;
+    private static int _useDescriptorMountId;
 
     /// <summary>The owner uid of the path itself (never its link target); null when it cannot be read or off Linux.</summary>
     internal static int? LstatUid(string path)
@@ -783,16 +980,54 @@ internal static class TempSweepNative
 
     internal static int EffectiveUid() => OperatingSystem.IsLinux() ? (int)GetEuid() : -1;
 
+    internal static ulong? MountId(int fd, string name)
+    {
+        const uint mountId = 0x1000;
+        const int atEmptyPath = 0x1000;
+        if (Volatile.Read(ref _useDescriptorMountId) == 0)
+        {
+            if (Statx(fd, name, AtSymlinkNoFollow | atEmptyPath, mountId, out var stat) != 0)
+                return null;
+            if ((stat.Mask & mountId) != 0)
+                return stat.MountId;
+            Volatile.Write(ref _useDescriptorMountId, 1);
+        }
+
+        // Linux 4.15 has statx without STATX_MNT_ID. O_PATH pins any kind
+        // of entry without reading it or following a symlink or opening a FIFO for I/O.
+        if (name.Length == 0)
+            return DescriptorMountId(fd);
+        using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name, 0x200000 | 0x20000 | 0x80000), ownsHandle: true);
+        return entry.IsInvalid ? null : DescriptorMountId(entry.DangerousGetHandle().ToInt32());
+    }
+
+    private static ulong? DescriptorMountId(int fd)
+    {
+        try
+        {
+            const string field = "mnt_id:";
+            foreach (var line in File.ReadLines($"/proc/self/fdinfo/{fd}"))
+                if (line.StartsWith(field, StringComparison.Ordinal))
+                    return ulong.TryParse(line.AsSpan(field.Length).Trim(), out var id) ? id : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct LinuxStatx
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort Mode;
+        [FieldOffset(144)] public ulong MountId;
     }
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
+
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAt(int fd, string path, int flags);
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint GetEuid();

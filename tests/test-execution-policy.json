@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f42f7eceab9ed8e004acf7608e489d0ea419b55061ccefe55370e3db23dc79ee",
+  "policyHash": "e734e91b0fa9e7f18c0a440d6031d897880e7c278b8df6c4c497fedf58b9f616",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -1054,6 +1054,36 @@
           "platform": "windows",
           "reason": "Linux-only by construction: the retention holder scan reads /proc/*/cwd and /proc/*/fd of real children and an unreadable proc root. The case remains required on Linux.",
           "owner": "CARD-1677"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2126EvidenceRetentionTests",
+          "methods": [
+            "Adjacent_evidence_parent_is_outside_scope",
+            "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+            "Evidence_retention_checks_each_safety_boundary",
+            "Expired_process_scan_keeps_the_registered_candidate",
+            "Holder_acquired_during_unlink_authority_preserves_the_entry",
+            "Late_mount_boundary_keeps_the_entire_registered_tree",
+            "Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+            "Registered_temp_directory_with_a_nested_git_repository_is_kept",
+            "Unreadable_process_table_entry_keeps_the_candidate"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1677TempSweepServerTests",
+          "methods": [
+            "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+            "Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+            "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: shipped options drive the real Linux temp sweep over owned fixture files.",
+          "owner": "CARD-2126"
         },
         {
           "suite": "session-runner",

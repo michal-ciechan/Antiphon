@@ -14,6 +14,10 @@ public sealed class WorkspaceDiskAlarmSettingsValidator : IValidateOptions<Works
             failures.Add($"WorkspaceDiskAlarm:SampleFreshMinutes must be between 1 and {WorkspaceDiskAlarmSettings.MaxSampleFreshMinutes}.");
         if (options.MinFreeGiB is < 0 or > WorkspaceDiskAlarmSettings.MaxMinFreeGiB)
             failures.Add($"WorkspaceDiskAlarm:MinFreeGiB must be between 0 and {WorkspaceDiskAlarmSettings.MaxMinFreeGiB}.");
+        if (options.WarnFreeGiB is < 0 or > WorkspaceDiskAlarmSettings.MaxMinFreeGiB)
+            failures.Add($"WorkspaceDiskAlarm:WarnFreeGiB must be between 0 and {WorkspaceDiskAlarmSettings.MaxMinFreeGiB}.");
+        if (options.HoldFreeGiB is < 0 or > WorkspaceDiskAlarmSettings.MaxMinFreeGiB)
+            failures.Add($"WorkspaceDiskAlarm:HoldFreeGiB must be between 0 and {WorkspaceDiskAlarmSettings.MaxMinFreeGiB}.");
         foreach (var (runnerId, volume) in options.Runners ?? [])
         {
             if (string.IsNullOrWhiteSpace(runnerId))

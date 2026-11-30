@@ -107,8 +107,10 @@ namespace Antiphon.LiveLane
         /// CARD-1729 phase 4 moved it from cd51d6fe to 7dbb34e6: Antiphon.Tests.Scripts became the antiphon-scripts suite (default,
         /// nightly and rc) and a primary project, the selection catalog gained antiphon.scripts, P-AUTHORITY follows
         /// RcFailureHistoryTests to its new path, and the catalog and policy hashes were resealed.
+        /// The CARD-2126 retention land moved it from 7dbb34e6 to 0af7b4f5: the execution policy gained the C2126EvidenceRetentionTests
+        /// and C1677TempSweepServerTests Linux-only rows, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "7dbb34e6691d1fa2bfc613f547cc7e29fe4886a26b19056b2b7e0d4f4c9b25d7";
+        public const string Pinned = "0af7b4f5343b286659cec5d26496af5ba43435c6d4388f2e62395c4e15dbeb9b";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

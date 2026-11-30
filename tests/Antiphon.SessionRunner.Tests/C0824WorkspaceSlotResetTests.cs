@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -16,6 +17,161 @@ namespace Antiphon.SessionRunner.Tests;
 [NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only and the git fault seam runs /bin/sh")]
 public sealed class C0824WorkspaceSlotResetTests
 {
+    [Test]
+    public async Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var external = Path.Combine(scratch.Root, "external.git");
+        Git(scratch.Root, "init", "--bare", "-q", external);
+        const string content = "unpublished fixture object";
+        Plant(scratch.Root, "blob", content);
+        var objectId = Git(external, "hash-object", "-w", Path.Combine(scratch.Root, "blob")).Trim();
+        File.Delete(Path.Combine(scratch.Root, "blob"));
+        const string tag = "refs/tags/only-object";
+        Git(external, "update-ref", tag, objectId);
+        var alternate = Path.Combine(lease.Path, "nested", "objects");
+        var objectDirectory = objectId[..2];
+        Directory.CreateDirectory(alternate);
+        Directory.Move(Path.Combine(external, "objects", objectDirectory), Path.Combine(alternate, objectDirectory));
+        File.WriteAllText(Path.Combine(external, "objects", "info", "alternates"), alternate + "\n");
+        Git(external, "cat-file", "-p", tag).ShouldBe(content);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var after = GitExit(external, "cat-file", "-p", tag);
+        after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
+        after.Stdout.ShouldBe(content);
+        outcome.Outcome.ShouldBe("quarantined");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    [Test]
+    public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
+    {
+        using var scratch = Create();
+        Plant(scratch.Origin, "nested/HEAD", "ref: refs/heads/main\n");
+        Git(scratch.Origin, "add", "-f", "nested/HEAD");
+        Git(scratch.Origin, "commit", "-m", "track outer copy of bare HEAD");
+        var published = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", BranchA);
+        Git(scratch.Origin, "cherry-pick", published);
+        var tip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", "main");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
+        var bare = Path.Combine(lease.Path, "nested");
+        Git(bare, "init", "--bare", "-q", "--initial-branch=main");
+        var onlyCopy = Path.Combine(scratch.Root, "object-content");
+        File.WriteAllText(onlyCopy, "unpublished Git object");
+        var objectId = Git(bare, "hash-object", "-w", onlyCopy).Trim();
+        File.Delete(onlyCopy);
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching")
+            .ShouldContain("!! nested/objects/");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var objectPath = Path.Combine(bare, "objects", objectId[..2], objectId[2..]);
+        File.Exists(objectPath).ShouldBeTrue("the only copy of the Git object must survive");
+        File.ReadAllText(Path.Combine(bare, "HEAD")).ShouldBe("ref: refs/heads/main\n");
+        Git(bare, "cat-file", "-p", objectId).ShouldBe("unpublished Git object");
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
+    [Test]
+    public async Task C2126_Published_checkout_preserves_an_ignored_nested_repository(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(nested, "init", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+
+        Plant(scratch.Origin, "nested", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "nested");
+        Git(scratch.Origin, "commit", "-m", "add file at ignored path");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("the only copy survives checkout");
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
+    [Test]
+    public async Task C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name(CancellationToken ct)
+    {
+        using var scratch = Create();
+        const string trackedName = "residue-\uFFFD";
+        Plant(scratch.Origin, trackedName, "tracked file");
+        Git(scratch.Origin, "add", "--", trackedName);
+        Git(scratch.Origin, "commit", "-m", "add valid UTF-8 filename");
+        var published = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", BranchA);
+        Git(scratch.Origin, "cherry-pick", published);
+        var taskTip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", "main");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(Request(TaskA, BranchA, taskTip), ct);
+        File.AppendAllText(Path.Combine(scratch.Clone, ".git", "info", "exclude"), "\nresidue-*\n");
+
+        await RawFileAsync(lease.Path, """printf 'raw fixture' > "$(printf 'residue-\377')" """, ct);
+        try
+        {
+            Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+            var outcome = await Release(pool, lease, TaskA);
+
+            var tracked = Path.Combine(lease.Path, trackedName);
+            File.Exists(tracked).ShouldBeTrue("the decoded alias must never identify another file");
+            File.ReadAllText(tracked).ShouldBe("tracked file");
+            outcome.Outcome.ShouldBe("quarantined");
+        }
+        finally
+        {
+            await RawFileAsync(lease.Path, """unlink "$(printf 'residue-\377')" """, CancellationToken.None);
+        }
+    }
+
+    [Test]
+    public async Task C2126_Ignored_bare_repository_is_preserved(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
+        Git(nested, "init", "--bare", "-q");
+        Plant(nested, "unpublished.txt", "only copy");
+        Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+
+        Plant(scratch.Origin, "nested", "published file");
+        Git(scratch.Origin, "add", "-f", "--", "nested");
+        Git(scratch.Origin, "commit", "-m", "add file at ignored bare repository path");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        File.Exists(Path.Combine(nested, "unpublished.txt")).ShouldBeTrue("the ignored bare repository must survive");
+        File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
+        File.Exists(Path.Combine(nested, "HEAD")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(nested, "objects")).ShouldBeTrue();
+        outcome.Outcome.ShouldBe("quarantined");
+    }
+
+    private static async Task RawFileAsync(string fixture, string script, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = fixture, UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(script);
+        using var child = Process.Start(start)!;
+        await child.WaitForExitAsync(ct);
+        child.ExitCode.ShouldBe(0);
+    }
+
     [Test]
     public async Task C0824_LeaseResetsToExactShaFromUnrelatedState(CancellationToken ct)
     {
@@ -47,7 +203,8 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         await Release(pool, a, TaskA);
-        scratch.Faults.Add(new GitFault((dir, args) => dir == a.Path && args is ["-c", "core.longpaths=true", "checkout", "--force", "-B", ..], "", 1, 0));
+        scratch.Faults.Add(new GitFault((dir, args) => dir == a.Path && args is ["-c", "core.longpaths=true", "checkout", ..]
+            && args.Contains("-B"), "", 1, 0));
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldNotBe(a.Path, "returned directory != quarantined one");
@@ -91,8 +248,7 @@ public sealed class C0824WorkspaceSlotResetTests
         Plant(a.Path, "bin-c1/x", "alt output");
         Plant(a.Path, "src/P/bin-ws/y", "alt output");
         Directory.CreateDirectory(Path.Combine(a.Path, "nested"));
-        Git(Path.Combine(a.Path, "nested"), "init", "-q");
-        Plant(a.Path, "nested/n.txt", "nested repo");
+        Plant(a.Path, "nested/n.txt", "ignored residue");
         Git(scratch.Clone, "config", "extensions.worktreeConfig", "true");
         Git(a.Path, "config", "--worktree", "core.fileMode", "false");
         File.Exists(Path.Combine(gitDir, "config.worktree")).ShouldBeTrue();
@@ -301,8 +457,11 @@ public sealed class C0824WorkspaceSlotResetTests
             after.GetValueOrDefault(path).ShouldBe(before[path], path);
         lock (scratch.Argv)
         {
-            scratch.Argv.ShouldContain(argv => argv.Skip(1).SequenceEqual(
-                new[] { "-c", "core.longpaths=true", "--literal-pathspecs", "clean", "-ffdx", "--", "tests/X/bin-row/" }));
+            if (OperatingSystem.IsLinux())
+                scratch.Argv.ShouldNotContain(argv => argv.Contains("clean") && argv.Contains("-ffdx"));
+            else
+                scratch.Argv.ShouldContain(argv => argv.Skip(1).SequenceEqual(
+                    new[] { "-c", "core.longpaths=true", "--literal-pathspecs", "clean", "-ffdx", "--", "tests/X/bin-row/" }));
         }
 
         WorkspaceSlotResetPolicy.KeepList.ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/" });

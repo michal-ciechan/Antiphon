@@ -241,6 +241,61 @@
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_delivers_no_bracketed_paste_markers",
       "reasonPrefix": "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client; this pins the older stripping conhost."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+      "reasonPrefix": "CARD-2126 verifies POSIX FIFO type and PID liveness"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Evidence_retention_checks_each_safety_boundary",
+      "reasonPrefix": "CARD-2126 uses native Linux no-follow deletion in private fixtures"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files",
+      "reasonPrefix": "CARD-2126 tests scheduled dry-run and explicit execute using private Linux runner paths"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Adjacent_evidence_parent_is_outside_scope",
+      "reasonPrefix": "CARD-2126 checks exact Linux evidence parent registration"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Expired_process_scan_keeps_the_registered_candidate",
+      "reasonPrefix": "CARD-2126 checks the bounded scan over a private Linux proc table"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Late_mount_boundary_keeps_the_entire_registered_tree",
+      "reasonPrefix": "CARD-2126 uses the native Linux descriptor walk with a simulated mount ID"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+      "reasonPrefix": "CARD-2126 uses Linux inode identity for a replaced file and parent"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Registered_temp_directory_with_a_nested_git_repository_is_kept",
+      "reasonPrefix": "CARD-2126 exercises native no-follow deletion of a registered directory fixture"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Unreadable_process_table_entry_keeps_the_candidate",
+      "reasonPrefix": "CARD-2126 uses a private Linux process-table fixture"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+      "reasonPrefix": "CARD-2126 drives Linux fixture retention against a real HTTP owner probe"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+      "reasonPrefix": "CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures"
     }
   ]
 }

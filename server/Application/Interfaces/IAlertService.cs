@@ -20,10 +20,19 @@ public sealed record AlertRaise(
 public interface IAlertService
 {
     Task RaiseAsync(AlertRaise alert, CancellationToken ct);
+
+    /// <summary>Retries use the same id. True acknowledges the persisted alert and routing intake.</summary>
+    Task<bool> TryRaiseAsync(Guid id, AlertRaise alert, CancellationToken ct) => Task.FromResult(false);
 }
 
 /// <summary>Delivery half (sinks + throttling). Slice 4 ships a no-op; slice 5 the channel router.</summary>
 public interface IAlertRouter
 {
     Task RouteAsync(Guid alertId, CancellationToken ct);
+
+    async Task<bool> TryRouteAsync(Guid alertId, CancellationToken ct)
+    {
+        await RouteAsync(alertId, ct);
+        return true;
+    }
 }

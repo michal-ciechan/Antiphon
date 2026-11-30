@@ -34,13 +34,22 @@ public sealed class AlertService : IAlertService
         _logger = logger;
     }
 
-    public async Task RaiseAsync(AlertRaise raise, CancellationToken ct)
+    public async Task RaiseAsync(AlertRaise raise, CancellationToken ct) =>
+        _ = await RaiseCoreAsync(Guid.NewGuid(), raise, retryable: false, ct);
+
+    public Task<bool> TryRaiseAsync(Guid id, AlertRaise raise, CancellationToken ct) =>
+        RaiseCoreAsync(id, raise, retryable: true, ct);
+
+    private async Task<bool> RaiseCoreAsync(Guid id, AlertRaise raise, bool retryable, CancellationToken ct)
     {
-        var alert = CreateAlert(raise, Guid.NewGuid());
+        var alert = CreateAlert(raise, id);
         try
         {
-            _db.Alerts.Add(alert);
-            await _db.SaveChangesAsync(ct);
+            if (!retryable || !await _db.Alerts.AsNoTracking().AnyAsync(row => row.Id == id, ct))
+            {
+                _db.Alerts.Add(alert);
+                await _db.SaveChangesAsync(ct);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -49,11 +58,18 @@ public sealed class AlertService : IAlertService
         }
         catch (Exception ex)
         {
-            if (!await PersistOutOfBandAsync(alert, ex, ct))
-                return;
+            if (!await PersistOutOfBandAsync(alert, ex, retryable, ct))
+                return false;
         }
 
-        await PublishAsync(alert, ct);
+        await PublishAsync(alert, ct, route: false);
+
+        try { return await _router.TryRouteAsync(alert.Id, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Alert routing intake failed for {AlertId}", alert.Id);
+            return false;
+        }
     }
 
     internal async Task<bool> TryRaiseAdmissionAsync(
@@ -126,7 +142,7 @@ public sealed class AlertService : IAlertService
 
     }
 
-    private async Task PublishAsync(Alert alert, CancellationToken ct)
+    private async Task PublishAsync(Alert alert, CancellationToken ct, bool route = true)
     {
         try
         {
@@ -144,7 +160,8 @@ public sealed class AlertService : IAlertService
                 },
                 ct);
 
-            await _router.RouteAsync(alert.Id, ct);
+            if (route)
+                await _router.RouteAsync(alert.Id, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -167,7 +184,7 @@ public sealed class AlertService : IAlertService
     /// scope), then try once more on a context of our own, where nobody else's pending work can
     /// take us down. Returns whether the alert is now persisted.</para>
     /// </summary>
-    private async Task<bool> PersistOutOfBandAsync(Alert alert, Exception cause, CancellationToken ct)
+    private async Task<bool> PersistOutOfBandAsync(Alert alert, Exception cause, bool retryable, CancellationToken ct)
     {
         Forget(alert);
 
@@ -175,6 +192,8 @@ public sealed class AlertService : IAlertService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (retryable && await db.Alerts.AsNoTracking().AnyAsync(row => row.Id == alert.Id, ct))
+                return true;
             db.Alerts.Add(alert);
             await db.SaveChangesAsync(ct);
             db.Entry(alert).State = EntityState.Detached;

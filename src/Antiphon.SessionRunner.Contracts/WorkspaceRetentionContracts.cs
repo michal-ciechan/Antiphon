@@ -134,7 +134,22 @@ public static class TempSweepCodes
 /// </summary>
 public sealed record PhoneHomeTempSweepRequest(
     string Mode, Guid RequestId, int MinAgeHours, int MaxEntries, long MaxBytes,
-    IReadOnlyDictionary<string, bool>? Families = null);
+    IReadOnlyDictionary<string, bool>? Families = null, EvidenceRetentionRequest? Evidence = null,
+    TempSweepExecutionAuthority? Execution = null);
+
+public sealed record TempSweepExecutionAuthority(Guid RunId, IReadOnlyDictionary<Guid, Guid> OwnerGenerations);
+
+public sealed record TempSweepAuthorityCheck(Guid RunId, Guid BatchId, Guid? Owner = null, Guid? Generation = null);
+
+public sealed record TempSweepAuthorityStatus(bool Active, bool OwnerCurrent);
+
+public sealed record TempSweepDisposition(Guid Id, Guid RunId, Guid BatchId, string Identity,
+    string Path, string Family, long Bytes, string Outcome);
+
+public sealed record EvidenceRetentionRequest(
+    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
+
+public sealed record RunnerRetentionOwnerStatus(Guid TaskId, string RunnerId, bool Terminal);
 
 /// <summary>CARD-1677 S2. One registered-family entry and what the sweep did with it.</summary>
 public sealed record TempSweepCandidate(

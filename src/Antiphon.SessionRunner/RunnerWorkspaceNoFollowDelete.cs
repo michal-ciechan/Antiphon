@@ -10,19 +10,23 @@ namespace Antiphon.SessionRunner;
 // file is read, and each regular file is hashed through its held no-follow handle.
 internal static class RunnerWorkspaceNoFollowDelete
 {
-    internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1);
+    internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1,
+        string? WriteStamp = null, DateTime? ModifiedUtc = null);
     internal sealed class Refusal(string reason, string path) : IOException(reason + ": " + path)
     {
         internal string Reason { get; } = reason;
     }
-    private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp);
-    private sealed class InventoryBudget
+    private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
+        DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0);
+    internal sealed record LinuxLeaf(string ParentIdentity, ulong Mount, string Identity, string WriteStamp,
+        int Kind, long Size, DateTime ModifiedUtc);
+    private sealed class InventoryBudget(bool metadataOnly)
     {
         internal int Entries;
         internal long Bytes;
         internal void Add(Metadata info, string path)
         {
-            if (++Entries > 100_000 || (Bytes += info.Size) > 1_073_741_824)
+            if (++Entries > 100_000 || (Bytes += info.Size) > (metadataOnly ? 20L << 30 : 1L << 30))
                 throw new Refusal("unproven_content", path + " (inventory limit)");
         }
     }
@@ -37,6 +41,107 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
         using var fd = OpenLinuxPath(path);
         return LinuxMetadata(fd.DangerousGetHandle().ToInt32(), directStore: directStore).Identity;
+    }
+
+    internal static LinuxLeaf ReadLinuxLeaf(string path, Func<int, string, ulong?>? readMount = null,
+        bool requireReadableRegular = false)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        var mountReader = readMount ?? TempSweepNative.MountId;
+        using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
+        var proof = ReadLinuxLeaf(fd, name, leaf, mountReader);
+        if (requireReadableRegular && proof.Kind == 0x8000)
+        {
+            using var readable = OpenLinuxEntry(fd, name);
+            if (ReadLinuxLeaf(fd, name, readable, mountReader) != proof)
+                Changed(path);
+        }
+        return proof;
+    }
+
+    private static LinuxLeaf ReadLinuxLeaf(int fd, string name, SafeFileHandle held, Func<int, string, ulong?> readMount)
+    {
+        var parent = LinuxMetadata(fd);
+        var mount = ParentMount(fd, name, readMount);
+        var opened = LinuxMetadata(held.DangerousGetHandle().ToInt32());
+        CheckMount(fd, name, opened, parent.Device, mount, readMount);
+        if (readMount(held.DangerousGetHandle().ToInt32(), "") != mount || LinuxMetadata(fd, name) != opened)
+            Changed(name);
+        return new(parent.Identity, mount, opened.Identity, opened.WriteStamp, opened.Kind, opened.Size, opened.ModifiedUtc!.Value);
+    }
+
+    internal static void DeleteLinuxLeaf(string path, LinuxLeaf expected, Func<int, string, ulong?>? readMount = null,
+        Action? confirmBeforeUnlink = null)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        using var leaf = OpenLinuxEntry(fd, name, pathOnly: expected.Kind != 0x8000);
+        var mountReader = readMount ?? TempSweepNative.MountId;
+        confirmBeforeUnlink?.Invoke();
+        if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expected) Changed(name);
+        using var namedParent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var namedFd = namedParent.DangerousGetHandle().ToInt32();
+        if (LinuxMetadata(namedFd).Identity != expected.ParentIdentity || mountReader(namedFd, "") != expected.Mount)
+            Changed(path);
+        UnlinkLinux(fd, name, directory: false);
+    }
+
+    internal static bool IsLinuxEntryAbsent(string path)
+    {
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        var buffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            if (fstatat(fd, name, buffer, 0x100) == 0)
+                return false;
+            var error = Marshal.GetLastPInvokeError();
+            return error == 2 ? true : throw Failure("stat", path, error);
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    internal static string ReadLinuxGitDirPointer(string path)
+    {
+        const int limit = 4096;
+        using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
+        var fd = parent.DangerousGetHandle().ToInt32();
+        var name = Path.GetFileName(path);
+        var listed = LinuxMetadata(fd, name);
+        var mount = ParentMount(fd, name, TempSweepNative.MountId);
+        CheckMount(fd, name, listed, LinuxMetadata(fd).Device, mount, TempSweepNative.MountId);
+        if (!listed.Regular || listed.Size is < 1 or > limit)
+            throw new Refusal("registration_changed", path);
+        using var handle = OpenLinuxEntry(fd, name);
+        var opened = handle.DangerousGetHandle().ToInt32();
+        if (LinuxMetadata(opened) != listed || TempSweepNative.MountId(opened, "") != mount)
+            Changed(path);
+        using var stream = new FileStream(handle, FileAccess.Read);
+        var bytes = new byte[limit + 1];
+        var length = stream.ReadAtLeast(bytes, bytes.Length, false);
+        if (length != listed.Size || LinuxMetadata(opened) != listed || LinuxMetadata(fd, name) != listed)
+            Changed(path);
+        return new System.Text.UTF8Encoding(false, true).GetString(bytes, 0, length);
+    }
+
+    private static ulong ParentMount(int fd, string name, Func<int, string, ulong?> readMount) =>
+        readMount(fd, "") ?? throw new Refusal("mount_unknown", name);
+
+    private static void CheckMount(int fd, string name, Metadata entry, long device, ulong mount,
+        Func<int, string, ulong?> readMount)
+    {
+        if (entry.Device != device || readMount(fd, name) != mount)
+            throw new Refusal("mount_boundary", name);
+    }
+
+    private static void UnlinkLinux(int parent, string name, bool directory)
+    {
+        if (unlinkat(parent, name, directory ? 0x200 : 0) != 0)
+            throw Failure("unlink", name);
     }
 
     // C1032_TransportRequiredPayload exercises unreadable registration and a Linux link.
@@ -79,12 +184,67 @@ internal static class RunnerWorkspaceNoFollowDelete
         return store;
     }
 
+    // Git can borrow objects from a directory with no repository marker. Keep
+    // objects/refs names outright so cleanup does not need to interpret their layout.
+    internal static void RequireNoLinuxRepositoryAncestors(string path, string worktreeRoot)
+    {
+        if (path == worktreeRoot)
+            return;
+        RequireNoLinuxGitEntry(path);
+        for (var parent = Path.GetDirectoryName(path); ; parent = Path.GetDirectoryName(parent))
+        {
+            if (parent is null || parent.Length < worktreeRoot.Length)
+                throw new Refusal("unproven_content", path);
+            using var handle = OpenLinuxPath(parent);
+            RequireNoLinuxGitMetadata(handle.DangerousGetHandle().ToInt32(), parent, allowRepositoryRoot: parent == worktreeRoot);
+            if (parent == worktreeRoot)
+                return;
+        }
+    }
+
+    private static void RequireNoLinuxGitEntry(string path, bool allowRepositoryRoot = false, bool registration = false)
+    {
+        var name = Path.GetFileName(path);
+        if (name is "objects" or "packed-refs"
+            || !registration && name is ("commondir" or "gitdir" or "refs")
+            || !(allowRepositoryRoot && !registration && name == ".git") && name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
+            || name == "alternates" && Path.GetFileName(Path.GetDirectoryName(path)) == "info"
+            || Path.GetExtension(name) is ".pack" or ".idx" or ".rev" or ".bitmap")
+            throw new Refusal("protected_repository", path);
+    }
+
+    private static void RequireNoLinuxGitMetadata(int fd, string path, bool allowRepositoryRoot = false,
+        bool registration = false)
+    {
+        var buffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            bool HasEntry(string name)
+            {
+                if (fstatat(fd, name, buffer, 0x100) == 0) // AT_SYMLINK_NOFOLLOW
+                    return true;
+                var error = Marshal.GetLastPInvokeError();
+                if (error == 2) // ENOENT
+                    return false;
+                throw Failure("stat", Path.Combine(path, name), error);
+            }
+
+            if ((!allowRepositoryRoot || registration) && HasEntry(".git")
+                || !registration && (HasEntry("commondir") || HasEntry("gitdir") || HasEntry("refs"))
+                || HasEntry("objects") || HasEntry("packed-refs")
+                || Path.GetFileName(path) == "info" && HasEntry("alternates"))
+                throw new Refusal("protected_repository", path);
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
     internal static async Task<Entry[]> InventoryAsync(string root, string? expectedIdentity, CancellationToken ct,
-        bool allowLinks = false)
+        bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var entries = new List<Entry>(); var budget = new InventoryBudget();
+        var entries = new List<Entry>(); var budget = new InventoryBudget(metadataOnly);
         try
         {
             if (OperatingSystem.IsWindows())
@@ -97,10 +257,26 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
             else
             {
-                using var handle = OpenLinuxPath(root);
-                var info = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
-                if (expectedIdentity is not null && info.Identity != expectedIdentity) Changed(root);
-                await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), "", entries, budget, deadline.Token, allowLinks);
+                var mountReader = readMount ?? TempSweepNative.MountId;
+                var full = Path.GetFullPath(root);
+                if (protectRepositoriesUnder is not null)
+                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                var name = Path.GetFileName(full);
+                using var parent = OpenLinuxPath(Path.GetDirectoryName(full)!);
+                var parentFd = parent.DangerousGetHandle().ToInt32();
+                var mount = ParentMount(parentFd, name, mountReader);
+                var device = LinuxMetadata(parentFd).Device;
+                var listed = LinuxMetadata(parentFd, name);
+                CheckMount(parentFd, name, listed, device, mount, mountReader);
+                using var handle = OpenLinuxEntry(parentFd, name);
+                var fd = handle.DangerousGetHandle().ToInt32();
+                var info = LinuxMetadata(fd);
+                if (listed != info || !info.Directory || expectedIdentity is not null && info.Identity != expectedIdentity
+                    || mountReader(fd, "") != mount)
+                    Changed(root);
+                await WalkLinuxAsync(fd, "", entries, budget, deadline.Token, allowLinks, metadataOnly,
+                    device, mount, mountReader, refuseEntry, protectRepositoriesUnder is not null,
+                    allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
             }
             return entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToArray();
         }
@@ -109,30 +285,50 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     private static async Task WalkLinuxAsync(int parent, string relative, List<Entry> entries,
-        InventoryBudget budget, CancellationToken ct, bool allowLinks = false)
+        InventoryBudget budget, CancellationToken ct, bool allowLinks, bool metadataOnly, long device, ulong mount,
+        Func<int, string, ulong?> readMount, Func<string, bool>? refuseEntry,
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
     {
+        if (protectRepositories)
+            RequireNoLinuxGitMetadata(parent, relative.Length == 0 ? "." : relative, allowRepositoryRoot, registration);
         if (relative.Count(c => c == Path.DirectorySeparatorChar) >= 128) throw new Refusal("unproven_content", relative);
-        foreach (var child in ListChildren("/proc/self/fd/" + parent, ct))
+        foreach (var child in ListLinuxChildren(parent, ct))
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(child); var rel = Path.Combine(relative, name);
+            if (protectRepositories)
+                RequireNoLinuxGitEntry(rel, allowRepositoryRoot, registration);
+            if (refuseEntry?.Invoke(rel) == true)
+                throw new Refusal("protected_content", rel);
             // AT_SYMLINK_NOFOLLOW is lstat-equivalent and never opens a FIFO,
             // socket, device or symlink. Record its type as unproven and refuse.
             var listed = LinuxMetadata(parent, name);
+            CheckMount(parent, name, listed, device, mount, readMount);
             // CARD-1677 S2 (opt-in): a symlink is recorded as itself and never opened, so the delete unlinks the link only.
             if (allowLinks && !listed.Directory && !listed.Regular && LinuxIsLink(parent, name))
             {
                 budget.Add(listed, rel);
-                entries.Add(new(rel, false, null, listed.Identity, listed.Size));
+                entries.Add(new(rel, false, metadataOnly ? "link" : null, listed.Identity, listed.Size,
+                    metadataOnly ? listed.WriteStamp : null, metadataOnly ? listed.ModifiedUtc : null));
                 continue;
             }
             RequireSupported(listed, rel); budget.Add(listed, rel);
             using var handle = OpenLinuxEntry(parent, name);
             var opened = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
-            if (listed != opened) Changed(rel);
-            var hash = opened.Directory ? null : await HashAsync(handle, opened, rel, ct);
-            entries.Add(new(rel, opened.Directory, hash, opened.Identity, opened.Size));
-            if (opened.Directory) await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks);
+            if (listed != opened || readMount(handle.DangerousGetHandle().ToInt32(), "") != mount) Changed(rel);
+            var hash = opened.Directory || metadataOnly ? null : await HashAsync(handle, opened, rel, ct);
+            entries.Add(new(rel, opened.Directory, hash, opened.Identity, opened.Size,
+                metadataOnly ? opened.WriteStamp : null, metadataOnly ? opened.ModifiedUtc : null));
+            // Git creates an empty refs directory inside its own linked-worktree
+            // registration. Per-worktree refs would be separate custody.
+            if (registration && name == "refs")
+            {
+                if (!opened.Directory || ListLinuxChildren(handle.DangerousGetHandle().ToInt32(), ct).Count != 0)
+                    throw new Refusal("protected_repository", rel);
+            }
+            else if (opened.Directory)
+                await WalkLinuxAsync(handle.DangerousGetHandle().ToInt32(), rel, entries, budget, ct, allowLinks, metadataOnly,
+                    device, mount, readMount, refuseEntry, protectRepositories);
         }
     }
 
@@ -154,10 +350,12 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static async Task ValidateRemainingAsync(string root, IReadOnlyList<Entry> expected, CancellationToken ct,
-        bool allowLinks = false)
+        bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
     {
         var allowed = expected.ToDictionary(e => e.Path, StringComparer.Ordinal);
-        foreach (var entry in await InventoryAsync(root, null, ct, allowLinks))
+        foreach (var entry in await InventoryAsync(root, null, ct, allowLinks, metadataOnly, readMount, refuseEntry,
+                     protectRepositoriesUnder, registration))
             if (!allowed.TryGetValue(entry.Path, out var original) || original != entry) Changed(entry.Path);
     }
 
@@ -189,10 +387,17 @@ internal static class RunnerWorkspaceNoFollowDelete
     }
 
     internal static async Task DeleteOwnedAsync(string root, string identity, IReadOnlyList<Entry> entries,
-        Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false)
+        Action<string>? beforeEntry, Action<string>? afterValidation, CancellationToken ct, bool allowLinks = false,
+        bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
+        LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
+        Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
+        string? protectRepositoriesUnder = null, bool registration = false)
     {
         if (Identity(root) != identity) Changed(root);
-        await ValidateRemainingAsync(root, entries, ct, allowLinks);
+        await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
+            protectRepositoriesUnder, registration);
+        if (beforeDisposition is not null)
+            await beforeDisposition(ct);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
         if (OperatingSystem.IsWindows())
         {
@@ -203,18 +408,44 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var full = Path.GetFullPath(root);
             using var parent = OpenLinuxPath(Path.GetDirectoryName(full)!);
-            await DeleteLinuxAsync(parent.DangerousGetHandle().ToInt32(), Path.GetFileName(full), "", root,
-                allowed, beforeEntry, identity, ct);
+            var fd = parent.DangerousGetHandle().ToInt32();
+            var name = Path.GetFileName(full);
+            var mountReader = readMount ?? TempSweepNative.MountId;
+            var parentIdentity = LinuxMetadata(fd);
+            var mount = ParentMount(fd, name, mountReader);
+            if (expectedLeaf is not null)
+            {
+                using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
+                if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expectedLeaf) Changed(root);
+            }
+            void CheckRootParent()
+            {
+                if (protectRepositoriesUnder is not null)
+                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                using var namedParent = OpenLinuxPath(Path.GetDirectoryName(full)!);
+                var namedFd = namedParent.DangerousGetHandle().ToInt32();
+                if (LinuxMetadata(namedFd).Identity != parentIdentity.Identity || mountReader(namedFd, "") != mount)
+                    Changed(full);
+            }
+            await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
+                parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
+                strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null,
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
         }
     }
 
     private static async Task DeleteLinuxAsync(int parent, string name, string relative, string root,
-        Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct)
+        Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
+        bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
+        Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
         beforeEntry?.Invoke(Path.Combine(root, relative));
+        checkParent();
         var listed = LinuxMetadata(parent, name);
+        CheckMount(parent, name, listed, device, mount, readMount);
         // Preserve the existing late-link contract: unlink only the link itself.
         // No other non-regular replacement may be read or deleted.
         if (!listed.Directory && !listed.Regular)
@@ -222,15 +453,26 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (relative.Length != 0 && LinuxIsLink(parent, name))
             {
                 // CARD-1677 S2: a link the inventory recorded must still be that very link.
-                if (allowed[relative] is { Directory: false, Hash: null } recorded && recorded.Identity != listed.Identity) Changed(relative);
-                if (unlinkat(parent, name, 0) != 0) throw Failure("unlink", name);
+                var recorded = allowed[relative];
+                if (strictLinks && recorded.Identity != listed.Identity
+                    || metadataOnly && (recorded.Hash != "link" || recorded.Identity != listed.Identity || recorded.WriteStamp != listed.WriteStamp)
+                    || !metadataOnly && !recorded.Directory && recorded.Hash is null && recorded.Identity != listed.Identity)
+                    Changed(relative);
+                if (authorizeUnlink is not null)
+                    await authorizeUnlink(ct);
+                ct.ThrowIfCancellationRequested();
+                confirmBeforeUnlink?.Invoke();
+                checkParent();
+                if (LinuxMetadata(parent, name) != listed) Changed(relative);
+                CheckMount(parent, name, listed, device, mount, readMount);
+                UnlinkLinux(parent, name, directory: false);
                 return;
             }
             throw new Refusal("unproven_content", relative + " (non-regular)");
         }
         using var handle = OpenLinuxEntry(parent, name);
         var info = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
-        if (listed != info) Changed(relative);
+        if (listed != info || readMount(handle.DangerousGetHandle().ToInt32(), "") != mount) Changed(relative);
         if (relative.Length == 0)
         {
             if (!info.Directory || info.Identity != rootIdentity) Changed(root);
@@ -239,26 +481,58 @@ internal static class RunnerWorkspaceNoFollowDelete
         {
             var entry = allowed[relative];
             if (entry.Identity != info.Identity || entry.Directory != info.Directory || entry.Size != info.Size) Changed(relative);
-            if (info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
+            if (metadataOnly && (entry.Hash == "link" || entry.WriteStamp != info.WriteStamp)) Changed(relative);
+            if (!metadataOnly && info.Regular && await HashAsync(handle, info, relative, ct) != entry.Hash) Changed(relative);
         }
         if (info.Directory)
-            foreach (var child in ListChildren("/proc/self/fd/" + handle.DangerousGetHandle().ToInt32(), ct))
+        {
+            var childFd = handle.DangerousGetHandle().ToInt32();
+            void CheckDirectory()
+            {
+                checkParent();
+                var currentDirectory = LinuxMetadata(parent, name);
+                if (currentDirectory.Identity != info.Identity || !currentDirectory.Directory) Changed(relative);
+                CheckMount(parent, name, currentDirectory, device, mount, readMount);
+                if (protectRepositories)
+                    RequireNoLinuxGitMetadata(childFd, Path.Combine(root, relative), allowRepositoryRoot, registration);
+            }
+            if (protectRepositories)
+                CheckDirectory();
+            var children = ListLinuxChildren(childFd, ct);
+            // Keep the slot's own gitdir pointer until the rest of the worktree is disposed.
+            if (allowRepositoryRoot)
+                children = children.OrderBy(child => Path.GetFileName(child) == ".git").ToArray();
+            foreach (var child in children)
             {
                 var childName = Path.GetFileName(child);
-                await DeleteLinuxAsync(handle.DangerousGetHandle().ToInt32(), childName, Path.Combine(relative, childName),
-                    root, allowed, beforeEntry, null, ct);
+                if (protectRepositories)
+                    RequireNoLinuxGitEntry(Path.Combine(relative, childName), allowRepositoryRoot, registration);
+                await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
+                    root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
+                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories);
             }
+        }
         ct.ThrowIfCancellationRequested();
+        if (authorizeUnlink is not null)
+            await authorizeUnlink(ct);
+        ct.ThrowIfCancellationRequested();
+        confirmBeforeUnlink?.Invoke();
+        checkParent();
+        if (info.Directory && protectRepositories)
+            RequireNoLinuxGitMetadata(handle.DangerousGetHandle().ToInt32(), Path.Combine(root, relative),
+                allowRepositoryRoot, registration);
         // Linux cannot exclude arbitrary writers with Windows sharing semantics.
         // Recheck the held object and the name immediately before descriptor-relative unlink.
         var current = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
-        if ((!info.Directory && current != info) || LinuxMetadata(parent, name).Identity != info.Identity) Changed(relative);
-        if (unlinkat(parent, name, info.Directory ? 0x200 : 0) != 0) throw Failure("unlink", name);
+        var named = LinuxMetadata(parent, name);
+        if ((!info.Directory && current != info) || named != current) Changed(relative);
+        CheckMount(parent, name, named, device, mount, readMount);
+        UnlinkLinux(parent, name, info.Directory);
     }
 
-    private static SafeFileHandle OpenLinuxEntry(int parent, string name)
+    private static SafeFileHandle OpenLinuxEntry(int parent, string name, bool pathOnly = false)
     {
-        var raw = openat(parent, name, 0x20000 | 0x800 | 0x80000); // NOFOLLOW | NONBLOCK | CLOEXEC
+        var raw = openat(parent, name, 0x20000 | 0x80000 | (pathOnly ? 0x200000 : 0x800));
         if (raw < 0) throw Failure("open", name);
         return new SafeFileHandle((IntPtr)raw, ownsHandle: true);
     }
@@ -290,9 +564,12 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (LinuxStat(fd, name, buffer, directStore) != 0) throw Failure("stat", name ?? "owned descriptor");
             var mode = Marshal.ReadInt32(buffer, 24) & 0xf000;
             var directory = mode == 0x4000; var regular = mode == 0x8000;
-            return new($"{Marshal.ReadInt64(buffer, 0):x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
+            var device = Marshal.ReadInt64(buffer, 0);
+            return new($"{device:x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
                 regular ? Marshal.ReadInt64(buffer, 48) : 0,
-                $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}");
+                $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}",
+                DateTimeOffset.FromUnixTimeSeconds(Marshal.ReadInt64(buffer, 88)).UtcDateTime.AddTicks(Marshal.ReadInt64(buffer, 96) / 100),
+                mode, device);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
@@ -417,12 +694,24 @@ internal static class RunnerWorkspaceNoFollowDelete
         }
     }
 
+    private static IReadOnlyList<string> ListLinuxChildren(int fd, CancellationToken ct)
+    {
+        // Reading the directory stream needs read access. Looking up "." through
+        // the descriptor also proves search access, even when the stream is empty.
+        _ = LinuxMetadata(fd, ".");
+        return ListChildren("/proc/self/fd/" + fd, ct);
+    }
+
     private static IReadOnlyList<string> ListChildren(string path, CancellationToken ct)
     {
         var children = new List<string>();
         foreach (var child in Directory.EnumerateFileSystemEntries(path, "*", ListOnly))
         {
             ct.ThrowIfCancellationRequested();
+            // .NET directory enumeration uses replacement decoding on Unix. Refuse the ambiguous
+            // name before it can be re-encoded for a descriptor-relative filesystem operation.
+            if (OperatingSystem.IsLinux() && Path.GetFileName(child).Contains('\uFFFD'))
+                throw new Refusal("unproven_content", path + " (ambiguous filename)");
             if (children.Count >= 100_000) throw new Refusal("unproven_content", path + " (entry limit)");
             children.Add(child);
         }

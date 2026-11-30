@@ -31,6 +31,27 @@ public static class SessionRunnerEndpoints
 {
     public static void MapSessionRunnerEndpoints(this WebApplication app)
     {
+        app.MapPost("/api/session-runners/{runnerId}/temp-sweep-authority", async (
+            string runnerId, TempSweepAuthorityCheck request, HttpContext http,
+            PhoneHomeRunnerDirectory directory, [FromServices] RunnerWorktreeRetentionService retention, CancellationToken ct) =>
+        {
+            var secret = http.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString();
+            if (!directory.AuthenticateSecret(runnerId, secret))
+                throw new ForbiddenException("Runner authentication failed.");
+            return Results.Ok(await retention.CheckTempExecutionAsync(runnerId, request, ct));
+        }).WithTags("SessionRunners");
+
+        app.MapPost("/api/session-runners/{runnerId}/temp-sweep-disposition", async (
+            string runnerId, TempSweepDisposition disposition, HttpContext http,
+            PhoneHomeRunnerDirectory directory, [FromServices] RunnerWorktreeRetentionService retention, CancellationToken ct) =>
+        {
+            var secret = http.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString();
+            if (!directory.AuthenticateSecret(runnerId, secret))
+                throw new ForbiddenException("Runner authentication failed.");
+            return await retention.ReconcileTempDispositionAsync(runnerId, disposition, ct)
+                ? Results.NoContent() : Results.Conflict();
+        }).WithTags("SessionRunners");
+
         app.MapGet("/api/session-runners", async (
             HttpContext http,
             PhoneHomeRunnerDirectory directory,

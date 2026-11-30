@@ -24,6 +24,9 @@ public sealed class PhoneHomeWorkspaceSlotSettings
     public int MaxQuarantinedDirectories { get; set; } = 4;
     public int MaxRehomesPerSlotPerDay { get; set; } = 3;
 
+    /// <summary>Allows scheduled cold resets and automatic idle-slot retirement.</summary>
+    public bool ScheduledExecute { get; set; }
+
     /// <summary>Off, Daily or Weekly (D-16).</summary>
     public string ColdResetSchedule { get; set; } = "Weekly";
     public DayOfWeek ColdResetDayOfWeek { get; set; } = DayOfWeek.Sunday;
@@ -38,5 +41,6 @@ public sealed class PhoneHomeWorkspaceSlotSettings
 
     /// <summary>H-5: evidence retained per task before the wipe, and for how long.</summary>
     public long EvidenceCapBytes { get; set; } = 256L * 1024 * 1024;
+    public long EvidenceFileCapBytes { get; set; } = 25L * 1024 * 1024;
     public int EvidenceRetentionDays { get; set; } = 7;
 }
