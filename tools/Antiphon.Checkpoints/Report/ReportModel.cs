@@ -17,6 +17,9 @@ public sealed class ReportModel
     public string Commit { get; set; } = "";
     public string Branch { get; set; } = "";
     public string Worktree { get; set; } = "";
+
+    // "off" when the build skipped Roslyn analyzers (the inner-loop default), "on" when it ran them; null on older receipts.
+    public string? Analyzers { get; set; }
     public ReportHost Host { get; set; } = new();
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset EndedAt { get; set; }

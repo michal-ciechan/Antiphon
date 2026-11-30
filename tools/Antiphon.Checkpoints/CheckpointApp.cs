@@ -860,6 +860,7 @@ public static class CheckpointApp
             Source = state.Source,
             Branch = request.Branch,
             Worktree = repo,
+            Analyzers = AnalyzerPolicy.State(manifest.Build.Properties),
             Host = HostSnapshot.Report(),
             StartedAt = state.StartedAt,
             EndedAt = ended,

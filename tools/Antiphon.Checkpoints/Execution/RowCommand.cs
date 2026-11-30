@@ -67,9 +67,10 @@ internal static class RowCommand
         repo = Path.GetFullPath(repo);
 
         // (1) Inputs. Nothing is created, read or waited for before they pass.
-        var invalid = ReadInputs(options, repo, project, outputPath, out var input);
+        var invalid = ReadInputs(options, name, repo, project, outputPath, out var input);
         if (invalid is not null)
             return row.Invalid(invalid);
+        row.Analyzers = AnalyzerPolicy.State(input.Properties);
 
         // (2) A fresh results directory: a reused one is how a stale TRX gets reported as this run's.
         var resultsRoot = options.Get("results-root") is { Length: > 0 } root ? root : ".antiphon/checkpoints";
@@ -228,6 +229,22 @@ internal static class RowCommand
         var replay = input.NoBuild
             ? ResolveReplay(input, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken)
             : null;
+        if (replay is { BuildSource: not "verified" } && input.AnalyzersDefaulted)
+        {
+            // Analyzers change no binary, so a no-build row also replays a producer that kept them (a Merge row, an
+            // --analyzers row, a build from before this default). The row then carries that producer's properties.
+            var kept = input with { Properties = input.Properties.Where(pair => !pair.Equals(AnalyzerPolicy.Default)).ToList(),
+                AnalyzersDefaulted = false };
+            var alternative = ResolveReplay(kept, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken);
+            if (alternative.BuildSource == "verified")
+            {
+                replay.Cache?.Dispose();
+                (replay, input) = (alternative, kept);
+                row.Analyzers = AnalyzerPolicy.State(input.Properties);
+            }
+            else
+                alternative.Cache?.Dispose();
+        }
         using var replayCache = replay?.Cache;
         if (replay is not null)
         {
@@ -391,9 +408,11 @@ internal static class RowCommand
     private sealed record Inputs(
         bool NoBuild, bool CleanSource, int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
-        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim, CleanProjectBuild? CleanProject = null);
+        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim, CleanProjectBuild? CleanProject = null,
+        bool AnalyzersDefaulted = false);
 
-    private static string? ReadInputs(Program.ArgSet options, string repo, string project, string outputPath, out Inputs input)
+    private static string? ReadInputs(Program.ArgSet options, string name, string repo, string project, string outputPath,
+        out Inputs input)
     {
         input = null!;
         // CARD-0448: a trailing backslash loses itself to Windows argv quoting and leaves a directory whose name ends in a space.
@@ -417,6 +436,13 @@ internal static class RowCommand
             var equals = token.IndexOf('=');
             properties.Add(new KeyValuePair<string, string>(token[..equals], token[(equals + 1)..]));
         }
+
+        // Inner-loop rows build without Roslyn analyzers unless --analyzers, a named RunAnalyzers or a Merge/rc-cut row
+        // keeps them (AnalyzerPolicy). The default joins the properties here, so the build, a --no-build replay's binding,
+        // a clean-source checkout and the receipt all see the same list.
+        var analyzersDefaulted = AnalyzerPolicy.Defaults(properties, options.Has(AnalyzerPolicy.Flag), [name]);
+        if (analyzersDefaulted)
+            properties.Add(AnalyzerPolicy.Default);
 
         string? canonical = null;
         var cleanSource = options.Has("clean-source");
@@ -461,7 +487,7 @@ internal static class RowCommand
             options.Has("no-build"), cleanSource, repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
             options.Has("no-slot"), options.Get("slots") == "off", rowTimeout,
             options.Get("timing-root") is { Length: > 0 } timing ? timing : null,
-            options.Get("dotnet") is { Length: > 0 } shim ? shim : null);
+            options.Get("dotnet") is { Length: > 0 } shim ? shim : null, AnalyzersDefaulted: analyzersDefaulted);
         return null;
     }
 
@@ -530,6 +556,7 @@ internal static class RowCommand
         public string? SlotReason { get; set; }
         public int WaitedSeconds { get; set; }
         public string? CleanupRefusal { get; set; }
+        public string? Analyzers { get; set; }
 
         public int Complete(Outcome outcome, bool printReceipt = false) =>
             outcome.Run is { } result ? Finish(result, printReceipt) : Fail(outcome.ExitCode, outcome.Reason);
@@ -598,6 +625,7 @@ internal static class RowCommand
                         RunId = RunId,
                         Commit = Commit,
                         Worktree = Worktree,
+                        Analyzers = Analyzers,
                         Source = Source,
                         Host = host ?? HostSnapshot.Report(),
                         StartedAt = _started,
@@ -628,6 +656,8 @@ internal static class RowCommand
                     exit = ExitCodes.Invalid;
                 }
             }
+            if (Analyzers is not null)
+                console.WriteLine(AnalyzerPolicy.Line(Analyzers));
             console.WriteLine($"CHECKPOINT {name} EXIT CODE: {exit}");
             return exit;
         }
