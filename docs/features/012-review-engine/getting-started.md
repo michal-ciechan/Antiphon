@@ -746,6 +746,8 @@ session.
 - `wait` parks the run until a code-host event (`on: [push, merge, close, base-moved]`, plus
   `recheck`);
 - `fan-out` and `join` run the reviewers and gather their results.
+- `prompt` asks a completion model for a short structured answer (see
+  [Writing a PR overview with a Prompt node](#writing-a-pr-overview-with-a-prompt-node)).
 
 Params that work today:
 
@@ -884,6 +886,80 @@ The executor polls eligible work every 10 seconds by default. If a worker disapp
 committing Verify, another worker can claim the Running review after the lease expires
 (300 seconds by default) and continue to Publish from that committed result. An executor error
 that marks the run Failed leaves it outside the poll. Refresh retries a failed run.
+
+### Writing a PR overview with a Prompt node
+
+A `prompt` node asks a completion model for a short structured answer and hands it to Publish. The
+worked example [examples/pr-review-with-overview.yaml](examples/pr-review-with-overview.yaml) is the
+embedded workflow plus one node, `compose-summary`, between `verify` and `publish`:
+
+```yaml
+  compose-summary:
+    kind: prompt
+    inputs: [collate, verify, categorise, select]
+    chain: completions-cheap
+    onFailure: continue
+    outputSchema: { summary: string }
+    prompt: |
+      Write two short plain-language sentences about this change and its risk.
+      Use {{input.categorise}} for the change kind, risk scores and categories, ...
+  publish:
+    kind: code
+    run: Publish
+    inputs: [collate, verify, categorise, select, compose-summary]
+    summaryTemplate: |
+      {{defaultBody}}
+
+      {{composedText}}
+edges:
+  - intake -> delta -> ... -> collate -> verify -> compose-summary -> publish -> route
+```
+
+To use it today, copy the node, the Publish parameters and the edge into `pr-review.yaml` and
+rebuild. The Workflow tab cannot show or edit a Prompt node's fields yet.
+
+**Fields.** A Prompt node has no `run`. It accepts only these fields; anything else, including
+`context` and `timeout`, is a validation error.
+
+| Field | Rule |
+|---|---|
+| `inputs` | Up to 8 node IDs, not the node itself. Each must run before the Prompt on every path in the iteration. |
+| `chain` | A completion chain; `completions-cheap` by default. |
+| `onFailure`, `fallback` | As for other work nodes; `stop` by default. |
+| `outputSchema` | 1 to 8 fields, each `string`, with identifier names. |
+| `prompt` | Up to 8 KiB. The only `{{…}}` tokens allowed are `{{input.<id>}}` for declared inputs. |
+
+**Input blocks.** Each input goes to the model as a separate data block named `input.<id>`, and
+`{{input.verify}}` in the prompt becomes the words "the input.verify block": data is never
+pasted into the instructions. The server adds fixed instructions to treat every block as evidence.
+Blocks carry projections only: Collate gives counts, Verify gives kept/dropped counts and its
+status, Categorise gives the change kind, the six scores and the categories, and Select gives the
+selected checks' IDs and titles. A producer with no usable output, or any other step, shows
+`[Unavailable]`; all blocks together are capped at 40,000 characters, cut at whole records with
+`[Truncated]`.
+
+**Output contract.** The server appends the schema requirement: exactly one JSON object, the
+declared keys each once, each a nonblank string of up to 2,000 characters, nothing before or
+after it. Any other answer is rejected and the chain moves to its next provider.
+
+**Failure and the legacy body.** The node fails when the chain is exhausted, a request is
+rejected, or the whole chain runs past the smaller of 120 seconds and the executor lease less 10 seconds.
+With `onFailure: continue` it shows failed-continued and the run goes on; with `stop` the review
+fails. Publish uses only the latest Prompt row in the same iteration, and only if it succeeded.
+Otherwise it posts exactly today's body.
+
+**Publish.** In Publish `inputs`, a bare `compose-summary` reads the `summary` field and
+`compose-summary.<field>` reads another declared field; naming an undeclared field is the
+`unknown-prompt-output` error. `{{composedText}}` is valid only when a Prompt is bound. The text
+appears once under a fixed **Model-written overview** label naming the model and provider: at the
+slot, at the end when the template omits the slot, or after the header when there is no
+template. It is written as literal text, so HTML, mentions and links stay inert. A clean round or
+a host that does not take reviews still gets no review.
+
+**Cost and storage.** Every call is charged to the node's spend and the run total, including a
+paid answer the schema rejected. The label credits the call that was accepted. The node stores
+only the accepted values and per-call metadata: provider, outcome, model, tokens, cost, cost
+basis and latency. The prompt, the input data and raw model responses are never stored.
 
 ## 11. Check that it works
 
