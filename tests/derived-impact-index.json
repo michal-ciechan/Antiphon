@@ -7074,6 +7074,7 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
+        "CompletionModelTests",
         "DecisionChainTests",
         "ReviewCliFailureWorkflowTests"
       ]
