@@ -58,6 +58,21 @@ public static class ReviewRunEndpoints
             return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
         }).AllowRepositoryReview();
 
+        // GH-61 S-RAW: the raw parts one execution keeps (a reviewer's pack, brief and answer), then a page of one part.
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/artifacts", async (Guid id, Guid executionId,
+            HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ListAsync(id, executionId, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/artifacts/{part}", async (Guid id, Guid executionId, string part,
+            int? attempt, int? offset, int? limit, HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ReadPageAsync(id, executionId, part, attempt, offset ?? 0, limit, ct));
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();
