@@ -124,8 +124,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
             options.ColdResetSchedule = "Off";
         });
         var service = scratch.Service();
-        var pool = scratch.Pool(settings, service: service);
+        using var pool = scratch.Pool(settings, service: service);
         var store = Guid.NewGuid();
+        pool.OpenDirect(() => store);
         service.BindRecipient("desktop", store);
         var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
         var original = scratch.RequestA() with { BoundAttempt = 1 };
@@ -158,10 +159,12 @@ public sealed class C0824WorkspaceSlotCustodyTests
         File.Exists(Path.Combine(lease.Path, native)).ShouldBeTrue();
         pool.PhaseCut = null;
 
-        if (recovery == "startup")
+        using var reopened = recovery == "startup" ? scratch.Pool(settings, service: service) : null;
+        if (reopened is not null)
         {
-            pool = scratch.Pool(settings, service: service);
-            await pool.StartAsync(ct);
+            pool.Dispose();
+            reopened.OpenDirect(() => store);
+            await reopened.StartAsync(ct);
             File.Exists(Path.Combine(lease.Path, native)).ShouldBeFalse("startup completed the outstanding request");
         }
         else if (recovery == "next-admission")

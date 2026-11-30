@@ -69,8 +69,7 @@ public static class WorkspaceSlotCodes
             return message.Contains(PoolDegraded, StringComparison.Ordinal) && (bound = PoolDegraded).Length > 0;
         var rest = message[(index + Unavailable.Length + 1)..];
         bound = rest.StartsWith(OverflowCap, StringComparison.Ordinal) ? OverflowCap
-            : rest.StartsWith(DiskBudget, StringComparison.Ordinal) ? DiskBudget
-            : rest.StartsWith(TaskCapacity, StringComparison.Ordinal) ? TaskCapacity : "";
+            : rest.StartsWith(DiskBudget, StringComparison.Ordinal) ? DiskBudget : "";
         return bound.Length > 0;
     }
 }

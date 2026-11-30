@@ -207,8 +207,9 @@ internal static class DirectWorkspaceSlotRoutes
         catch (PhoneHomeAdmissionException ex)
         {
             // A Git refusal can include stderr. Return typed details without relaying that content.
-            var detail = WorkspaceSlotCodes.TryParseUnavailable(ex.Message, out var bound)
-                ? WorkspaceSlotCodes.UnavailableDetail(bound)
+            var capacity = WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.TaskCapacity);
+            var detail = ex.Message == capacity ? capacity
+                : WorkspaceSlotCodes.TryParseUnavailable(ex.Message, out var bound) ? WorkspaceSlotCodes.UnavailableDetail(bound)
                 : ex.Message.Split(':', 2)[0] is { } code && code.All(ch => char.IsAsciiLetterLower(ch) || ch == '_')
                     ? code : ex.Code;
             return Results.Problem(detail, statusCode: ex.StatusCode, type: detail);

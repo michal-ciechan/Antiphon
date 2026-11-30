@@ -1777,7 +1777,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             switch (slot.State)
             {
-                case WorkspaceSlotStates.ColdResetting when IsDirectResetInProgress(slot):
+                case WorkspaceSlotStates.ColdResetting when _ledger.IsDirect && IsDirectResetInProgress(slot):
                     await FinishDirectColdResetAsync(slot, ct);
                     break;
                 case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting:
