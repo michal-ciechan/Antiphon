@@ -101,8 +101,11 @@ namespace Antiphon.LiveLane
         /// CARD-1729 phase 2 moved it from 394f4fe8 to e499cc0c: Antiphon.Server.Core.Tests became a suite (required by the
         /// default, nightly and rc profiles) and a primary project, the selection catalog gained server.core, and the
         /// catalog and policy hashes were resealed.
+        /// CARD-1729 phase 3 moved it from e499cc0c to cd51d6fe: Antiphon.Server.Persistence.Tests became the server-persistence
+        /// suite (default, nightly and rc) and a primary project, the selection catalog gained server.persistence, and the
+        /// catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "e499cc0c551d879ac28fd7fdc542fa4dddf238549775f44c61140c7c2ea0be34";
+        public const string Pinned = "cd51d6feb7142c0ef72c177e06e55add528856a024750f827cbcc980cfa77b57";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

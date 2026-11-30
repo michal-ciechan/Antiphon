@@ -8,6 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
+/// <summary>The simple-change step's output: which rules matched, or what broke them, and the policy source.</summary>
+public sealed record SimpleChangeOutput(bool Simple, string PolicySource, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken);
+
 /// <summary>The intake section's code and decision nodes: intake, delta and categorise (design 4.1 to 4.3).</summary>
 public static class ReviewIntakeSteps
 {
@@ -118,6 +121,61 @@ public static class ReviewIntakeSteps
         var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "");
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Categorised: {outcome.ChangeKind}", ct);
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);
+    }
+
+    /// <summary>
+    /// Simple change (GitHub #86): <c>simple</c> when the repo's simple-change rules explain every file
+    /// the PR changes, read from the file contents at base and head with no model call; the run then
+    /// skips categorise, select and review. <c>normal</c> otherwise, naming the file and key that broke
+    /// the rules. Open findings from an earlier round always take the normal path.
+    /// </summary>
+    public static async Task<NodeResult> SimpleChangeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
+        var (policy, source) = walk.Policy.ForRepo(walk.Run.Subject.Repo);
+        var rules = policy.SimpleChange ?? [];
+        if (rules.Count == 0)
+            return Normal("No simple-change rules apply to this repo", new(false, [], [], null));
+
+        var open = await OpenFindingsAsync(walk, ct);
+        if (open.Count > 0)
+            return Normal($"{open.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
+
+        var range = walk.WholeRange;
+        var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct);
+        var changes = new List<ReviewSimpleChange.FileChange>();
+        foreach (var file in files)
+        {
+            if (!ReviewSimpleChange.InAnyRule(file.Path, rules))
+            {
+                changes.Add(new(file.Path, false, null, null));
+                continue;
+            }
+
+            var modified = file.Status == CodeHostFileStatus.Modified;
+            try
+            {
+                changes.Add(new(file.Path, modified,
+                    modified ? await walk.Host.ReadFileAsync(walk.Binding.Target, range.BaseSha, file.Path, ct) : null,
+                    modified ? await walk.Host.ReadFileAsync(walk.Binding.Target, range.HeadSha, file.Path, ct) : null));
+            }
+            catch (CodeHostException ex)
+            {
+                // Only a positive answer skips the review: an unreadable file takes the normal path.
+                return Normal($"{file.Path} could not be read ({ex.Message}): the normal review", new(false, [], [], $"{file.Path}: unreadable"));
+            }
+        }
+
+        var verdict = ReviewSimpleChange.Evaluate(changes, rules);
+        if (!verdict.Simple)
+            return Normal($"Not a simple change: {verdict.Broken}", verdict);
+
+        var ids = string.Join(", ", verdict.RuleIds);
+        await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Success, $"Simple change ({ids}): no model review", ct);
+        return NodeResult.Ok("simple", $"simple-change: {ids} ({verdict.Files.Count} files; policy: {source})",
+            new SimpleChangeOutput(true, source, verdict.RuleIds, verdict.Files, null));
+
+        NodeResult Normal(string summary, SimpleChangeVerdict v) =>
+            NodeResult.Ok("normal", $"{summary} (policy: {source})", new SimpleChangeOutput(false, source, v.RuleIds, v.Files, v.Broken));
     }
 
     public static string StillPresentName(string key) => $"still_present_{key.ToLowerInvariant()}";

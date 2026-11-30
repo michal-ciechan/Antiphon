@@ -106,9 +106,11 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var readAfterStall = false;
         var stalled = BuildConfinement.CaptureLedger(repo, BuildArgs, stamp: path =>
         {
-            if (path == cache)
+            // git reports the toplevel with '/' on Windows; compare the full path.
+            var full = Path.GetFullPath(path);
+            if (full == cache)
                 return BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(readFixture.Context, readFixture.Payload, cancellationToken));
-            if (path == later) readAfterStall = true;
+            if (full == Path.GetFullPath(later)) readAfterStall = true;
             return BuildConfinement.Stamp(path);
         });
         readAfterStall.ShouldBeFalse("the scanner must not spend another read deadline on a generated cache entry");
@@ -357,7 +359,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     public async Task C2122_real_row_deadline_refuses_before_tracked_stamps_or_sdk_launch()
     {
         var (repo, sha) = CreateRepository();
-        var cache = Path.Combine(repo, "client/node_modules/pending");
+        var cache = Path.GetFullPath(Path.Combine(repo, "client/node_modules/pending"));
         Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
         File.WriteAllText(cache, "pending cache bytes");
         var bytes = "pending cache bytes"u8.ToArray();
@@ -370,6 +372,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         {
             StandaloneStamp = path =>
             {
+                // git reports the toplevel with '/' on Windows; compare the full path.
+                path = Path.GetFullPath(path);
                 stamped.Add(path);
                 return path == cache
                     ? BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(read.Context, read.Payload))

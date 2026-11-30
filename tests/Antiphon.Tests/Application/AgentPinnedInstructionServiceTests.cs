@@ -688,7 +688,7 @@ public sealed class AgentPinnedInstructionServiceTests
             var builder = new DbContextOptionsBuilder<AppDbContext>();
             builder.UseNpgsql(Schema.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             });
             builder.AddInterceptors(interceptors);

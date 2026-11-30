@@ -280,6 +280,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj", "migrations"),
             ("tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj", "checkpoints"),
             ("tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj", "server-core"),
+            ("tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj", "server-persistence"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

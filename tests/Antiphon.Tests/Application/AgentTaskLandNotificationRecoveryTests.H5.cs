@@ -223,7 +223,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(harness.ConnectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
         services.AddLogging();

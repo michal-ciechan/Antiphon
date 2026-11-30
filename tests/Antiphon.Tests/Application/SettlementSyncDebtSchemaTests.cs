@@ -27,7 +27,8 @@ public sealed class SettlementSyncDebtSchemaTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var applied = await db.Database.GetAppliedMigrationsAsync();
-        applied.ShouldContain(name => name.EndsWith("_AddAgentTaskSyncDebts", StringComparison.Ordinal));
+        // AddAgentTaskSyncDebts is part of the squashed Baseline (server/Migrations/legacy-chain.txt).
+        applied.ShouldContain(name => name.EndsWith("_Baseline", StringComparison.Ordinal));
         (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty();
         db.Database.HasPendingModelChanges().ShouldBeFalse();
 

@@ -198,7 +198,7 @@ public class AlertPersistenceTests
             TestDbFixture.ConnectionString,
             npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }))
         .BuildServiceProvider();

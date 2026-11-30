@@ -773,7 +773,7 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();

@@ -10,6 +10,8 @@
     <PackageReference Include="TUnit.Core" Version="1.44.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Persistence" />
+    <InternalsVisibleTo Include="Antiphon.Server.Persistence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Core.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.Tests.Checkpoints" />

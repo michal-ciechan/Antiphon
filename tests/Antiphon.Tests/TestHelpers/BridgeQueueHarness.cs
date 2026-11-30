@@ -110,7 +110,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
     private static void UseStore(DbContextOptionsBuilder o, string connectionString) =>
         o.UseNpgsql(connectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         });
 

@@ -632,7 +632,7 @@ runs page also has **Check GitHub now**, which runs a poll pass straight away.
 
 ## 8. Policy
 
-These are the `Review:Policy` keys and their defaults. They apply to every repo.
+These are the `Review:Policy` keys and their defaults. They apply to every repo, except where a `Repos` entry (below the table) sets an approval rule for one repo.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -654,6 +654,89 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo.
 | `AuthorMayDecideRepos:<n>` | none | Section 7.2 |
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
+| `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Per-repo approval rules
+
+A deployment repo needs different gates from an application repo on the same instance: nearly
+every one of its PRs is `infra`, so the instance `infra` gate would stop every bot approval there.
+`Repos` sets the approval rules for one repo, or for every repo a glob matches, over the instance
+values:
+
+```json
+"Review": {
+  "Policy": {
+    "HumanRequiredCategories": ["migration", "auth", "security", "public-api", "infra"],
+    "Repos": {
+      "owner/deployments": {
+        "HumanRequiredCategories": ["security", "auth"],
+        "LargeSizes": ["L", "XL"],
+        "HumanRequiredExternalContractAtLeast": 4
+      }
+    }
+  }
+}
+```
+
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`,
+  `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
+  `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity` and
+  `SimpleChange` (next section).
+- An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
+  Rules the entry leaves out keep the instance value.
+- The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
+  key wins over a glob. Among globs, the one with the most literal characters wins.
+- The `NeedsHumanApproval` step output records the policy that applied (`instance` or
+  `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
+
+### Simple changes
+
+Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
+lets such a PR skip the model review. The `simple-change` step runs after `delta`. It reads each
+changed file at the base and at the head, with no model call. A PR is simple when one rule explains
+every changed file. Its run then skips categorise, select and review and goes straight to
+`needs-human-approval`. The bot approves it unless an approval rule needs a person.
+
+```json
+"Review": {
+  "Policy": {
+    "Repos": {
+      "owner/deployments": {
+        "SimpleChange": [
+          {
+            "Id": "release-image-bump",
+            "Files": ["tenants/**/values.yaml"],
+            "AllowedKeys": ["image.tag", "**.image.tag"],
+            "ValuePattern": "^\\d+(\\.\\d+){1,3}$"
+          },
+          {
+            "Id": "resources-only",
+            "Files": ["tenants/**/values.yaml"],
+            "AllowedKeys": ["**.resources.requests.*", "**.resources.limits.*", "**.replicas"]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+- `Files` are path globs. Every changed file must match one of them and be modified. An added,
+  deleted or renamed file is never simple.
+- `AllowedKeys` are dotted YAML paths. `*` is one segment and `**` is any number of segments,
+  including none. Sequence items are numbered, as in `containers.0.image`. Every YAML value that
+  differs between base and head must sit under an allowed key. Comment and formatting changes don't
+  count.
+- `ValuePattern`, when set, is a regular expression that every new value must match. Use it to
+  keep pre-release tags, such as branch builds, `-rc`, `-beta` or SHA tags, on the normal path. A
+  removed key never matches it.
+- One file must be explained by one rule. Different files may match different rules.
+- The step answers `simple` or `normal`. Its summary names the rules that matched or, for
+  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or
+  a file the code host cannot read, always take the normal path.
+- `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
+  set per repo.
+- The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
 
 ## 9. Tuning the review: checks and prompts
 

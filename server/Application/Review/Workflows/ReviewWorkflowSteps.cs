@@ -68,6 +68,7 @@ internal static class ReviewWorkflowSteps
     {
         ["Intake"] = new(new(ReviewNodeKind.Code, []), ReviewIntakeSteps.IntakeAsync),
         ["Delta"] = new(new(ReviewNodeKind.Code, ["incremental", "full"], Decision), ReviewIntakeSteps.DeltaAsync),
+        ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", "normal"]), ReviewIntakeSteps.SimpleChangeAsync),
         ["Categorise"] = new(new(ReviewNodeKind.Decision, ReviewCategorisation.ChangeKinds, DecisionWithEmptyDefault), ReviewIntakeSteps.CategoriseAsync),
         [SelectChecks] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault), ReviewSelectionSteps.SelectChecksAsync),
         [GroupChecks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [SelectChecks]), ReviewSelectionSteps.GroupChecksAsync),

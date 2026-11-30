@@ -14232,9 +14232,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 63,
+      "classes": 62,
       "reason": "cap",
-      "owed": 38,
+      "owed": 37,
       "first": [
         "CheckpointTerminalReceiptTests",
         "BuildSlotClientTests",
@@ -14274,7 +14274,6 @@
         "PlanCoverageCensusTests",
         "PlanCoverageCommandTests",
         "PlanCoverageGoldenTests",
-        "PlanCoveragePcTests",
         "ProcessSpawnLimitTests",
         "RerunFilterHostTests",
         "RowStreamingTests",
@@ -16830,16 +16829,17 @@
       "reason": "cap",
       "owed": 27,
       "first": [
+        "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "DevAspireTests",
-        "DindRunnerContractTests",
-        "GitDiffSpikeTests"
+        "DindRunnerContractTests"
       ],
       "owedClasses": [
+        "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
@@ -16853,7 +16853,6 @@
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitInspectionTests",
-        "LibGit2WorktreeAddVsGitTests",
         "MechanicalPcRehearsalTests",
         "NightlyRunTests",
         "OsWitnessCheckTests",
@@ -21534,6 +21533,12 @@
       "classes": [
         "GitHubCodeHostTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewSimpleChange.cs",
+      "classes": [
+        "ReviewSimpleChangeTests"
       ]
     },
     {
@@ -28216,7 +28221,9 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
+        "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewSimpleChangeTests",
         "ReviewWorkflowApiTests"
       ]
     },
@@ -37085,6 +37092,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/AgentPinWorkspaceStoreTests.cs",
       "classes": [
         "WindowsUnitPlatformAdmissionInvariantTests"
@@ -44633,13 +44646,13 @@
         "C1817RunnerRepositoryMaintenanceTests",
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
-        "CardCliE2ETests",
         "CheckpointCleanSourceTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
         "LandGraphAuditCleanupTests",
         "LandNonCodeSkipTests",
+        "LibGit2WorktreeAddVsGitTests",
         "OutputCleanupTests",
         "PostLandEarlyWarningTests",
         "QualificationCheckoutSourceTests",

@@ -218,7 +218,7 @@ public sealed class LibGit2WorktreeAddVsGitTests
         Directory.CreateDirectory(rebaseState);
         await File.WriteAllTextAsync(Path.Combine(rebaseState, "head-name"), "refs/heads/task\n");
         await DeclinedAsync("rebase in a linked worktree", "branch checked out", Add("rebased"));
-        Directory.Delete(rebaseState, recursive: true);
+        ReadOnlyDirectory.Delete(rebaseState);
         // Relative registration paths (git 2.48+).
         using (var repo = new LibGit2Sharp.Repository(w.Mine)) repo.Config.Set("worktree.useRelativePaths", "true", LibGit2Sharp.ConfigurationLevel.Local);
         await DeclinedAsync("relative paths", "relative worktree paths", Add("relative"));

@@ -2,6 +2,7 @@ using Antiphon.Resilience;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Infrastructure.Resilience;
 

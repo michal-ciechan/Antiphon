@@ -216,7 +216,7 @@ public sealed class BootWedgeRelaunchParityTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString, n =>
         {
-            n.MigrationsAssembly("Antiphon.Server");
+            n.MigrationsAssembly("Antiphon.Server.Persistence");
             n.SetPostgresVersion(16, 0);
         }));
         services.AddSingleton<IEventBus, MockEventBus>();

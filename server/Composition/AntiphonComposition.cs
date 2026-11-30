@@ -69,7 +69,7 @@ internal static class AntiphonComposition
                 applicationPostgres,
                 npgsqlOptions =>
                 {
-                    npgsqlOptions.MigrationsAssembly("Antiphon.Server");
+                    npgsqlOptions.MigrationsAssembly("Antiphon.Server.Persistence");
                     // Transaction isolation to prevent concurrent writes to the same workflow stage (NFR15)
                     npgsqlOptions.SetPostgresVersion(16, 0);
                 }));
