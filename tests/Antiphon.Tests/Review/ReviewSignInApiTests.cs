@@ -37,7 +37,7 @@ namespace Antiphon.Tests.Review;
 [Category("Integration")]
 [NotInParallel("ReviewEndToEnd")]
 [ClassDataSource<ReviewSignInApiTests.Factory>(Shared = SharedType.PerClass)]
-public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
+public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 {
     private const string WritableRepo = "acme/billing";
 
