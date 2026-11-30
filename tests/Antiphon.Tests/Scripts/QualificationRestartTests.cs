@@ -15,8 +15,10 @@ namespace Antiphon.Tests.Scripts;
 /// SHA it passed at) into the next restart. A new SHA that does not descend from the old one refuses. The Impact executor
 /// reads the restart selection through RcImpactSelection: it runs every chunk of a selected suite except the skipped ones,
 /// matched by class so a re-planned chunk id cannot skip work. Each world is a small git repository (A, B, D on master; C
-/// branched from A) and hand-built stopped runs (a plan file, owner.json and one TRX per chunk that ran).
+/// branched from A) and hand-built stopped runs (a plan file, owner.json and one TRX per chunk that ran). The exporter uses the
+/// process-wide history link cache, so the class shares the stopped-seed tests' parallel key.
 /// </summary>
+[NotInParallel("nightly-history-statics")]
 public sealed class QualificationRestartTests
 {
     [Test]
