@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -26,6 +27,212 @@ namespace Antiphon.SessionRunner.Tests;
 [Timeout(60_000)]
 public sealed class C0824WorkspaceSlotCustodyTests
 {
+    [Test]
+    public async Task C2140_Task_cap_serializes_the_last_admission(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool(capacity: 2);
+        var admitted = scratch.RequestA() with { BoundAttempt = 1 };
+        var first = await pool.LeaseAsync(admitted, ct);
+        var contenders = await Task.WhenAll(
+            TryLease(scratch.RequestB() with { BoundAttempt = 1 }),
+            TryLease(scratch.RequestC() with { BoundAttempt = 1 }));
+        contenders.Count(value => value).ShouldBe(1, "only one new task can take the last task place");
+        (await pool.LeaseAsync(admitted, ct)).ShouldBe(first);
+
+        async Task<bool> TryLease(WorkspaceSlotLeaseRequest request)
+        {
+            try { await pool.LeaseAsync(request, ct); return true; }
+            catch (PhoneHomeAdmissionException ex) when (ex.StatusCode == 409) { return false; }
+        }
+    }
+
+    [Test]
+    public async Task C2140_Released_attempt_fences_older_admission_after_reopen(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var second = await pool.LeaseAsync(scratch.RequestA() with { BoundAttempt = 2 }, ct);
+        await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestA() with { BoundAttempt = 3 }, ct));
+        (await Release(pool, second, TaskA)).Outcome.ShouldBe("released");
+        var reopened = scratch.Pool();
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(
+            () => reopened.LeaseAsync(scratch.RequestA() with { BoundAttempt = 1 }, ct));
+        refusal.StatusCode.ShouldBe(409);
+        (await reopened.LeaseAsync(scratch.RequestA() with { BoundAttempt = 3 }, ct)).Generation.ShouldBeGreaterThan(second.Generation);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates(bool includeStaleTarget, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        var pool = scratch.Pool(service: service);
+        var old = scratch.RequestA() with { BoundAttempt = 1 };
+        var first = await pool.LeaseAsync(old, ct);
+        (await Release(pool, first, TaskA)).Outcome.ShouldBe("released");
+        var successor = await pool.LeaseAsync(scratch.RequestB() with { BoundAttempt = 1 }, ct);
+        successor.SlotId.ShouldBe(first.SlotId);
+        Plant(successor.Path, "successor.log", "successor bytes");
+        var before = Tree(successor.Path);
+        var ledger = Path.Combine(pool.LedgerRoot, "ledger.json");
+        var ledgerBefore = File.ReadAllText(ledger);
+        var store = Guid.NewGuid();
+        var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
+        var request = JsonSerializer.SerializeToElement(new
+        {
+            RequestId = Guid.NewGuid(), Slots = new[] { first.SlotId }, All = false, Requester = "fixture", Reason = "old lease",
+            Targets = includeStaleTarget ? new[] { new { first.SlotId, first.Generation, old.PreparationId } } : null,
+        }, PhoneHomeFraming.Json).Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)!;
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => executor.ColdResetAsync(request, ct, store));
+        refusal.StatusCode.ShouldBe(409);
+        File.ReadAllText(ledger).ShouldBe(ledgerBefore);
+        Tree(successor.Path).ShouldBe(before);
+    }
+
+    [Test]
+    public async Task C2140_Quarantine_disposition_proves_the_directory_generation(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var leased = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(leased.Path, "keep.txt", "quarantine bytes");
+        (await Release(pool, leased, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        var admin = Git(entry.Path, "rev-parse", "--absolute-git-dir").Trim();
+        var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(admin);
+        var changed = JsonNode.Parse(File.ReadAllText(stamp))!.AsObject();
+        changed["directoryGeneration"] = entry.DirectoryGeneration + 1;
+        File.WriteAllText(stamp, changed.ToJsonString());
+        var before = Tree(entry.Path);
+        var ledger = Path.Combine(pool.LedgerRoot, "ledger.json");
+        var ledgerBefore = File.ReadAllText(ledger);
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "before-quarantine-removal")
+                throw new InvalidOperationException("A stale directory reached the removal boundary.");
+        };
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(
+            () => pool.ReleaseQuarantineAsync(new(entry.DirId, "Removed", "fixture"), ct));
+        refusal.StatusCode.ShouldBe(409);
+        File.ReadAllText(ledger).ShouldBe(ledgerBefore);
+        Tree(entry.Path).ShouldBe(before);
+    }
+
+    [Test]
+    public async Task C2140_Phone_home_cold_reset_resumes_after_recording_intent(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        var pool = scratch.Pool(service: service);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(a.Path, "src/P/bin/fixture.dll", "warm output");
+        (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
+        var store = Guid.NewGuid();
+        var dispatcher = SlotDispatcher(scratch, service, new C0824StoreRuntime(store), store);
+        var request = new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [a.SlotId], false, "fixture", "cut after intent");
+        var frame = new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.WorkspaceSlotColdReset,
+            JsonSerializer.SerializeToElement(request, PhoneHomeFraming.Json));
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "cold-resetting")
+                throw new OperationCanceledException("Fixture execution cut after the ledger write.");
+        };
+        await Should.ThrowAsync<OperationCanceledException>(() => dispatcher.DispatchAsync(frame, ct));
+        File.Exists(Path.Combine(a.Path, "src/P/bin/fixture.dll")).ShouldBeTrue();
+        pool.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.ColdResetting);
+        pool.PhaseCut = null;
+        var replay = await dispatcher.DispatchAsync(frame with { RequestId = Guid.NewGuid() }, ct);
+        replay.Kind.ShouldBe(PhoneHomeFrameKind.Result, replay.ErrorDetail);
+        replay.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json)!
+            .Slots.ShouldHaveSingleItem().Outcome.ShouldBe("cold_reset");
+        File.Exists(Path.Combine(a.Path, "src/P/bin/fixture.dll")).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("phone-home")]
+    [Arguments("direct")]
+    [Arguments("equal")]
+    [Arguments("ancestor")]
+    [Arguments("descendant")]
+    public async Task C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(string scenario, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var repository = Path.Combine(scratch.Work, "repos", "antiphon");
+        Directory.CreateDirectory(Path.GetDirectoryName(repository)!);
+        Git(scratch.Origin, "branch", "master", "main");
+        Git(scratch.Clone, "clone", "--no-hardlinks", scratch.Origin, repository);
+        var store = Guid.NewGuid();
+        var storePath = Path.Combine(scratch.Work, "workspace-store-id");
+        var phoneStorePath = Path.Combine(scratch.Root, "phone-home-id");
+        File.WriteAllText(phoneStorePath, store.ToString("D"));
+        var secret = Guid.NewGuid().ToString("N");
+        var secretPath = Path.Combine(scratch.Root, "transport-secret");
+        File.WriteAllText(secretPath, secret);
+        var phoneSettings = new PhoneHomeSettings
+        {
+            Enabled = true, RunnerId = "runner-a", AllowedCwd = scratch.Work,
+            RunnerRepository = repository, StoreIdPath = phoneStorePath, Capacity = 2, WorkspaceSlots = Settings(),
+            CapacityStatePath = Path.Combine(scratch.Root, "capacity"),
+        };
+        RunnerCapabilitiesDto baseline = new("test", "test", "test", false);
+
+        if (scenario == "phone-home")
+        {
+            var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+            (phone.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
+            await phone.WorkspaceForTest().SlotPool!.LeaseAsync(scratch.RequestA(), ct);
+            (phone as object as IDisposable)?.Dispose();
+        }
+
+        File.WriteAllText(storePath, store.ToString("D"));
+        var phoneRoot = scenario switch
+        {
+            "equal" => scratch.Work,
+            "ancestor" => scratch.Root,
+            "descendant" => Directory.CreateDirectory(Path.Combine(scratch.Work, "other")).FullName,
+            _ => Path.Combine(scratch.Root, "separate"),
+        };
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DirectWorkspaceSlots:Enabled"] = "true",
+            ["DirectWorkspaceSlots:Root"] = scratch.Work,
+            ["PhoneHome:AllowedCwd"] = phoneRoot,
+            ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
+        });
+        builder.AddDirectWorkspaceSlots();
+        await using (var app = builder.Build())
+        {
+            app.MapDirectWorkspaceSlots();
+            app.MapGet("/capabilities", (HttpContext context) => DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(context, baseline));
+            await app.StartAsync(ct);
+            using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            http.DefaultRequestHeaders.Add(PhoneHomeProtocol.SecretHeader, secret);
+            var caps = (await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct)).ShouldNotBeNull();
+            if (scenario != "direct")
+            {
+                (caps.Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
+                caps.WorkspaceStoreId.ShouldBeNull();
+                return;
+            }
+
+            (caps.Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
+            var lease = new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
+                Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + BranchA), Slot: true);
+            using var reply = await http.PostAsJsonAsync(DirectWorkspaceSlotWire.Route + "/lease", lease, ct);
+            reply.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+        (reopened.Capabilities().Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
+        (reopened as object as IDisposable)?.Dispose();
+    }
+
     [Test]
     public async Task C2140_Direct_routes_require_credentials_before_custody(CancellationToken ct)
     {
@@ -58,8 +265,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
         // Every request carries a foreign store, so even a missing gate cannot touch a checkout.
         var foreign = Guid.NewGuid();
         var dispositions = new[] { "Removed", "AcceptLoss" };
-        var requests = new (string Route, object Body)[]
-        {
+        (string Route, object Body)[] requests =
+        [
             ("lease", new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
                 Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", foreign.ToString("D"), "refs/heads/" + BranchA), Slot: true)),
             ("publish", new DirectWorkspaceSlotPublish(foreign, "ws-01", 1, TaskA,
@@ -70,7 +277,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
             .. dispositions.Select(disposition => ("quarantine-release", (object)
                 new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(foreign,
                     new("fixture-only", disposition, "credential check")))),
-        };
+        ];
         var before = Tree(scratch.Work);
         foreach (var (route, body) in requests)
         {
