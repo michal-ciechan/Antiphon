@@ -14636,9 +14636,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -14698,6 +14698,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RunnerAlarmWiringTests",
         "ScheduleEndpointsTests",
@@ -21070,6 +21071,7 @@
       "classes": [
         "ClaudeCliFailureTests",
         "CompletionModelTests",
+        "ReviewEndToEndApiTests",
         "ReviewIntakeResolverTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests"
@@ -21083,6 +21085,7 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
         "ReviewIntakeResolverTests",
         "ReviewPromptNodeTests"
@@ -28311,6 +28314,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -28338,6 +28342,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -28378,6 +28383,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -40977,7 +40983,8 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.cs",
       "classes": [
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "ReviewWorkflowSaveGuardApiTests"
       ]
     },
     {
