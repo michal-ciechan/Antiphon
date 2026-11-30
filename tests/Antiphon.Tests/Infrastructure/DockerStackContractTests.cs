@@ -975,8 +975,10 @@ public sealed class DockerStackContractTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C1893_S1_Hold_check_prints_HOLD_on_rc_2026_11_24()
     {
+        // GIT_DIR is the shared object store, so the script resolves the commit from a linked worktree too.
         var result = RemoteScriptContractSupport.LinuxShellResult(
-            "cd \"$repo\"\nout=$(bash " + HoldScript + " 870a93d21f2b18c85a8b0905ab689b28e3099813)\n" +
+            ResolveCommonGitDir + "export GIT_DIR=\"$common\"\ncd \"$repo\"\n" +
+            "out=$(bash " + HoldScript + " 870a93d21f2b18c85a8b0905ab689b28e3099813)\n" +
             "printf 'C1893 exit=%s out=%s\\n' \"$?\" \"$out\"\n", "repo");
         HoldResults(result.Output).ShouldBe(["exit=0 out=HOLD"]);
     }
@@ -1070,6 +1072,17 @@ public sealed class DockerStackContractTests
     private const string HoldPath = "SessionRunner__HostStats__HistoryPath: /state/host-load";
     private const string HoldDisable = "SessionRunner__HostStats__HistoryEnabled: \"false\"";
 
+    // Sets $common to the object-store git dir of $repo. A linked worktree checked out on Windows
+    // points .git at a Windows path WSL's git cannot open: translate it and follow commondir.
+    private const string ResolveCommonGitDir = """
+        common=$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+          gitdir=$(sed -n 's/^gitdir: //p' "$repo/.git" | tr -d '\r')
+          gitdir=$(wslpath -u "$gitdir")
+          common=$(cd "$gitdir" && cd "$(tr -d '\r' < commondir)" && pwd)
+        }
+
+        """;
+
     private sealed record HoldTree(string Base, string Temp, bool Orphan = false, string? Commit = null);
 
     // One throwaway repository per call. It borrows this checkout's object store through alternates,
@@ -1088,13 +1101,8 @@ public sealed class DockerStackContractTests
             fx=$(mktemp -d)
             trap 'rm -rf "$fx"' EXIT
             git init -q "$fx"
-            # A linked worktree checked out on Windows points .git at a Windows path WSL's git cannot open:
-            # translate it and follow commondir to the shared object store.
-            common=$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
-              gitdir=$(sed -n 's/^gitdir: //p' "$repo/.git" | tr -d '\r')
-              gitdir=$(wslpath -u "$gitdir")
-              common=$(cd "$gitdir" && cd "$(tr -d '\r' < commondir)" && pwd)
-            }
+
+            """).Append(ResolveCommonGitDir).Append("""
             printf '%s/objects\n' "$common" > "$fx/.git/objects/info/alternates"
             cd "$fx"
             export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
