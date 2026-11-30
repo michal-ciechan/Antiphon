@@ -21312,6 +21312,7 @@
     {
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
+        "ReviewCheckLayersTests",
         "ReviewRoundsPolicyTests"
       ]
     },
@@ -21319,12 +21320,14 @@
       "path": "server/Application/Review/Checks/ReviewCheckCatalogue.cs",
       "classes": [
         "ReviewCheckCatalogueInstanceTests",
+        "ReviewCheckLayersTests",
         "ReviewCheckParserTests"
       ]
     },
     {
       "path": "server/Application/Review/Checks/ReviewCheckParser.cs",
       "classes": [
+        "ReviewCheckLayersTests",
         "ReviewCheckParserTests"
       ]
     },
@@ -21512,6 +21515,7 @@
     {
       "path": "server/Application/Review/ReviewGrouping.cs",
       "classes": [
+        "ReviewCheckLayersTests",
         "ReviewRoundsPolicyTests",
         "ReviewWorkflowApiTests"
       ]
