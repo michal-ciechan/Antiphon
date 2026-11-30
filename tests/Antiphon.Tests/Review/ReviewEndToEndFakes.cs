@@ -50,14 +50,19 @@ public sealed class ScriptedCodeHost : ICodeHost
     private ScriptedPr Of(CodeHostTarget target) =>
         target.PrNumber is { } n && _prs.TryGetValue(n, out var pr) ? pr : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No PR {target.PrNumber}.");
 
-    public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct)
+    /// <summary>Runs before a pull request read, so a test can hold a review write in flight.</summary>
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeGetPullRequest { get; set; }
+
+    public async Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct)
     {
+        if (BeforeGetPullRequest is { } before)
+            await before(target, ct);
         var pr = Of(target);
         lock (pr)
         {
-            return Task.FromResult(new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
+            return new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target)));
+                RepositoryIdentity?.Invoke(target));
         }
     }
 
@@ -222,12 +227,15 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeReaction { get; set; }
+
+    public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
     {
+        if (BeforeReaction is { } before)
+            await before(target, ct);
         var pr = Of(target);
         lock (pr)
             pr.Reactions.Add((commentId, reaction));
-        return Task.CompletedTask;
     }
 }
 

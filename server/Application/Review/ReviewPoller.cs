@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,9 +29,10 @@ namespace Antiphon.Server.Application.Review;
 /// <item>refreshes a run whose PR head differs from the run's, or whose PR is no longer open. An
 /// unchanged run is left alone, so a pass publishes nothing when nothing moved.</item>
 /// </list>
-/// A command is never acted on twice: its comment id is the new iteration's trigger
-/// (<c>comment:&lt;id&gt;</c>) or in the completed wait's summary, and a refusal's reply carries the same
-/// marker, all of which survive a restart; on start the poller looks back only two intervals. One
+/// A command is claimed by repository identity and comment id, and its review work (the run or round
+/// with its <c>comment:&lt;id&gt;</c> marker) is written in the claim's own transaction, so a lost claim
+/// connection rolls the work back with it and the next owner never meets work without its claim.
+/// On start the poller looks back only two intervals. One
 /// repo's failure is logged and recorded in its pass result and never stops the others or the loop.
 /// The last pass is kept in memory (<see cref="ReviewPollingState"/>).
 /// </summary>
@@ -52,6 +54,7 @@ public sealed class ReviewPoller(
 
     private readonly DateTime _startedAt = time.GetUtcNow().UtcDateTime;
     private readonly ConcurrentDictionary<string, CommentMemory> _comments = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, byte> _reportedUnboundRuns = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -129,7 +132,7 @@ public sealed class ReviewPoller(
 
     private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
         ReviewPollingRepo repo, ReviewPollingSettings settings, string? grantedKey,
-        ReviewPollingState.RepositoryState state, CancellationToken ct)
+        ReviewPollingState.RepositoryState repositoryState, CancellationToken ct)
     {
         var name = repo.Repo.Trim();
         var tally = new Tally(name);
@@ -142,49 +145,22 @@ public sealed class ReviewPoller(
             if (!binding.Host.Capabilities.CanListPullRequests)
                 throw new CodeHostException(CodeHostFailureKind.Unsupported, $"The {repo.Host} code host cannot list pull requests, so {name} cannot be polled.");
 
-            var repository = await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct);
-            repositoryKey = repository?.Key;
+            var repository = await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct)
+                ?? throw new CodeHostException(CodeHostFailureKind.Rejected, "The repository identity could not be verified.");
+            repositoryKey = repository.Key;
             if (grantedKey is not null && repositoryKey != grantedKey)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "The configured repository identity changed.");
-            state.Identify(repositoryKey);
+            repositoryState.Identify(repositoryKey);
             binding = binding with { Target = binding.Target with { Repository = repository } };
-
-            var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
-            tally.Open = open.Count;
-            await HandleCommentsAsync(db, binding, repo, name, repositoryKey, open, settings, tally, ct);
-
-            var existing = await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct);
-            foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number) && Matches(repo, p)).OrderBy(p => p.Number).ToList())
+            var gate = state.GateForIdentity(repositoryKey);
+            await gate.WaitAsync(ct);
+            try
             {
-                await ActAsync(tally, $"#{pr.Number}", async () =>
-                {
-                    await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
-                        new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
-                    tally.Started++;
-                }, ct);
+                await PollVerifiedRepositoryAsync(db, binding, repo, name, repositoryKey, settings, tally, ct);
             }
-
-            // A queued run is the executor's next work, and its intake pins the current head; refreshing
-            // it again before then would start a second iteration for the same push. A running run is
-            // mid-walk: its own branch update may have just moved the head that the walk has not saved
-            // yet (live, 2026-11-23: the bot's base-only rebase was refreshed as a push and started a
-            // new round). The next pass sees the settled run.
-            var current = await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct);
-            foreach (var run in current.Values.Where(r => r.Walked
-                         && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
+            finally
             {
-                var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
-                if (!due)
-                    continue;
-                await ActAsync(tally, $"#{run.PrNumber}", async () =>
-                {
-                    await WithServiceAsync(PollerActor, async s =>
-                    {
-                        await s.RefreshAsync(run.Id, ct);
-                        return true;
-                    });
-                    tally.Refreshed++;
-                }, ct);
+                gate.Release();
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -200,13 +176,55 @@ public sealed class ReviewPoller(
         return (tally.ToDto(), repositoryKey);
     }
 
+    private async Task PollVerifiedRepositoryAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo,
+        string name, string repositoryKey, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
+    {
+        var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
+        await ReportUnboundRunsAsync(db, repo.Host, name, ct);
+        tally.Open = open.Count;
+        await HandleCommentsAsync(db, binding, repo, name, repositoryKey, open, settings, tally, ct);
+
+        var existing = await LatestRunsAsync(db, repo.Host, repositoryKey, ct);
+        foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number) && Matches(repo, p)).OrderBy(p => p.Number).ToList())
+        {
+            await ActAsync(tally, $"#{pr.Number}", async () =>
+            {
+                await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
+                    new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
+                tally.Started++;
+            }, ct);
+        }
+
+        // A queued run is the executor's next work, and its intake pins the current head; refreshing
+        // it again before then would start a second iteration for the same push. A running run is
+        // mid-walk: its own branch update may have just moved the head that the walk has not saved
+        // yet (live, 2026-11-23: the bot's base-only rebase was refreshed as a push and started a
+        // new round). The next pass sees the settled run.
+        var current = await LatestRunsAsync(db, repo.Host, repositoryKey, ct);
+        foreach (var run in current.Values.Where(r => r.Walked
+                     && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
+        {
+            var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
+            if (!due)
+                continue;
+            await ActAsync(tally, $"#{run.PrNumber}", async () =>
+            {
+                await WithServiceAsync(PollerActor, async s =>
+                {
+                    await s.RefreshAsync(run.Id, ct);
+                    return true;
+                });
+                tally.Refreshed++;
+            }, ct);
+        }
+    }
+
     /// <summary>The comment commands since the repo's cursor; see the class summary for the rules.</summary>
-    private async Task HandleCommentsAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name, string? repositoryKey,
+    private async Task HandleCommentsAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
-        var key = repositoryKey ?? $"{repo.Host}|{name.ToLowerInvariant()}";
-        var memory = _comments.GetOrAdd(key, _ => new CommentMemory());
+        var memory = _comments.GetOrAdd(repositoryKey, _ => new CommentMemory());
         var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
         var answered = comments.SelectMany(c => ReviewCommand.AnsweredIds(c.Body)).ToHashSet(StringComparer.Ordinal);
@@ -228,7 +246,7 @@ public sealed class ReviewPoller(
                 continue;
             }
 
-            if (answered.Contains(comment.Id) || await HandledAsync(db, repo.Host, name, repositoryKey, marker, ct))
+            if (answered.Contains(comment.Id))
             {
                 memory.Remember(comment.Id);
                 continue;
@@ -236,8 +254,8 @@ public sealed class ReviewPoller(
 
             try
             {
-                await ActOnCommandAsync(db, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
-                tally.Commands++;
+                if (await TryHandleCommandAsync(db, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct))
+                    tally.Commands++;
                 memory.Remember(comment.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -252,58 +270,84 @@ public sealed class ReviewPoller(
         memory.Cursor = cursorAt > since ? cursorAt : since;
     }
 
-    /// <summary>
-    /// Starts a run or asks for a round, then replies. A refusal (finished, at a gate, busy) is the
-    /// reply; a code host or other failure throws so the comment is retried.
-    /// </summary>
-    private async Task ActOnCommandAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo, string name, string? repositoryKey,
-        IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
-        CancellationToken ct)
+    private async Task<bool> TryHandleCommandAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo,
+        string name, string repositoryKey, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open,
+        CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct)
     {
         var target = binding.Target with { PrNumber = comment.PrNumber };
         var conversation = binding.Host.Capabilities.CanPostConversation;
+        // One transaction holds the claim and the review write (ActOnCommandAsync joins it): a second
+        // server blocks on the uncommitted claim row and either finds it committed with the work, or
+        // takes it after a rollback that also removed the work.
+        await using var claim = await db.Database.BeginTransactionAsync(ct);
+        var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewPollingCommandClaims" ("RepositoryKey", "CommentId")
+            VALUES ({repositoryKey}, {comment.Id}) ON CONFLICT DO NOTHING
+            """, ct);
+        if (claimed == 0)
+            return false;
+
+        // A marker with no claim row predates the shared transaction; the command is already handled.
+        if (await HandledAsync(db, repo.Host, repositoryKey, marker, ct))
+        {
+            await claim.CommitAsync(ct);
+            return false;
+        }
+
         if (conversation)
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
+        var (reply, queuedRun) = await ActOnCommandAsync(db, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+        if (queuedRun is { } runId)
+        {
+            // Commit before the reply, so a reply never announces work that a lost connection rolled back.
+            await claim.CommitAsync(ct);
+            await AnnounceAsync(runId, name, ct);
+        }
 
-        string reply;
+        var replied = !conversation || await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target,
+            $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
+        if (queuedRun is null && replied)
+            await claim.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
+    /// finished, gated or busy run returns a refusal and no run.
+    /// </summary>
+    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(AppDbContext db, ReviewPollingRepo repo, string name, string repositoryKey,
+        IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
+        CancellationToken ct)
+    {
         if (!open.ContainsKey(comment.PrNumber))
-        {
-            reply = "This PR is not open, so Antiphon will not review it.";
-        }
-        else
-        {
-            var latest = (await LatestRunsAsync(db, repo.Host, name, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
-            try
-            {
-                if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
-                {
-                    var run = await WithServiceAsync(comment.AuthorLogin, s =>
-                        s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct));
-                    tally.Started++;
-                    reply = $"Review started, round {run.Round} queued{SteerText(command.Steer)}.";
-                }
-                else
-                {
-                    var runId = latest.Id;
-                    var run = await WithServiceAsync(comment.AuthorLogin, s => s.RequestRoundAsync(runId, command.Steer, comment.AuthorLogin, marker, ct));
-                    reply = $"Round {run.Round} queued{SteerText(command.Steer)}.";
-                }
-            }
-            catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
-            {
-                reply = $"Not queued: {ex.Message}";
-            }
-        }
+            return ("This PR is not open, so Antiphon will not review it.", null);
 
-        if (conversation)
-            await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target, $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
+        var latest = (await LatestRunsAsync(db, repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
+        try
+        {
+            if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            {
+                var run = await WithClaimedServiceAsync(db, comment.AuthorLogin, s =>
+                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct), ct);
+                tally.Started++;
+                return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);
+            }
+
+            var updated = await WithClaimedServiceAsync(db, comment.AuthorLogin, s =>
+                s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct), ct);
+            return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id);
+        }
+        catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
+        {
+            return ($"Not queued: {ex.Message}", null);
+        }
     }
 
     /// <summary>True when an iteration's trigger is the marker, or a wait completed for it names it.</summary>
-    private static async Task<bool> HandledAsync(AppDbContext db, ReviewHost host, string repo, string? repositoryKey,
+    private static async Task<bool> HandledAsync(AppDbContext db, ReviewHost host, string repositoryKey,
         string marker, CancellationToken ct)
     {
-        var runs = RepositoryRuns(db, host, repo, repositoryKey);
+        var runs = RepositoryRuns(db, host, repositoryKey);
         var token = $"({marker})";
         return await runs.AnyAsync(run => run.Iterations.Any(i => i.Trigger == marker), ct)
             || await runs.AnyAsync(run => run.Nodes.Any(n => n.Kind == ReviewNodeKind.Wait
@@ -314,22 +358,27 @@ public sealed class ReviewPoller(
 
     /// <summary>The newest run of each PR in the repo.</summary>
     private static async Task<Dictionary<int, RunHead>> LatestRunsAsync(
-        AppDbContext db, ReviewHost host, string repo, string? repositoryKey, CancellationToken ct)
+        AppDbContext db, ReviewHost host, string repositoryKey, CancellationToken ct)
     {
-        var rows = await RepositoryRuns(db, host, repo, repositoryKey).AsNoTracking()
+        var rows = await RepositoryRuns(db, host, repositoryKey).AsNoTracking()
             .Where(r => r.Subject.PrNumber != null)
             .Select(r => new RunHead(r.Id, r.Subject.PrNumber!.Value, r.Status, r.Subject.HeadSha, r.StartedAt, r.Iterations.Any(i => i.HeadSha != null)))
             .ToListAsync(ct);
         return rows.GroupBy(r => r.PrNumber).ToDictionary(g => g.Key, g => g.MaxBy(r => r.StartedAt)!);
     }
 
-    private static IQueryable<ReviewRun> RepositoryRuns(
-        AppDbContext db, ReviewHost host, string repo, string? repositoryKey)
+    private static IQueryable<ReviewRun> RepositoryRuns(AppDbContext db, ReviewHost host, string repositoryKey) =>
+        db.ReviewRuns.Where(run => run.Subject.Host == host && run.Subject.ProviderRepositoryKey == repositoryKey);
+
+    private async Task ReportUnboundRunsAsync(AppDbContext db, ReviewHost host, string repo, CancellationToken ct)
     {
         var lower = repo.ToLowerInvariant();
-        return db.ReviewRuns.Where(run => run.Subject.Host == host
-            && (repositoryKey != null && run.Subject.ProviderRepositoryKey == repositoryKey
-                || run.Subject.ProviderRepositoryKey == null && EF.Functions.Collate(run.Subject.Repo, "C").ToLower() == lower));
+        var unbound = await db.ReviewRuns.Where(run => run.Subject.Host == host && run.Subject.PrNumber != null
+                && run.Subject.ProviderRepositoryKey == null && EF.Functions.Collate(run.Subject.Repo, "C").ToLower() == lower)
+            .Select(run => run.Id).ToListAsync(ct);
+        foreach (var runId in unbound)
+            if (_reportedUnboundRuns.TryAdd(runId, 0))
+                logger.LogInformation("Polling skipped legacy review {RunId} for {Repo}: its original repository identity is unverified.", runId, repo);
     }
 
     /// <summary>The repo's filters for an automatic run: drafts, base branches, skip labels and the required label.</summary>
@@ -355,6 +404,43 @@ public sealed class ReviewPoller(
         return await action(service);
     }
 
+    /// <summary>
+    /// A review service, acting as <paramref name="actor"/>, whose context joins <paramref name="db"/>'s
+    /// connection and open claim transaction, so the command's review write commits or rolls back with
+    /// its claim. Its own change tracker keeps a failed save out of the next command.
+    /// </summary>
+    private async Task<T> WithClaimedServiceAsync<T>(AppDbContext db, string actor, Func<ReviewService, Task<T>> action,
+        CancellationToken ct)
+    {
+        var claim = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("A polling command's review write needs its open claim transaction.");
+        await using var scope = scopes.CreateAsyncScope();
+        var joined = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        joined.Database.SetDbConnection(db.Database.GetDbConnection(), contextOwnsConnection: false);
+        await joined.Database.UseTransactionAsync(claim.GetDbTransaction(), ct);
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer(actor, null, []));
+        return await action(service);
+    }
+
+    /// <summary>
+    /// Wakes the executor and republishes the run once its claim committed: the service's own wake and
+    /// event ran inside the transaction, before the work was visible. Best effort.
+    /// </summary>
+    private async Task AnnounceAsync(Guid runId, string repo, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ReviewExecutorSignal>().Wake();
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<IEventBus>()
+                .PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogInformation(ex, "Polling {Repo}: the change event for review {RunId} was not published.", repo, runId);
+        }
+    }
+
     /// <summary>One PR's action; its failure is recorded and the pass goes on to the next PR.</summary>
     private async Task ActAsync(Tally tally, string what, Func<Task> action, CancellationToken ct)
     {
@@ -369,15 +455,17 @@ public sealed class ReviewPoller(
         }
     }
 
-    private async Task BestEffortAsync(Func<Task> write, string repo, string commentId)
+    private async Task<bool> BestEffortAsync(Func<Task> write, string repo, string commentId)
     {
         try
         {
             await write();
+            return true;
         }
         catch (CodeHostException ex)
         {
             logger.LogInformation("Polling {Repo}: a reply or reaction for comment {CommentId} was not posted: {Error}", repo, commentId, ex.Message);
+            return false;
         }
     }
 
@@ -426,6 +514,9 @@ public sealed class ReviewPoller(
 public sealed class ReviewPollingState
 {
     private readonly ConcurrentDictionary<(ReviewHost Host, string Repo), RepositoryState> _repos = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _identityGates = new(StringComparer.Ordinal);
+
+    internal SemaphoreSlim GateForIdentity(string repositoryKey) => _identityGates.GetOrAdd(repositoryKey, _ => new SemaphoreSlim(1, 1));
 
     private static (ReviewHost, string) Key(ReviewPollingRepo repo) => (repo.Host, repo.Repo.Trim().ToLowerInvariant());
 
@@ -443,6 +534,7 @@ public sealed class ReviewPollingState
     {
         private RepositorySnapshot _snapshot = new(false, null, null, null);
 
+        // Serialize updates to one configured alias's last-pass snapshot independently of the identity gate.
         internal SemaphoreSlim Gate { get; } = new(1, 1);
         internal RepositorySnapshot Snapshot => Volatile.Read(ref _snapshot);
         internal void Start() => Volatile.Write(ref _snapshot, Snapshot with { Running = true, RunningRepositoryKey = null });

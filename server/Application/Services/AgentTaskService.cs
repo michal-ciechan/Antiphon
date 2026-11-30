@@ -3195,7 +3195,9 @@ public sealed class AgentTaskService
         var candidate = _db.AgentTasks.AsNoTracking().Where(task => task.Id == id
             && task.Status != AgentTaskStatus.Succeeded && task.Status != AgentTaskStatus.Failed && task.Status != AgentTaskStatus.Canceled
             && _db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
-                && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded));
+                && node.RunId == task.ReviewerRunId
+                && (node.Status == ReviewNodeStatus.Superseded
+                    || node.Status == ReviewNodeStatus.Skipped && node.Outcome == ReviewNodeExecution.SupersededOutcome)));
         var observed = await candidate.SingleOrDefaultAsync(ct);
         if (observed is null)
             return;

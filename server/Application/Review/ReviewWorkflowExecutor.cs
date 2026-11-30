@@ -509,8 +509,9 @@ public sealed class ReviewWorkflowExecutor(
                     || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                     && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)))
             .ExecuteUpdateAsync(update => update
-                .SetProperty(node => node.Status, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    ? ReviewNodeStatus.Superseded : ReviewNodeStatus.Skipped)
+                .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
+                .SetProperty(node => node.Outcome, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                    ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
                 .SetProperty(node => node.CompletedAt, now)
                 .SetProperty(node => node.Summary, summary), ct);
         if (updated > 0)
