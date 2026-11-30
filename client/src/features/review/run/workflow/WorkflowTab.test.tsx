@@ -367,3 +367,39 @@ test('C2109_S2_edits_numeric_work_timeout_and_preserves_legacy_wait_value', asyn
     expect(nodes?.find((node) => node.id === 'await-fixes')?.params.timeout).toBe('14d')
   })
 })
+
+test('C2109_S2_compares_the_local_draft_with_the_pinned_workflow', async () => {
+  server.use(http.post('/api/review-workflows/validate', () =>
+    HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })))
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+
+  const compare = screen.queryByRole('button', { name: 'Compare with pinned workflow' })
+  expect(compare).toBeInTheDocument()
+  await user.click(compare!)
+  const comparison = within(screen.getByRole('region', { name: 'Draft comparison' }))
+  expect(comparison.getByText('No changes from the pinned workflow.')).toBeVisible()
+  await user.click(comparison.getByText('Pinned workflow · pr-review · 9c41e2b07d3a'))
+  expect(comparison.getByText('Revision ID ' + graph.revisionId)).toBeVisible()
+  expect(comparison.getByText('Hash ' + graph.hash)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Select delta' }))
+  const originalDelta = graph.nodes.find((node) => node.id === 'delta')!
+  const description = screen.getByRole('textbox', { name: 'Description' })
+  await user.clear(description)
+  await user.type(description, 'Draft-only description')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'On failure' }), 'continue')
+  const descriptionChange = within(comparison.getByRole('group', { name: 'delta · Description' }))
+  expect(descriptionChange.getByText(originalDelta.description!)).toBeVisible()
+  expect(descriptionChange.getByText('Draft-only description')).toBeVisible()
+  const failureChange = within(comparison.getByRole('group', { name: 'delta · onFailure' }))
+  expect(failureChange.getByText('Unset')).toBeVisible()
+  expect(failureChange.getByText('"continue"')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Fullscreen' }))
+  const fullscreen = within(await screen.findByTestId('review-workflow-fullscreen'))
+  expect(within(fullscreen.getByRole('region', { name: 'Draft comparison' })).getByText('Draft-only description')).toBeVisible()
+  expect(fullscreen.getByTestId('graph-node-delta')).toBeVisible()
+})
