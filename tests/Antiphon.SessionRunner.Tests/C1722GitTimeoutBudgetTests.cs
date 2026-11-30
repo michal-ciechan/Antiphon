@@ -80,6 +80,17 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C0824_FlagOffRunnerKeepsTaskMirror), 1.018)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents), 0.410)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C1961_UntrackedFileBesideResidueStillQuarantinesUntouched), 7.437)]
+    // CARD-2126: five Linux samples per case, R4-timing-samples-20261130-001613-bce9.
+    // Source 1e58a05ebf1c13d4a79a9e6640e768dcb8feef52, server2 load 25.87/31.58/32.19.
+    // Nearest-rank p95 is the longest sample per argument case, rounded up to milliseconds.
+    [Arguments(typeof(C0824WorkspaceSlotColdResetTests), nameof(C0824WorkspaceSlotColdResetTests.C2126_Bound_slot_schedule_requires_execution_opt_in), 0.857)]
+    [Arguments(typeof(C0824WorkspaceSlotOverflowTests), nameof(C0824WorkspaceSlotOverflowTests.C2126_Idle_retirement_keeps_nested_repository_in_warm_output), 1.894)]
+    [Arguments(typeof(C0824WorkspaceSlotOverflowTests), nameof(C0824WorkspaceSlotOverflowTests.C2126_Idle_retirement_preserves_repository_created_after_inventory), 0.849)]
+    [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2126_Settled_quarantine_requires_execution_and_preserves_nested_repository), 0.303)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Ignored_bare_repository_is_preserved), 0.332)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name), 0.315)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Published_checkout_preserves_an_ignored_nested_repository), 0.359)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository), 0.332)]
     [Arguments(typeof(C1677RetentionDispatchTests), nameof(C1677RetentionDispatchTests.Recent_use_by_this_runner_keeps_the_tree), 1.543)]
     [Arguments(typeof(C1677RetentionEngineTests), nameof(C1677RetentionEngineTests.Clean_pushed_old_mirror_is_removed_without_force_or_prune), 0.514)]
     [Arguments(typeof(C1677RetentionEngineTests), nameof(C1677RetentionEngineTests.Confinement_refuses_outside_scope), 0.265)]
