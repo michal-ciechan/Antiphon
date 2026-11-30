@@ -331,6 +331,69 @@ public sealed class DerivedImpactIndexTests
         capped.First.ShouldBe(["Cap25Tests"]);
     }
 
+    // Continuous master to rc flow, gap 2: the pre-land selection keeps a hub path's 25 most specific classes and owes
+    // the rest; --release-uncapped (the qualification selection) lists every one of them, with its project and why.
+    [Test]
+    public async Task a_capped_path_owes_its_remainder_by_default_and_release_uncapped_lists_every_class()
+    {
+        const string hub = "shared/fixture-path.txt";
+        using var fixture = new Fixture();
+        var body = new System.Text.StringBuilder();
+        for (var i = 0; i < 26; i++)
+        {
+            body.Append("public sealed class Cap").Append(i.ToString("00"))
+                .Append("Tests { public void T() { var _ = \"" + hub + "\"; } }\n");
+        }
+
+        fixture.Add("tests/Antiphon.Tests/CapTests.cs", body.ToString());
+        fixture.Add(hub, "fixture\n");
+        fixture.Add("tests/impacted-classes.json", AnchorTable("Cap00Tests"));
+        fixture.Commit();
+        DerivedImpactIndexBuilder.Write(fixture.Root, DerivedImpactIndexBuilder.Build(fixture.Root));
+        var all = Enumerable.Range(0, 26).Select(i => "Cap" + i.ToString("00") + "Tests").ToArray();
+
+        var capped = await SelectAsync(fixture.Root, "--path", hub, "--json");
+        capped.Exit.ShouldBe(0, capped.Text);
+        using (var json = JsonDocument.Parse(capped.Stdout))
+        {
+            Strings(json.RootElement, "classes").ShouldBe(all[..25]);
+            OwedCount(json.RootElement, hub).ShouldBe(1);
+        }
+
+        var release = await SelectAsync(fixture.Root, "--path", hub, "--json", "--release-uncapped");
+        release.Exit.ShouldBe(0, release.Text);
+        using var full = JsonDocument.Parse(release.Stdout);
+        var root = full.RootElement;
+        var entries = root.GetProperty("classes").EnumerateArray().ToArray();
+        entries.Select(entry => entry.ValueKind == JsonValueKind.Object ? entry.GetProperty("class").GetString() : entry.GetString())
+            .ShouldBe(all, "release-uncapped must list the owed class too");
+        root.GetProperty("mode").GetString().ShouldBe("release-uncapped");
+        root.GetProperty("complete").GetBoolean().ShouldBeTrue(release.Stdout);
+        root.GetProperty("incompleteReasons").GetArrayLength().ShouldBe(0);
+        OwedCount(root, hub).ShouldBe(1);
+
+        var owed = entries.Single(entry => entry.GetProperty("class").GetString() == "Cap25Tests");
+        owed.GetProperty("project").GetString().ShouldBe("tests/Antiphon.Tests");
+        owed.GetProperty("assembly").GetString().ShouldBe("Antiphon.Tests");
+        owed.GetProperty("owedOnly").GetBoolean().ShouldBeTrue();
+        var why = owed.GetProperty("reasons").EnumerateArray().Single();
+        why.GetProperty("why").GetString().ShouldBe("owed");
+        why.GetProperty("path").GetString().ShouldBe(hub);
+        var kept = entries.Single(entry => entry.GetProperty("class").GetString() == "Cap00Tests");
+        kept.GetProperty("owedOnly").GetBoolean().ShouldBeFalse();
+        kept.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetProperty("why").GetString() + " " + reason.GetProperty("path").GetString())
+            .ShouldBe(["derived " + hub]);
+
+        var summary = root.GetProperty("summary");
+        summary.GetProperty("classes").GetInt32().ShouldBe(26);
+        summary.GetProperty("owedOnly").GetInt32().ShouldBe(1);
+        var project = summary.GetProperty("byProject").EnumerateArray().Single();
+        project.GetProperty("project").GetString().ShouldBe("tests/Antiphon.Tests");
+        project.GetProperty("classes").GetInt32().ShouldBe(26);
+        project.GetProperty("owedOnly").GetInt32().ShouldBe(1);
+        WholeClasses(root, "filters").Order(StringComparer.Ordinal).ShouldBe(all);
+    }
+
     [Test]
     public async Task solution_file_selects_no_derived_class()
     {

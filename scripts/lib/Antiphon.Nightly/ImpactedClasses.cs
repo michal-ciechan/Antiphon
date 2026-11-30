@@ -37,7 +37,7 @@ namespace Antiphon.Nightly
             + " | --repository-invariants [--json] [--audit] [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
 
         private static readonly string[] Valued = { "--range", "--file-list", "--path", "--repo", "--table", "--baseline-sha", "--candidate-sha", "--target-platform" };
-        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--repository-invariants", "--release-evidence" };
+        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--repository-invariants", "--release-evidence", "--release-uncapped" };
 
         /// <summary>A git range whose changed paths are selected (and whose added lines the literal rows read); null when not given.</summary>
         public string Range { get; init; }
@@ -63,6 +63,9 @@ namespace Antiphon.Nightly
         /// <summary>The Merge batch's subset: the fixed classes and every row the paths select.</summary>
         public bool MergeSubset { get; init; }
         public bool RepositoryInvariants { get; init; }
+
+        /// <summary>The qualification selection: every class, the owed classes of capped paths included, with why each was selected.</summary>
+        public bool ReleaseUncapped { get; init; }
 
         /// <summary>The release-evidence envelope (CARD-1820 S1R1) instead of a selection.</summary>
         public bool ReleaseEvidence { get; init; }
@@ -93,7 +96,7 @@ namespace Antiphon.Nightly
                 // A comma-separated list; each entry trimmed, a blank one kept (and skipped by the selection).
                 Paths = paths == null ? null : paths.Split(',').Select(path => path.Trim()).ToArray(),
                 Json = flags.Switch("--json"), Audit = flags.Switch("--audit"), MergeSubset = flags.Switch("--merge-subset"), RepositoryInvariants = flags.Switch("--repository-invariants"),
-                ReleaseEvidence = flags.Switch("--release-evidence"), BaselineSha = flags.Value("--baseline-sha"), CandidateSha = flags.Value("--candidate-sha"),
+                ReleaseEvidence = flags.Switch("--release-evidence"), ReleaseUncapped = flags.Switch("--release-uncapped"), BaselineSha = flags.Value("--baseline-sha"), CandidateSha = flags.Value("--candidate-sha"),
                 TargetPlatform = flags.Value("--target-platform"), SourceRoot = sourceRoot, CurrentDirectory = currentDirectory,
             };
         }
