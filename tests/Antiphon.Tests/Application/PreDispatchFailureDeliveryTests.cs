@@ -332,7 +332,9 @@ public sealed class PreDispatchFailureDeliveryTests
     }
 
     [Test]
-    public async Task Pre_dispatch_receipt_requires_complete_user_prompt()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Pre_dispatch_receipt_requires_complete_user_prompt(bool expireAfterCommit)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var parent = await CreateParentAsync(new()
@@ -343,10 +345,15 @@ public sealed class PreDispatchFailureDeliveryTests
         Guid taskId;
         await using (var db = parent.CreateObserverContext())
             taskId = (await SeedQueuedAsync(db, parent.TempRoot, AgentTaskRole.Review, parent.SessionId)).Id;
-        await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, checkEnabled: false);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var cut = expireAfterCommit ? new FailedCommitCut(taskId, () => clock.Advance(TimeSpan.FromSeconds(2))) : null;
+        await using var provider = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, clock, cut,
+            checkEnabled: false);
         await TickAsync(provider, CancellationToken.None);
         await using var verify = parent.CreateObserverContext();
         var debt = await verify.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.TaskId == taskId);
+        if (cut is not null)
+            cut.Hits.ShouldBe(1, "the admission deadline must expire after the durable failure commit");
         var prompt = (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem();
         var original = prompt.Text!;
         var headerOnly = original.Split('\n')[0];
@@ -508,9 +515,17 @@ public sealed class PreDispatchFailureDeliveryTests
         await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().RemindUnacknowledgedFailuresAsync(ct);
     }
 
-    private sealed class FailedCommitCut(Guid taskId, CancellationTokenSource interrupted, bool beforeCommit = false)
+    private sealed class FailedCommitCut(Guid taskId, Action onCut, bool beforeCommit = false)
         : SaveChangesInterceptor, IDbTransactionInterceptor
     {
+        public FailedCommitCut(Guid taskId, CancellationTokenSource interrupted, bool beforeCommit = false)
+            : this(taskId, () =>
+            {
+                interrupted.Cancel();
+                throw new OperationCanceledException(interrupted.Token);
+            }, beforeCommit)
+        { }
+
         public int Hits { get; private set; }
         private Guid? _failureTransaction;
 
@@ -530,7 +545,7 @@ public sealed class PreDispatchFailureDeliveryTests
         {
             if (beforeCommit && _failureTransaction.HasValue
                 && data.Context?.Database.CurrentTransaction?.TransactionId == _failureTransaction)
-                Interrupt();
+                ReachCut();
             return ValueTask.FromResult(result);
         }
 
@@ -538,15 +553,14 @@ public sealed class PreDispatchFailureDeliveryTests
             DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default)
         {
             if (!beforeCommit && data.TransactionId == _failureTransaction)
-                Interrupt();
+                ReachCut();
             return Task.CompletedTask;
         }
 
-        private void Interrupt()
+        private void ReachCut()
         {
             Hits++;
-            interrupted.Cancel();
-            throw new OperationCanceledException(interrupted.Token);
+            onCut();
         }
     }
 
