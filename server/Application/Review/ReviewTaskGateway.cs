@@ -169,7 +169,9 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
                 && (task.Status == AgentTaskStatus.Queued || task.Status == AgentTaskStatus.Dispatched
                     || task.Status == AgentTaskStatus.Working || task.Status == AgentTaskStatus.Blocked)
                 && db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
-                    && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded));
+                    && node.RunId == task.ReviewerRunId
+                    && (node.Status == ReviewNodeStatus.Superseded
+                        || node.Status == ReviewNodeStatus.Skipped && node.Outcome == ReviewNodeExecution.SupersededOutcome)));
         var batch = runId is null
             ? await AdvanceRetirementSweepAsync(candidates, ct)
             : await ReadRetirementBatchAsync(candidates, ct);

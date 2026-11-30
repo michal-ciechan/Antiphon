@@ -132,6 +132,9 @@ public sealed class ReviewWorkflowRevision
 /// <summary>One execution of a workflow node in one iteration (design 3.4).</summary>
 public sealed class ReviewNodeExecution
 {
+    /// <summary>A retired reviewer is stored as Skipped with this outcome for older servers.</summary>
+    public const string SupersededOutcome = "superseded";
+
     public Guid Id { get; set; }
     public Guid RunId { get; set; }
     public string NodeId { get; set; } = "";
@@ -146,6 +149,9 @@ public sealed class ReviewNodeExecution
 
     public ReviewNodeKind Kind { get; set; }
     public ReviewNodeStatus Status { get; set; }
+
+    public bool IsSuperseded => Status == ReviewNodeStatus.Superseded
+        || Status == ReviewNodeStatus.Skipped && Outcome == SupersededOutcome;
 
     /// <summary>The fan-out item, for example the reviewer group <c>security</c>.</summary>
     public string? ItemKey { get; set; }

@@ -722,7 +722,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var retired = await db.ReviewNodeExecutions.SingleAsync(node => node.Id == oldNode);
-            retired.Status.ShouldBe(ReviewNodeStatus.Superseded);
+            retired.Status.ShouldBe(ReviewNodeStatus.Skipped);
+            retired.Outcome.ShouldBe(ReviewNodeExecution.SupersededOutcome);
             retired.CompletedAt.ShouldNotBeNull();
             (await db.AgentTasks.SingleAsync(task => task.Id == oldTask)).Status.ShouldBe(
                 busy ? AgentTaskStatus.Working : AgentTaskStatus.Canceled);
@@ -746,10 +747,12 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             var db = deferred.ServiceProvider.GetRequiredService<AppDbContext>();
             var node = db.ReviewNodeExecutions.Where(row => row.Id == oldNode);
             // A pre-repair row can still be Waiting even though its iteration was superseded.
-            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Waiting));
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Waiting)
+                .SetProperty(row => row.Outcome, (string?)null));
             using var legacyPack = await oldReviewer.GetAsync(PackRoute(1));
             await AssertMaskedAsync(legacyPack, missing, PackRoute(1));
-            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Superseded));
+            await node.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ReviewNodeStatus.Skipped)
+                .SetProperty(row => row.Outcome, ReviewNodeExecution.SupersededOutcome));
 
             await SetWorkingAsync(oldSession, working: false);
             await deferred.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(runId, default);
@@ -903,7 +906,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             db.ReviewNodeExecutions.Add(new ReviewNodeExecution
             {
                 Id = nodeId, RunId = runId, Iteration = 1, ItemKey = $"retired-{index}", NodeId = "reviewer",
-                Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Superseded, CompletedAt = now,
+                Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Skipped,
+                Outcome = ReviewNodeExecution.SupersededOutcome, CompletedAt = now,
             });
             db.AgentSessions.Add(new AgentSession
             {

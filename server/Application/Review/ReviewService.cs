@@ -309,7 +309,8 @@ public sealed class ReviewService(
                     && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
                         || node.Status == ReviewNodeStatus.Waiting))
                 .ExecuteUpdateAsync(update => update
-                    .SetProperty(node => node.Status, ReviewNodeStatus.Superseded)
+                    .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
+                    .SetProperty(node => node.Outcome, ReviewNodeExecution.SupersededOutcome)
                     .SetProperty(node => node.CompletedAt, now)
                     .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct);
 
@@ -1096,7 +1097,8 @@ public sealed class ReviewService(
         s.OwnerTeams.Select(t => new ReviewOwnerDto("Team", t)).Concat(s.OwnerUsers.Select(u => new ReviewOwnerDto("User", u))).ToList());
 
     public static NodeExecutionDto ToDto(ReviewNodeExecution n) => new(
-        n.Id, n.NodeId, n.Iteration, n.Kind, n.Status, n.ItemKey, n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
+        n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
+        n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
         n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, n.Summary, n.Warnings);
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>
