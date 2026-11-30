@@ -310,6 +310,53 @@ public sealed partial class DispatcherLockedQueueTests
     }
 
     [Test]
+    public async Task Aged_scan_reaches_an_eligible_task_while_due_membership_changes()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        var slow1 = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(4));
+        var slow2 = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(3));
+        var eligible = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(2));
+        var slow3 = await SeedOldestAsync(fixture, age: TimeSpan.FromHours(1));
+        var slow = new[] { slow1, slow2, slow3 };
+        await using var db = fixture.Read();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled));
+        await db.AgentTasks.Where(t => slow.Contains(t.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RequiredPlatform, RequiredPlatform.Linux));
+        var stalledScans = 0;
+        fixture.Host.Local.ReadCapabilitiesAsync = async ct =>
+        {
+            var budget = TimeSpan.FromSeconds(2);
+            if (fixture.Clock.HasTimer(budget))
+            {
+                stalledScans++;
+                fixture.Clock.Advance(budget);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            return null;
+        };
+        await using var holder = fixture.Read();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await LockAsync(holder, eligible);
+
+        // A count-based rotation visits only slow probes in this repeating six-pass schedule.
+        var future = fixture.Clock.GetUtcNow().UtcDateTime.AddDays(1);
+        for (var pass = 0; pass < 6; pass++)
+        {
+            DateTime? slow2DueAt = pass is 1 or 3 ? null : future;
+            DateTime? slow3DueAt = pass == 5 ? null : future;
+            await db.AgentTasks.Where(t => t.Id == slow2 || t.Id == slow3).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.DispatchNotBeforeAt, t => t.Id == slow2 ? slow2DueAt : slow3DueAt));
+            await RunPassAsync(fixture);
+        }
+
+        stalledScans.ShouldBe(6);
+        var marker = await db.AgentTaskAdmissionAlerts.SingleOrDefaultAsync();
+        marker.ShouldNotBeNull("the continuously eligible task must be reached within six passes");
+        marker.TaskId.ShouldBe(eligible);
+    }
+
+    [Test]
     public async Task Overlapping_passes_raise_one_aged_queue_alert()
     {
         var writes = new ConcurrentMarkerWrites();
