@@ -37,7 +37,11 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
 
         var docs = Path.Combine(DelegateScriptRunner.RepoRoot, "docs");
         foreach (var document in new[] { "antiphon-api.md", "features/012-review-engine/api.md" })
+        {
             AssertDocumentedRoutes(document, File.ReadLines(Path.Combine(docs, document)), registered, registered);
+            // GH-56 S2 shipped the last pending route behaviour (the intake `existing` flag).
+            File.ReadAllText(Path.Combine(docs, document)).ShouldNotContain(PendingMarker);
+        }
 
         // The operator guide documents three common reads and links to the full contract.
         const string ops = "ops-http.md";

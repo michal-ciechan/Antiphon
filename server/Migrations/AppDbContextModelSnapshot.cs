@@ -8518,6 +8518,12 @@ namespace Antiphon.Server.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
 
+                    b.Property<int?>("GitHubPrNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GitHubRepositoryKey")
+                        .HasColumnType("text");
+
                     b.Property<bool?>("NeedsHumanApproval")
                         .HasColumnType("boolean");
 
@@ -8567,6 +8573,11 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("SubjectId");
 
                     b.HasIndex("WorkflowRevisionId");
+
+                    b.HasIndex("GitHubRepositoryKey", "GitHubPrNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ReviewRuns_OpenPullRequest")
+                        .HasFilter("\"Status\" <> 'Closed' AND \"GitHubRepositoryKey\" IS NOT NULL");
 
                     b.HasIndex("Status", "UpdatedAt");
 
