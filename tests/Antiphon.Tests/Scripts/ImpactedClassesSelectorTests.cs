@@ -458,7 +458,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
         + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)"
-        + "|(AgentTaskReplyIntegrationTests*)|(AgentTaskWorktreeLockOutcomeTests*)"
+        + "|(AgentTaskReplyIntegrationTests*)"
         + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)|(C0747QueueRowExpiryTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         + "|(CheckNoteDeliveryHandoffTests*)"
@@ -468,7 +468,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)"
-        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
+        + "|(RunnerTaskSettlementTests*)|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
         + "|(WorktreeLandingCleanupRetryTests*)/*";
 
     // The C1432 roster: every server file that starts a git process, plus the CARD-1546 project.
