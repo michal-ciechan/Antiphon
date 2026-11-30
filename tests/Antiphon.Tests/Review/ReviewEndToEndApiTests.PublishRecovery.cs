@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -170,24 +171,57 @@ public partial class ReviewEndToEndApiTests
     private sealed record VerifyRecoveryFixture(
         ReviewRun Run, Guid VerifyId, FindingCandidate Candidate, ScriptedPr Pr, ControlledTimeProvider Clock, TimeSpan Lease);
 
-    internal sealed class VerifyCommitCut : SaveChangesInterceptor
+    // The cut fires once the save that marks Verify Succeeded is durable: straight after
+    // SaveChanges when no transaction is open, or after the enclosing transaction commits (the
+    // executor saves inside one under the run's write lock, GH-56 D-6). A rolled-back save
+    // leaves the cut armed.
+    internal sealed class VerifyCommitCut : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         private sealed record Cut(Guid VerifyId, Func<CancellationToken, Task> AfterCommit);
+        private sealed record Pending(System.Data.Common.DbTransaction Transaction, Cut Cut);
         private Cut? _cut;
+        private Pending? _pending;
 
         public void Arm(Guid verifyId, Func<CancellationToken, Task> afterCommit) =>
             Volatile.Write(ref _cut, new Cut(verifyId, afterCommit));
 
-        public void Clear() => Volatile.Write(ref _cut, null);
+        public void Clear()
+        {
+            Volatile.Write(ref _cut, null);
+            Volatile.Write(ref _pending, null);
+        }
 
         public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
         {
             var cut = Volatile.Read(ref _cut);
-            if (cut is not null && data.Context!.ChangeTracker.Entries<ReviewNodeExecution>()
-                .Any(entry => entry.Entity.Id == cut.VerifyId && entry.Entity.Status == ReviewNodeStatus.Succeeded)
-                && ReferenceEquals(Interlocked.CompareExchange(ref _cut, null, cut), cut))
+            if (cut is null || !data.Context!.ChangeTracker.Entries<ReviewNodeExecution>()
+                .Any(entry => entry.Entity.Id == cut.VerifyId && entry.Entity.Status == ReviewNodeStatus.Succeeded))
+                return result;
+
+            if (data.Context.Database.CurrentTransaction?.GetDbTransaction() is { } transaction)
+                Volatile.Write(ref _pending, new Pending(transaction, cut));
+            else if (ReferenceEquals(Interlocked.CompareExchange(ref _cut, null, cut), cut))
                 await cut.AfterCommit(ct);
             return result;
+        }
+
+        public async Task TransactionCommittedAsync(
+            System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            var pending = Volatile.Read(ref _pending);
+            if (pending is null || !ReferenceEquals(pending.Transaction, transaction)
+                || !ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, pending), pending))
+                return;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _cut, null, pending.Cut), pending.Cut))
+                await pending.Cut.AfterCommit(ct);
+        }
+
+        public Task TransactionRolledBackAsync(
+            System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData, CancellationToken ct = default)
+        {
+            if (Volatile.Read(ref _pending) is { } pending && ReferenceEquals(pending.Transaction, transaction))
+                Interlocked.CompareExchange(ref _pending, null, pending);
+            return Task.CompletedTask;
         }
     }
 }
