@@ -159,7 +159,7 @@ public sealed class ReviewWorkflowExecutor(
             await db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Status == ReviewNodeStatus.Running)
                 .ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
                     .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct);
-            await db.ReviewRuns.Where(r => r.Id == runId)
+            await db.ReviewRuns.Where(r => r.Id == runId && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Failed)
                     .SetProperty(r => r.WaitingOn, (ReviewWaitingOn?)null).SetProperty(r => r.UpdatedAt, now), ct);
             await scope.ServiceProvider.GetRequiredService<IEventBus>()
@@ -185,6 +185,18 @@ public sealed class ReviewWorkflowExecutor(
         var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, db, run, iteration, workflow, time);
 
+        try
+        {
+            await WalkStepsAsync(walk, workflow, runId, ct);
+        }
+        catch (RunFinishedUnderWalkException)
+        {
+            logger.LogInformation("Review run {RunId} was closed or merged during its walk; the walk's changes were discarded.", runId);
+        }
+    }
+
+    private async Task WalkStepsAsync(ReviewWalk walk, WorkflowDefinition workflow, Guid runId, CancellationToken ct)
+    {
         for (var step = 0; step < MaxStepsPerWalk; step++)
         {
             if (await SupersededAsync(walk, ct))
@@ -529,7 +541,7 @@ public sealed class ReviewWorkflowExecutor(
             execution.Status = ReviewNodeStatus.Pending;
             execution.StartedAt = null;
             walk.Run.Status = ReviewRunStatus.Queued;
-            await walk.Db.SaveChangesAsync(budget.Token);
+            await walk.SaveIfOpenAsync(budget.Token);
         }
         catch (Exception ex)
         {
@@ -553,11 +565,20 @@ public sealed class ReviewWorkflowExecutor(
         _ => current,
     };
 
+    /// <summary>
+    /// Saves and publishes a transition. A run closed or merged under the walk keeps that status: its
+    /// changes are discarded and the walk stops (GH-56 D-6), so no further node, and no code host
+    /// write, starts after a close.
+    /// </summary>
     private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
     {
-        await walk.Db.SaveChangesAsync(ct);
+        if (!await walk.SaveIfOpenAsync(ct))
+            throw new RunFinishedUnderWalkException();
         await PublishAsync(walk, ct);
     }
+
+    /// <summary>The run was closed or merged while this walk ran; the walk ends without saving.</summary>
+    private sealed class RunFinishedUnderWalkException : Exception;
 
     private static Task PublishAsync(ReviewWalk walk, CancellationToken ct) =>
         walk.Services.GetRequiredService<IEventBus>()

@@ -96,6 +96,11 @@ public static class ReviewRunEndpoints
             return Results.Accepted();
         }).AllowRepositoryReview();
 
+        // An explicit close (GH-56): ends outstanding work and keeps the history; 404 out of scope, 409 when merged.
+        runs.MapPost("/{id:guid}/close", async (Guid id, CloseReviewRunRequest? request, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.CloseAsync(id, request?.Reason, ct)))
+            .AllowRepositoryReview();
+
         // A manual review round with an optional steer; 409 at a gate (decide it instead), when finished or busy.
         runs.MapPost("/{id:guid}/rounds", async (Guid id, ReviewRoundRequest? request, ReviewService service, ReviewViewer viewer, CancellationToken ct) =>
             Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)))

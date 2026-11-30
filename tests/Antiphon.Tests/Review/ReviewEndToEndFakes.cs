@@ -217,13 +217,22 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
+    /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeConversationReply { get; set; }
+
+    /// <summary>Every recorded conversation reply with the repository identity its target carried.</summary>
+    public ConcurrentQueue<(int Pr, CodeHostRepositoryIdentity? Repository, string Body)> ConversationReplyTargets { get; } = new();
+
+    public async Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {
+        if (BeforeConversationReply is { } before)
+            await before(target, ct);
         var pr = Of(target);
         lock (pr)
         {
             pr.ConversationReplies.Add(body);
-            return Task.FromResult(new CodeHostThreadReply($"conversation{pr.ConversationReplies.Count}", null));
+            ConversationReplyTargets.Enqueue((pr.Number, target.Repository, body));
+            return new CodeHostThreadReply($"conversation{pr.ConversationReplies.Count}", null);
         }
     }
 
@@ -387,16 +396,22 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
     {
         _scripts.Clear();
         Requests.Clear();
+        BeforeRun = null;
     }
 
     public void Script(int pr, int round, string group, params ScriptedFinding[] findings) => _scripts[(pr, round, group)] = findings;
 
-    public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
+    /// <summary>Runs before a reviewer answers, so a test can hold a reviewer in flight.</summary>
+    public Func<ReviewAgentRequest, CancellationToken, Task>? BeforeRun { get; set; }
+
+    public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Requests.Enqueue(request);
+        if (BeforeRun is { } before)
+            await before(request, ct);
         var findings = _scripts.GetValueOrDefault((request.PrNumber ?? 0, request.Round, request.GroupKey)) ?? [];
-        return Task.FromResult(ReviewAgentResult.Completed(Document(request.AssignedChecks, findings),
-            new ReviewAgentUsage("scripted-reviewer", "claude-scripted", ReviewTransport.Seat, 2000, 300, 0.02m, "api-equivalent")));
+        return ReviewAgentResult.Completed(Document(request.AssignedChecks, findings),
+            new ReviewAgentUsage("scripted-reviewer", "claude-scripted", ReviewTransport.Seat, 2000, 300, 0.02m, "api-equivalent"));
     }
 
     public static string Document(IReadOnlyList<string> assigned, IReadOnlyList<ScriptedFinding> findings)

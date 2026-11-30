@@ -129,10 +129,20 @@ public sealed class ReviewWorkflowRevision
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// A comment command claimed by repository identity and comment id. The claim, the review work and the
+/// reply text commit together; the reply is sent after commit and resent by the next pass until
+/// <see cref="AcknowledgedAt"/> is stamped (GH-56 D-4). A null <see cref="Reply"/> needs no reply.
+/// </summary>
 public sealed class ReviewPollingCommandClaim
 {
     public string RepositoryKey { get; set; } = "";
     public string CommentId { get; set; } = "";
+    public int? PrNumber { get; set; }
+    public string? Reply { get; set; }
+    public DateTime? ClaimedAt { get; set; }
+    public DateTime? AcknowledgedAt { get; set; }
+    public int AckAttempts { get; set; }
 }
 
 /// <summary>One execution of a workflow node in one iteration (design 3.4).</summary>
