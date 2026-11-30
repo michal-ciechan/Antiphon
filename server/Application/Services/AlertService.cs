@@ -1,3 +1,4 @@
+using System.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -69,7 +70,7 @@ public sealed class AlertService : IAlertService
         }
         else
         {
-            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var inserted = await _db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "AgentTaskAdmissionAlerts" AS marker ("TaskId", "Kind", "EntryId", "EnteredAt", "Attempt")
                 SELECT "Id", {entry.Kind}, {entry.Id}, {entry.EnteredAt}, {entry.Attempt}
@@ -82,6 +83,13 @@ public sealed class AlertService : IAlertService
                     < (EXCLUDED."Attempt", EXCLUDED."EnteredAt", EXCLUDED."EntryId")
                 """, ct);
             if (inserted == 0)
+                return true;
+
+            // The upsert owns the marker for this entry until commit. Pruning skips that
+            // lock. If pruning won first, this fresh read rejects the upsert's stale snapshot.
+            var stillQueued = await _db.AgentTasks.AnyAsync(t => t.Id == entry.TaskId
+                && t.Status == AgentTaskStatus.Queued && t.ConcurrencyToken == entry.Revision, ct);
+            if (!stillQueued)
                 return true;
 
             _db.Alerts.Add(alert);
