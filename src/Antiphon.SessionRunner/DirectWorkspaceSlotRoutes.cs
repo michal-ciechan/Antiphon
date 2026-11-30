@@ -20,7 +20,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
     internal RunnerWorkspaceSlotExecutor? Executor { get; }
 
     internal DirectWorkspaceSlotHost(DirectWorkspaceSlotSettings settings, bool phoneHome, string phoneHomeRoot,
-        string? phoneHomeRepository, RunnerRepositoryActivity? activity)
+        string? phoneHomeRepository, RunnerRepositoryActivity? activity, IWorkspaceSlotProcessProbe? processes = null)
     {
         if (!settings.Enabled || phoneHome || settings.TaskCapacity < 1 || string.IsNullOrWhiteSpace(settings.Root))
             return;
@@ -42,7 +42,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
 
             var repository = Path.Combine(_root, "repos", "antiphon");
             var workspace = new RunnerWorkspaceService(repository, _root, timeout: TimeSpan.FromSeconds(60)) { Activity = activity };
-            var pool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
+            var pool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, processes: processes, activity: activity);
             pool.OpenDirect(ReadStore);
             _pool = workspace.SlotPool = pool;
             Executor = new RunnerWorkspaceSlotExecutor(() => workspace, RunnerPlatformWire.DesktopId, ReadStore, TimeProvider.System);
@@ -139,7 +139,9 @@ internal static class DirectWorkspaceSlotRoutes
             string.IsNullOrWhiteSpace(operatorPath) ? null : operatorPath,
             sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DirectWorkspaceSlotRoutes).FullName!)));
         builder.Services.AddSingleton(sp => new DirectWorkspaceSlotHost(settings, phoneHome, phoneHomeRoot,
-            phoneHomeRepository, sp.GetService<RunnerRepositoryActivity>()));
+            phoneHomeRepository, sp.GetService<RunnerRepositoryActivity>(),
+            // CARD-2140 test seam: production registers no probe, so the pool keeps its platform probe.
+            sp.GetService<IWorkspaceSlotProcessProbe>()));
     }
 
     internal static RunnerCapabilitiesDto WithDirectWorkspaceSlots(HttpContext context, RunnerCapabilitiesDto capabilities) =>

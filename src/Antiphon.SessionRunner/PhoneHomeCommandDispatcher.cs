@@ -203,9 +203,16 @@ public sealed class PhoneHomeCommandDispatcher
         // CARD-0824 S1: the pool exists only when the runner flag is on; off keeps task-<id> mirrors.
         if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
             _workspace.SlotPool = new RunnerWorkspaceSlotPool(
-                _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, activity: _repositoryActivity, logger: _logger);
+                _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, processes: SlotProcessesForTest,
+                activity: _repositoryActivity, logger: _logger);
         return _workspace;
     }
+
+    /// <summary>
+    /// CARD-2140 test seam: the holder probe for the pool this dispatcher builds. Null (production) keeps the
+    /// platform probe; the Linux one fails closed on another user's unreadable process (CARD-2126).
+    /// </summary>
+    internal IWorkspaceSlotProcessProbe? SlotProcessesForTest { get; init; }
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>
     internal void UseWorkspace(RunnerWorkspaceService workspace) => _workspace = workspace;
