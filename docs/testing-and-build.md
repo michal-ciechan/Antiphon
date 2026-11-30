@@ -310,7 +310,7 @@ from CARD-0681's Unit-lane portability work. See the
 
 ### Default Code/Review recipe
 
-The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) defines current Code and Review scope. The previous Final recipe and guard counts below document historical briefs and receipts.
+The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) defines current Code and Review scope: build, then run only the new or changed test classes that directly cover the change, with no guard batches. The previous Final recipe and guard counts below document historical briefs and receipts.
 
 `Antiphon.Tests` uses TUnit 1.44 reflection discovery. Its assembly scan rejects any
 assembly whose full location contains the case-sensitive substring `ref` or
@@ -341,7 +341,7 @@ dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --tr
 
 ### Impacted classes (CARD-1782)
 
-Use the lookup for impact analysis. The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) replaces the earlier execution scope described here.
+Use the lookup for impact analysis only. Under the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) Code, Review and Merge do not run its rows; rc qualification covers them.
 
 `scripts/antiphon impacted-classes` (the `antiphon-scripts` command; `scripts\antiphon.cmd impacted-classes` on Windows) reads `tests/impacted-classes.json` and names the test classes a high-blast-radius diff puts at risk. The command is read-only. It keeps no cache, so maximum staleness is zero. Code and Review Final scope includes the impacted-classes rows whose globs match `git diff --name-only base..HEAD`. A Merge batch appends the union for the whole batch diff. There is no merge-stage bundle; run the same command on that range:
 
@@ -520,7 +520,7 @@ A `Slow`-registered class is waived from a Merge's own verification: Merge runs 
 narrow witness rows, never a waived whole-class row. See
 [Merge verification is short (2026-11-18)](orchestration-loop.md#merge-verification-is-short-2026-11-18)
 for the former Merge scope. The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules)
-sets the current witness and conflict-hunk scope. Put broad and repeated checks in rc qualification.
+sets the current scope: a Merge compiles once and runs a class only for a hand-resolved conflict. Put broad and repeated checks in rc qualification.
 
 For this Antiphon.Tests registry, `## ` header comments belong only at the top.
 Each fully-qualified class row must immediately follow its own single-`#`,
@@ -540,7 +540,7 @@ files do not use this union rule.
 
 ### Checkpoint manifest (CARD-0585)
 
-Apply the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) when choosing checkpoint rows. Code and Review skip mutant cycles, including negative-control source mutations. Plan and TestDesign may design positive controls, and execution requires a separate operator-requested activity. Code records the red witness on the pre-fix source and runs one narrow green row per fix. Review inspects that evidence and runs at most one narrow row.
+Apply the [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) when choosing checkpoint rows. Code and Review skip mutant cycles, including negative-control source mutations. Plan and TestDesign may design positive controls, and execution requires a separate operator-requested activity. Code builds and runs only the new or changed test classes that directly cover the change, red on the pre-fix source and green after. Review runs at most the new direct class.
 
 **Evidence Git policy (CARD-1015).** Keep generated TRX, JSON receipts, logs,
 archives and checkpoint output ignored; the generic slice-commit requirement does
