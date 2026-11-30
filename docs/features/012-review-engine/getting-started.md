@@ -768,6 +768,10 @@ The YAML also accepts these params, but nothing acts on them yet:
 - `over` and `policy` on fan-outs;
 - `role`, `output` and `runner` on agent nodes.
 
+In **Edit workflow**, **Verify findings** accepts a draft timeout in whole seconds. Clear the value
+to use the step default. Runtime deadlines require server support. A legacy wait value such as
+`14d` is informational, and the wait ends when a configured event arrives.
+
 **Edges:**
 - `a -> b -> c` is a chain.
 - `a[x|y] -> b` follows the edge when `a`'s outcome is `x` or `y`.

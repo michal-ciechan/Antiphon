@@ -1,4 +1,4 @@
-import { NativeSelect, Stack, Switch, TagsInput, Textarea, TextInput } from '@mantine/core'
+import { NativeSelect, NumberInput, Stack, Switch, TagsInput, Text, Textarea, TextInput } from '@mantine/core'
 import { useId } from 'react'
 import type { WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto } from '../../../../api/reviewEngine'
 
@@ -11,6 +11,10 @@ const PUBLISH_PRODUCERS = [
 
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function isTimeoutSeconds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
 export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
@@ -27,6 +31,7 @@ export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
   }
 
   const failure = policy?.onFailure
+  const timeout = node.params.timeout
   const fallback = stringValue(node.params.fallback)
   const routeLabels = graph.edges.filter((edge) => edge.from === node.id)
     .flatMap((edge) => edge.label?.split('|').map((label) => label.trim()).filter(Boolean) ?? [])
@@ -87,6 +92,26 @@ export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
       )}
       {node.kind === 'Code' && node.run === 'Publish' && (
         <PublishInputs node={node} nodes={graph.nodes} onChange={(inputs) => setParameter('inputs', inputs)} />
+      )}
+      {node.kind === 'Completion' && node.run === 'VerifyFindings' && (
+        <NumberInput
+          label="Timeout (seconds)"
+          description="Draft only. Runtime deadlines require server support."
+          allowDecimal={false}
+          allowNegative={false}
+          allowLeadingZeros={false}
+          clampBehavior="strict"
+          min={1}
+          max={Number.MAX_SAFE_INTEGER}
+          value={isTimeoutSeconds(timeout) ? timeout : ''}
+          onChange={(value) => {
+            if (value === '') setParameter('timeout', undefined)
+            else if (isTimeoutSeconds(value)) setParameter('timeout', value)
+          }}
+        />
+      )}
+      {node.kind === 'Wait' && typeof timeout === 'string' && (
+        <Text size="xs" c="dimmed">Legacy wait timeout ({timeout}) is informational. This step waits for a configured event.</Text>
       )}
     </Stack>
   )
