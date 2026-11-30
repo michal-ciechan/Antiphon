@@ -6,6 +6,7 @@ import { act, renderWithProviders, screen, settleQueries, userEvent, waitFor, wi
 import { server } from '../../../../test/mocks/server'
 import { reviewEngineKeys, type ReviewRunDetailDto, type WorkflowGraphDto, type WorkflowPolicyDto, type WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { createSeed } from '../../fake/seed'
+import { validateWorkflowGraph } from '../../fake/validateWorkflow'
 import { DEFAULT_WORKFLOW } from '../../fake/workflowSeed'
 import { forceReviewApiMode } from '../../reviewApi'
 import { useReviewUiStore } from '../../useReviewUiStore'
@@ -51,6 +52,19 @@ const graph = {
     : node),
 }
 const [first, second] = createSeed(now).runs.map((run) => ({ ...run, workflowRevisionId: graph.revisionId }))
+
+/** The `GET /api/review-workflows/steps` shape (GH-62 S3 D-6); a few registered steps are enough here. */
+const STEP_CATALOGUE = {
+  steps: [
+    { run: 'Intake', kind: 'Code', outputs: [], chain: null, acceptsInputs: false, requiredSteps: [] },
+    { run: 'CollateFindings', kind: 'Join', outputs: [], chain: null, acceptsInputs: false, requiredSteps: [] },
+    { run: 'NeedsHumanApproval', kind: 'Code', outputs: ['yes', 'no'], chain: null, acceptsInputs: false, requiredSteps: [] },
+    { run: 'RecordBaseDrift', kind: 'Code', outputs: [], chain: null, acceptsInputs: false, requiredSteps: [] },
+    { run: 'BaseDriftCheck', kind: 'Decision', outputs: ['affected', 'unaffected'], chain: { family: 'Decision', default: 'decisions-default' }, acceptsInputs: false, requiredSteps: [] },
+  ],
+  gateDecisions: ['approve', 'another-round', 'close'],
+  waitEvents: ['push', 'merge', 'close', 'base-moved', 'recheck', 'update-requested'],
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -118,6 +132,7 @@ beforeEach(() => {
     http.get('/api/review-workflows/revisions/' + graph.revisionId, () => HttpResponse.json(graph)),
     http.get('/api/review-runs/:id/workflow-policy', ({ params }) =>
       HttpResponse.json(policy(params.id === first.id ? first : second, false))),
+    http.get('/api/review-workflows/steps', () => HttpResponse.json(STEP_CATALOGUE)),
   )
 })
 
@@ -558,4 +573,146 @@ test('GH62_S3_opens_and_compares_a_revision_with_different_steps', async () => {
   const removed = within(comparison.getByRole('list', { name: 'Routes removed' }))
   expect(removed.getByText(/^publish → route/)).toBeVisible()
   expect(removed.getByText(/^record-drift → await-fixes/)).toBeVisible()
+})
+
+/** Serves the fake mirror's validation and records each validated draft. */
+function validateWithMirror() {
+  const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
+  server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
+    const candidate = await request.json() as WorkflowGraphDto
+    submitted(candidate)
+    return HttpResponse.json(validateWorkflowGraph(candidate))
+  }))
+  return submitted
+}
+
+async function editStep(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await user.click(screen.getByRole('button', { name: 'Select ' + id }))
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+}
+
+test('GH62_S3_adds_a_catalogue_step_and_the_draft_view_shows_it', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'route')
+  await settleQueries(queryClient)
+
+  const form = within(screen.getByRole('group', { name: 'Add step' }))
+  const step = form.getByRole('combobox', { name: 'Step' })
+  const offered = within(step).getAllByRole('option').map((option) => option.getAttribute('value'))
+  expect(offered).toEqual(expect.arrayContaining(['NeedsHumanApproval', 'RecordBaseDrift', 'BaseDriftCheck', 'Gate', 'Wait']))
+  expect(offered).not.toContain('Intake')
+  expect(offered).not.toContain('CollateFindings')
+  await user.selectOptions(step, 'NeedsHumanApproval')
+  const id = form.getByRole('textbox', { name: 'Step id' })
+  expect(id).toHaveValue('needs-human-approval-2')
+  expect(form.getByRole('combobox', { name: 'Section' })).toHaveValue('decide')
+  await user.clear(id)
+  await user.type(id, 'route')
+  expect(form.getByText('Step id route is already used.')).toBeVisible()
+  expect(form.getByRole('button', { name: 'Add step' })).toBeDisabled()
+  await user.clear(id)
+  await user.type(id, 'second-approval')
+  await user.click(form.getByRole('button', { name: 'Add step' }))
+
+  expect(screen.getByTestId('graph-node-second-approval')).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  expect(screen.getByText(/Unsaved draft in this browser tab/)).toBeVisible()
+  await waitFor(() => {
+    const candidate = submitted.mock.lastCall?.[0]
+    expect(candidate?.nodes.find((node) => node.id === 'second-approval')).toMatchObject({ kind: 'Code', run: 'NeedsHumanApproval' })
+    expect(candidate?.sections.find((section) => section.id === 'decide')?.nodeIds).toContain('second-approval')
+  })
+})
+
+test('GH62_S3_deletes_a_step_after_confirm_and_its_routes_go', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'record-drift')
+  await settleQueries(queryClient)
+
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    await user.click(screen.getByRole('button', { name: 'Delete step' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm.mock.lastCall?.[0]).toContain('await-fixes → record-drift')
+    expect(confirm.mock.lastCall?.[0]).toContain('record-drift → await-fixes')
+    expect(screen.getByTestId('graph-node-record-drift')).toBeInTheDocument()
+    expect(screen.getByText(/Local draft preview/)).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Delete step' }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+  } finally {
+    confirm.mockRestore()
+  }
+  expect(screen.queryByTestId('graph-node-record-drift')).not.toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  await waitFor(() => {
+    const candidate = submitted.mock.lastCall?.[0]
+    expect(candidate?.nodes.some((node) => node.id === 'record-drift')).toBe(false)
+    expect(candidate?.edges.filter((edge) => edge.from === 'record-drift' || edge.to === 'record-drift')).toEqual([])
+    expect(candidate?.edges).toHaveLength(graph.edges.length - 2)
+  })
+})
+
+test('GH62_S3_entry_step_cannot_be_deleted', async () => {
+  validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'intake')
+  await settleQueries(queryClient)
+
+  expect(screen.getByRole('button', { name: 'Delete step' })).toBeDisabled()
+  expect(screen.getByText('The entry step cannot be deleted.')).toBeVisible()
+  expect(screen.getByTestId('graph-node-intake')).toBeInTheDocument()
+})
+
+test('GH62_S3_draft_view_hides_the_run_overlay_and_pinned_view_keeps_it', async () => {
+  validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+
+  // a draft with the pinned topology opens on the run overlay
+  expect(screen.getByRole('radio', { name: 'Pinned run' })).toBeChecked()
+  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  await user.click(screen.getByRole('radio', { name: 'Draft' }))
+  expect(within(screen.getByTestId('graph-node-intake')).queryByText('done')).not.toBeInTheDocument()
+  expect(within(screen.getByTestId('graph-node-intake')).getByText('not reached')).toBeVisible()
+  expect(screen.getByText(/Graph shows the draft/)).toBeVisible()
+
+  await user.click(screen.getByRole('radio', { name: 'Pinned run' }))
+  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  expect(screen.getByText(/Graph shows pinned execution/)).toBeVisible()
+})
+
+test('GH62_S3_moves_a_step_to_another_section', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'bot-approve')
+  await settleQueries(queryClient)
+
+  await user.click(screen.getByRole('button', { name: 'Move up' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].sections.find((section) => section.id === 'decide')?.nodeIds)
+    .toEqual(['route', 'await-fixes', 'record-drift', 'bot-approve', 'needs-human-approval', 'human-approve', 'human-review']))
+
+  const move = screen.getByRole('combobox', { name: 'Move to section' })
+  expect(move).toHaveValue('decide')
+  await user.selectOptions(move, 'branch')
+  expect(move).toHaveValue('branch')
+  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  await waitFor(() => {
+    const sections = submitted.mock.lastCall?.[0].sections
+    expect(sections?.find((section) => section.id === 'decide')?.nodeIds).not.toContain('bot-approve')
+    expect(sections?.find((section) => section.id === 'branch')?.nodeIds).toEqual(['base-moved', 'base-drift', 'update-branch', 'await-merge', 'bot-approve'])
+  })
 })
