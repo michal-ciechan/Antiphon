@@ -78,6 +78,14 @@ interface NodeExecutionDto {
   inputTokens: number; outputTokens: number; costUsd: number
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
+  decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
+}
+
+interface NodeDecisionDto {
+  changeKind: string | null /* categorise */
+  scores: { reach: number; externalContract: number; data: number; rollbackAtRelease: number; reversalAfterMonths: number; exposure: number } | null /* categorise, 1-5 each */
+  categories: string[] | null /* categorise */
+  selectedChecks: { id: string; title: string | null }[] | null /* select: the candidates marked selected */
 }
 
 interface ReviewIterationDto {
@@ -217,6 +225,11 @@ interface ReviewIntakeResolutionDto {
   candidates: ReviewIntakeCandidateDto[] /* when Ambiguous; else empty */
 }
 ```
+
+`NodeExecutionDto.decision` (GH-61) is additive and may be absent or `null`. The server reads it by
+shape from the stored output of a Decision execution: a `changeKind` with the six scores and
+categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
+mistyped output read `null`, so older executions render as before.
 
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
 before the warnings migration keep their literal summaries. New executions with a refused

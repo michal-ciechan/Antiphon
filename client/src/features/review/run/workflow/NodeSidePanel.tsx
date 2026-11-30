@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { useState, type ReactNode, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
-import type { DiagnosticSeverity, NodeExecutionDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, WorkflowDiagnosticDto,WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -92,11 +92,73 @@ function SummaryOutput({ preview, length, readPage }: { preview: string; length:
   )
 }
 
+const SCORE_LABELS: ReadonlyArray<readonly [keyof DecisionScoresDto, string]> = [
+  ['reach', 'Reach'],
+  ['externalContract', 'External contract'],
+  ['data', 'Data'],
+  ['rollbackAtRelease', 'Rollback at release'],
+  ['reversalAfterMonths', 'Reversal after months'],
+  ['exposure', 'Exposure'],
+]
+
+/** The decision fields worth showing: null when the execution recorded none (other kinds, older rows). */
+function decisionFields(decision: NodeDecisionDto | null | undefined): NodeDecisionDto | null {
+  if (!decision) return null
+  const shown = Boolean(decision.changeKind) || Boolean(decision.scores) || Boolean(decision.categories?.length) || Boolean(decision.selectedChecks?.length)
+  return shown ? decision : null
+}
+
+function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
+  const { changeKind, scores, categories, selectedChecks } = decision
+  return (
+    <Stack gap={4} role="group" aria-label="Decision fields">
+      {changeKind && (
+        <Text size="xs">
+          <Text span size="xs" c="dimmed">Change kind </Text>
+          <Text span size="xs" ff="monospace" fw={600} data-field="change-kind">{changeKind}</Text>
+        </Text>
+      )}
+      {scores && (
+        <Box>
+          <Text size="xs" c="dimmed">Scores (1-5)</Text>
+          <Table aria-label="Scores" fz="xs" verticalSpacing={1} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
+            <Table.Tbody>
+              {SCORE_LABELS.map(([key, label]) => (
+                <Table.Tr key={key}>
+                  <Table.Td>{label}</Table.Td>
+                  <Table.Td w={40} ta="right" ff="monospace">{scores[key]}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Box>
+      )}
+      {categories && categories.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Categories</Text>
+          <Text component="ul" aria-label="Categories" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {categories.map((category, index) => <li key={index}>{category}</li>)}
+          </Text>
+        </Box>
+      )}
+      {selectedChecks && selectedChecks.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Selected checks</Text>
+          <Text component="ul" aria-label="Selected checks" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
+            {selectedChecks.map((check, index) => <li key={index}>{check.title ? `${check.id} · ${check.title}` : check.id}</li>)}
+          </Text>
+        </Box>
+      )}
+    </Stack>
+  )
+}
+
 function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; current: boolean }) {
   const body = summaryWithoutLegacyWarnings(execution)
   const warnings = execution.warnings ?? []
+  const decision = decisionFields(execution.decision)
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0) return null
+  if (!hasBody && warnings.length === 0 && !decision) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -107,6 +169,7 @@ function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; 
       <Text size="xs" fw={600} c={current ? undefined : 'dimmed'} mb={4}>
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
+      {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
       {hasBody && <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />}
       {warnings.length > 0 && (
         <Box mt={hasBody ? 'xs' : 0} className={classes.warnings}>
@@ -260,7 +323,7 @@ export function NodeSidePanel({
               </Table>
             </Box>
             <Stack gap={6} mt={6}>
-              {rows.filter((e) => e.summary || e.warnings?.length).map((e) => (
+              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision)).map((e) => (
                 <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} />
               ))}
             </Stack>
