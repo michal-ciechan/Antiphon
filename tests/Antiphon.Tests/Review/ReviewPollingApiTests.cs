@@ -492,6 +492,92 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         }
     }
 
+    /// <summary>
+    /// GH-56 S1 (D-4): an accepted command whose reply is lost after its claim and review work
+    /// committed. A restarted poller whose slug now names a replacement repository sends nothing to
+    /// it; the next restart under the original identity sends the stored reply once and never runs the
+    /// command again.
+    /// </summary>
+    [Test]
+    public async Task Unanswered_accepted_command_is_acknowledged_once_after_restart()
+    {
+        const string repo = "acme/ack-widgets";
+        const int number = 771;
+        const string commentId = "772";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 771);
+        var replacement = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 779);
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var pr = factory.Host.Open(number, "Acknowledge once", "tester", BaseSha, HeadSha, Files, Diff);
+        pr.Labels.Add("antiphon:skip");
+        factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                "The release runs while the save's flush is still pending."));
+
+        var current = identity;
+        var lostReplies = 1;
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        settings.Repos = [new ReviewPollingRepo { Repo = repo }];
+        factory.Host.RepositoryIdentity = _ => current;
+        factory.Host.ContainsPullRequest = (target, candidate) => candidate == number && target.Repository == identity;
+        factory.Host.BeforeConversationReply = (target, _) => target.PrNumber == number && Interlocked.Exchange(ref lostReplies, 0) == 1
+            ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "fixture: the reply was lost")
+            : Task.CompletedTask;
+        using var client = factory.CreateClient();
+        try
+        {
+            // 1. The command is accepted and its run committed, but the reply is lost.
+            var first = await PassAsync(ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState()));
+            (first.CommandsHandled, first.RunsStarted).ShouldBe((1, 1));
+            lostReplies.ShouldBe(0, "the reply was attempted once and lost");
+            var runId = (await RunIdsAsync()).ShouldHaveSingleItem();
+            await WaitForAsync(client, runId.ToString(), "AwaitingFixes", iterations: 1);
+
+            // 2. After a restart the slug names a replacement repository: nothing is sent to it.
+            current = replacement;
+            var replaced = await PassAsync(ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState()));
+            replaced.CommandsHandled.ShouldBe(0);
+
+            // 3. The original identity again: the stored reply is sent once; the command is not run again.
+            current = identity;
+            var restarted = await PassAsync(ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState()));
+            (restarted.CommandsHandled, restarted.RunsStarted).ShouldBe((0, 0));
+            await PassAsync(ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState()));
+
+            var tagged = factory.Host.ConversationReplyTargets
+                .Where(reply => reply.Pr == number && reply.Body.Contains(ReviewCommand.AnswerTag(commentId))).ToList();
+            tagged.Count.ShouldBe(1, "the accepted command is acknowledged exactly once after the restart");
+            tagged.Single().Repository.ShouldBe(identity);
+            tagged.Single().Body.ShouldStartWith("Review started, round 1 queued.");
+            factory.Host.ConversationReplyTargets.Count(reply => reply.Repository == replacement)
+                .ShouldBe(0, "no reply goes to the replacement repository");
+            (await RunIdsAsync()).ShouldBe([runId], "the restart resends the reply, never the command");
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{runId}");
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
+        }
+        finally
+        {
+            settings.Repos = original;
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.ContainsPullRequest = null;
+            factory.Host.BeforeConversationReply = null;
+        }
+
+        async Task<List<Guid>> RunIdsAsync()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.ReviewRuns.AsNoTracking()
+                .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key
+                    && run.Subject.PrNumber == number)
+                .Select(run => run.Id).ToListAsync();
+        }
+    }
+
     /// <summary>One pass; it must succeed for the one configured repo.</summary>
     private static async Task<ReviewPollingRepoPassDto> PassAsync(ReviewPoller poller)
     {

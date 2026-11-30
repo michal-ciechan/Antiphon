@@ -332,6 +332,39 @@ public class GitHubCodeHostTests
         handler.Requests.Count.ShouldBe(2);
     }
 
+    /// <summary>
+    /// GH-56 S1 (D-3): a target with no repository identity captured at intake (a run from before
+    /// 2026-11-29) is addressed only by its mutable slug, so every write is refused before any request.
+    /// </summary>
+    [Test]
+    public async Task Write_without_captured_repository_identity_sends_nothing()
+    {
+        var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, "{}"));
+        var host = Host(handler);
+        var head = new string('b', 40);
+        var writes = new (string Name, Func<Task> Write)[]
+        {
+            ("post review", () => host.PostReviewAsync(Target, new CodeHostReview(head, "summary", []), default)),
+            ("resolve thread", () => host.ResolveThreadAsync(Target, "PRRT_fixture", default)),
+            ("reply to thread", () => host.ReplyToThreadAsync(Target, "5001", "reply", default)),
+            ("commit status", () => host.SetCommitStatusAsync(Target, head,
+                new CodeHostCommitStatus("fixture", CodeHostStatusState.Pending, "pending", TargetUrl: null), default)),
+            ("approve", () => host.ApproveAsync(Target, head, "approved", default)),
+            ("update branch", () => host.UpdateBranchAsync(Target, head, default)),
+            ("merge", () => host.MergeAsync(Target, head, "rebase", default)),
+            ("conversation comment", () => host.PostConversationCommentAsync(Target, "reply", default)),
+            ("reaction", () => host.AddCommentReactionAsync(Target, "9001", "eyes", default)),
+        };
+
+        foreach (var (name, write) in writes)
+        {
+            var refused = await Should.ThrowAsync<CodeHostException>(write, $"{name} without a captured repository identity");
+            refused.Kind.ShouldBe(CodeHostFailureKind.Rejected, name);
+        }
+
+        handler.Requests.ShouldBeEmpty("a write with no captured repository identity never reaches GitHub");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();
