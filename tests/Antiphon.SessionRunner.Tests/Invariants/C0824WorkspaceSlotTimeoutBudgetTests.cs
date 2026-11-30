@@ -47,12 +47,19 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "True", 5.719, 5.719)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "False", 2.353, 2.353)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Quarantine_disposition_proves_the_directory_generation), "single", 2.110, 2.110)]
-    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply), "single", 2.399, 2.399)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "direct", 2.071, 2.071)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "phone-home", 1.163, 1.163)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "equal", 0.586, 0.586)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "ancestor", 0.563, 0.563)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "descendant", 0.584, 0.584)]
+    // Round 2 at ee7f74e2842c502a175cd0b6600fe91fec5fffd4, one provisional Windows TRX sample per case.
+    // The earlier phone-home intent/reply witness took 2.399s and expected the now-removed direct behavior.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply), "single", 1.506, 1.506)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_bootstraps_first_slot_without_header), "single", 0.970, 0.970)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Transport_credentials_require_native_owner_privacy), "single", 0.011, 0.011)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "fence", 1.725, 1.725)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "next-admission", 2.442, 2.442)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "startup", 2.097, 2.097)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
