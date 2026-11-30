@@ -13901,6 +13901,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
+        "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
         "ReviewWorkflowApiTests"
       ]
