@@ -926,7 +926,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         for (var pass = 0; pass < 2; pass++)
         {
             await using var sweep = factory.Services.CreateAsyncScope();
-            await sweep.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(null, default);
+            await sweep.ServiceProvider.GetRequiredService<IReviewTaskGateway>()
+                .ReconcileSupersededAsync(expectRelease ? null : runId, default);
         }
 
         foreach (var (taskId, sessionId, mismatch, adapter) in seeded)

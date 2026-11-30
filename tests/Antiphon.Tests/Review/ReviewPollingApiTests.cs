@@ -268,8 +268,8 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     {
         const string oldName = "acme/old-widgets";
         const string newName = "acme/renamed-widgets";
-        const int number = 751;
-        const string commentId = "752";
+        var number = separateServers ? 753 : 751;
+        var commentId = separateServers ? "754" : "752";
         var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 751);
         var oldAlias = new ReviewPollingRepo { Repo = oldName };
         var newAlias = new ReviewPollingRepo { Repo = newName };
