@@ -107,7 +107,8 @@ public sealed class PlanCheckpointClassSelectionGuardTests
         classAudit.UnusedRetirements.ShouldBeEmpty(string.Join('\n', classAudit.UnusedRetirements));
 
         var cases = CompiledCheckoutCases.Main;
-        var rosterFailures = RepositoryInvariantRosterAudit.Check(root, "Antiphon.Tests", cases);
+        var rosterFailures = RepositoryInvariantRosterAudit.Check(root, "Antiphon.Tests",
+            [.. cases, .. CompiledCheckoutCases.Checkpoints]);
         rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
         foreach (var (type, count) in new[]
         {

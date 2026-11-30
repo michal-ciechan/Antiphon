@@ -20,25 +20,43 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     public void C2082_Historical_rows_keep_their_expanded_cases()
     {
         var root = DockerStackDocuments.RepoRoot;
-        var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root, CompiledCheckoutCases.Main);
+        var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root,
+            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints]);
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
 
 internal static class CompiledCheckoutCases
 {
-    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentMain = new(DiscoverMain);
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentMain = new(() =>
+        Discover(typeof(HistoricalCheckpointCaseSelectionTests).Assembly.Location));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpoints = new(() =>
+        Discover(CheckpointCensusAssembly.StagedPath, isolate: true));
 
     internal static IReadOnlyList<LiveLaneNode> Main => CurrentMain.Value;
+    internal static IReadOnlyList<LiveLaneNode> Checkpoints => CurrentCheckpoints.Value;
 
-    private static IReadOnlyList<LiveLaneNode> DiscoverMain()
+    private static IReadOnlyList<LiveLaneNode> Discover(string assemblyPath, bool isolate = false)
     {
         var root = DockerStackDocuments.RepoRoot;
         var scratch = OwnedTempRoot.CreateOwned();
         try
         {
-            var assembly = typeof(HistoricalCheckpointCaseSelectionTests).Assembly;
-            var discovery = LiveLaneDiscovery.Run(root, assembly.GetName().Name!, assembly.Location, scratch);
+            // TUnit excludes the staged ref directory from discovery. List the split host from a
+            // private copy so it can discover itself without joining the main host's selection.
+            if (isolate)
+            {
+                var staged = Path.GetDirectoryName(assemblyPath)!;
+                var host = Path.Combine(scratch, "host");
+                foreach (var file in Directory.EnumerateFiles(staged, "*", SearchOption.AllDirectories))
+                {
+                    var destination = Path.Combine(host, Path.GetRelativePath(staged, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(file, destination);
+                }
+                assemblyPath = Path.Combine(host, Path.GetFileName(assemblyPath));
+            }
+            var discovery = LiveLaneDiscovery.Run(root, Path.GetFileNameWithoutExtension(assemblyPath), assemblyPath, scratch);
             discovery.Ok.ShouldBeTrue(discovery.Error);
             return discovery.Nodes;
         }
