@@ -1224,6 +1224,8 @@ DELETE /api/workflows/{id}/artifacts/{stageExecutionId}/section-reviews/{**secti
 `ReviewRunEndpoints.cs` and `ReviewAuthEndpoints.cs` serve the PR review engine. See the
 [feature API contract](features/012-review-engine/api.md) for DTO fields, enums and errors and
 the [operator examples](ops-http.md#pr-review-engine) for common reads. IDs are GUIDs.
+A run's `subject.repositoryKey` is the immutable repository identity `issuer|id` captured at intake, the
+value `POST /api/review-workflows/revisions` takes for a `Repository` save; null for local and legacy subjects.
 Success is HTTP 200 unless shown otherwise. The [sign-in gate](#0-authentication) applies to these
 routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisions follow
 `Review:Auth:RequiredRepoPermission` and the viewer's access grants. People in

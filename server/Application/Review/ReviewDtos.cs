@@ -10,10 +10,16 @@ public sealed record ReviewListDto<T>(IReadOnlyList<T> Items, int Total);
 
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
+/// <summary>
+/// The run subject. <c>RepositoryKey</c> is the immutable repository identity <c>issuer|id</c> captured at intake
+/// (<c>ReviewSubjects.ProviderRepositoryKey</c>), the key a repository-scoped workflow save takes (GH-62 S2); null
+/// for a subject captured without one (local and legacy runs).
+/// </summary>
 public sealed record ReviewSubjectDto(
     Guid Id,
     ReviewHost Host,
     string Repo,
+    string? RepositoryKey,
     int? PrNumber,
     string Title,
     string? Url,
