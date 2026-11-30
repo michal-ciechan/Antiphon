@@ -101,8 +101,14 @@ public sealed class PostgresIdleTransactionTests
             await Task.Delay(TimeSpan.FromMilliseconds(100), ct);
         expiry.IsCancellationRequested.ShouldBeFalse("PostgreSQL did not terminate the idle session");
 
-        var error = await Should.ThrowAsync<PostgresException>(() => activity.ExecuteScalarAsync(ct));
-        error.SqlState.ShouldBe("25P03");
+        var error = await Should.ThrowAsync<Exception>(() => activity.ExecuteScalarAsync(ct));
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            Console.WriteLine($"Idle probe: {cause.GetType().FullName}: {cause.Message} " +
+                $"SqlState={(cause as NpgsqlException)?.SqlState ?? "none"}");
+        }
+        Console.WriteLine($"Idle probe retryable: {NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct)}");
+        error.ShouldBeOfType<PostgresException>().SqlState.ShouldBe("25P03");
         NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct).ShouldBeTrue();
     }
 }
