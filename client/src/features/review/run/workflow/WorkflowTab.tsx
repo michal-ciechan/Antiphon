@@ -396,6 +396,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const inspector = (isFullscreen: boolean) => selectedDef && (
     <NodeSidePanel
       def={selectedDef}
+      runId={run.id}
       execs={selectedExecs}
       iteration={iteration}
       now={now}

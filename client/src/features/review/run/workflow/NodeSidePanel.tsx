@@ -1,13 +1,15 @@
 import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { useState, type ReactNode, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
-import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, WorkflowDiagnosticDto,WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import { reviewEngineKeys, type DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, WorkflowDiagnosticDto,WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
 import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
 import { fmtDuration, fmtTokens } from '../../reviewFormat'
+import { reviewApi } from '../../reviewApi'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
+import { ServerPagedText } from './ServerPagedText'
 import classes from './NodeSidePanel.module.css'
 
 const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
@@ -60,6 +62,27 @@ function ExecRow({ e, current, now, showItem, showOutcome }: { e: NodeExecutionD
         </Text>
       </Table.Td>
     </Table.Tr>
+  )
+}
+
+/** A summary the run detail carries only a preview of: the rest is read from the server (GH-61). */
+function ServerSummaryOutput({ runId, execution, preview }: { runId: string; execution: NodeExecutionDto; preview: string }) {
+  const [full, setFull] = useState(false)
+  return (
+    <>
+      {full ? (
+        <ServerPagedText
+          queryKey={reviewEngineKeys.executionText(runId, execution.id, 'summary', null)}
+          load={(offset) => reviewApi().getExecutionSummaryPage(runId, execution.id, offset)}
+          stopAt={execution.summaryLength}
+        />
+      ) : (
+        <Text component="pre" m={0} size="xs" ff="monospace" style={WRAP_OUTPUT}>{preview}</Text>
+      )}
+      <Button variant="subtle" size="compact-xs" mt={4} onClick={() => setFull(!full)}>
+        {full ? 'Show preview' : 'Show full output'}
+      </Button>
+    </>
   )
 }
 
@@ -153,7 +176,7 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
   )
 }
 
-function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; current: boolean }) {
+function ExecutionOutput({ execution, current, runId }: { execution: NodeExecutionDto; current: boolean; runId?: string }) {
   const body = summaryWithoutLegacyWarnings(execution)
   const warnings = execution.warnings ?? []
   const decision = decisionFields(execution.decision)
@@ -170,7 +193,9 @@ function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; 
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
       {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
-      {hasBody && <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />}
+      {hasBody && (runId && execution.summaryTruncated
+        ? <ServerSummaryOutput runId={runId} execution={execution} preview={summaryPreview(body)} />
+        : <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />)}
       {warnings.length > 0 && (
         <Box mt={hasBody ? 'xs' : 0} className={classes.warnings}>
           <Group gap={4} mb={2}>
@@ -192,6 +217,7 @@ function ExecutionOutput({ execution, current }: { execution: NodeExecutionDto; 
  */
 export function NodeSidePanel({
   def,
+  runId,
   execs,
   iteration,
   now,
@@ -202,6 +228,8 @@ export function NodeSidePanel({
   headingRef,
 }: {
   def: WorkflowNodeDto
+  /** The run the executions belong to: needed to read stored output from the server. */
+  runId?: string
   execs: NodeExecutionDto[]
   iteration: number
   now: number
@@ -324,7 +352,7 @@ export function NodeSidePanel({
             </Box>
             <Stack gap={6} mt={6}>
               {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision)).map((e) => (
-                <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} />
+                <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} />
               ))}
             </Stack>
           </>

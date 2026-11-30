@@ -1,6 +1,10 @@
 import { ApiError } from '../../../api/client'
 import type {
   CreateReviewRunRequest,
+  ExecutionArtifactDto,
+  ExecutionArtifactPart,
+  ExecutionArtifactsDto,
+  ExecutionTextPageDto,
   FindingAction,
   FindingEventDto,
   FindingResponseRequest,
@@ -123,6 +127,28 @@ function problem(status: 404 | 409 | 422, detail: string, errors?: Record<string
 }
 
 const clone = <T>(value: T): T => structuredClone(value)
+
+/**
+ * Pages text as the server's summary and artifact reads do: `offset` counts Unicode scalars, a page holds at
+ * most `limit` UTF-8 bytes (4-4,096) and keeps CRLF pairs whole, and `nextOffset` is null at the end.
+ */
+export function fakeTextPage(text: string, offset = 0, limit = 4096): ExecutionTextPageDto {
+  if (limit < 4 || limit > 4096) throw problem(422, 'limit must be between 4 and 4096 UTF-8 bytes.', { limit: ['out of range'] })
+  const scalars = Array.from(text)
+  if (offset < 0 || (offset > 0 && offset >= scalars.length) || (scalars[offset - 1] === '\r' && scalars[offset] === '\n'))
+    throw problem(422, 'offset must be within the text and cannot split a CRLF pair.', { offset: ['out of range'] })
+  let end = offset
+  let remaining = limit
+  const encoder = new TextEncoder()
+  while (end < scalars.length) {
+    const crlf = scalars[end] === '\r' && scalars[end + 1] === '\n'
+    const bytes = crlf ? 2 : encoder.encode(scalars[end]).length
+    if (bytes > remaining) break
+    end += crlf ? 2 : 1
+    remaining -= bytes
+  }
+  return { text: scalars.slice(offset, end).join(''), nextOffset: end < scalars.length ? end : null }
+}
 
 export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeReviewApi {
   const now = options.now ?? (() => Date.now())
@@ -260,6 +286,27 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     const run = runs.get(runId)
     if (!run) throw problem(404, `No review run ${runId}.`)
     return run
+  }
+
+  function requireExecution(runId: string, executionId: string): NodeExecutionDto {
+    const execution = requireRun(runId).nodes.find((n) => n.id === executionId)
+    if (!execution) throw problem(404, `No execution ${executionId} in review run ${runId}.`)
+    return execution
+  }
+
+  /** As the server: only a delegated reviewer (an Agent with a group) keeps a pack, brief and answer. */
+  function noRawReason(execution: NodeExecutionDto): string | null {
+    if (execution.kind !== 'Agent') return `A ${execution.kind} step keeps no raw input or output.`
+    if (execution.transport === 'OneShot') return 'A one-shot CLI reviewer keeps no raw input or output.'
+    return execution.itemKey ? null : `A ${execution.kind} step keeps no raw input or output.`
+  }
+
+  function rawText(execution: NodeExecutionDto, part: ExecutionArtifactPart, attempt: number | null): string | null {
+    if (noRawReason(execution) || (attempt !== null && (part === 'pack' || attempt !== 1))) return null
+    const group = execution.itemKey ?? ''
+    if (part === 'pack') return `# Context pack: ${group}\n\nThe changed files and the checks for the ${group} reviewer.\n`
+    if (part === 'input') return `Review the pull request as the ${group} reviewer. Read the context pack first.\n`
+    return execution.status === 'Running' ? null : (execution.summary ?? 'No findings.')
   }
 
   function requireFinding(findingId: string): ReviewFindingDto {
@@ -627,6 +674,34 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     },
 
     getRun: (runId) => respond(() => viewRun(requireRun(runId))),
+
+    getExecutionSummaryPage: (runId, executionId, offset, limit) =>
+      respond(() => {
+        const summary = requireExecution(runId, executionId).summary
+        if (summary === null) throw problem(404, `No summary for execution ${executionId}.`)
+        return fakeTextPage(summary, offset, limit)
+      }),
+
+    listExecutionArtifacts: (runId, executionId) =>
+      respond((): ExecutionArtifactsDto => {
+        const execution = requireExecution(runId, executionId)
+        const none = noRawReason(execution)
+        const items: ExecutionArtifactDto[] = none
+          ? (['input', 'output'] as const).map((part) => ({ part, attempt: null, taskId: null, available: false, reason: none }))
+          : [
+              { part: 'pack', attempt: null, taskId: null, available: true, reason: null },
+              { part: 'input', attempt: 1, taskId: execution.id, available: true, reason: null },
+              { part: 'output', attempt: 1, taskId: execution.id, available: execution.status !== 'Running', reason: execution.status === 'Running' ? 'pending' : null },
+            ]
+        return { executionId, kind: execution.kind, items }
+      }),
+
+    getExecutionArtifactPage: (runId, executionId, part, attempt, offset, limit) =>
+      respond(() => {
+        const text = rawText(requireExecution(runId, executionId), part, attempt)
+        if (text === null) throw problem(404, `No ${part} for execution ${executionId}.`)
+        return fakeTextPage(text, offset, limit)
+      }),
 
     listFindings: (runId, status) =>
       respond((): ListResult<ReviewFindingDto> => {
