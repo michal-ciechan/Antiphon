@@ -123,7 +123,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forceReviewApiMode(null)
-  useReviewUiStore.setState({ sectionCollapse: {} })
+  useReviewUiStore.setState({ sectionCollapse: {}, workflowDrafts: {} })
 })
 
 test('C2109_S1_diagnostic_focus', async () => {
@@ -264,7 +264,7 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
     expect(await initialRequest.promise).toEqual(graph)
     expect(screen.getByText('Instance override: stop')).toBeVisible()
     await user.selectOptions(screen.getByRole('combobox', { name: 'On failure' }), 'continue')
-    await user.type(screen.getByLabelText('Output declarations'), 'full{Enter}')
+    await user.type(screen.getByRole('textbox', { name: 'Output declarations' }), 'full{Enter}')
     const notes = screen.getByRole('textbox', { name: 'Description' })
     await user.clear(notes)
     await user.type(notes, description)
