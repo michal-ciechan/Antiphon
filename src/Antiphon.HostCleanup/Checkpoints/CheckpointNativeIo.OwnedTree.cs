@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -197,9 +198,39 @@ public sealed partial class CheckpointNativeIo
         if (Statx(Descriptor(directory), name ?? "", name is null ? emptyPath : noFollowOrAutomount,
                 identity | birthTime | mountId, out var stat) != 0)
             throw AnchoredFailure("anchored-entry-stat-failed: " + path, Marshal.GetLastPInvokeError());
-        if ((stat.Mask & (identity | mountId)) != (identity | mountId) || stat.MountId == 0)
-            throw new IOException("anchored-mount-or-identity-unavailable: " + path);
+        if ((stat.Mask & identity) != identity)
+            throw new IOException("anchored-identity-unavailable: " + path);
+        if ((stat.Mask & mountId) == 0 || stat.MountId == 0)
+        {
+            if (name is null)
+                stat.MountId = ReadMountId(directory, path);
+            else
+            {
+                // Older kernels lack STATX_MNT_ID. Open the entry itself, including
+                // a symlink, and verify that fdinfo describes the statted object.
+                const int pathOnlyNoFollow = 0x200000 | 0x20000 | 0x80000;
+                var fd = OpenAt(Descriptor(directory), name, pathOnlyNoFollow);
+                if (fd < 0) throw AnchoredFailure("anchored-entry-open-failed", Marshal.GetLastPInvokeError());
+                using var entry = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+                if (Statx(fd, "", emptyPath, identity | birthTime, out var opened) != 0
+                    || (opened.Mask & identity) != identity || !IdentityFromLinux(stat).SameAs(IdentityFromLinux(opened))
+                    || stat.Mode != opened.Mode)
+                    throw new IOException("anchored-identity-changed: " + path);
+                stat.MountId = ReadMountId(entry, path);
+            }
+        }
         return stat;
+    }
+
+    private static ulong ReadMountId(SafeFileHandle handle, string path)
+    {
+        const string key = "mnt_id:";
+        foreach (var line in File.ReadLines("/proc/self/fdinfo/" + Descriptor(handle)))
+            if (line.StartsWith(key, StringComparison.Ordinal)
+                && ulong.TryParse(line.AsSpan(key.Length).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                && id != 0)
+                return id;
+        throw new IOException("anchored-mount-unavailable: " + path);
     }
 
     private static void RequireProof(SafeFileHandle handle, long size, string expected)
