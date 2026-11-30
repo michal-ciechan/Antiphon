@@ -8662,8 +8662,8 @@
         "AgentSessionServiceIntegrationTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCheckInterpreterTests",
-        "Card1619ExitPersistenceInvariantTests",
-        "OrchestratorInvestigationSweepTests"
+        "OrchestratorInvestigationSweepTests",
+        "QueuedInputWatchdogTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -13932,21 +13932,20 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/DelegateScriptRunner.cs",
-      "classes": 148,
+      "classes": 134,
       "reason": "cap",
-      "owed": 123,
+      "owed": 109,
       "first": [
         "NightlyVerificationContractTests",
-        "PerTaskFinalUnitLaneWitnessTests",
         "QualificationSupervisorTests",
         "RunnerLinuxCompilerPolicyTests",
         "Server2RollingDriverTests",
         "VolumeRetirementApplyGateTests",
         "WindowsUnitPlatformAdmissionInvariantTests",
-        "WindowsUnitPlatformAdmissionTests"
+        "WindowsUnitPlatformAdmissionTests",
+        "AntiphonLogsTests"
       ],
       "owedClasses": [
-        "AdditiveMigrationRuleWitnessTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskGetPollMetricsTests",
         "AgentTaskLandContractEndpointTests",
@@ -13961,7 +13960,6 @@
         "CacheSeedNpmOwnershipTests",
         "CapabilityScriptTests",
         "Card0490BootDiskTests",
-        "CardFilePrivacyDocumentationTests",
         "ChangeAwareReleaseTests",
         "ChannelOutboundStorageTests",
         "CheckpointLauncherTests",
@@ -13971,17 +13969,14 @@
         "ClaudeSessionCleanupTests",
         "CliLauncherTests",
         "CodexTestResidueTests",
-        "CommitOnSettleDocumentationTests",
         "ComplexityChainScriptTests",
         "D2AdvisoryDocumentationTests",
         "DelegateScriptBindDiagnosisTests",
         "DelegateScriptRepairSourceTests",
         "DelegateScriptTitleTests",
         "DelegateScriptWorktreeBaseTests",
-        "DelegationAllowedRootsFileTests",
         "DelegationCapabilityContractTests",
         "DeployAmServiceTests",
-        "DispatchBaseWarningRosterTests",
         "DispatchConcurrencyScriptTests",
         "DispatchHoldLedgerTests",
         "EntityScalarSnapshotConsumerGuardTests",
@@ -13995,7 +13990,6 @@
         "HerdrPaneScriptTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
-        "KeepSixDocumentationTests",
         "LandGraphCommandTests",
         "LandGraphLandRefreshTests",
         "LandNonCodeSkipInvariantTests",
@@ -14014,29 +14008,24 @@
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "OrchestratorBundleOwnershipTests",
-        "OrchestratorInstructionsGuidanceTests",
-        "PerTaskFinalUnitLaneWitnessTests",
         "PgQpsTests",
         "PipelineDefinitionScriptTests",
         "PostLandMutationAdmissionTests",
         "ProcessSpawnTimeoutPolicyTests",
         "ProviderEndpointDocumentationTests",
         "ProviderQuotaRefusalAcceptanceTests",
-        "PublishedRoutingDocumentationTests",
         "QualificationGraphTests",
         "QualificationStopTests",
         "QualificationSupervisorTests",
         "RcQualificationStatusTests",
         "RefreshGithubTokenScriptTests",
         "RegisteredCallerScriptTests",
-        "ReleaseBranchModelDocumentationTests",
         "ReleaseGateActivationTests",
         "ReleaseGateFollowupTests",
         "ReleaseGateRunTests",
         "RetiredTempContainerDockerTests",
         "RetiredTempContainerScriptTests",
         "ReviewEngineRouteDocumentationTests",
-        "ReviewTestQualityChecklistWitnessTests",
         "RollingProductionMountInvariantTests",
         "RollingProductionMountTests",
         "RollingVolumeRecycleCensusChurnTests",
@@ -14044,14 +14033,12 @@
         "RunCheckpointSourceScriptTests",
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCommandTests",
-        "SeedSmokeTargetingPackContractTests",
         "SequentialOverrideWordingTests",
         "Server2RollingDriverTests",
         "ServerDockerInputsTests",
         "SiblingInspectionDeadlineWitnessTests",
         "SpecialistRoutingScriptTests",
         "StageValueReportTests",
-        "StandingPipelinePolicyDocumentationTests",
         "TaskCeilingScriptTests",
         "TestSelectionCatalogTests",
         "ToolchainFloorTwinTests",
@@ -14063,7 +14050,6 @@
         "VolumeRetirementPublicationInvariantTests",
         "VolumeRetirementPublicationTests",
         "WatchQualTests",
-        "WhyMissedWriteUpContractTests",
         "WindowsUnitPlatformAdmissionInvariantTests",
         "WindowsUnitPlatformAdmissionTests",
         "WorktreeDefaultCallerTests",
@@ -14291,25 +14277,32 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 71,
+      "classes": 85,
       "reason": "cap",
-      "owed": 46,
+      "owed": 60,
       "first": [
+        "AdditiveMigrationRuleWitnessTests",
+        "CodexGpt62LadderTests",
+        "CodexRootExecContractInvariantTests",
+        "CommitOnSettleDocumentationTests",
         "GrokRunnerImageContractTests",
         "GrokSha256PinTests",
         "HangfireLeaseDocumentationTests",
-        "JqRunnerImageContractInvariantTests",
-        "OsWitnessCheckInvariantTests",
-        "PackageVersionPinContractTests",
-        "QualificationCheckoutSourceTests",
-        "RegisterPostgresSnapshotInvariantTests"
+        "JqRunnerImageContractInvariantTests"
       ],
       "owedClasses": [
+        "AdditiveMigrationRuleWitnessTests",
         "BootstrapCheckInvariantTests",
+        "CardFilePrivacyDocumentationTests",
         "CheckpointTaskScriptInvariantTests",
         "ClientModeTests",
+        "CodexGpt62LadderTests",
+        "CodexRootExecContractInvariantTests",
         "CodexRootExecContractTests",
+        "CommitOnSettleDocumentationTests",
+        "DelegationAllowedRootsFileTests",
         "DirectoryBuildRspTests",
+        "DispatchBaseWarningRosterTests",
         "DistillerCommandInvariantTests",
         "DockerDeliveryObservationInvariantTests",
         "E2ECopyOwnedPtyHostAppHostContractTests",
@@ -14323,6 +14316,7 @@
         "JqRunnerImageContractInvariantTests",
         "JqRunnerImageContractTests",
         "KeepSixCommandInvariantTests",
+        "OrchestratorInstructionsGuidanceTests",
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
         "PostgresConnectionPolicyGuardTests",
@@ -14331,13 +14325,17 @@
         "PostgresSnapshotJobTests",
         "PostgresSnapshotTests",
         "PtyHostReaperInvariantTests",
+        "PublishedRoutingDocumentationTests",
         "QualificationCheckoutSourceTests",
         "RefreshGithubTokenScriptTests",
         "RegisterPostgresSnapshotInvariantTests",
         "RegisterPostgresSnapshotTests",
+        "ReleaseBranchModelDocumentationTests",
         "RepositoryChildRecoveryCommandInvariantTests",
+        "ReviewTestQualityChecklistWitnessTests",
         "RunnerDrainScriptInvariantTests",
         "RunnerSlotsCommandInvariantTests",
+        "SeedSmokeTargetingPackContractTests",
         "SelectorLineEndingAttributeTests",
         "Server2PostgresComposeTests",
         "Server2PostgresDeployInvariantTests",
@@ -14346,9 +14344,11 @@
         "ServerRepositoryMirrorsInvariantTests",
         "SessionRunnerGrokLineEndingContractTests",
         "ShellFixtureLineEndingContractTests",
+        "StandingPipelinePolicyDocumentationTests",
         "TestDataPruneCommandInvariantTests",
         "TestFixtureCleanupGuardTests",
         "WatchedTestRunInvariantTests",
+        "WhyMissedWriteUpContractTests",
         "WorkspaceAdmissionPolicyGuardTests",
         "ZombieCensusPlatformTests"
       ]
@@ -29894,7 +29894,6 @@
     {
       "path": "server/Domain/Entities/SessionTranscriptSummary.cs",
       "classes": [
-        "PlanCheckpointClassSelectionGuardTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests"
       ]
@@ -37852,6 +37851,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "classes": [
+        "IncrementalSelectionSoundnessInvariantTests",
+        "RcInputOwnersMapTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -40574,8 +40581,6 @@
         "C1744G1DesktopWinComposeTests",
         "CheckpointToolProjectContractTests",
         "ClaudeTokenRefreshOptInTests",
-        "CodexGpt62LadderTests",
-        "CodexRootExecContractInvariantTests",
         "CodexRunnerImageContractTests",
         "CustodyHelperContractTests",
         "DindRunnerContractTests",
@@ -40584,7 +40589,9 @@
         "DotnetToolManifestContractTests",
         "HangfireStorageSelectionTests",
         "HostCleanupCheckpointExtractionTests",
+        "KeepSixDocumentationTests",
         "LandGraphAuditProjectInstanceTests",
+        "PerTaskFinalUnitLaneWitnessTests",
         "PlanCheckpointClassSelectionGuardTests",
         "PostgresPoolConfigurationTests",
         "RcBridgeProbePlatformTests",
@@ -40743,18 +40750,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Invariants/C0824RefOnlySnapshotMigrationInvariantTests.cs",
-      "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Invariants/C1514HostLoadMigrationInvariantTests.cs",
-      "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Invariants/C1514LandingSplitBudgetTests.cs",
       "classes": [
         "DerivedImpactIndexInvariantTests"
@@ -40793,12 +40788,6 @@
     },
     {
       "path": "tests/Antiphon.Tests/Invariants/RepositoryInvariantRosterAudit.cs",
-      "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Invariants/SessionTranscriptSummaryMigrationInvariantTests.cs",
       "classes": [
         "PlanCheckpointClassSelectionGuardTests"
       ]
