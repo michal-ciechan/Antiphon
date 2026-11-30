@@ -735,7 +735,7 @@ public partial class AgentSessionRuntimeTests
             {
                 o.UseNpgsql(connectionString, npgsql =>
                 {
-                    npgsql.MigrationsAssembly("Antiphon.Server");
+                    npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                     npgsql.SetPostgresVersion(16, 0);
                 });
                 if (interceptor is not null)

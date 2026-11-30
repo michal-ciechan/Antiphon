@@ -69,7 +69,7 @@ internal sealed class SessionStateTestFixture : IAsyncDisposable
 
     private void Configure(DbContextOptionsBuilder b)
     {
-        b.UseNpgsql(_schema.ConnectionString, o => o.MigrationsAssembly("Antiphon.Server")).AddInterceptors(Capture);
+        b.UseNpgsql(_schema.ConnectionString, o => o.MigrationsAssembly("Antiphon.Server.Persistence")).AddInterceptors(Capture);
         if (_fault is not null) b.AddInterceptors(_fault);
     }
 

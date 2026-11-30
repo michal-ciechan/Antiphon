@@ -211,7 +211,7 @@ public partial class AgentSessionRuntimeTests
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
         // CARD-1259 (dd039a405): transcript ingestion persists through SessionStateStore and hints
@@ -641,7 +641,7 @@ public partial class AgentSessionRuntimeTests
             var services = new ServiceCollection();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
             await using var provider = services.BuildServiceProvider();
@@ -707,7 +707,7 @@ public partial class AgentSessionRuntimeTests
         {
             o.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             });
             if (interceptor is not null)

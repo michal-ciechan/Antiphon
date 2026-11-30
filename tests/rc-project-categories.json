@@ -98,6 +98,9 @@
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
     ],
+    "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
+      "server"
+    ],
     "src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj": [
       "claude-runner",
       "codex-runner",

@@ -614,7 +614,7 @@ public sealed class SessionQueueReceiptPlumbingTests
             var services = new ServiceCollection();
             services.AddDbContext<AppDbContext>(o =>
             {
-                o.UseNpgsql(TestDbFixture.ConnectionString, n => { n.MigrationsAssembly("Antiphon.Server"); n.SetPostgresVersion(16, 0); });
+                o.UseNpgsql(TestDbFixture.ConnectionString, n => { n.MigrationsAssembly("Antiphon.Server.Persistence"); n.SetPostgresVersion(16, 0); });
                 o.AddInterceptors(fault);
             });
             var bus = new MockEventBus();

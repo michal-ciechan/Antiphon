@@ -164,7 +164,7 @@ public sealed class GrokRulesLiveMappedDispatchTests
             services.PostConfigure<DelegationSettings>(s=> { s.AllowedRoots=[repo.RepoPath];s.CheckEnabled=false;s.CheckInterpreterEnabled=false;s.DiagnoseEnabled=false;s.OutputDistillerEnabled=false; });
             services.PostConfigure<GitSettings>(s=> { s.WorkspacePath=repo.RepoPath;s.WorktreeBasePath=repo.WorktreeRoot; });
         }
-        public AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(ConnectionString, o => o.MigrationsAssembly("Antiphon.Server").SetPostgresVersion(16,0)).Options);
+        public AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(ConnectionString, o => o.MigrationsAssembly("Antiphon.Server.Persistence").SetPostgresVersion(16,0)).Options);
     }
     internal sealed class MappedForwarder:IDisposable
     {

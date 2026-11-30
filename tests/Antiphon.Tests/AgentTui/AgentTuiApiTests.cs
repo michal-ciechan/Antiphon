@@ -830,7 +830,7 @@ public sealed class AgentTuiApiWebAppFactory : AntiphonWebAppFactory
                 IsolatedConnectionString,
                 npgsql =>
                 {
-                    npgsql.MigrationsAssembly("Antiphon.Server");
+                    npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                     npgsql.SetPostgresVersion(16, 0);
                 }));
         });

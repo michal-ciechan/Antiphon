@@ -215,7 +215,7 @@ public class CardDiagnosisSweepTests
             services.AddLogging();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server");
+                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }));
             services.AddSingleton<TimeProvider>(clock);

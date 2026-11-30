@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 3: the server's Persistence layer (AppDbContext, server/Infrastructure/Data, the EF
+    migrations and the two database resilience classes). Its files stay where they are under server/
+    and are compiled here by link, so paths, namespaces and the layer map are unchanged; the server
+    project removes the same globs and references this one. It references Core only among the
+    server layers. The migrations assembly is this one ("Antiphon.Server.Persistence"); dotnet ef
+    takes project src/Antiphon.Server.Persistence and startup project server.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Persistence</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Infrastructure\Data\**\*.cs" />
+    <Compile Include="..\..\server\Migrations\**\*.cs" />
+    <Compile Include="..\..\server\Infrastructure\Resilience\DatabaseResilienceExecutor.cs" />
+    <Compile Include="..\..\server\Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
+    <EmbeddedResource Include="..\..\server\Migrations\legacy-chain.txt" LogicalName="Antiphon.Server.LegacyMigrationChain.txt" />
+    <EmbeddedResource Include="..\..\server\Infrastructure\Data\PgStatStatementsSnapshot.sql" LogicalName="Antiphon.Server.PgStatStatementsSnapshot.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Observability.Tests" />
+    <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
+    <InternalsVisibleTo Include="Antiphon.ChannelOutbound.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The versions the server already resolves. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.21" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
+    <PackageReference Include="Serilog" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.5" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\Antiphon.Postgres\Antiphon.Postgres.csproj" />
+    <ProjectReference Include="..\Antiphon.Resilience\Antiphon.Resilience.csproj" />
+    <ProjectReference Include="..\Antiphon.Observability\Antiphon.Observability.csproj" />
+  </ItemGroup>
+</Project>

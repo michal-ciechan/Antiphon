@@ -501,7 +501,7 @@ Migrations run automatically on startup. The server also seeds initial data.
 **Always stop the server before creating a migration** — the running Aspire process holds file locks.
 
 1. Stop: `scripts\antiphon.cmd stop-server`
-2. Create migration: `dotnet tool restore` (repo-pinned dotnet-ef, CARD-0677), then `dotnet ef migrations add <MigrationName> --project server`
+2. Create migration: `dotnet tool restore` (repo-pinned dotnet-ef, CARD-0677), then `dotnet ef migrations add <MigrationName> --project src/Antiphon.Server.Persistence --startup-project server --output-dir ../../server/Migrations`
 3. Restart & verify: `scripts\antiphon.cmd restart-server`
 4. Check `C:\MavLog\Antiphon\antiphon-YYYYMMDD.log` — confirm migration applied with no `[ERR]`/`[FTL]` entries
 

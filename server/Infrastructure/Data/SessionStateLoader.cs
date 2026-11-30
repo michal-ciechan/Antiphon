@@ -4,6 +4,7 @@ using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
