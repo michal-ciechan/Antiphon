@@ -45,6 +45,23 @@ namespace Antiphon.Nightly
         /// <summary>The selector could not name the complete set (complete false): every selected suite runs whole.</summary>
         public bool Whole { get; set; }
         public string[] IncompleteReasons { get; set; } = Array.Empty<string>();
+        /// <summary>Task 6ea4dc38: a restart selection (mode restart, qualification-plan-restart); null for a class selection.</summary>
+        public RcRestartSet Restart { get; set; }
+    }
+
+    /// <summary>One chunk of a stopped run: its suite, chunk id and classes (a restart selection's run or skip row).</summary>
+    public sealed class RcRestartChunk
+    {
+        public string Suite { get; set; } = "";
+        public string Chunk { get; set; } = "";
+        public string[] Classes { get; set; } = Array.Empty<string>();
+    }
+
+    /// <summary>A restart selection: the stopped run's chunks to run (failed, unrun, impacted) and the passed ones it skips.</summary>
+    public sealed class RcRestartSet
+    {
+        public IReadOnlyList<RcRestartChunk> Run { get; set; } = Array.Empty<RcRestartChunk>();
+        public IReadOnlyList<RcRestartChunk> Skip { get; set; } = Array.Empty<RcRestartChunk>();
     }
 
     /// <summary>The release-mode impacted-classes selector, as an Impact run consumes it.</summary>
@@ -182,7 +199,7 @@ namespace Antiphon.Nightly
         /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
         /// project (client, scripts) keeps only its prior failures.
         /// </summary>
-        public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds)
+        public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "")
         {
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
@@ -210,7 +227,7 @@ namespace Antiphon.Nightly
         }
 
         // Antiphon.Tests.Scripts.ATests, Outer+ATests and ATests`1 are ATests.
-        private static string SimpleName(string name)
+        internal static string SimpleName(string name)
         {
             var text = name ?? "";
             var cut = text.IndexOfAny(new[] { '<', '`', '(' });
