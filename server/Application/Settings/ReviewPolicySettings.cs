@@ -100,6 +100,12 @@ public sealed class ReviewPolicySettings
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins.
     /// </summary>
+    /// <summary>
+    /// Simple-change rules (GitHub #86): a PR whose every changed file one rule explains skips categorise,
+    /// select and review and goes straight to the approval question. Usually set per repo under <see cref="Repos"/>.
+    /// </summary>
+    public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -118,6 +124,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
+        policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -176,6 +183,24 @@ public sealed class ReviewRepoPolicySettings
     public int? HumanRequiredConcededDisputesAtLeast { get; set; }
 
     public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+
+    public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
+}
+
+/// <summary>
+/// One simple-change rule: every changed file must match <see cref="Files"/>, every changed YAML key must match
+/// one of <see cref="AllowedKeys"/> (dotted, <c>*</c> one segment, <c>**</c> any), and, when set, every new
+/// value must match <see cref="ValuePattern"/> (for example a release tag, not a branch or pre-release build).
+/// </summary>
+public sealed class ReviewSimpleChangeRule
+{
+    public string Id { get; set; } = "";
+
+    public List<string> Files { get; set; } = [];
+
+    public List<string> AllowedKeys { get; set; } = [];
+
+    public string? ValuePattern { get; set; }
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>

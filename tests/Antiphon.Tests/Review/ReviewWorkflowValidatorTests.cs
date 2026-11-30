@@ -175,7 +175,8 @@ public partial class ReviewWorkflowValidatorTests
         var workflow = ReviewWorkflowYaml.LoadDefault();
 
         workflow.Name.ShouldBe("pr-review");
-        workflow.Nodes.Count.ShouldBe(24);
+        workflow.Nodes.Count.ShouldBe(25);
+        workflow.Edges.ShouldContain(e => e.From == "simple-change" && e.To == "needs-human-approval" && e.Label == "simple");
         workflow.Edges.ShouldContain(e => e.From == "merge-gate" && e.To == "base-moved" && e.Label == "approve");
         workflow.Node("merge-gate")!.StringParam("optional").ShouldBe("True", StringCompareShould.IgnoreCase);
         workflow.Sections.Select(s => s.Id).ShouldBe(["intake", "review", "decide", "branch"]);
