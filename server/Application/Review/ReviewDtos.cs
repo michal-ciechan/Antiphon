@@ -363,6 +363,24 @@ public sealed record WorkflowDiagnosticDto(string Code, string Severity, string 
 
 public sealed record WorkflowValidationDto(bool Valid, IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
 
+/// <summary>GH-62 S2: save a validated graph as a new revision at the instance or one repository identity.</summary>
+public sealed record SaveWorkflowRevisionRequest(
+    ReviewWorkflowScope Scope, string? RepositoryKey, string? Name, string? Note, JsonElement Graph);
+
+/// <summary>A stored revision's metadata; the graph is <c>GET /api/review-workflows/revisions/{id}</c>.</summary>
+public sealed record WorkflowRevisionSummaryDto(
+    Guid Id,
+    string Hash,
+    string Name,
+    ReviewWorkflowScope? Scope,
+    string? RepositoryKey,
+    string? Note,
+    string? AuthorLogin,
+    DateTime CreatedAt);
+
+/// <summary>A refused save (422): the server-side validation; nothing was stored.</summary>
+public sealed record WorkflowSaveRefusalDto(string Error, WorkflowValidationDto Validation);
+
 public enum WorkflowPolicySource
 {
     InstanceOverride,

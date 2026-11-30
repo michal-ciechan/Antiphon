@@ -134,9 +134,13 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
         var revisions = db.ReviewWorkflowRevisions.AsNoTracking().Where(revision => revision.Id == id);
         if (!HasInstanceScope(viewer))
         {
-            // An immutable revision can be referenced from several repositories.
+            // An immutable revision can be referenced from several repositories. A saved one is also
+            // readable at the instance scope and on its granted repository (GH-62 S2).
             var runs = Runs(viewer);
-            revisions = revisions.Where(revision => runs.Any(run => run.WorkflowRevisionId == revision.Id));
+            var keys = viewer.RepositoryKeys?.ToArray() ?? [];
+            revisions = revisions.Where(revision => runs.Any(run => run.WorkflowRevisionId == revision.Id)
+                || revision.Scope == ReviewWorkflowScope.Instance
+                || (revision.Scope == ReviewWorkflowScope.Repository && keys.Contains(revision.RepositoryKey)));
         }
 
         return await revisions.SingleOrDefaultAsync(ct) ?? throw NotFound("Review workflow revision", id);

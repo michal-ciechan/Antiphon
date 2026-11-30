@@ -158,6 +158,7 @@ public sealed class ReviewService(
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
+        var workflow = await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -173,7 +174,6 @@ public sealed class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
-        var effective = await EnsureEffectiveRevisionAsync(ct);
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(),
@@ -185,9 +185,9 @@ public sealed class ReviewService(
             Stage = ReviewStage.Intake,
             Round = 1,
             WaitingOn = ReviewWaitingOn.Bot,
-            WorkflowName = workflows.Default.Name,
-            WorkflowHash = effective.Hash,
-            WorkflowRevisionId = effective.Id,
+            WorkflowName = workflow.Name,
+            WorkflowHash = workflow.Hash,
+            WorkflowRevisionId = workflow.Id,
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
@@ -649,8 +649,30 @@ public sealed class ReviewService(
     // ---- Workflow revisions ----
 
     /// <summary>
-    /// The revision a new run pins (GitHub #81): the default with the instance overlay applied, the last
-    /// good overlay graph while the overlay conflicts with the current default, else the default.
+    /// The revision a new run pins: the newest saved revision of the run's repository identity (GH-62
+    /// D-1), else the newest instance-wide saved one, else the effective default (GitHub #81: the
+    /// default with the instance overlay applied, the last good overlay graph while the overlay
+    /// conflicts, else the embedded default).
+    /// </summary>
+    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
+    {
+        var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
+            .Where(w => w.Scope == ReviewWorkflowScope.Instance
+                || (w.Scope == ReviewWorkflowScope.Repository && repositoryKey != null && w.RepositoryKey == repositoryKey))
+            .OrderBy(w => w.Scope == ReviewWorkflowScope.Repository ? 0 : 1)
+            .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
+            .Select(w => new { w.Id, w.Name, w.Hash })
+            .FirstOrDefaultAsync(ct);
+        if (saved is not null)
+            return (saved.Id, saved.Name, saved.Hash);
+        var effective = await EnsureEffectiveRevisionAsync(ct);
+        return (effective.Id, workflows.Default.Name, effective.Hash);
+    }
+
+    /// <summary>
+    /// The effective default revision (GitHub #81): the default with the instance overlay applied, the
+    /// last good overlay graph while the overlay conflicts with the current default, else the default.
+    /// Only unscoped (system) revisions are considered; saved GH-62 revisions are chosen above.
     /// </summary>
     public async Task<(Guid Id, string Hash)> EnsureEffectiveRevisionAsync(CancellationToken ct)
     {
@@ -664,7 +686,7 @@ public sealed class ReviewService(
         }
 
         var prefix = workflows.OverlayRevisionPrefix + " ";
-        var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Name.StartsWith(prefix))
+        var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
             .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Id, w.Hash }).FirstOrDefaultAsync(ct);
         return lastGood is not null ? (lastGood.Id, lastGood.Hash) : (await EnsureDefaultRevisionAsync(ct), workflows.DefaultHash);
     }
@@ -677,7 +699,7 @@ public sealed class ReviewService(
 
     private async Task<Guid> EnsureRevisionAsync(WorkflowDefinition workflow, string name, string hash, CancellationToken ct)
     {
-        var existing = await db.ReviewWorkflowRevisions.Where(w => w.Hash == hash).Select(w => (Guid?)w.Id).SingleOrDefaultAsync(ct);
+        var existing = await db.ReviewWorkflowRevisions.Where(w => w.Scope == null && w.Hash == hash).Select(w => (Guid?)w.Id).SingleOrDefaultAsync(ct);
         if (existing is { } id)
             return id;
         var revision = new ReviewWorkflowRevision
@@ -698,7 +720,7 @@ public sealed class ReviewService(
         {
             // A concurrent first use stored the same hash; use that row.
             db.Entry(revision).State = EntityState.Detached;
-            return await db.ReviewWorkflowRevisions.Where(w => w.Hash == hash).Select(w => w.Id).SingleAsync(ct);
+            return await db.ReviewWorkflowRevisions.Where(w => w.Scope == null && w.Hash == hash).Select(w => w.Id).SingleAsync(ct);
         }
     }
 

@@ -125,17 +125,30 @@ public sealed class ReviewIteration
     public DateTime StartedAt { get; set; }
 }
 
-/// <summary>A resolved workflow definition a run snapshots (design 3.3), stored as the graph JSON.</summary>
+/// <summary>
+/// A resolved workflow definition a run snapshots (design 3.3), stored as the graph JSON. Rows are
+/// immutable. A saved revision (GH-62 S2) carries its <see cref="Scope"/>, note and author; the
+/// newest one of the narrowest scope is pinned by fresh intake. The embedded default has no scope.
+/// </summary>
 public sealed class ReviewWorkflowRevision
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
 
-    /// <summary>SHA-256 of the definition, lower-case hex; unique.</summary>
+    /// <summary>SHA-256 of the definition, lower-case hex; unique among the embedded (unscoped) rows only.</summary>
     public string Hash { get; set; } = "";
 
     public string GraphJson { get; set; } = "{}";
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>Null for the embedded default and rows stored before GH-62 S2.</summary>
+    public ReviewWorkflowScope? Scope { get; set; }
+
+    /// <summary>The immutable repository identity (<c>issuer|id</c>) of a repository-scoped revision.</summary>
+    public string? RepositoryKey { get; set; }
+
+    public string? Note { get; set; }
+    public string? AuthorLogin { get; set; }
 }
 
 /// <summary>

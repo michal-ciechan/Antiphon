@@ -304,7 +304,9 @@ on the `kind` field. See the
 | POST | `/api/review-gates/{id}/pass` | `{ reason }` ("not me") | `ReviewGateDto` |
 | POST | `/api/review-gates/{id}/decision` | `GateDecisionRequest` | `ReviewRunDetailDto` |
 | GET | `/api/review-workflows/default` | | `WorkflowGraphDto` |
-| GET | `/api/review-workflows/revisions/{id}` | | `WorkflowGraphDto` (the snapshot a run used) |
+| GET | `/api/review-workflows/revisions/{id}` | | `WorkflowGraphDto` (the snapshot a run used, or a saved revision) |
+| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` `{ scope: 'Instance' \| 'Repository', repositoryKey?, name, note, graph }` | 201 `WorkflowRevisionSummaryDto` `{ id, hash, name, scope, repositoryKey, note, authorLogin, createdAt }`. GH-62 S2 scoped save: validates the graph again on the server and inserts a new immutable revision; runs already pinned keep theirs. `repositoryKey` is the immutable repository identity `issuer\|id` (as `ReviewSubjects.ProviderRepositoryKey`), required for `Repository` and refused for `Instance`. `name` (≤ 200) replaces the graph's name; `note` (≤ 2,000) is required. Until S3 the node ids/kinds and edge endpoints/labels must equal the embedded default's (`workflow_topology_change`). 422 `{ error: 'workflow_invalid', validation: WorkflowValidationDto }` for an invalid graph (nothing stored), 422 Problem Details for a missing name/note or malformed key, 403 `review_workflow_instance_scope` / `review_workflow_repo_scope` for a repository-restricted session saving instance-wide or outside its grants. |
+| GET | `/api/review-workflows/revisions` | `?scope=Instance\|Repository&repositoryKey=&page=1&pageSize=20` (page size ≤ 100) | `{ items: WorkflowRevisionSummaryDto[], total }`, newest first. A restricted session lists a repository only within its grants (403). |
 | POST | `/api/review-workflows/validate` | Raw `WorkflowGraphDto` | `WorkflowValidationDto` (200 for semantic errors, including unknown textual and numeric node kinds; coded 400 for malformed JSON or validation limits) |
 | GET | `/api/review-runs/{id}/workflow-policy` | `?revisionId=` (optional; defaults to the run's pin or the embedded workflow for a legacy unpinned run) | `WorkflowPolicyDto`; 404 for a missing run or revision |
 | GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists the viewer's repositories and the latest result for each. The running flag and pass timestamps use only those repositories. |
@@ -331,7 +333,9 @@ With sign-in on, `/api` and `/hubs` require the `antiphon.review.session` cookie
 A repository-restricted GitHub session can read and change review runs in its granted repositories.
 Run lists, KPIs and queue entries use the same grant. Queue entries and mutation responses show
 the pinned gate decisions only for in-scope runs. A stored revision is readable through either
-workflow route when any in-scope run pins it. For every route below, a denied ID yields the same
+workflow route when any in-scope run pins it; a saved revision is also readable when it is instance-wide or
+saved on a granted repository. Fresh intake (manual and polling, new runs only) pins the newest saved
+revision of the run's repository identity, else the newest instance-wide one, else the embedded default. For every route below, a denied ID yields the same
 `404` Problem Details as a missing ID for that route. The response body has code `not_found`, and
 the correlation ID is in the response header. Gate decision rules such as author exclusion apply
 after repository admission. Standalone mode and instance-wide GitHub logins can access every repo.

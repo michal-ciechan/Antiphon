@@ -169,3 +169,10 @@ public enum ReviewWaitingOn
     Humans,
     Bot,
 }
+
+/// <summary>Where a saved workflow revision applies to fresh intake (GH-62 S2): a repository wins over the instance.</summary>
+public enum ReviewWorkflowScope
+{
+    Instance,
+    Repository,
+}
