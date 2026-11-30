@@ -34,7 +34,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     public const string DisplayNameClaim = "antiphon:display-name";
 
     public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
-        ReviewIdentityMapper? mapper = null)
+        ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null)
     {
         if (settings.Auth.IsGitHub && user?.Identity is { IsAuthenticated: true, AuthenticationType: AuthScheme } identity
             && !string.IsNullOrWhiteSpace(identity.Name))
@@ -48,8 +48,19 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         var login = mapped.Login;
         if (!settings.Viewers.TryGetValue(login, out var known))
             settings.Viewers.TryGetValue(name, out known);
-        return new ReviewViewer(login, known?.DisplayName, known?.Teams ?? []) { Identity = name, LoginSource = mapped.Source };
+        // GitHub #96: a trusted proxy's display-name and e-mail headers count only for a header-named viewer.
+        var fromHeader = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header);
+        var displayName = known?.DisplayName ?? (fromHeader && !string.IsNullOrWhiteSpace(displayNameHeader) ? displayNameHeader.Trim() : null);
+        return new ReviewViewer(login, displayName, known?.Teams ?? [])
+        {
+            Identity = name,
+            LoginSource = mapped.Source,
+            Email = fromHeader && !string.IsNullOrWhiteSpace(emailHeader) ? emailHeader.Trim() : null,
+        };
     }
+
+    /// <summary>GitHub #96: the e-mail address a trusted proxy sent for the viewer, if any.</summary>
+    public string? Email { get; init; }
 
     private static ReviewViewer FromPrincipal(ReviewSettings settings, ClaimsPrincipal user, string login)
     {
@@ -61,5 +72,5 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos);
     }
 
-    public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams) { Identity = Identity, LoginSource = LoginSource };
+    public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams) { Identity = Identity, LoginSource = LoginSource, Email = Email };
 }

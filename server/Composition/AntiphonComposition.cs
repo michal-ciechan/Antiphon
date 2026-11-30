@@ -1026,12 +1026,17 @@ internal static class AntiphonComposition
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+            var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
+            // GitHub #96: the proxy's header names are configurable.
+            string? Header(string? name) => string.IsNullOrWhiteSpace(name) ? null : http?.Request.Headers[name.Trim()].ToString();
             return ReviewViewer.Resolve(
-                sp.GetRequiredService<IOptions<ReviewSettings>>().Value,
-                http?.Request.Headers[ReviewViewer.HeaderName].ToString(),
+                reviewSettings,
+                Header(string.IsNullOrWhiteSpace(reviewSettings.ViewerHeaderName) ? ReviewViewer.HeaderName : reviewSettings.ViewerHeaderName),
                 sp.GetRequiredService<ICurrentUser>().UserName,
                 http?.User,
-                sp.GetRequiredService<ReviewIdentityMapper>());
+                sp.GetRequiredService<ReviewIdentityMapper>(),
+                Header(reviewSettings.ViewerDisplayNameHeader),
+                Header(reviewSettings.ViewerEmailHeader));
         });
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();

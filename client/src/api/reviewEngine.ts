@@ -387,6 +387,8 @@ export interface ReviewViewerDto {
   /** GitHub #97: the identity before mapping to the code-host login, and the step that produced it */
   identity?: string | null
   loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
+  /** GitHub #96: the e-mail a trusted proxy sent */
+  email?: string | null
 }
 
 export interface ModelUsageDto {
