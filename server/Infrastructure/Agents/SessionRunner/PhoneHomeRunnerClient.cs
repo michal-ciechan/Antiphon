@@ -174,6 +174,42 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         return Read<RunnerHostSeriesDto>(frame);
     }
 
+    public long? ConnectionEpoch => _connection.Epoch;
+
+    public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
+        ReadHostPollAsync<RunnerHostStatsDto>(PhoneHomeOperation.HostStats, null, ct);
+
+    public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
+        _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.HostLoadHistoryV1, StringComparer.Ordinal) == true
+            ? ReadHostPollAsync<HostLoadHistoryPage>(PhoneHomeOperation.HostLoadHistory,
+                new PhoneHomeHostLoadHistoryRequest(after, 120), ct)
+            : Task.FromResult(new RunnerHostPollResult<HostLoadHistoryPage>(RunnerHostPollStatus.Unsupported));
+
+    private async Task<RunnerHostPollResult<T>> ReadHostPollAsync<T>(
+        PhoneHomeOperation operation, object? payload, CancellationToken ct) where T : class
+    {
+        PhoneHomeFrame frame;
+        try
+        {
+            frame = await _connection.RequestAsync(operation, payload, ct);
+        }
+        catch (PhoneHomeTransportException ex) when (ex.Code is PhoneHomeProblemTypes.ConnectionClosedBeforeSend
+            or PhoneHomeProblemTypes.ConnectionClosedInFlight or PhoneHomeProblemTypes.RequestTimeout)
+        {
+            return new(ex.Code == PhoneHomeProblemTypes.RequestTimeout
+                ? RunnerHostPollStatus.TimedOut : RunnerHostPollStatus.Offline);
+        }
+
+        if (frame.Kind == PhoneHomeFrameKind.Error)
+        {
+            if (frame.ErrorCode == PhoneHomeProblemTypes.UnsupportedOperation)
+                return new(RunnerHostPollStatus.Unsupported);
+            if (frame.StatusCode == 503)
+                return new(RunnerHostPollStatus.Offline);
+        }
+        return new(RunnerHostPollStatus.Received, Read<T>(frame));
+    }
+
     private static void HostStatsError(PhoneHomeFrame frame)
     {
         if (frame.Kind == PhoneHomeFrameKind.Error && frame.ErrorCode == PhoneHomeProblemTypes.UnsupportedOperation)

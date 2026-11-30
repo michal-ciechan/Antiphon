@@ -1,10 +1,11 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Interfaces;
 
-public interface ISessionRunnerClient
+public interface ISessionRunnerClient : IRunnerHostPollClient
 {
     Task<DecisionPathInspectionResult?> InspectDecisionPathsAsync(DecisionPathInspectionRequest request, CancellationToken ct) =>
         Task.FromResult<DecisionPathInspectionResult?>(null);
@@ -62,6 +63,20 @@ public interface ISessionRunnerClient
 
     Task<HostLoadHistoryPage?> GetHostLoadHistoryAsync(string? after, int limit, CancellationToken ct) =>
         Task.FromResult<HostLoadHistoryPage?>(null);
+
+    Task<RunnerHostPollResult<RunnerHostStatsDto>> IRunnerHostPollClient.PollHostStatsAsync(CancellationToken ct) =>
+        ReadLegacyPollAsync(GetHostStatsAsync, ct);
+
+    Task<RunnerHostPollResult<HostLoadHistoryPage>> IRunnerHostPollClient.PollHostHistoryAsync(
+        string? after, CancellationToken ct) =>
+        ReadLegacyPollAsync(token => GetHostLoadHistoryAsync(after, 120, token), ct);
+
+    private static async Task<RunnerHostPollResult<T>> ReadLegacyPollAsync<T>(
+        Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
+    {
+        try { return new(RunnerHostPollStatus.Received, await read(ct)); }
+        catch (HostStatsUnsupportedException) { return new(RunnerHostPollStatus.Unsupported); }
+    }
 
     /// <summary>
     /// Body of the runner's <c>GET /health</c> (CARD-0179). Null means this client cannot say —
