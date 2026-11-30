@@ -57,7 +57,6 @@ public sealed class DerivedImpactIndexTests
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
-        "AppDbContextModelTests",
         "CheckpointReceiptSafetyTests",
         "ContractSnapshotTests",
         "HostCleanupCheckpointReceiptTests",
@@ -434,7 +433,8 @@ public sealed class DerivedImpactIndexTests
         var ran = await SelectAsync(RepoRoot(), "--path", MigrationPath, "--json");
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
-        Strings(json.RootElement, "kinds").ShouldBe(["migrations"]);
+        // CARD-2082 follow-up: a migration path also selects the path-scoped persistence model checks.
+        Strings(json.RootElement, "kinds").ShouldBe(["migrations", "persistence-model-checks"]);
         var classes = Strings(json.RootElement, "classes");
         var windows = WholeClasses(json.RootElement, "windowsFilters");
         var windowsOnly = await CommittedWindowsOnly();
