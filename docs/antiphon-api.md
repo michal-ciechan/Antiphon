@@ -1259,7 +1259,10 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | POST | `/api/review-gates/{id}/decision` | `{ decision, steerPrompt? }`. Use one of the gate's `allowedDecisions`. | Updated `ReviewRunDetailDto` |
 | GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams }`) |
 | GET | `/api/review-workflows/default` | | Default `WorkflowGraphDto` |
+| GET | `/api/review-workflows/steps` | | `WorkflowStepCatalogueDto` (`{ steps, gateDecisions, waitEvents }`): the registered steps for the workflow editor |
 | GET | `/api/review-workflows/revisions/{id}` | Workflow revision GUID | Saved `WorkflowGraphDto` |
+| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` (`{ scope, repositoryKey?, name, note, graph }`) | 201 `WorkflowRevisionSummaryDto`; 422 `{ error: 'workflow_invalid', validation }` when the graph is refused (nothing stored) |
+| GET | `/api/review-workflows/revisions` | Query `scope` (`Instance` or `Repository`), `repositoryKey`, `page`, `pageSize` | `{ items: WorkflowRevisionSummaryDto[], total }`, newest first |
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |
 | POST | `/api/review-polling/poll` | No body | `ReviewPollingDto` after an on-demand pass. Per-repo failures appear in `lastPass.repos[].error`. |

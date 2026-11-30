@@ -29,7 +29,7 @@ public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApi
 
     private static readonly Dictionary<string, long> RepositoryIds = new(StringComparer.Ordinal)
     {
-        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204, ["acme/save-subject"] = 6205,
+        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204, ["acme/save-subject"] = 6205, ["acme/save-topology"] = 6206,
     };
 
     private static string Key(string repo) => $"{Issuer.AbsoluteUri}|{RepositoryIds[repo]}";
@@ -119,6 +119,67 @@ public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApi
         var legacy = await IntakeAsync(client, "acme/save-legacy", 262031, ct);
         var legacyDetail = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{legacy.GetProperty("id")}", ct);
         legacyDetail.GetProperty("subject").GetProperty("repositoryKey").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// GH-62 S3 (D-3): a save may add, remove and rewire nodes and edges when the server validator passes;
+    /// only the entry stays fixed (one node runs Intake and its id is <c>intake</c>).
+    /// </summary>
+    [Test]
+    public async Task C62S3_save_accepts_added_removed_and_rewired_nodes_and_refuses_a_moved_entry(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var key = Key("acme/save-topology");
+
+        var graph = await DraftAsync(client, "topology", ct);
+        var nodes = graph["nodes"]!.AsArray();
+        var edges = graph["edges"]!.AsArray();
+        // Insert a RecordBaseDrift step on publish -> route.
+        nodes.Add(new JsonObject { ["id"] = "note-publish", ["kind"] = "Code", ["run"] = "RecordBaseDrift", ["description"] = "Notes the base after publishing." });
+        edges.Single(e => Endpoint(e, "from") == "publish" && Endpoint(e, "to") == "route")!["to"] = "note-publish";
+        edges.Add(new JsonObject { ["from"] = "note-publish", ["to"] = "route" });
+        // Remove simple-change and rewire delta -> categorise.
+        nodes.Remove(nodes.Single(n => n!["id"]!.GetValue<string>() == "simple-change"));
+        foreach (var edge in edges.Where(e => Endpoint(e, "from") == "simple-change" || Endpoint(e, "to") == "simple-change").ToList())
+            edges.Remove(edge);
+        edges.Add(new JsonObject { ["from"] = "delta", ["to"] = "categorise" });
+        foreach (var section in graph["sections"]!.AsArray())
+        {
+            var members = section!["nodeIds"]!.AsArray();
+            if (members.FirstOrDefault(m => m!.GetValue<string>() == "simple-change") is { } member)
+                members.Remove(member);
+        }
+
+        var saved = await SaveAsync(client, "Repository", key, "topology edit", graph, ct);
+        var stored = await client.GetFromJsonAsync<JsonElement>($"/api/review-workflows/revisions/{saved.GetProperty("id")}", ct);
+        var ids = stored.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("id").GetString()).ToList();
+        ids.ShouldContain("note-publish");
+        ids.ShouldNotContain("simple-change");
+        stored.GetProperty("edges").EnumerateArray()
+            .ShouldContain(e => e.GetProperty("from").GetString() == "delta" && e.GetProperty("to").GetString() == "categorise");
+
+        // The entry renamed: refused with the entry rule, and nothing is stored.
+        var moved = await DraftAsync(client, "moved entry", ct);
+        moved["nodes"]!.AsArray().Single(n => n!["id"]!.GetValue<string>() == "intake")!["id"] = "start";
+        foreach (var edge in moved["edges"]!.AsArray())
+            foreach (var end in new[] { "from", "to" })
+                if (Endpoint(edge, end) == "intake")
+                    edge![end] = "start";
+        foreach (var section in moved["sections"]!.AsArray())
+        {
+            var members = section!["nodeIds"]!.AsArray();
+            if (members.FirstOrDefault(m => m!.GetValue<string>() == "intake") is { } member)
+                members[members.IndexOf(member)] = "start";
+        }
+
+        using var refused = await PostSaveAsync(client, "Repository", key, "moved entry", moved, ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync(ct));
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
+        body.GetProperty("validation").GetProperty("diagnostics").EnumerateArray().Select(d => d.GetProperty("code").GetString())
+            .ShouldContain("workflow_entry_fixed");
+        (await ListAsync(client, key, ct)).GetProperty("total").GetInt32().ShouldBe(1, "a refused save stores nothing");
+
+        static string? Endpoint(JsonNode? edge, string end) => edge![end]!.GetValue<string>();
     }
 
     private static Guid Pin(JsonElement run) => run.GetProperty("workflowRevisionId").GetGuid();

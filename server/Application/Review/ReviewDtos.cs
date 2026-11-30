@@ -388,6 +388,27 @@ public sealed record WorkflowEdgeDto(
 
 public sealed record WorkflowEdgeRefDto(string From, string To, int Index);
 
+/// <summary>
+/// GH-62 S3 (D-6): the steps a workflow node may run, from the server registry, with the gate decisions
+/// and wait events a graph may use. The draft editor's step picker reads it.
+/// </summary>
+public sealed record WorkflowStepCatalogueDto(
+    IReadOnlyList<WorkflowStepDto> Steps,
+    IReadOnlyList<string> GateDecisions,
+    IReadOnlyList<string> WaitEvents);
+
+/// <summary>One registered step: its node kind, contract outputs, model chain family and default, and the steps it needs before it.</summary>
+public sealed record WorkflowStepDto(
+    string Run,
+    ReviewNodeKind Kind,
+    IReadOnlyList<string> Outputs,
+    WorkflowStepChainDto? Chain,
+    bool AcceptsInputs,
+    IReadOnlyList<string> RequiredSteps);
+
+/// <summary><c>Family</c> is <c>Decision</c> or <c>Completion</c>; <c>Default</c> is the chain used when the node names none.</summary>
+public sealed record WorkflowStepChainDto(string Family, string Default);
+
 /// <summary><c>Severity</c> is <c>Error</c> or <c>Warning</c>; a missing description is a warning (design 3.3).</summary>
 public sealed record WorkflowDiagnosticDto(string Code, string Severity, string Message, IReadOnlyList<string> NodeIds, WorkflowEdgeRefDto? Edge)
 {
