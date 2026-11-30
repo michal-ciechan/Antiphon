@@ -7300,6 +7300,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Workflows/ReviewWorkflowOverlay.cs",
+      "classes": [
+        "ReviewWorkflowOverlayTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Workflows/ReviewWorkflowSteps.cs",
       "classes": [
         "ReviewWorkflowValidatorTests"
@@ -7309,6 +7315,7 @@
       "path": "server/Application/Review/Workflows/ReviewWorkflowValidator.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
@@ -7318,6 +7325,7 @@
         "ReviewEndToEndApiTests",
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
