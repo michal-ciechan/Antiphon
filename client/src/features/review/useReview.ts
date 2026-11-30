@@ -77,6 +77,15 @@ export function useReviewFindings(runId: string | undefined) {
   })
 }
 
+/** Candidates dropped before publishing (GitHub #79); read only when the section is opened. */
+export function useDroppedFindings(runId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: reviewEngineKeys.droppedFindings(runId ?? ''),
+    queryFn: () => reviewApi().listDroppedFindings(runId!),
+    enabled: !!runId && enabled,
+  })
+}
+
 export function useReviewQueue(scope: QueueScope, login: string | undefined) {
   return useQuery({
     queryKey: reviewEngineKeys.queueScope(scope, login),

@@ -78,6 +78,14 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();
 
+        // GitHub #79: candidates collate and the verifier dropped, and a JSON export of all three kinds.
+        runs.MapGet("/{id:guid}/findings/dropped", async (Guid id, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.ListDroppedFindingsAsync(id, ct)))
+            .AllowRepositoryReview();
+        runs.MapGet("/{id:guid}/findings/export", async (Guid id, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.ExportFindingsAsync(id, ct)))
+            .AllowRepositoryReview();
+
         // A reviewer's context pack as text, for a reviewer task whose pack is too large to inline in its brief.
         runs.MapGet("/{id:guid}/packs/{iteration:int}/{group}", async (Guid id, int iteration, string group,
             HttpContext http, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>

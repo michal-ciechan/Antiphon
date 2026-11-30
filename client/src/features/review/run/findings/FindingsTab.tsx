@@ -10,6 +10,7 @@ import { useRefreshReviewRun, useRespondToFindings } from '../../useReview'
 import { GatePanel } from '../GatePanel'
 import { lastDecidedGate, openGate } from '../gateRules'
 import { toResponses, type Draft, type Drafts } from './drafts'
+import { DroppedFindings } from './DroppedFindings'
 import { FindingDetail } from './FindingDetail'
 import { FindingList } from './FindingList'
 import { groupFindings } from './findingGroups'
@@ -115,6 +116,7 @@ export function FindingsTab({ run, findings, viewer, now }: { run: ReviewRunDeta
           </Paper>
         </Stack>
       </Box>
+      <DroppedFindings runId={run.id} />
       <SubmitBar
         drafts={drafts}
         findings={findings}
