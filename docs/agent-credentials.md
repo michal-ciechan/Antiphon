@@ -253,6 +253,36 @@ not.**
 - Wrapper-managed profiles still launch when the ring is missing. That is the fallback worth
   keeping.
 
+### Key ring in containers (GitHub #84)
+
+The server creates a key only when the ring folder is owner-only and outside the content root,
+and the keys can be protected at rest: DPAPI on Windows, or an X.509 certificate anywhere. Without
+key protection there is no key, because an unencrypted key next to the database would defeat the
+encryption. In a Linux container with no certificate, the ring stays empty.
+
+At startup an unready ring logs one message:
+`Data protection key ring <path> is not ready (<reason>), so no key is created.` It says that
+stored API keys and agent TUI managed secrets cannot be saved or read, and what happens to review
+sign-in. The message is a warning, or an error when review sign-in is on and has no key ring of its
+own. The framework's own `KeyRingFailedToLoadOnStartup` stack trace is dropped in that case,
+because it says the same thing.
+
+To give a container a ring that works and survives restarts:
+1. Put `AgentTui:KeyRingPath` on a persistent volume, for example `/state/keyring`. An `emptyDir`
+   or other ephemeral volume loses every key on restart. Everything protected before the restart
+   then can't be read.
+2. Mount an installation certificate and its private key read-only, for example from a Kubernetes
+   Secret. Set `AgentTui:KeyProtection:Mode` to `X509Certificate`, and set
+   `AgentTui:KeyProtection:CertificatePath` and `CertificatePrivateKeyPath` to the mounted files.
+   They must be outside the key ring and the content root. The first start then creates the first
+   key, protected with that certificate.
+3. Review sign-in can instead keep its own ring in `Review:Auth:KeyRingPath`, which needs only a
+   writable folder that survives restarts. A review-only server that stores no API keys needs
+   nothing else. See the review engine's getting-started guide.
+
+The server2 production deployment does all three. See
+[Production server on the server2 host](docker-stack.md#production-server-on-the-server2-host-card-1744).
+
 ### Nightly watchdog (CARD-0545)
 
 The independent nightly watchdog's credentials never enter Antiphon's stores. The operator places the Windmill

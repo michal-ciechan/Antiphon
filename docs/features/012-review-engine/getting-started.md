@@ -488,10 +488,11 @@ For those keys it wins over `review.env`.
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
 with a session runner, and it has no review settings.
 
-**One startup error is expected.** The log shows `The key ring does not contain a valid default
-protection key` once at startup. That is the server's own key ring, which protects stored agent API
-keys; a review-only server stores none, so it needs no certificate. Sign-in uses its own key ring
-(`/state/review-signin-keys`).
+**One startup warning is expected.** The log shows `Data protection key ring ... is not ready`
+once at startup. That is the server's own key ring, which protects stored agent API keys. A
+review-only server stores none, so it needs no certificate. Sign-in uses its own key ring
+(`/state/review-signin-keys`), and the warning says so. To use the server's own ring in a
+container, see "Key ring in containers" in `docs/agent-credentials.md`.
 
 **What has been tested.** On 2026-11-24 this compose file was built and started on a Linux host with
 placeholder settings. These checks passed:

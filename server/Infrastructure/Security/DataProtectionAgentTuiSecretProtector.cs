@@ -148,6 +148,57 @@ public sealed class AgentTuiKeyProtectionReadiness
     }
 }
 
+/// <summary>
+/// What the agent TUI key ring setup found at startup (GitHub #84). When <see cref="Ready"/> is false
+/// no key is created, so the framework's own key ring preload fails on every start; the startup notice
+/// replaces that stack trace with one warning that says what will not work.
+/// </summary>
+public sealed record AgentTuiKeyRingStatus(bool Ready, string? KeyRingPath, string? Reason)
+{
+    /// <summary>The framework's startup event for an empty ring that may not grow a key.</summary>
+    public const int KeyRingFailedToLoadOnStartupEventId = 66;
+
+    /// <summary>Whether <paramref name="e"/> is the framework's key ring preload failure (event 66 of the key ring provider).</summary>
+    public static bool IsPreloadFailure(Serilog.Events.LogEvent e) =>
+        e.Properties.TryGetValue("SourceContext", out var source)
+        && source is Serilog.Events.ScalarValue { Value: string context }
+        && context.StartsWith("Microsoft.AspNetCore.DataProtection", StringComparison.Ordinal)
+        && e.Properties.TryGetValue("EventId", out var eventId)
+        && eventId is Serilog.Events.StructureValue structure
+        && structure.Properties.Any(p => p.Name == "Id"
+            && p.Value is Serilog.Events.ScalarValue { Value: int id } && id == KeyRingFailedToLoadOnStartupEventId);
+}
+
+/// <summary>Logs, once at startup, what an unready key ring means for this server (GitHub #84).</summary>
+internal sealed class AgentTuiKeyRingStartupNotice(
+    AgentTuiKeyRingStatus status,
+    IOptions<ReviewSettings> review,
+    Microsoft.Extensions.Logging.ILogger<AgentTuiKeyRingStartupNotice> logger) : Microsoft.Extensions.Hosting.IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (status.Ready)
+            return Task.CompletedTask;
+
+        var auth = review.Value.Auth;
+        var signInOn = string.Equals(auth.Mode?.Trim(), ReviewAuthModes.GitHub, StringComparison.OrdinalIgnoreCase);
+        var signIn = !signInOn
+            ? "Review sign-in is off."
+            : string.IsNullOrWhiteSpace(auth.KeyRingPath)
+                ? "Review sign-in is on and uses this key ring, so sign-in cookies cannot be issued: set Review:Auth:KeyRingPath to a folder that survives restarts."
+                : $"Review sign-in uses its own key ring ({auth.KeyRingPath}) and is not affected.";
+        var level = signInOn && string.IsNullOrWhiteSpace(auth.KeyRingPath)
+            ? Microsoft.Extensions.Logging.LogLevel.Error
+            : Microsoft.Extensions.Logging.LogLevel.Warning;
+        Microsoft.Extensions.Logging.LoggerExtensions.Log(logger, level,
+            "Data protection key ring {KeyRingPath} is not ready ({Reason}), so no key is created. Stored API keys and agent TUI managed secrets cannot be saved or read until it is. {SignIn} See docs/agent-credentials.md (Key ring in containers).",
+            status.KeyRingPath ?? "(none)", status.Reason ?? "unknown", signIn);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 internal static class AgentTuiDataProtectionSetup
 {
     private const int MaxKeyXmlBytes = 1024 * 1024;
@@ -212,6 +263,15 @@ internal static class AgentTuiDataProtectionSetup
             && keyProtectionReadiness!();
         if (!protectionReady)
             dataProtection.DisableAutomaticKeyGeneration();
+
+        var reason = protectionReady ? null
+            : string.IsNullOrWhiteSpace(keyRingPath) ? "no key ring path could be resolved (AgentTui:KeyRingPath)"
+            : !directoryReady ? "the key ring folder is inside the content root, or cannot be made owner-only"
+            : persistedKeyReadiness is null ? "the persisted keys could not be read"
+            : keyProtectionReadiness is null ? $"no key protection at rest is available (AgentTui:KeyProtection:Mode {settings.KeyProtection.Mode})"
+            : "the key ring folder or its key protection is not ready";
+        services.AddSingleton(new AgentTuiKeyRingStatus(protectionReady, keyRingPath, reason));
+        services.AddHostedService<AgentTuiKeyRingStartupNotice>();
 
         services.AddSingleton<AgentTuiKeyProtectionReadiness>(sp =>
         {
