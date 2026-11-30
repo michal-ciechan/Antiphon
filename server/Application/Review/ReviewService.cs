@@ -987,7 +987,12 @@ public sealed class ReviewService(
         else
         {
             var excluded = new HashSet<string>(gate.Passes.Select(p => p.Login), StringComparer.OrdinalIgnoreCase) { subject.AuthorLogin };
-            var candidates = subject.OwnerUsers
+            // GitHub #75: a team owner counts through Review:Viewers team membership (GitHub team expansion comes later).
+            var teams = subject.OwnerTeams.Select(t => t.TrimStart('@')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var members = settings.Value.Viewers
+                .Where(v => v.Value.Teams.Any(t => teams.Contains(t.TrimStart('@'))))
+                .Select(v => v.Key);
+            var candidates = subject.OwnerUsers.Concat(members)
                 .Select(o => o.TrimStart('@'))
                 .Where(o => o.Length > 0 && !excluded.Contains(o))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -1243,7 +1248,7 @@ public sealed class ReviewService(
     private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models) => new()
     {
         Id = run.Id,
-        Subject = ToDto(run.Subject),
+        Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
         Status = run.Status,
         Stage = run.Stage,
         Round = run.Round,

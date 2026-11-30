@@ -22,6 +22,7 @@ public sealed class RcInputOwnersMapTests : IDisposable
 {
     private const string Antiphon = "tests/Antiphon.Tests/Antiphon.Tests.csproj";
     private const string E2E = "tests/Antiphon.E2E/Antiphon.E2E.csproj";
+    private const string Invariants = "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj";
     private const string Resilience = "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj";
     private const string Messaging = "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj";
     private const string GitInProcess = "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj";
@@ -264,7 +265,8 @@ public sealed class RcInputOwnersMapTests : IDisposable
         repo.Put("server/App.cs", "changed server");
         var s = Select(baseline, repo.Commit());
         s.Unresolved.ShouldBeEmpty("server-resolved");
-        SameSet(s, [Antiphon, E2E], "server-readers-only");
+        // CARD-2082 follow-up: the server-free invariant scanners read server sources too.
+        SameSet(s, [Antiphon, E2E, Invariants], "server-readers-only");
         Owns(s, Antiphon, "server/App.cs", "project-tree:server/Server.csproj", "server-in-antiphon-closure");
         Owns(s, E2E, "server/App.cs", "project-tree:server/Server.csproj", "server-in-e2e-closure");
         Lacks(s, Messaging, "server/App.cs", "server-misses-messaging");

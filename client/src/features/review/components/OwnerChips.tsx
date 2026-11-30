@@ -22,12 +22,25 @@ export function OwnerChip({ owner, size = 'xs' }: { owner: CodeOwnerDto; size?: 
   )
 }
 
-/** The code owners of the changed paths (`subject.owners`), or "none resolved". */
-export function OwnerChips({ owners, size = 'xs', max }: { owners: CodeOwnerDto[]; size?: 'xs' | 'sm'; max?: number }) {
+/**
+ * The code owners of the changed paths (`subject.owners`), or "none resolved". With `source` (GitHub #75), an
+ * empty list says why; the run header shows the source beside the chips.
+ */
+export function OwnerChips({
+  owners,
+  size = 'xs',
+  max,
+  source,
+}: {
+  owners: CodeOwnerDto[]
+  size?: 'xs' | 'sm'
+  max?: number
+  source?: string | null
+}) {
   if (owners.length === 0)
     return (
       <Text size="xs" c="dimmed">
-        none resolved
+        {source ? `none: ${source}` : 'none resolved'}
       </Text>
     )
   const shown = max === undefined ? owners : owners.slice(0, max)

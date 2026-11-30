@@ -16,6 +16,8 @@ namespace Antiphon.SessionRunner;
 /// </summary>
 public sealed partial class RunnerWorkspaceService
 {
+    private static readonly UTF8Encoding GitPathEncoding = new(false, throwOnInvalidBytes: true);
+
     // A mirror name is the dispatcher's own task-<short> form and nothing else: it becomes a
     // directory name the runner creates, so an unconstrained name is a path-traversal primitive.
     private static readonly Regex NamePattern = new(@"^task-[0-9a-f]{8}$", RegexOptions.Compiled);
@@ -977,15 +979,27 @@ public sealed partial class RunnerWorkspaceService
         return rest.Length > 0 && !rest.Contains('/', StringComparison.Ordinal) && rest is not ("." or "..");
     }
 
-    internal async Task<(int ExitCode, string Stdout, string Stderr)> GitAsync(
+    internal Task<(int ExitCode, string Stdout, string Stderr)> GitAsync(
         string workingDirectory, CancellationToken ct, params string[] args)
+        => GitAsync(workingDirectory, ct, strictPathOutput: false, args);
+
+    internal async Task<(int ExitCode, string Stdout, string Stderr)> GitAsync(
+        string workingDirectory, CancellationToken ct, bool strictPathOutput, params string[] args)
     {
         // Held for the whole call, including an in-process read: that is still this task's git call.
         using var git = Activity?.EnterGit();
         using var add = args is ["worktree", "add", ..] ? Activity?.EnterWorktreeOrLand() : null;
         GitCallForTest?.Invoke(args);
-        return await RunGitCoreAsync(workingDirectory, _startProcess, _timeout, ct, args, inspection: false,
+        // The wrapper makes this an external Git read even if an in-process status reader is available.
+        Func<ProcessStartInfo, Process?> start = strictPathOutput ? StartPathRead : _startProcess;
+        return await RunGitCoreAsync(workingDirectory, start, _timeout, ct, args, inspection: false,
             extraEnvironment: GitEnvironmentForTest);
+    }
+
+    private Process? StartPathRead(ProcessStartInfo start)
+    {
+        start.StandardOutputEncoding = GitPathEncoding;
+        return _startProcess(start);
     }
 
     internal Task<(int ExitCode, string Stdout, string Stderr)> InspectionGitAsync(
@@ -1316,7 +1330,9 @@ public sealed partial class RunnerWorkspaceService
                 $"{stage} could not start: no process was created.", 409);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(budget);
-        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stdout = ReferenceEquals(psi.StandardOutputEncoding, GitPathEncoding)
+            ? ReadStrictGitOutputAsync(process.StandardOutput.BaseStream, timeout.Token)
+            : process.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
@@ -1336,6 +1352,14 @@ public sealed partial class RunnerWorkspaceService
         }
 
         return (process.ExitCode, await stdout, await stderr);
+    }
+
+    private static async Task<string> ReadStrictGitOutputAsync(Stream stdout, CancellationToken ct)
+    {
+        using var bytes = new MemoryStream();
+        await stdout.CopyToAsync(bytes, ct);
+        // An invalid filename could otherwise decode to the valid name of a different inode.
+        return GitPathEncoding.GetString(bytes.GetBuffer(), 0, checked((int)bytes.Length));
     }
 
     /// <summary>

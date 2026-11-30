@@ -93,6 +93,8 @@ export interface ReviewSubjectDto {
   headSha: string
   /** code owners of the changed paths */
   owners: CodeOwnerDto[]
+  /** where the owners came from, e.g. "CODEOWNERS (.github/CODEOWNERS)" or "no CODEOWNERS and no fallback configured" (GitHub #75); on run detail only */
+  ownersSource?: string | null
   /**
    * The immutable repository identity `issuer|id` a repository-scoped workflow save names. The server
    * does not send it yet (GH-62 S2 follow-up); without it only the instance scope can be saved.

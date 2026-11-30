@@ -1089,6 +1089,21 @@ quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem
 is published passes it. The slot ledger and quarantined directories must be read before a temp-runner
 drain (CARD-0831).
 
+The weekly cold-reset schedule and idle overflow retirement default to dry-run behavior.
+Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true` in the owning runner's stack environment
+and recreate that runner to allow these automatic deletions. A previously queued schedule mark
+also requires the flag when a slot is leased or released. Explicit cold requests still run
+through the slot custody checks.
+
+The Linux runner image puts the proc read capabilities on the root-owned
+`antiphon-workspace-holder-probe` executable. Its input is a candidate path and its response
+contains only holder PIDs and kinds. It performs no filesystem writes or process control. The
+probe reads the visible thread and descriptor tables, including root-owned processes, so an
+unrelated dockerd or PID 1 does not keep a slot busy. A failed or timed-out read of a live
+potential holder leaves custody unknown. The runner process and its launched tasks receive no
+new capabilities. During native unlink the probe omits the runner's own descriptor table
+because the delete already pins the entry there. Its cwd and other processes still count.
+
 The server chooses which roles lease with `Delegation:WorkspaceSlotRoles` (CARD-0824 S1c; a single string:
 `*`, `none` or `Plan,Docs`; an array is refused at startup, and `none`, not `[]`, is the soft rollback).
 The Docker server has no reloadable settings file and sets `Delegation__*` through `docker-compose.yml`,
@@ -1195,16 +1210,17 @@ an fd inside (an unreadable `/proc` keeps the tree). Execute moves the tree to
 `git worktree remove` WITHOUT `--force` outside it. It never runs `rm`, `git worktree prune`, `git fetch`
 or a branch deletion, and never touches Docker volumes, `/state`, `/work/repos`, `/work/cache` or slots.
 
-It ships ON for server2 (operator decision 2026-11-03): `RunnerWorktreeRetention:Enabled=true`,
-`Execute=true`, `Runners=["server2"]` (set in `server/appsettings.json` only; the C# default list stays empty
+It ships in dry-run mode for server2 with `RunnerWorktreeRetention:Enabled=true`,
+`Execute=false`, and `Runners=["server2"]` (set in `server/appsettings.json` only; the C# default list stays empty
 so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPerTick=25` requests per tick,
 `PauseBetweenSeconds=5` apart, every 30 minutes (UTC cron `*/30 * * * *`).
 
 - **Kill switch:** `RunnerWorktreeRetention:Enabled=false` (for example the environment variable
   `RunnerWorktreeRetention__Enabled=false`). It is re-read before every request, so it also stops a tick that
   is already running; the recurring job is removed at the next server start.
-- **Dry run:** `Execute=false` sends DryRun only (the runner reports `would_remove`, nothing moves); switching
-  it off mid-tick also stops that tick. `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview`
+- **Execution:** `RunnerWorktreeRetention:Execute=true` is an operator opt-in for mirror retention.
+  `Execute=false` sends DryRun and records `would_remove`. Switching it off mid-tick stops that tick.
+  `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview`
   is always one DryRun tick whatever `Execute` says.
 - **Census:** each tick (or preview) writes a residue run with `Scope=runner-retention:server2`; read it with
   `GET /api/agent-tasks/worktree-residue/runs/{runId}?page=n`, following every page. `RunnerMirror` rows
@@ -1261,9 +1277,12 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   until the run has `finishedAt`. CARD-1804: the run exists when the 202 is answered. CARD-1812: the run row is saved
   without the request abort token. If the client is already gone before the 202, the run is finished with a Deferred
   `tick_cancelled` row and the tick does not start.
-- **Disk floor (CARD-1794):** the `WorkspaceDiskLow` attention row (Warning at `WorkspaceDiskAlarm:UsedPercent`, 85)
-  turns Error when the volume has less than `WorkspaceDiskAlarm:MinFreeGiB` free (50 in `server/appsettings.json`,
-  10 in code, 0 off), even below the percentage.
+- **Disk floor (CARD-2126):** the server watches fresh samples for the configured work volume, the runner root
+  and `/tmp`. `WorkspaceDiskLow` warns at 85% used or below 60 GiB free under the server2 profile. Below
+  40 GiB (`WorkspaceDiskAlarm:MinFreeGiB`) it raises an Error and the next retention tick uses its emergency
+  budget. Below 20 GiB (`HoldFreeGiB`) new delegated launches and workspace preparation wait on that runner
+  until a fresh sample recovers. The host poller routes each new incident and escalation through the existing alert
+  sinks, including Telegram channels subscribed at the corresponding severity.
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread
@@ -1272,13 +1291,49 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
 A tree left in the retiring root (`retiring_refused`) stays registered, is reported, and is retried by phase B
 only on the next request for that task; it is never moved back.
 
-#### Runner temp sweep (CARD-1677 S2)
+#### Runner temp sweep (CARD-1677 S2, CARD-2126)
 
-The same tick can also sweep the runner's `/tmp`, under its own switch. It ships **OFF and dry-run**
-(`RunnerWorktreeRetention:TempSweep:Enabled=false`, `Execute=false`; the operator decision of 2026-11-03 turned
-on the worktree retention only). It runs only inside an enabled retention tick, so
-`RunnerWorktreeRetention:Enabled=false` stops it too. The runner (`src/Antiphon.SessionRunner/RunnerTempSweep.cs`)
-acts only on a **registered family**: a top-level `/tmp` name matching one of its exact, anchored regexes, each
+The server2 profile runs the Linux phone-home runner sweep in dry-run mode every 30 minutes.
+The sweep records the paths, count and bytes it would remove, including during disk-pressure emergencies.
+The Windows desktop's `C:\Antiphon\worktrees` is outside this sweep.
+`RunnerWorktreeRetention:TempSweep:Enabled=false` stops the sweep.
+`EvidenceEnabled=true` requires the runner's `evidenceRetentionV1` capability.
+The operator can opt into deletion with `RunnerWorktreeRetention:TempSweep:Execute=true`.
+The mirror retention lane has its own `RunnerWorktreeRetention:Execute` switch.
+Claude scratch stays disabled unless the operator turns on `TempSweep:Families:claude-scratch`.
+Execution requires the runner's `tempSweepAuthorityV1` capability. The runner rechecks the batch
+and the terminal owner's task generation before unlink. An unavailable authority endpoint stops
+the sweep. The runner retains a disposition receipt on its state volume and retries reconciliation
+on the next contact.
+
+| Material | Minimum age | Eligibility |
+|---|---:|---|
+| Task evidence and slot receipts | 7 days | `/work/{evidence,review-evidence,code-evidence,merge-evidence,test-evidence}/task-<id>` or `/work/retained/<32hex>`. The server census and runner's task API reread must identify a terminal owner. The slot receipt setting can extend this age. |
+| Heavy children of task evidence | 24 hours | Known immediate build, dependency, source-copy and archive names inside a terminal task's evidence directory. A Git directory or linked checkout keeps the candidate. |
+| Registered review scratch checkout | 24 hours | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
+| Registered producer temp files and dirs | 24 hours | Exact producer family, runner-owned, old and unheld. Task-bound scratch also needs the owner proof described below. |
+| .NET diagnostic socket or CLR debug FIFO | 24 hours | Exact top-level name and native type, runner-owned, with a definitely dead PID in the runner namespace. |
+| Finished task's isolated `bin-*` outputs | At slot release or guarded mirror retirement | Slot release checks holders, retains bounded receipts and cleans the workspace before marking it Free. The mirror lane uses its existing Git and terminal-owner checks. |
+
+Age uses the newest file write. An unreadable owner, a live workspace session, an open holder, an unknown path or
+a link at the deletion root keeps the path. The evidence lane verifies the runner UID, inode, mount boundary and
+inventoried entry metadata. Git directories, credentials and database directories keep an evidence candidate.
+Unregistered historical paths require their own disposition.
+
+Use `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview` for a one-shot dry run. Read its
+`runId` with `GET /api/agent-tasks/worktree-residue/runs/{runId}?page=n` and follow all pages. The
+`RunnerTemp` rows name each candidate and reason. The scheduled log reports removed and planned counts and
+bytes independently. Add a canonical absolute Linux path to `RunnerWorktreeRetention:TempSweep:ExemptPaths`
+to exempt it. The first environment entry is `RunnerWorktreeRetention__TempSweep__ExemptPaths__0`. An exemption
+protects the path and its descendants. It also keeps any candidate that contains the exempt path.
+
+Emergency mode prioritizes heavy evidence and raises the pass limit from 128 entries and 12 GiB to
+200 entries and 20 GiB. The same age, owner, path and holder checks apply. The emergency temp request
+can run before residue bookkeeping writes when Postgres shares the pressured volume. The dispatch
+hold remains in effect until each affected volume reports recovery.
+
+The runner (`src/Antiphon.SessionRunner/RunnerTempSweep.cs`) acts on a **registered family**: a top-level `/tmp`
+name matching one of its exact, anchored regexes, each
 pinned to the repository file that creates it (`C1677TempFamilyRegistryTests`): `c487-probe`, `c487`,
 `pty-test-root` (the `TestSessionLogRoot.KnownPrefixes` roots), `c514-pty`, `c502-exit-cap`, `c1514`,
 `land-verify`, `bridge-queue`, `rcspeed`, plus `claude-scratch` (`/tmp/claude-1654/-work-worktrees-task-<8hex>`,
@@ -1287,15 +1342,15 @@ needs `/work/worktrees/task-<id>` gone and no `task-<id>.*` in the retiring root
 when it is not denied (`antiphon-pty-hosts`, `antiphon-pty-*`, `CoreFxPipe_*`, `dotnet-diagnostic-*`, `.X*`,
 `systemd-*`, `node-compile-cache` and the CARD-0826 `IsDenied` names), not a symlink, owned with every
 descendant by the runner uid, within 100,000 entries and 1 GiB, its newest regular-file write older than
-`MinAgeHours` (48), and the fail-closed holder scan finds no process with a cwd or fd inside. At most
-`MaxEntriesPerTick` (200) entries and `MaxBytesPerTick` (20 GiB) go per tick, one entry per family per
+`MinAgeHours` (24), and the fail-closed holder scan finds no process with a cwd or fd inside. At most
+`MaxEntriesPerTick` entries and `MaxBytesPerTick` bytes go per tick, one entry per family per
 round, largest first within each family and round (oldest/name break ties). An entry larger than the
 remaining byte budget is kept while smaller fitting entries may proceed. Removal goes through the
 no-follow delete (an inner symlink is unlinked, never followed; a socket or FIFO keeps the entry). Every
 other name is reported as `unregistered` with its count and bytes per normalized prefix and never touched.
 
-CARD-1896 adds two separately disabled families with a **seven-day minimum**, even when the request's
-age is lower. `session-ansi` matches only `<32hex>.ansi.log` regular files in the runner's configured
+CARD-1896 adds two separately configurable families. `session-ansi` keeps a **seven-day minimum**
+and matches only `<32hex>.ansi.log` regular files in the runner's configured
 `SessionLogPath`. Tracked sessions, in-progress launches and process holders keep their logs. The final
 validation and unlink share the session launch gate. The residue row preserves the configured root.
 `review-clone` recognizes `antiphon-review-<8hex>` containers and legacy `review-<8hex>-master[0-9]`
@@ -1315,13 +1370,12 @@ top-level child, so a nested worktree or repository is kept. A top-level linked 
 is removed only when `git worktree list --porcelain`, run in the owning repository, names
 that child's full path (git's `/` separators on Windows compare equal). Removal is `git worktree remove` and never `--force`.
 A standalone clone in a child (the clone layout named above, whose `.git` is a directory)
-is refused and the container is kept. That clone is not this command's job; the disabled
-review-clone sweep remains the audited path for it. Any refusal or failed worktree remove
+is refused and the container is kept. The scheduled review-clone sweep uses its origin and
+owner audit for that shape. Any refusal or failed worktree remove
 leaves the container. CARD-1981 also registers the test producers `c459`,
 `c487-tw`, `c487-reg`, `antiphon-c448`, `antiphon-c1150`, `antiphon-remote-prep-ws`, `rh` and
-`antiphon-owned`. Until `TempSweep:Enabled` is turned on, orchestrator routine checks use the
-existing `WorkspaceDiskLow` attention row (85 percent, CARD-1794) as the disk-usage alarm.
-The review-clone and session-ansi families stay disabled. Unregistered six-character random names, MSBuild random
+`antiphon-owned`. The server2 profile enables review-clone subject to its custody checks.
+The session-ansi family stays disabled. Unregistered six-character random names, MSBuild random
 names and decimal process IDs aggregate into stable prefix rows; this changes reporting only.
 
 Rows: Lane `RunnerTemp` in the tick's residue run (`Scope=runner-retention:server2`): one per family entry

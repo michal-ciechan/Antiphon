@@ -325,6 +325,8 @@ Build once in the worktree's native default output (no custom output; CARD-1629)
 
 Resolve repository invariant checkpoint rows with `scripts/antiphon impacted-classes --repository-invariants --json` at the expected commit. It emits the same invariant rows the Merge selector uses, one category filter `/*/*/*/*[Category=RepositoryInvariant]` per owning project when the entire category is admitted. A project with policy exclusions uses the resolver’s narrower rows. Run the admitted project rows through the checkpoint tool and record native obligations from `windowsFilters` on the named platform. The category includes source and metadata guards such as the Unit-xor-Integration census, Git fixture cleanup and historical checkpoint selection. Preserve other named policy, mechanical contract and platform behavior rows that the brief requires. Keep the broad Unit lane on the nightly and rc runs.
 
+A repository invariant reads tracked files and runs on every Merge. The server-free file scanners (cleanup rules, policy, command and documentation pins) compile in `tests/Antiphon.Tests.Invariants` (suite `invariants`), so their row needs neither the Antiphon.Tests build nor PostgreSQL (CARD-2082 follow-up). Invariants that need server types, the server-tier support library, Antiphon.Tests helpers or sibling test classes, or Antiphon.Tests' own build output and compiled discovery stay in Antiphon.Tests with the same namespace and category. The classification, lane-category and guard-union classes named below also stay there. Migration and model checks are not invariants. Their outcome depends only on `server/Migrations/**`, `server/Infrastructure/Data/**` and `server/Domain/**`. They are ordinary `Antiphon.Server.Persistence.Tests` classes in the `Antiphon.Tests.Migrations` namespace, `AppDbContextModelTests` among them. The `persistence-model-checks` row of `tests/impacted-classes.json` names all twelve and selects them when those paths change. `AppDbContextModelTests` also left the fixed Merge subset.
+
 CARD-2071 binds each historical checkpoint class operand to a test declaration or an exact retirement in `tests/checkpoint-retired-selections.json` by plan path, row ID and operand. Repair affected executable selectors after a move. A stale retirement fails the checkpoint class audit. Use new discovery and TRX identities to verify expanded arguments and linked owners.
 
 The six-class Antiphon.Tests subset is TestClassificationPolicyTests, TestClassificationGuardTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, NativeLinuxPolicyWitnessTests and TestLaneCategoryGuardTests. The six-class Antiphon.Tests subset is 53 results. Do not describe that subset as 78. 78 is the nine-class Antiphon.Tests union of that subset plus MechanicalPcContractTests, TaskPlatformGuidanceTests and C1729LayeringGuardTests. A brief names the subset it ran and quotes that subset's count (CARD-1827).
@@ -740,6 +742,30 @@ The `### Cost` block's ordinary Code floor is the sum of the table's `EstimatedM
 **Repeat proof (CARD-0885).** `-Repeat N` on `run-checkpoint.ps1`, and `--repeat N` on checkpoint-tool `run`, `start`, and `row`, request N total executions of each selected TUnit case in one test host; omitted means one. TUnit generates separate native results and runs ordinary hooks. A different N needs its own isolated build output and matching build-source stamp. Qualify a repeated receipt with `-ExpectedRepeat N` or `--expected-repeat N`; the row writes report schema 3, with every ordinal's cases and phase timings. The TRX and receipt must agree; a later pass does not erase an earlier failure. One-host repeats do not prove behavior that needs a fresh process per trial.
 
 `repeat-proof: at most 3 normal + 2 loaded repetitions per unchanged proof selection; none required after green. Exceed only for a flake already demonstrated by Review; cite that Review, filter, reason and revised budget.` Count total executions per case across proof invocations. Changing output paths does not reset the budget. A required first V/R run or a genuine code-change/failure-driven rerun is reported separately. Loaded means recorded ambient host load. CARD-0885's named five-repetition acceptance benchmark is a one-time exception, not a reusable limit increase.
+
+#### Evidence pack content (CARD-2126)
+
+Keep evidence packs to receipts and logs. Store build outputs, dependency caches and source checkouts
+in the producer's workspace or registered scratch container. Run these checks before sharing a pack.
+
+```sh
+scripts/antiphon checkpoints guard-evidence --evidence /absolute/path/to/evidence
+scripts/antiphon checkpoints validate --evidence /absolute/path/to/evidence/report.json \
+  --expected-source-sha "$source_sha" --verify-pack
+```
+
+The guard admits receipt and log file types, including TRX and the generated test HTML report.
+It refuses linked entries, source and output trees such as `bin-*`, `obj`, `node_modules`,
+`.playwright` and `.git`, and unsupported artifact types. The defaults are 25 MiB per file and
+256 MiB per pack. Set `ANTIPHON_EVIDENCE_MAX_FILE_MIB` and `ANTIPHON_EVIDENCE_MAX_PACK_MIB` to
+positive integer MiB sizes for the producing and qualifying processes. Refusals use the
+`evidence_forbidden_path`, `evidence_file_type`, `evidence_link`, `evidence_file_too_large` and
+`evidence_budget_exceeded` reasons. The guard leaves the pack available to its owner for correction.
+An attachment refusal preserves the parsed TRX outcome and names the rejected path in the receipt.
+The scheduled run checks the exported pack, including the build logs under `builds/`.
+When either receipt would exceed its limit, the writer publishes a compact pair with the row counts,
+failure identities and refusal reason. The qualification server runs the pack guard before validating a receipt.
+Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126).
 
 ### Checkpoint runner tool (CARD-0723)
 

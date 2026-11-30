@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
@@ -18,6 +19,10 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotRehomeTests
 {
     private const string Eacces = "warning: failed to remove src/a: Permission denied";
+    private const string QuarantineChildRoot = "ANTIPHON_C2126_QUARANTINE_CHILD_ROOT";
+
+    private static GitFault CleanupInventoryFailure(string path, string detail) =>
+        new((cwd, args) => cwd == path && args.Contains("status") && args.Contains("--ignored=matching"), detail);
 
     [Test]
     [Arguments("EACCES")]
@@ -35,7 +40,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scratch.Faults.Add(GitFault.In(a.Path, "clean", stderr));
+        scratch.Faults.Add(CleanupInventoryFailure(a.Path, stderr));
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
 
         Directory.Exists(a.Path).ShouldBeTrue("old directory exists");
@@ -100,7 +105,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         using var scratch = Create();
         var pool = scratch.Pool(Settings(settings => settings.Headroom = 0), capacity: 1);
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scratch.Faults.Add(GitFault.In(a.Path, "clean", Eacces));
+        scratch.Faults.Add(CleanupInventoryFailure(a.Path, Eacces));
         foreach (var leaf in new[] { "ws-01-d2", "ws-01-d3" })
         {
             var target = scratch.Slot(leaf);
@@ -129,7 +134,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         {
             var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
             lease.SlotId.ShouldBe("ws-01");
-            scratch.Faults.Add(GitFault.In(lease.Path, "clean", Eacces));
+            scratch.Faults.Add(CleanupInventoryFailure(lease.Path, Eacces));
             (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
             scratch.Clock.Advance(TimeSpan.FromHours(1));
         }
@@ -150,7 +155,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         for (var i = 0; i < 5; i++)
         {
             var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
-            scratch.Faults.Add(GitFault.In(lease.Path, "clean", Eacces));
+            scratch.Faults.Add(CleanupInventoryFailure(lease.Path, Eacces));
             (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
         }
 
@@ -160,12 +165,163 @@ public sealed class C0824WorkspaceSlotRehomeTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task C2126_Settled_quarantine_requires_execution_and_preserves_nested_repository(
+        bool execute, bool hasNestedRepository, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = execute;
+        }));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Path.Combine(lease.Path, "nested");
+        if (hasNestedRepository)
+        {
+            Directory.CreateDirectory(nested);
+            Git(nested, "init", "-q");
+            Plant(nested, "only-copy", "unpublished");
+        }
+        scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "fixture", "cwd")] : [];
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+
+        await pool.MaintainAsync(ct);
+
+        if (hasNestedRepository)
+        {
+            File.Exists(Path.Combine(nested, "only-copy")).ShouldBeTrue("the nested work must survive recheck");
+            File.ReadAllText(Path.Combine(nested, "only-copy")).ShouldBe("unpublished");
+            Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
+        }
+        Directory.Exists(lease.Path).ShouldBeTrue("automatic recheck has no authority over this tree");
+        var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.IsOpen.ShouldBeTrue();
+        held.Outcome.ShouldBe(execute ? "automatic: protected_repository" : "automatic: scheduled_execution_disabled");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2126_Quarantine_restart_only_removes_the_original_registration(bool replaceRegistration, CancellationToken ct)
+    {
+        var settings = Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+            settings.IdleRetireHours = 0;
+        });
+        if (Environment.GetEnvironmentVariable(QuarantineChildRoot) is { } childRoot)
+        {
+            var service = new RunnerWorkspaceService(Path.Combine(childRoot, "repo"), Path.Combine(childRoot, "work"),
+                Path.Combine(childRoot, "origin"), Process.Start, publishedBranch: "main");
+            var interrupted = new RunnerWorkspaceSlotPool(service, settings, 2,
+                processes: new FakeProcesses(), disk: new FakeDisk());
+            interrupted.PhaseCut = phase =>
+            {
+                if (phase != "after-quarantine-worktree-unlink")
+                    return;
+                File.WriteAllText(Path.Combine(childRoot, "after-worktree-unlink"), "ready");
+                Thread.Sleep(Timeout.Infinite);
+            };
+            await interrupted.MaintainAsync(ct);
+            var held = interrupted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Outcome;
+            throw new InvalidOperationException("The disposal child did not reach the crash boundary: " + held);
+        }
+
+        using var scratch = Create();
+        var pool = scratch.Pool(settings);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var registration = GitDir(lease.Path);
+        scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "fixture", "cwd")] : [];
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+        var sibling = await pool.LeaseAsync(scratch.RequestB(), ct);
+        var siblingRegistration = GitDir(sibling.Path);
+        Plant(sibling.Path, "untouched", "sibling worktree");
+        var siblingGitDir = File.ReadAllText(Path.Combine(siblingRegistration, "gitdir"));
+
+        var childStart = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = scratch.Root,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        childStart.ArgumentList.Add(typeof(C0824WorkspaceSlotRehomeTests).Assembly.Location);
+        childStart.ArgumentList.Add("--treenode-filter");
+        childStart.ArgumentList.Add("/*/*/C0824WorkspaceSlotRehomeTests/C2126_Quarantine_restart_only_removes_the_original_registration");
+        childStart.Environment[QuarantineChildRoot] = scratch.Root;
+        childStart.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        childStart.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(scratch.Root, "empty.gitconfig");
+        using var child = Process.Start(childStart)!;
+        var stdout = child.StandardOutput.ReadToEndAsync();
+        var stderr = child.StandardError.ReadToEndAsync();
+        var marker = Path.Combine(scratch.Root, "after-worktree-unlink");
+        try
+        {
+            using var reached = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            reached.CancelAfter(TimeSpan.FromSeconds(30));
+            while (!File.Exists(marker) && !child.HasExited)
+                await Task.Delay(25, reached.Token);
+            if (child.HasExited)
+                throw new InvalidOperationException("Disposal child exited before the boundary: " + await stdout + await stderr);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        child.ExitCode.ShouldBe(137, "the disposal process was killed at the boundary");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+
+        if (replaceRegistration)
+        {
+            // Keep the original inode allocated and reproduce the back-pointer at the same path.
+            var original = Path.Combine(scratch.Root, "original-registration");
+            Directory.Move(registration, original);
+            Directory.CreateDirectory(registration);
+            foreach (var file in Directory.EnumerateFiles(original))
+                File.Copy(file, Path.Combine(registration, Path.GetFileName(file)));
+            Plant(registration, "only-copy", "replacement registration");
+        }
+
+        var restarted = scratch.Pool(settings);
+        await restarted.StartAsync(ct);
+
+        var quarantine = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        File.ReadAllText(Path.Combine(sibling.Path, "untouched")).ShouldBe("sibling worktree");
+        File.ReadAllText(Path.Combine(siblingRegistration, "gitdir")).ShouldBe(siblingGitDir);
+        if (replaceRegistration)
+        {
+            quarantine.IsOpen.ShouldBeTrue();
+            File.ReadAllText(Path.Combine(registration, "only-copy")).ShouldBe("replacement registration");
+            quarantine.Outcome.ShouldBe("automatic: registration_changed");
+        }
+        else
+        {
+            Directory.Exists(registration).ShouldBeFalse("startup must finish removing the originally proved registration");
+            quarantine.IsOpen.ShouldBeFalse();
+            quarantine.Disposition.ShouldBe("Pushed");
+        }
+    }
+
+    [Test]
     public async Task C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean(CancellationToken ct)
     {
         using var scratch = Create();
         var settings = Settings(settings =>
         {
             settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
             settings.MaxQuarantinedDirectories = 0;
         });
         var pool = scratch.Pool(settings);
@@ -252,7 +408,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_HiddenTrackedEditsHoldQuarantine(string hide, string reveal, CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
         (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
@@ -280,7 +440,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_HiddenSubmoduleEditHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         Git(lease.Path, "-c", "protocol.file.allow=always", "submodule", "add", scratch.Origin, "child");
         Git(lease.Path, "commit", "-m", "add submodule");
@@ -307,7 +471,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     public async Task C2061_UnreadableTaskBranchHoldsQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.LingerRetries = 0));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "sleep", "cwd")] : [];
         (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
@@ -350,6 +518,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var settings = Settings(settings =>
         {
             settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
             settings.MaxQuarantinedDirectories = 0;
         });
         var pool = scratch.Pool(settings);
@@ -432,7 +601,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
                 Plant(a.Path, "untracked.txt", "new");
                 break;
             default:
-                scratch.Faults.Add(GitFault.In(a.Path, "clean", Eacces));
+                scratch.Faults.Add(CleanupInventoryFailure(a.Path, Eacces));
                 break;
         }
 

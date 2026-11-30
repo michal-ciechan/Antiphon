@@ -633,7 +633,7 @@ internal static class RowCommand
                         WallSeconds = (ended - _started).TotalSeconds,
                         ExitCode = exit,
                         Verdict = exit == ExitCodes.Green ? "GREEN" : "INVALID",
-                        Reason = exit == ExitCodes.Green ? null : "source_ineligible",
+                        Reason = result?.EvidenceRefusal ?? (exit == ExitCodes.Green ? null : "source_ineligible"),
                         CleanupRefusals = CleanupRefusal is null ? [] : [CleanupRefusal],
                         Rows =
                         [
@@ -644,6 +644,11 @@ internal static class RowCommand
                                 Slot = Slot, SlotReason = SlotReason, WaitedSeconds = WaitedSeconds,
                                 Executed = result?.Trx?.Executed, Passed = result?.Trx?.Passed,
                                 Failed = result?.Trx?.Failed, Skipped = result?.Trx?.Skipped,
+                                Failures = result?.Trx?.Failures.Select(failure => new ReportFailure
+                                {
+                                    Name = failure.Name,
+                                    DurationSeconds = failure.DurationSeconds,
+                                }).ToList() ?? [],
                                 Reruns = result?.Reruns ?? 0, RerunLines = result?.RerunLines ?? [],
                                 Repeat = result?.Repeat, Timings = result?.Timings,
                             },

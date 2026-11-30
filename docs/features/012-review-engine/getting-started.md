@@ -28,7 +28,7 @@ Read this table before you plan a rollout for more than one person:
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
 | Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
-| Teams | Not read from CODEOWNERS or GitHub teams. On real PRs gates have no team, so the Teams queue is empty and "assign at random" refuses. |
+| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). GitHub team membership is not read: a team owner counts for "assign at random" only through `Review:Viewers` teams. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
 | Policy | Server configuration (`Review:Policy`), shared by every repo, apart from two per-repo lists: gates switched off, and repos whose authors may decide their own gates. |
@@ -191,6 +191,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Viewers:<login>:DisplayName`, `Viewers:<login>:Teams:<n>` | A viewer's display name and teams |
 | `AllowViewerHeader` (on in Development only) | Lets the `X-Review-Viewer` request header choose the viewer while sign-in is off. Only for tests, or behind a proxy that sets the header. |
 | `InstanceChecksPath` (none) | A folder of checks for every repo (section 9) |
+| `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
@@ -679,6 +680,23 @@ Comments are acted on only when the author is an owner, member or collaborator o
 A command must begin the comment. Antiphon reacts with 👀 and replies with what it queued. The
 runs page also has **Check GitHub now**, which runs a poll pass straight away.
 
+### 7.6 Code owners (GitHub #75)
+
+Intake reads CODEOWNERS at the base commit: `.github/CODEOWNERS`, then `CODEOWNERS`, then
+`docs/CODEOWNERS`. It matches each changed file, and the last matching line wins. The run header
+shows the owners and where they came from, for example `from CODEOWNERS (.github/CODEOWNERS)`. With
+no owners it says why, for example `none: no CODEOWNERS and no fallback configured`.
+
+When there is no CODEOWNERS, or it matches none of the changed files, `Review:Owners:Fallbacks` are
+tried in order:
+- `catalog`: the `spec.owner` of a service catalog file (`Review:Owners:CatalogPath`, default
+  `catalog-info.yaml`). `group:payments` is the team `@payments`, and `user:jdoe` is a user.
+- `fixed`: the owners listed in `Review:Owners:Repos:<owner/name>:Owners`.
+
+A repo can set its own order in `Review:Owners:Repos:<owner/name>:Fallbacks`. A new gate takes the
+first owner team as its team. "Assign at random" picks from the user owners and from the
+`Review:Viewers` whose `Teams` include an owner team, and never picks the author.
+
 ## 8. Policy
 
 These are the `Review:Policy` keys and their defaults. They apply to every repo, except where a `Repos` entry (below the table) sets an approval rule for one repo.
@@ -802,9 +820,16 @@ server reads checks from three places:
 2. **The repo:** `.antiphon/review/checks/**/*.md` in the repo itself, read at the PR's base commit.
    A repo check with the same `id` replaces the instance's.
 3. **Built-in seeds:** seven checks compiled into the server, one each for correctness, security,
-   data, concurrency, errors, tests and contracts. **They are used only when there are no instance
-   checks and no repo checks.** Your first check of your own turns all seven off, so copy any you
-   want to keep from `server/Application/Review/Checks/Seed/`.
+   data, concurrency, errors, tests and contracts. They are a base layer (GitHub #73). Instance and repo
+   checks add to them, and a check with the same `id` replaces one. Set `Review:IncludeSeeds` to
+   `false` to use the seeds only when there are no instance and no repo checks. The select step's
+   summary shows each selected check's layer, for example `SEED-0001 (seed), ACME-0001 (instance)`.
+
+A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
+give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
+in its front matter or list its id in `Review:Policy:OwnGroupChecks`. Unlike `BypassCategories`, this
+doesn't change when the check's findings are posted or verified. A check in a bypass category stays in
+its bypass group.
 
 ```markdown
 ---
@@ -1158,7 +1183,7 @@ These are in [design.md](design.md) but not in the code:
 - Webhooks; polling is the only trigger.
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
-- Team sync from CODEOWNERS or GitHub teams; gate queues by team.
+- Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
 - Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
 - Saving workflow edits from the UI.
 - For the workflow overlay: a custom command node, a gate where a person approves a conflicted

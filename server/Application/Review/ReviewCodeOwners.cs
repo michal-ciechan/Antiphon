@@ -1,0 +1,204 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>The owners of a change, and where they came from (GitHub #75): teams as <c>@org/team</c>, users as logins.</summary>
+public sealed record ReviewOwnerResolution(IReadOnlyList<string> Teams, IReadOnlyList<string> Users, string Source)
+{
+    public bool Any => Teams.Count > 0 || Users.Count > 0;
+}
+
+/// <summary>One CODEOWNERS line: its pattern and owners (none: the line clears ownership for what it matches).</summary>
+public sealed record CodeOwnersRule(string Pattern, Regex Match, IReadOnlyList<string> Owners);
+
+/// <summary>
+/// CODEOWNERS (GitHub's format) and the owner fallbacks (GitHub #75). Patterns follow gitignore: a pattern with a
+/// slash before its end is anchored at the root, one without matches at any depth, a trailing slash or a folder
+/// name covers everything under it, <c>*</c> stays within a segment and <c>**</c> crosses them. The last
+/// matching line wins for each file.
+/// </summary>
+public static class ReviewCodeOwners
+{
+    public static readonly IReadOnlyList<string> Locations = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
+
+    public static IReadOnlyList<CodeOwnersRule> Parse(string text)
+    {
+        var rules = new List<CodeOwnersRule>();
+        foreach (var raw in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            var hash = line.IndexOf(" #", StringComparison.Ordinal);
+            if (hash >= 0)
+                line = line[..hash].TrimEnd();
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || parts[0].StartsWith('!') || parts[0].StartsWith('['))
+                continue;
+            rules.Add(new CodeOwnersRule(parts[0], new Regex(ToRegex(parts[0]), RegexOptions.CultureInvariant), parts.Skip(1).ToList()));
+        }
+
+        return rules;
+    }
+
+    /// <summary>The owners of <paramref name="path"/>: the last rule that matches it, or none.</summary>
+    public static IReadOnlyList<string> OwnersOf(IReadOnlyList<CodeOwnersRule> rules, string path)
+    {
+        for (var i = rules.Count - 1; i >= 0; i--)
+        {
+            if (rules[i].Match.IsMatch(path))
+                return rules[i].Owners;
+        }
+
+        return [];
+    }
+
+    internal static string ToRegex(string pattern)
+    {
+        var anchored = pattern.StartsWith('/') || pattern.TrimEnd('/').Contains('/');
+        var body = pattern.Trim('/');
+        var regex = new StringBuilder("^");
+        if (!anchored)
+            regex.Append("(?:.*/)?");
+        for (var i = 0; i < body.Length; i++)
+        {
+            var c = body[i];
+            if (c == '*' && i + 1 < body.Length && body[i + 1] == '*')
+            {
+                var slash = i + 2 < body.Length && body[i + 2] == '/';
+                regex.Append(slash ? "(?:.*/)?" : ".*");
+                i += slash ? 2 : 1;
+            }
+            else if (c == '*')
+                regex.Append("[^/]*");
+            else if (c == '?')
+                regex.Append("[^/]");
+            else
+                regex.Append(Regex.Escape(c.ToString()));
+        }
+
+        // A name also covers everything under it when it is a folder.
+        return regex.Append("(?:/.*)?$").ToString();
+    }
+
+    /// <summary><c>@org/team</c> is a team, <c>@login</c> a user; an e-mail address is not mapped to anyone.</summary>
+    public static (List<string> Teams, List<string> Users) Split(IEnumerable<string> owners)
+    {
+        var teams = new List<string>();
+        var users = new List<string>();
+        foreach (var raw in owners.Select(o => o.Trim()).Where(o => o.Length > 0))
+        {
+            if (raw.StartsWith('@') && raw.Contains('/'))
+                teams.Add(raw);
+            else if (raw.StartsWith('@'))
+                users.Add(raw[1..]);
+            else if (!raw.Contains('@'))
+                users.Add(raw);
+        }
+
+        return (teams.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), users.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    /// <summary>
+    /// A Backstage-style catalog file's <c>spec.owner</c> (the first document that has one): <c>group:[ns/]name</c>
+    /// is the team <c>@name</c>, <c>user:[ns/]name</c> a user, and a bare name a team.
+    /// </summary>
+    public static string? CatalogOwner(string yaml)
+    {
+        try
+        {
+            var stream = new YamlStream();
+            stream.Load(new StringReader(yaml));
+            foreach (var document in stream.Documents)
+            {
+                if (document.RootNode is YamlMappingNode root && Child(root, "spec") is YamlMappingNode spec
+                    && Child(spec, "owner") is YamlScalarNode { Value: { Length: > 0 } owner })
+                {
+                    var kind = owner.Contains(':') ? owner[..owner.IndexOf(':')] : "group";
+                    var name = owner.Contains(':') ? owner[(owner.IndexOf(':') + 1)..] : owner;
+                    name = name.Contains('/') ? name[(name.LastIndexOf('/') + 1)..] : name;
+                    return kind.Equals("user", StringComparison.OrdinalIgnoreCase) ? name : "@" + name;
+                }
+            }
+        }
+        catch (YamlException)
+        {
+        }
+
+        return null;
+    }
+
+    private static YamlNode? Child(YamlMappingNode node, string key) =>
+        node.Children.TryGetValue(new YamlScalarNode(key), out var value) ? value : null;
+
+    /// <summary>
+    /// The owners of <paramref name="files"/> at <paramref name="baseSha"/>: CODEOWNERS first, then the configured
+    /// fallbacks in order. A file the host cannot read counts as absent; the source always says what happened.
+    /// </summary>
+    public static async Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
+        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, CancellationToken ct)
+    {
+        string? codeOwnersPath = null;
+        if (binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
+        {
+            foreach (var location in Locations)
+            {
+                if (await ReadAsync(binding, baseSha, location, ct) is not { } text)
+                    continue;
+                codeOwnersPath = location;
+                var rules = Parse(text);
+                var owners = files.SelectMany(f => OwnersOf(rules, f.Path)).ToList();
+                var (teams, users) = Split(owners);
+                if (teams.Count > 0 || users.Count > 0)
+                    return new(teams, users, $"CODEOWNERS ({location})");
+                break;
+            }
+        }
+
+        var why = codeOwnersPath is null ? "no CODEOWNERS" : $"{codeOwnersPath} matched none of the changed files";
+        var fallbacks = settings.FallbacksFor(repo);
+        foreach (var fallback in fallbacks)
+        {
+            switch (fallback.Trim().ToLowerInvariant())
+            {
+                case ReviewOwnerSettings.Catalog when binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0:
+                    if (await ReadAsync(binding, baseSha, settings.CatalogPath, ct) is { } catalog && CatalogOwner(catalog) is { } owner)
+                    {
+                        // A catalog group has no org prefix, so it is a team by kind, not by the @org/team shape.
+                        var source = $"{why}; fallback: catalog owner ({settings.CatalogPath})";
+                        return owner.StartsWith('@') ? new([owner], [], source) : new([], [owner], source);
+                    }
+
+                    break;
+                case ReviewOwnerSettings.Fixed:
+                    if (settings.FixedOwnersFor(repo) is { Count: > 0 } fixedOwners)
+                    {
+                        var (teams, users) = Split(fixedOwners);
+                        if (teams.Count > 0 || users.Count > 0)
+                            return new(teams, users, $"{why}; fallback: Review:Owners:Repos:{repo}");
+                    }
+
+                    break;
+            }
+        }
+
+        return new([], [], fallbacks.Count == 0 ? $"{why} and no fallback configured" : $"{why}, and no fallback ({string.Join(", ", fallbacks)}) gave an owner");
+    }
+
+    private static async Task<string?> ReadAsync(CodeHostBinding binding, string sha, string path, CancellationToken ct)
+    {
+        try
+        {
+            return await binding.Host.ReadFileAsync(binding.Target, sha, path, ct);
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+    }
+}

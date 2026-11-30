@@ -5,9 +5,11 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,7 +24,7 @@ public sealed class HostStatsPollServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
     private const int DesktopSeats = 6;
-    private sealed class EmptyCounters : IHostStatsAntiphonCounters
+    internal sealed class EmptyCounters : IHostStatsAntiphonCounters
     {
         public Task<IReadOnlyDictionary<string, HostStatsAntiphonDto>> ReadAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<string, HostStatsAntiphonDto>>(new Dictionary<string, HostStatsAntiphonDto>());
@@ -34,11 +36,11 @@ public sealed class HostStatsPollServiceTests
             time, logger ?? NullLogger<HostStatsPollService>.Instance,
             Options.Create(new DelegationSettings { MaxConcurrentTasks = DesktopSeats }));
 
-    private static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
+    internal static PhoneHomeFrame Reply(PhoneHomeFrame request, RunnerHostStatsDto dto) =>
         new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation,
             JsonSerializer.SerializeToElement(dto, PhoneHomeFraming.Json));
 
-    private static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
+    internal static async Task<(PhoneHomeTestHost Host, PhoneHomeScriptedPeer Peer, FakeTimeProvider Time,
         HostStatsCache Cache, RecordingHostStatsEventBus Bus, HostStatsPollService Poll)> SetupAsync(
         ILogger<HostStatsPollService>? logger = null)
     {
@@ -53,6 +55,135 @@ public sealed class HostStatsPollServiceTests
         var cache = new HostStatsCache(new HostStatsSettings(), time);
         var bus = new RecordingHostStatsEventBus();
         return (host, peer, time, cache, bus, Service(host, time, cache, bus, logger));
+    }
+
+    [Test]
+    public async Task C2126_Pending_disk_escalation_retries_through_partial_recovery()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var alerts = new DiskAlertIntake();
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(alerts).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+                WarnFreeGiB = 60,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            const long giB = 1L << 30;
+            var freeGiB = 50;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB * giB, 200 * giB)] } });
+            };
+            await poll.TickOnceAsync();
+            alerts.Attempts.ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Warning);
+
+            freeGiB = 35;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var escalation = alerts.Attempts[1];
+            escalation.Raise.Severity.ShouldBe(AlertSeverity.Error);
+
+            freeGiB = 50;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts.Count.ShouldBe(3, "an accepted Warning cannot suppress a pending Error");
+            alerts.Attempts[2].ShouldBe(escalation);
+            alerts.AcceptError = true;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts[3].ShouldBe(escalation);
+
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            alerts.Attempts.Count.ShouldBe(4, "the accepted escalation is no longer pending");
+            pressure.Read(host.AllowedRunnerId).ShouldSatisfyAllConditions(
+                reading => reading!.Warn.ShouldBeTrue(), reading => reading!.Emergency.ShouldBeFalse());
+        }
+    }
+
+    [Test]
+    public async Task C2126_Volume_escalations_survive_another_volumes_pending_warning()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake { AcceptWarning = false };
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+                WarnFreeGiB = 60,
+                IncludeRootAndTemp = true,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            const long giB = 1L << 30;
+            var workFree = 50;
+            var tempFree = 150;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with
+                {
+                    Current = sample.Current! with { Disks = [new("/work", workFree * giB, 200 * giB), new("/tmp", tempFree * giB, 200 * giB)] }
+                });
+            };
+
+            await poll.TickOnceAsync();
+            var warning = intake.Attempts.ShouldHaveSingleItem();
+            warning.Raise.Severity.ShouldBe(AlertSeverity.Warning);
+            warning.Raise.Detail!.ShouldStartWith("/work has 50 GiB free");
+
+            tempFree = 10;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var tempCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ShouldHaveSingleItem();
+            tempCritical.Raise.Detail!.ShouldStartWith("/tmp has 10 GiB free");
+            intake.Attempts.Count(attempt => attempt == warning).ShouldBe(2);
+
+            workFree = 9;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var workCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical
+                && attempt != tempCritical).ShouldHaveSingleItem();
+            workCritical.Raise.Detail!.ShouldStartWith("/work has 9 GiB free");
+            workCritical.Id.ShouldNotBe(tempCritical.Id);
+            intake.Attempts.Count(attempt => attempt == tempCritical).ShouldBe(1);
+            intake.Attempts.Count(attempt => attempt == warning).ShouldBe(3);
+        }
+    }
+
+    private sealed class DiskAlertIntake : IAlertService
+    {
+        public bool AcceptError { get; set; }
+        public bool AcceptWarning { get; set; } = true;
+        public List<(Guid Id, AlertRaise Raise)> Attempts { get; } = [];
+
+        public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => throw new InvalidOperationException();
+
+        public Task<bool> TryRaiseAsync(Guid id, AlertRaise alert, CancellationToken ct)
+        {
+            Attempts.Add((id, alert));
+            return Task.FromResult(alert.Severity switch
+            {
+                AlertSeverity.Warning => AcceptWarning,
+                AlertSeverity.Error => AcceptError,
+                _ => true,
+            });
+        }
     }
 
     [Test]

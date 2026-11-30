@@ -130,7 +130,8 @@ public static partial class ReviewCheckParser
             List(front, "relatedFiles"),
             sections,
             PromptHash(sections),
-            source);
+            source,
+            string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase));
         return new ReviewCheckParseResult(check, errors, warnings);
 
         ReviewCheckParseResult Fail(string error) => new(null, [error], warnings);

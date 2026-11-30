@@ -327,11 +327,20 @@ public sealed class ReviewSettings
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Code owners at intake: CODEOWNERS, then fallbacks (GitHub #75).</summary>
+    public ReviewOwnerSettings Owners { get; set; } = new();
+
     /// <summary>
     /// The instance check catalogue: a folder of <c>&lt;category&gt;/&lt;id&gt;.md</c> check files (design 9).
     /// Repo checks at the base SHA override it by id; with neither, the built-in seed set is used.
     /// </summary>
     public string? InstanceChecksPath { get; set; }
+
+    /// <summary>
+    /// GitHub #73: keep the built-in seed checks as a base layer under instance and repo checks, which replace a seed
+    /// with the same id. False: the seeds run only when there are no instance and no repo checks.
+    /// </summary>
+    public bool IncludeSeeds { get; set; } = true;
 
     /// <summary>
     /// An instance workflow overlay file (GitHub #81): changes to the default <c>pr-review</c> graph, applied

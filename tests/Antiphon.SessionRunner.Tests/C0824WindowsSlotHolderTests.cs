@@ -21,22 +21,29 @@ public sealed class C0824WindowsSlotHolderTests
     {
         // A probe that cannot prove the scan is complete must not look holder-free.
         using var scratch = Create();
-        var pool = scratch.Pool(processes: new ProcWorkspaceSlotProcessProbe("/proc", false));
+        var procIncomplete = new ProcWorkspaceSlotProcessProbe("/proc", false);
+        var armed = false;
+        var pool = scratch.Pool(processes: new FixtureHolders(path =>
+            armed ? procIncomplete.Scan(path) : new HolderScan(true, [])));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        armed = true;
         var response = await Release(pool, lease, TaskA);
         response.Outcome.ShouldBe("deferred");
         pool.Ledger().Slot("ws-01")!.Detail.ShouldContain("scan incomplete");
 
         using var windows = Create();
-        var calls = 0;
+        var incompleteCalls = 0;
+        var windowsArmed = false;
         var windowsPool = windows.Pool(processes: new WindowsWorkspaceSlotProcessProbe(_ =>
         {
-            calls++;
-            return new HolderScan(false, []);
+            if (windowsArmed)
+                incompleteCalls++;
+            return new HolderScan(!windowsArmed, []);
         }));
         var second = await windowsPool.LeaseAsync(windows.RequestA(), ct);
+        windowsArmed = true;
         (await Release(windowsPool, second, TaskA)).Outcome.ShouldBe("deferred");
-        calls.ShouldBeGreaterThan(0);
+        incompleteCalls.ShouldBeGreaterThan(0);
 
         if (!OperatingSystem.IsWindows())
             new WindowsWorkspaceSlotProcessProbe().Scan(second.Path).Complete.ShouldBeFalse();
@@ -81,10 +88,11 @@ public sealed class C0824WindowsSlotHolderTests
     public async Task Persistent_holder_quarantines_after_linger_budget(CancellationToken ct)
     {
         using var scratch = Create();
-        var leasedPath = scratch.Slot("ws-01");
+        string? leasedPath = null;
         var pool = scratch.Pool(processes: new WindowsWorkspaceSlotProcessProbe(path => new HolderScan(true,
             path == leasedPath ? [new WorkspaceSlotHolder(4242, "fixture", "cwd")] : [])));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        leasedPath = lease.Path;
         (await Release(pool, lease, TaskA)).Outcome.ShouldBe("deferred");
 
         foreach (var minutes in new[] { 1, 2, 4 })
@@ -102,6 +110,12 @@ public sealed class C0824WindowsSlotHolderTests
         replacement.State.ShouldBe(WorkspaceSlotStates.Free);
         replacement.Path.ShouldNotBe(lease.Path);
         replacement.ReleaseRequested.ShouldBeFalse();
+    }
+
+    private sealed class FixtureHolders(Func<string, HolderScan> scan) : IWorkspaceSlotProcessProbe, IWorkspaceHolderScan
+    {
+        public HolderScan Scan(string path) => scan(path);
+        public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
     }
 
     [Test]

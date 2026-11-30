@@ -229,7 +229,7 @@ public sealed partial class ImpactedClassesSelectorTests
         Names(selected, "kinds").ShouldBe(
             [
                 "contracts", "host-stats", "land-graph-audit-project", "linux-only-policy", "migrations",
-                "nightly-live-lane", "spawn-limit-rosters", "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
+                "nightly-live-lane", "persistence-model-checks", "spawn-limit-rosters", "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
             ],
             ignoreOrder: false);
         var files = Names(selected, "files").ToHashSet(StringComparer.Ordinal);
@@ -312,7 +312,7 @@ public sealed partial class ImpactedClassesSelectorTests
         await AssertKinds(
             root,
             "43d819da7189349c548b07ebd2677e6be086d95b",
-            ["statement-budgets", "test-fixture-cleanup", "test-lane-category"],
+            ["persistence-model-checks", "statement-budgets", "test-fixture-cleanup", "test-lane-category"],
             "C1149_C1150_Statement_budgets");
         await AssertKinds(
             root,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f42f7eceab9ed8e004acf7608e489d0ea419b55061ccefe55370e3db23dc79ee",
+  "policyHash": "9d3224b7d241f13fc21e2ce5ac0e58fb8ea7981dadad671dae31211821a13ad2",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -14,6 +14,7 @@
     "observability",
     "server-core",
     "server-persistence",
+    "invariants",
     "server-git",
     "resilience",
     "git-in-process",
@@ -34,6 +35,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -58,6 +60,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -1057,6 +1060,36 @@
         },
         {
           "suite": "session-runner",
+          "class": "C2126EvidenceRetentionTests",
+          "methods": [
+            "Adjacent_evidence_parent_is_outside_scope",
+            "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
+            "Evidence_retention_checks_each_safety_boundary",
+            "Expired_process_scan_keeps_the_registered_candidate",
+            "Holder_acquired_during_unlink_authority_preserves_the_entry",
+            "Late_mount_boundary_keeps_the_entire_registered_tree",
+            "Registered_file_replacement_is_kept_even_with_matching_size_and_mtime",
+            "Registered_temp_directory_with_a_nested_git_repository_is_kept",
+            "Unreadable_process_table_entry_keeps_the_candidate"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "antiphon",
+          "class": "C1677TempSweepServerTests",
+          "methods": [
+            "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
+            "Real_retention_transport_preserves_authority_and_reconciles_dispositions",
+            "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: shipped options drive the real Linux temp sweep over owned fixture files.",
+          "owner": "CARD-2126"
+        },
+        {
+          "suite": "session-runner",
           "class": "C1677TempSweepNativeTests",
           "platform": "windows",
           "reason": "Linux-only by construction: a real symlinked /tmp entry and a real /proc cwd holder. The case remains required on Linux.",
@@ -1897,6 +1930,7 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
   ],
@@ -2000,6 +2034,13 @@
       "name": "Antiphon.Server.Persistence.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "invariants": {
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "name": "Antiphon.Tests.Invariants",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Invariants",
       "mode": "unattended"
     },
     "server-core": {
@@ -2227,6 +2268,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "reason": "CARD-2082 follow-up: the server-free repository invariants (tracked-file scanners: layering, lane categories, cleanup rules, policy and documentation pins). The always-run invariant lane needs no Antiphon.Tests build for them. Namespaces and categories stay. Its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
       "reason": "CARD-1729 phase 2 mirrored test assembly for Antiphon.Server.Core: the classes whose system under test is Core alone. Namespaces stay. The mirror is its own nightly and rc suite."
     },
@@ -2256,7 +2303,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "b3a673f986ebf141669c390114861e123852cbc0a4b8f0adb810e066d5e64f9b",
+    "hash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
     "path": "tests/test-selection-policy.json"
   }
 }

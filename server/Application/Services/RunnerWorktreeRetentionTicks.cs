@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
     public const string TickInProgressCode = "tick_in_progress";
 
     private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, TempBatch> _tempBatches = new();
     private readonly IServiceScopeFactory _scopes;
     private readonly IOptionsMonitor<RunnerWorktreeRetentionSettings> _settings;
     private readonly ILogger<RunnerWorktreeRetentionTicks> _logger;
@@ -51,6 +53,32 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
     internal bool TryEnter() => _turn.Wait(0);
 
     internal void Exit() => _turn.Release();
+
+    internal sealed record TickLockOwner(int ProcessId, DateTime BackendStartedAt);
+
+    internal sealed record TempPolicy(int MinAgeHours, bool EvidenceEnabled, int ReceiptAgeHours,
+        int MaxEntries, long MaxBytes, HashSet<string> Exemptions, Dictionary<string, bool> Families)
+    {
+        internal static TempPolicy Capture(RunnerTempSweepSettings settings) => new(settings.MinAgeHours,
+            settings.EvidenceEnabled, settings.ReceiptAgeHours, settings.MaxEntriesPerTick, settings.MaxBytesPerTick,
+            new(settings.ExemptPaths, StringComparer.Ordinal), new(settings.Families, StringComparer.Ordinal));
+
+        internal bool Matches(RunnerTempSweepSettings settings) =>
+            MinAgeHours == settings.MinAgeHours && EvidenceEnabled == settings.EvidenceEnabled
+            && ReceiptAgeHours == settings.ReceiptAgeHours && MaxEntries == settings.MaxEntriesPerTick
+            && MaxBytes == settings.MaxBytesPerTick && Exemptions.SetEquals(settings.ExemptPaths)
+            && Families.Count == settings.Families.Count
+            && Families.All(pair => settings.Families.TryGetValue(pair.Key, out var enabled) && enabled == pair.Value);
+    }
+
+    internal sealed record TempBatch(Guid Run, string Runner, TickLockOwner Owner, TempPolicy Policy);
+
+    internal bool OpenTempBatch(Guid batch, TempBatch facts) => _tempBatches.TryAdd(batch, facts);
+
+    internal TempBatch? FindTempBatch(Guid batch, Guid run, string runner) =>
+        _tempBatches.TryGetValue(batch, out var current) && current.Run == run && current.Runner == runner ? current : null;
+
+    internal void CloseTempBatch(Guid batch) => _tempBatches.TryRemove(batch, out _);
 
     internal static ConflictException TickInProgress() =>
         new("A runner worktree retention tick is already running; read its run, or retry once it has finished.", TickInProgressCode);

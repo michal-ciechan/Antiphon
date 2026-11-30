@@ -52,6 +52,7 @@ public sealed class RowRequest
 
 public sealed class RowRunResult
 {
+    internal string? EvidenceRefusal { get; set; }
     public SourceEvidence Source { get; set; } = new();
     public string Id { get; set; } = "";
     public int ExitCode { get; set; }
@@ -379,11 +380,16 @@ public sealed class RowRunner
         }
 
         var parsed = TrxReport.Parse(trxPath);
+        var evidenceRefusal = EvidenceRefusal(request, cancellationToken);
+        if (evidenceRefusal is not null)
+            combined.WriteLine("refused: " + evidenceRefusal);
         if (!parsed.Ok)
         {
             combined.WriteLine($"CHECKPOINT {request.Name} malformed TRX {trxPath}: {parsed.Error}");
             combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-            return WithTiming(Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, parsed, false, "malformed"), Unmeasured(ExitCodes.Invalid, "malformed"));
+            var malformed = Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, parsed, false, "malformed");
+            malformed.EvidenceRefusal = evidenceRefusal;
+            return WithTiming(malformed, Unmeasured(ExitCodes.Invalid, "malformed"));
         }
         var timings = PhaseTimings.Reduce(hostLaunch, hostExit, hostElapsed, parsed.Results);
 
@@ -398,7 +404,7 @@ public sealed class RowRunner
             : RerunPolicy.Select(parsed.FailureNames, request.KnownFlaky);
         var unlistedFailures = parsed.FailureNames.Where(name => !decision.Names.Contains(name)).ToList();
         var rerunPassed = false;
-        if (decision.Filters.Count > 0 && sourceStable)
+        if (decision.Filters.Count > 0 && sourceStable && evidenceRefusal is null)
         {
             reruns = 1;
             var passedNames = new HashSet<string>(StringComparer.Ordinal);
@@ -428,6 +434,13 @@ public sealed class RowRunner
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
                 if (binding is not null && !second.TimedOut) outputLedger.Adopt(binding.OutputPath, second.Exited);
+                if (EvidenceRefusal(request, cancellationToken) is { } rerunRefusal)
+                {
+                    combined.WriteLine("refused: " + rerunRefusal);
+                    evidenceRefusal = rerunRefusal;
+                    sawOk = false;
+                    break;
+                }
                 var secondParsed = File.Exists(rerunTrx) ? TrxReport.Parse(rerunTrx) : null;
                 if (second.TimedOut || secondParsed is not { Ok: true })
                     sawOk = false;
@@ -501,7 +514,7 @@ public sealed class RowRunner
             exit = ExitCodes.RosterOrMin;
         if (repeatCheck is { Ok: false } && exit != ExitCodes.FailedTests)
             exit = repeatCheck.ExitCode;
-        if (!sourceStable) exit = ExitCodes.Invalid;
+        if (!sourceStable || evidenceRefusal is not null) exit = ExitCodes.Invalid;
         var zeroTests = exit == ExitCodes.RosterOrMin && parsed.Executed == 0
             && parsed.Failed == 0 && parsed.FailureNames.Count == 0
             && (request.MinExecuted > 0 || misses.Count > 0);
@@ -565,9 +578,10 @@ public sealed class RowRunner
             ExitCodes.Green => "green",
             ExitCodes.FailedTests => "red",
             ExitCodes.RosterOrMin => zeroTests ? "zero-tests-executed" : "roster-miss",
-            _ => "red",
+            _ => evidenceRefusal is null ? "red" : "evidence_content",
         };
         var completed = Finish(exit, buildState, lineModel, buffer, reruns, rerunLines, Path.GetFullPath(trxPath), parsed, false, state);
+        completed.EvidenceRefusal = evidenceRefusal;
         completed.Repeat = repeatCheck?.Evidence;
         completed.Timings = timings;
         timingOutcome = MeasuredOutcome(exit, parsed, timings, state);
@@ -576,6 +590,20 @@ public sealed class RowRunner
         finally
         {
             await CompleteTimingAsync(timing, timingOutcome).ConfigureAwait(false);
+        }
+    }
+
+    private static string? EvidenceRefusal(RowRequest request, CancellationToken ct)
+    {
+        try
+        {
+            EvidenceContentPolicy.RequirePack(request.ResultsDirectory, CheckpointCleanupDefaults.Context.Io,
+                name => request.Environment.GetValueOrDefault(name) ?? Environment.GetEnvironmentVariable(name), ct);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message.StartsWith("evidence_", StringComparison.Ordinal) ? ex.Message : "evidence_unreadable";
         }
     }
 

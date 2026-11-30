@@ -26,7 +26,15 @@ public sealed class WorkspaceDiskAlarmSettings
     /// CARD-1794 (5). Free space below this many GiB raises the row as an Error, even under <see cref="UsedPercent"/>
     /// (server2 reached 1.8 GB free with no alert). 0 turns the floor off. 0..<see cref="MaxMinFreeGiB"/>.
     /// </summary>
-    public int MinFreeGiB { get; set; } = 10;
+    public int MinFreeGiB { get; set; } = 40;
+
+    /// <summary>Optional absolute warning floor in addition to the percentage warning.</summary>
+    public int WarnFreeGiB { get; set; }
+
+    /// <summary>Below this threshold new work waits on the affected runner. Zero disables admission holding.</summary>
+    public int HoldFreeGiB { get; set; } = 20;
+
+    public bool IncludeRootAndTemp { get; set; }
 
     /// <summary>
     /// Runner id to volume path. Empty in code: configuration binding merges dictionary keys, so a

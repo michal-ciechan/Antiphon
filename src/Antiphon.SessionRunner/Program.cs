@@ -83,7 +83,7 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
     var runtime = sp.GetRequiredService<SessionRunnerRuntime>();
     // CARD-1677 S1: the retention engine exists only on a Linux phone-home runner, over this runner's own
     // worktree root (PhoneHome:AllowedCwd/worktrees). It acts only on a server request; the server job ships
-    // on for server2 (RunnerWorktreeRetention:Enabled=true, Execute=true, Runners=["server2"]), and every
+    // in dry-run mode for server2, and every
     // request is rechecked here.
     var phoneHome = sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value;
     RunnerWorkspaceRetention? retention = null;
@@ -94,10 +94,14 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
         workspace.WorkspaceUseGate = runtime.WorkspaceUseGate;
         workspace.Activity = sp.GetRequiredService<RunnerRepositoryActivity>();
         retention = new RunnerWorkspaceRetention(workspace, new ProcWorkspaceSlotProcessProbe());
-        // CARD-1677 S2: /tmp, registered families only; it acts only on a server TempSweep request, which ships off
-        // (RunnerWorktreeRetention:TempSweep:Enabled=false, Execute=false).
+        var owners = new RunnerEvidenceOwnerProbe(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PhoneHomeConnectionService)), phoneHome);
         tempSweep = RunnerTempSweep.CreateForRunner(retention.RetiringRoot, "/tmp",
-            sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace);
+            sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
+            phoneHome.WorkspaceSlots.EvidenceRetentionDays);
+        tempSweep.CheckExecutionAsync = owners.CheckExecutionAsync;
+        tempSweep.Dispositions = new RunnerTempSweepDispositionJournal(
+            Path.Combine(Path.GetDirectoryName(phoneHome.StoreIdPath)!, "temp-sweep-dispositions"), owners.ReconcileAsync);
     }
     return new PhoneHomeRuntimeAdapter(runtime, RunnerBuildIdentity.Resolve(), retention, tempSweep);
 });

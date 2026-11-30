@@ -145,7 +145,12 @@ export function RunHeader({
         <Text size="xs" c="dimmed">
           Owners:
         </Text>
-        <OwnerChips owners={s.owners} />
+        <OwnerChips owners={s.owners} source={s.ownersSource} />
+        {s.owners.length > 0 && s.ownersSource && (
+          <Text size="xs" c="dimmed">
+            from {s.ownersSource}
+          </Text>
+        )}
         {run.categories.map((c) => (
           <Badge key={c} size="xs" variant="light" color="gray" radius="sm" tt="none">
             {c}

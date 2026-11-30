@@ -21,7 +21,7 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root,
-            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints]);
+            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.Invariants]);
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
@@ -32,9 +32,18 @@ internal static class CompiledCheckoutCases
         Discover(typeof(HistoricalCheckpointCaseSelectionTests).Assembly.Location));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpoints = new(() =>
         Discover(CheckpointCensusAssembly.StagedPath, isolate: true));
+    // CARD-2082 follow-up: the server-free invariants and the Persistence migration checks, staged beside this host.
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentInvariants = new(() =>
+        Discover(StagedPath("ref-invariant-census", RepositoryInvariantRosterAudit.InvariantProject), isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentPersistence = new(() =>
+        Discover(StagedPath("ref-persistence-census", "Antiphon.Server.Persistence.Tests"), isolate: true));
 
     internal static IReadOnlyList<LiveLaneNode> Main => CurrentMain.Value;
     internal static IReadOnlyList<LiveLaneNode> Checkpoints => CurrentCheckpoints.Value;
+    internal static IReadOnlyList<LiveLaneNode> Invariants => CurrentInvariants.Value;
+    internal static IReadOnlyList<LiveLaneNode> Persistence => CurrentPersistence.Value;
+
+    private static string StagedPath(string folder, string project) => Path.Combine(AppContext.BaseDirectory, folder, project + ".dll");
 
     private static IReadOnlyList<LiveLaneNode> Discover(string assemblyPath, bool isolate = false)
     {
@@ -81,9 +90,12 @@ internal static partial class PlanCheckpointClassAudit
         if (baseline.ImportablePlans.Length == 0 || baseline.Rows.Length == 0)
             throw new InvalidDataException("The historical checkpoint baseline must contain import and case obligations.");
 
+        // CARD-2082 follow-up: historical Antiphon.Tests rows bound invariants that now compile, with unchanged types,
+        // in Antiphon.Tests.Invariants. Those cases still answer for the build the rows recorded.
+        string Owner(LiveLaneNode node) => node.Project == RepositoryInvariantRosterAudit.InvariantProject ? "Antiphon.Tests" : node.Project;
         var cases = discovered.Select(node => (
-            node.Project, node.Uid,
-            Path: "/" + string.Join('/', new[] { node.Project, node.Namespace, node.TypeOrClass, node.Method }.Select(Uri.EscapeDataString)),
+            Project: Owner(node), node.Uid,
+            Path: "/" + string.Join('/', new[] { Owner(node), node.Namespace, node.TypeOrClass, node.Method }.Select(Uri.EscapeDataString)),
             Properties: new PropertyBag(node.Categories.Select(category => new TestMetadataProperty("Category", Uri.EscapeDataString(category))))))
             .ToArray();
         var failures = new List<string>();

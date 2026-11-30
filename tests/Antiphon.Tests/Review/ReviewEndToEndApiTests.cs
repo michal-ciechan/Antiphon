@@ -149,7 +149,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "findings"), ("await-fixes", "Waiting", null),
         ]);
         Reviewers(run, 1).ShouldBe([MixedGroup, "security"]);
-        Node(run, 1, "select").GetProperty("summary").GetString()!.ShouldContain("4 selected: SEED-0001, SEED-0002, SEED-0004, SEED-0006");
+        Node(run, 1, "select").GetProperty("summary").GetString()!.ShouldContain("4 selected: SEED-0001 (seed), SEED-0002 (seed), SEED-0004 (seed), SEED-0006 (seed)");
         Node(run, 1, "verify").GetProperty("model").GetString().ShouldBe(ScriptedCompletions.Model);
 
         var findings = await FindingsAsync(client, id);
