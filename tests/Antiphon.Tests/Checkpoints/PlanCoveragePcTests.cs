@@ -164,7 +164,7 @@ public sealed class PlanCoveragePcTests
     // The C983 test method as it stood before unit 65 ported the server2 deploy to a command and
     // deleted it (c0c33d51ed); kept inline so the analyzer case does not depend on a retired test.
     private const string C983Source = """"
-        public sealed class RemoteScriptContractTests
+        class RemoteScriptContractTests
         {
             [Test]
             [ParallelLimiter<ProcessSpawnLimit>]
