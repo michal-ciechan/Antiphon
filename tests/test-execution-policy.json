@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "761f07d6b3cce80fd57c9bbeb4e3e01f3871a6ab6ab438c4998d41d403455f71",
+  "policyHash": "51997f26d38af4c34efb356bb6e7b275926fe4d18f530512accf468734c6a02b",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -1885,6 +1885,7 @@
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
   ],
@@ -1974,6 +1975,13 @@
       "name": "Antiphon.Observability.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Observability.Tests",
+      "mode": "unattended"
+    },
+    "server-core": {
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "name": "Antiphon.Server.Core.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Core.Tests",
       "mode": "unattended"
     },
     "server-git": {
@@ -2182,6 +2190,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "reason": "CARD-1729 phase 2 mirrored test assembly for Antiphon.Server.Core: the classes whose system under test is Core alone. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
     },
@@ -2205,7 +2219,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "cbba0d0e62ce0ee4019c5ad3871b85f38e89b5476b47df42f7dafb5cea345c1d",
+    "hash": "025caaa1b529f04db1da39ff16a8393cb9429174532152ad297389f36b4f29ab",
     "path": "tests/test-selection-policy.json"
   }
 }

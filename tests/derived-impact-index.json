@@ -22663,6 +22663,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Core.Tests/Application/GrokLaunchArgsTests.cs",
+      "classes": [
+        "Grok47RoutingNameCensusTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -24938,12 +24944,6 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/GrokLaunchArgsTests.cs",
-      "classes": [
-        "Grok47RoutingNameCensusTests"
       ]
     },
     {

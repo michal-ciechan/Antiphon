@@ -171,6 +171,9 @@
     "tests/Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj": [
       "git-operations"
     ],

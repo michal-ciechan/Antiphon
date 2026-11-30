@@ -155,6 +155,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.GitApi", "src\Anti
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Core", "src\Antiphon.Server.Core\Antiphon.Server.Core.csproj", "{9214044B-0378-43AF-AB6C-04BE0A7928AF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Core.Tests", "tests\Antiphon.Server.Core.Tests\Antiphon.Server.Core.Tests.csproj", "{FEA034E6-8DB5-42ED-9695-1435C3DC497C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -993,6 +995,18 @@ Global
 		{9214044B-0378-43AF-AB6C-04BE0A7928AF}.Release|x64.Build.0 = Release|Any CPU
 		{9214044B-0378-43AF-AB6C-04BE0A7928AF}.Release|x86.ActiveCfg = Release|Any CPU
 		{9214044B-0378-43AF-AB6C-04BE0A7928AF}.Release|x86.Build.0 = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|x64.Build.0 = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Debug|x86.Build.0 = Debug|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|x64.ActiveCfg = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|x64.Build.0 = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|x86.ActiveCfg = Release|Any CPU
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1064,5 +1078,6 @@ Global
 		{86BB01F9-ABEA-4536-BFF6-C31ED1C49F63} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{A36386DE-11D6-447E-902D-F4DF21ADB43E} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{9214044B-0378-43AF-AB6C-04BE0A7928AF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{FEA034E6-8DB5-42ED-9695-1435C3DC497C} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

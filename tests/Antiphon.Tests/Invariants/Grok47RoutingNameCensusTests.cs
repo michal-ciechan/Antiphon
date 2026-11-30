@@ -14,7 +14,7 @@ public sealed class Grok47RoutingNameCensusTests
 {
     private static readonly string[] Subjects =
     [
-        "tests/Antiphon.Tests/Application/GrokLaunchArgsTests.cs",
+        "tests/Antiphon.Server.Core.Tests/Application/GrokLaunchArgsTests.cs",
         "tests/Antiphon.Tests/Application/ModelAvailabilityCreateTests.cs",
         "tests/Antiphon.Tests/Application/ApiErrorRecoveryServiceTests.cs",
     ];

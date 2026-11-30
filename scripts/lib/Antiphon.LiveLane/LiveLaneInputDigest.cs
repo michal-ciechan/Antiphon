@@ -98,8 +98,10 @@ namespace Antiphon.LiveLane
         /// CARD-2137 records native Windows case-alias and unavailable-volume witnesses in the execution policy.
         /// 2026-11-30 moved it from 83d6234a to 394f4fe8: the PtyDeliveryCeilingsTests Linux row names the two
         /// inbox-conhost-on-26300 profile methods, and the policy hash was resealed.
+        /// CARD-1729 phase 2 moved it from 394f4fe8 to cf41799f: Antiphon.Server.Core.Tests became a suite and a primary
+        /// project, the selection catalog gained server.core, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "394f4fe8060342bf6c36321d627e22a5fc1d1d6d13874c2a08f4c611f366bcae";
+        public const string Pinned = "cf41799f7a4fcee179be7c87cd582d7375e3ef3bd923bbbcecfdd1ba3fb0e889";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
