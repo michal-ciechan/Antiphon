@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
 using TUnit.Core;
 
@@ -8,8 +9,9 @@ namespace Antiphon.Tests.Scripts;
 /// <summary>
 /// Task 17f33138 (gap 3 of docs/investigations/2026-11-30-continuous-master-rc-impact-flow.md): -SelectionMode Impact. The
 /// parser accepts Impact and still refuses Incremental; an oversized selector row is split under the filter limit with every
-/// class exactly once; an Impact run's state earns no release-gate credit; an Impact cut never runs or publishes until the
-/// executor is wired.
+/// class exactly once; an Impact run's state earns no release-gate credit. Task 4996c6f8 (the executor): an Impact run
+/// schedules the prior failures, then only the chunks of the selected classes (an incomplete selection: every suite whole),
+/// and an Impact cut runs that selection qualification-only, never reaching the publisher.
 /// </summary>
 public sealed class RcImpactSelectionTests
 {
@@ -101,21 +103,137 @@ public sealed class RcImpactSelectionTests
     }
 
     [Test]
-    public void C2200_An_Impact_cut_validates_its_selection_and_never_runs_or_publishes()
+    public void C2200_An_Impact_cut_runs_its_selection_qualification_only_and_never_publishes()
     {
         using var world = ReleaseCutWorld.Fake("c2200-impact-cut");
         var required = world.Cut(o => o.SelectionMode = "Impact");
         (required.Refusal, required.ExitCode, required.CoverageScope).ShouldBe((RcImpactSelection.SelectionRequired, 3, "Impact"));
-
-        var incomplete = ReleaseCut.Run(world.Options(o => { o.SelectionMode = "Impact"; o.ImpactSelectionPath = "fixture"; }),
-            world.Host(new FakeSelector("{\"complete\":false,\"fallback\":\"Full\",\"classes\":[]}")));
-        incomplete.Refusal.ShouldBe(RcImpactSelection.SelectionIncomplete);
-
-        var valid = ReleaseCut.Run(world.Options(o => { o.SelectionMode = "Impact"; o.ImpactSelectionPath = "fixture"; }),
-            world.Host(new FakeSelector("{\"classes\":[\"ATests\"],\"owed\":[],\"filters\":[{\"project\":\"tests/Antiphon.Tests\",\"treenodeFilter\":\"/*/*/(ATests*)/*\"}]}")));
-        (valid.Refusal, valid.ExitCode, valid.Tested, valid.Published, valid.RequestedMode).ShouldBe((RcImpactSelection.ExecutorUnavailable, 3, false, false, "Impact"));
         world.Runs.ShouldBeEmpty();
+
+        // Task 4996c6f8: the executor is wired, so a valid selection runs (WhatIf here: no journal) and carries its path to
+        // the run and the tests hop; the run is still qualification-only and never reaches the publisher.
+        const string path = "/state/impact.json";
+        var cut = ReleaseCut.Run(world.Options(o => { o.SelectionMode = "Impact"; o.ImpactSelectionPath = path; o.WhatIf = true; o.RunId = "impact-run"; }),
+            world.Host(new FakeSelector(TwoClassSelection)));
+        (cut.Refusal, cut.ExitCode, cut.Tested, cut.Published, cut.RequestedMode, cut.CoverageScope).ShouldBe(("", 0, true, false, "Impact", "Impact"));
+        var run = world.Runs.ShouldHaveSingleItem();
+        (run.SelectionMode, run.ImpactSelectionPath).ShouldBe(("Impact", path));
+        NightlyRunOptions.Parse(run.ToArguments()).ImpactSelectionPath.ShouldBe(path);
+        var hop = NightlyRun.TestsHopOptions(run, "checkout", "logs", new string('a', 40), "rc", "impact-run", "", "", "", "attempt.json", "", "", "", "", "", "");
+        (hop.SelectionMode, hop.ImpactSelectionPath).ShouldBe(("Impact", path));
+        NightlyTestsOptions.Parse(hop.ToArguments()).ImpactSelectionPath.ShouldBe(path);
+        world.Lines.ShouldContain(l => l.Contains("impact request is qualification-only", StringComparison.Ordinal));
         world.Lines.ShouldNotContain(l => l.StartsWith("[publish-release]", StringComparison.Ordinal));
+
+        // The run marker the run applies to its final state: no gate credit, so the release gate refuses it.
+        var sha = new string('a', 40);
+        var state = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["profile"] = "rc", ["trigger"] = "rc", ["ref"] = "rc/2026-11-30", ["sha"] = sha, ["expectedSha"] = sha,
+            ["candidateId"] = "rc-2026-11-30-aaaaaaaaaaaa", ["coverageComplete"] = true, ["testsPassed"] = true, ["reportDelivered"] = true,
+            ["exitCode"] = 0, ["runId"] = "impact-run", ["policyHash"] = "ab", ["coverageScope"] = "Full",
+        };
+        RcImpactSelection.Mark(state, run.SelectionMode);
+        (state["coverageScope"], state["gateCredit"]).ShouldBe(("Impact", false));
+        ReleaseGateCredit.Verdict(state!).Reasons.ShouldContain("full-credit-scope-required");
+    }
+
+    [Test]
+    public void C2200_An_Impact_run_schedules_the_prior_failures_then_only_the_selected_classes_chunks()
+    {
+        using var fixture = NightlyFixture.Create("c2200-impact-run");
+        var world = new DispatchWorld(fixture);
+        var plan = RcImpactSelection.Plan(new FakeSelector(TwoClassSelection));
+
+        NightlyDispatch.RunImpact(world.State, world.Steps, ["antiphon", "session-runner", "client"], plan,
+            [new PlainObject(("suite", "antiphon"), ("chunks", new object[] { "p4" }))], [], "", null!, "");
+
+        world.Started.ShouldBe(["antiphon/p4", "antiphon/g1", "antiphon/p3"], "the prior failure first, then the chunks of ATests and BTests (tests/Antiphon.Tests only)");
+        world.Completed.ShouldBeEmpty("a subset suite skips the whole-suite union check");
+        var entries = world.ScheduleEntries();
+        entries.ShouldBe(["antiphon/p4:True", "antiphon/g1:False", "antiphon/p3:False"]);
+    }
+
+    [Test]
+    public void C2200_An_incomplete_Impact_selection_schedules_every_selected_suite_whole()
+    {
+        using var fixture = NightlyFixture.Create("c2200-impact-whole");
+        var world = new DispatchWorld(fixture);
+        const string incomplete = """
+            {"ok":true,"mode":"release-uncapped","schema":1,"complete":false,"incompleteReasons":["allowlisted:Antiphon.sln"],
+             "classes":[{"class":"ATests","project":"tests/Antiphon.Tests","assembly":"Antiphon.Tests","lanes":["portable"],"scope":"class","methods":null,"owedOnly":true,
+               "reasons":[{"why":"owed","path":"server/Infrastructure/Data/AppDbContext.cs","kind":null}]}],
+             "owed":[{"path":"server/Infrastructure/Data/AppDbContext.cs","count":1,"listed":true,"classes":["ATests"]}],
+             "filters":[{"project":"tests/Antiphon.Tests","treenodeFilter":"/*/*/(ATests*)/*"}],"windowsFilters":[]}
+            """;
+
+        var plan = Should.NotThrow(() => RcImpactSelection.Plan(new FakeSelector(incomplete)), "a release-uncapped selection lists its owed classes; complete false runs whole");
+        (plan.Whole, plan.IncompleteReasons.Single()).ShouldBe((true, "allowlisted:Antiphon.sln"));
+        NightlyDispatch.RunImpact(world.State, world.Steps, ["antiphon", "session-runner", "client"], plan, [], [], "", null!, "");
+
+        world.Started.ShouldBe(["antiphon/g1", "antiphon/g2", "antiphon/p3", "antiphon/p4", "session-runner/s1", "session-runner/s2", "client/all"]);
+        world.Completed.ShouldBe(["antiphon", "session-runner", "client"], "a whole suite keeps its union check");
+        // A pre-land (capped) selection that owes classes it does not list still refuses.
+        Should.Throw<NightlyRefusal>(() => RcImpactSelection.Plan(new FakeSelector("{\"classes\":[\"ATests\"],\"owed\":[{\"path\":\"x.cs\",\"count\":3}],\"filters\":[]}")))
+            .Message.ShouldBe(RcImpactSelection.SelectionOwed);
+    }
+
+    // Two classes of tests/Antiphon.Tests, as impacted-classes --release-uncapped --json writes them (gap 2's shape).
+    private const string TwoClassSelection = """
+        {"ok":true,"mode":"release-uncapped","schema":1,"complete":true,"incompleteReasons":[],
+         "classes":[
+           {"class":"ATests","project":"tests/Antiphon.Tests","assembly":"Antiphon.Tests","lanes":["portable"],"scope":"class","methods":null,"owedOnly":false,
+            "reasons":[{"why":"declared","path":"tests/Antiphon.Tests/Scripts/ATests.cs","kind":null}]},
+           {"class":"BTests","project":"tests/Antiphon.Tests","assembly":"Antiphon.Tests","lanes":["portable"],"scope":"methods","methods":["One"],"owedOnly":false,
+            "reasons":[{"why":"derived","path":"server/Application/B.cs","kind":null}]}],
+         "owed":[],
+         "filters":[{"project":"tests/Antiphon.Tests","treenodeFilter":"/*/*/(ATests*)/*"},{"project":"tests/Antiphon.Tests","treenodeFilter":"/*/*/BTests/(One*)"}],
+         "windowsFilters":[]}
+        """;
+
+    // Three suites as the runner prepares them: antiphon (g1 holds ATests, p3 BTests, p4 the prior failure), session-runner (its own
+    // ATests: another project, never selected by a tests/Antiphon.Tests entry) and client (no test project).
+    private sealed class DispatchWorld
+    {
+        private readonly NightlyFixture _fixture;
+
+        public DispatchWorld(NightlyFixture fixture)
+        {
+            _fixture = fixture;
+            State = new NightlyRunState { Platform = "linux", Profile = "rc", LogRoot = fixture.Root, Sha = new string('e', 40), InvocationId = "impact", Attempt = "1" };
+            static object Chunk(string id, params string[] classes) => new PlainObject(("id", id), ("classes", classes.Cast<object>().ToArray()));
+            var suites = new Dictionary<string, object>
+            {
+                ["antiphon"] = new PlainObject(("id", "antiphon"), ("project", "tests/Antiphon.Tests/Antiphon.Tests.csproj"), ("chunks", new[]
+                {
+                    Chunk("g1", "Antiphon.Tests.Scripts.ATests", "Antiphon.Tests.Other.OtherTests"), Chunk("g2", "Antiphon.Tests.Y.UnrelatedTests"),
+                    Chunk("p3", "Antiphon.Tests.Z.BTests"), Chunk("p4", "Antiphon.Tests.Q.FailedBeforeTests"),
+                })),
+                ["session-runner"] = new PlainObject(("id", "session-runner"), ("project", "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj"),
+                    ("chunks", new[] { Chunk("s1", "Antiphon.SessionRunner.Tests.ATests"), Chunk("s2", "Antiphon.SessionRunner.Tests.CTests") })),
+                ["client"] = new PlainObject(("id", "client"), ("chunks", new[] { new PlainObject(("id", "all")) })),
+            };
+            Steps = new NightlyDispatchSteps
+            {
+                Prepare = (id, _) => suites[id],
+                RunChunk = (suite, chunk) => Started.Add(Str(suite, "id") + "/" + Str(chunk, "id")),
+                Complete = suite => Completed.Add(Str(suite, "id")),
+            };
+        }
+
+        public NightlyRunState State { get; }
+        public NightlyDispatchSteps Steps { get; }
+        public List<string> Started { get; } = [];
+        public List<string> Completed { get; } = [];
+
+        public string[] ScheduleEntries()
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(_fixture.PathOf("dispatch-schedule.json")));
+            return document.RootElement.GetProperty("entries").EnumerateArray()
+                .Select(e => e.GetProperty("suite").GetString() + "/" + e.GetProperty("chunk").GetString() + ":" + e.GetProperty("priorFailure").GetBoolean()).ToArray();
+        }
+
+        private static string Str(object o, string name) => PsValue.Str(PsValue.Prop(o, name));
     }
 
     private sealed class FakeSelector(string json) : IRcImpactSelector

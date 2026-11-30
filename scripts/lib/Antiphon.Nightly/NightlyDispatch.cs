@@ -262,6 +262,11 @@ namespace Antiphon.Nightly
         private static (string Suite, string Chunk) Identity(object suite, object chunk) =>
             (PsValue.Str(PsValue.Prop(suite, "id")), PsValue.Str(PsValue.Prop(chunk, "id")));
 
+        /// <summary>Task 4996c6f8 red stub: the Impact executor (not yet selecting; runs as the Full coordinator).</summary>
+        public static void RunImpact(NightlyRunState state, NightlyDispatchSteps steps, object[] suites, RcImpactPlan plan, object[] priorityMembers,
+            object[] unresolved, string historyDigest, object history, string fallbackReason) =>
+            Coordinate(state, steps, suites, priorityMembers, unresolved, historyDigest, history, null, fallbackReason);
+
         internal static RcIncrementalExecution RunIncremental(NightlyRunState state, NightlySuiteRunner runner,
             string[] selectedSuites, NightlyRunOptions binding)
         {

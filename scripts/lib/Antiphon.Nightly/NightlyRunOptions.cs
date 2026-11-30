@@ -79,6 +79,9 @@ namespace Antiphon.Nightly
         public string SelectionDigest { get; set; } = "";
         public int Attempt { get; set; } = 1;
         public string PriorFailuresPath { get; set; } = "";
+
+        /// <summary>An Impact run: the release-mode impacted-classes JSON (RcImpactSelectionFile; task 4996c6f8).</summary>
+        public string ImpactSelectionPath { get; set; } = "";
         public string PriorFailuresDigest { get; set; } = "";
         public bool AcceptCrossCandidateSeed { get; set; }
         public string SeedSourceCandidateId { get; set; } = "";

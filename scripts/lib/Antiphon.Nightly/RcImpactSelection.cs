@@ -32,6 +32,11 @@ namespace Antiphon.Nightly
         public string[] Classes { get; set; } = Array.Empty<string>();
         public IReadOnlyList<RcImpactRow> Rows { get; set; } = Array.Empty<RcImpactRow>();
         public IReadOnlyList<RcImpactRow> WindowsRows { get; set; } = Array.Empty<RcImpactRow>();
+        /// <summary>Each selected class with its test project ("" when the selector did not name one: any project).</summary>
+        public IReadOnlyList<RcImpactRow> Entries { get; set; } = Array.Empty<RcImpactRow>();
+        /// <summary>The selector could not name the complete set (complete false): every selected suite runs whole.</summary>
+        public bool Whole { get; set; }
+        public string[] IncompleteReasons { get; set; } = Array.Empty<string>();
     }
 
     /// <summary>The release-mode impacted-classes selector, as an Impact run consumes it.</summary>
