@@ -197,7 +197,9 @@ public sealed class C0824WorkspaceSlotRehomeTests
             Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
         }
         Directory.Exists(lease.Path).ShouldBeTrue("automatic recheck has no authority over this tree");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.IsOpen.ShouldBeTrue();
+        held.Outcome.ShouldBe(execute ? "automatic: protected_repository" : "automatic: scheduled_execution_disabled");
     }
 
     [Test]

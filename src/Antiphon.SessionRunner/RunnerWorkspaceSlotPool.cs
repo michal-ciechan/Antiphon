@@ -1356,6 +1356,13 @@ public sealed class RunnerWorkspaceSlotPool
             }
         }
 
+        if (!Settings.ScheduledExecute)
+            return "scheduled_execution_disabled";
+        if (_fence.Held())
+            return "qualification_fence";
+        if (!OperatingSystem.IsLinux())
+            return "protected_removal_unsupported";
+
         var lease = new WorkspaceSlotRecord
         {
             Id = entry.SlotId,
@@ -1395,13 +1402,6 @@ public sealed class RunnerWorkspaceSlotPool
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(entry.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
-
-        if (!Settings.ScheduledExecute)
-            return "scheduled_execution_disabled";
-        if (_fence.Held())
-            return "qualification_fence";
-        if (!OperatingSystem.IsLinux())
-            return "protected_removal_unsupported";
 
         try { RetainEvidence(lease, entry.TaskId!.Value); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
