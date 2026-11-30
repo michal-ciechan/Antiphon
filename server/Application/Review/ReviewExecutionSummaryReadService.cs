@@ -15,11 +15,7 @@ public sealed class ReviewExecutionSummaryReadService(AppDbContext db, ReviewRea
     public async Task<ReviewExecutionSummaryPageDto> ReadPageAsync(
         Guid runId, Guid executionId, int offset, int? limit, CancellationToken ct)
     {
-        var pageBytes = limit ?? MaxPageBytes;
-        if (pageBytes is < MinPageBytes or > MaxPageBytes)
-            throw new ValidationException(nameof(limit), $"limit must be between {MinPageBytes} and {MaxPageBytes} UTF-8 bytes.");
-        if (offset < 0)
-            throw new ValidationException(nameof(offset), "offset must be non-negative.");
+        var pageBytes = PageBytes(offset, limit);
 
         // PostgreSQL substr counts Unicode scalars. Read one character ahead for CRLF and EOF,
         // and one behind a nonzero offset to reject offsets inside a CRLF pair.
@@ -32,6 +28,26 @@ public sealed class ReviewExecutionSummaryReadService(AppDbContext db, ReviewRea
             .SingleOrDefaultAsync(ct)
             ?? throw reads.NotFound("Review execution summary", executionId);
 
+        return PageWindow(window, offset, pageBytes);
+    }
+
+    /// <summary>The page size in UTF-8 bytes, after checking the offset and limit.</summary>
+    internal static int PageBytes(int offset, int? limit)
+    {
+        var pageBytes = limit ?? MaxPageBytes;
+        if (pageBytes is < MinPageBytes or > MaxPageBytes)
+            throw new ValidationException(nameof(limit), $"limit must be between {MinPageBytes} and {MaxPageBytes} UTF-8 bytes.");
+        if (offset < 0)
+            throw new ValidationException(nameof(offset), "offset must be non-negative.");
+        return pageBytes;
+    }
+
+    /// <summary>
+    /// One page from <paramref name="window"/>, the text starting at scalar <c>max(0, offset - 1)</c>.
+    /// The page keeps Unicode scalars and CRLF pairs whole; <c>NextOffset</c> is null at the end.
+    /// </summary>
+    internal static ReviewExecutionSummaryPageDto PageWindow(string window, int offset, int pageBytes)
+    {
         if (offset > 0 && (window.Length == 0 || window.StartsWith("\r\n", StringComparison.Ordinal)))
             throw new ValidationException(nameof(offset), "offset must be within the summary and cannot split a CRLF pair.");
 
