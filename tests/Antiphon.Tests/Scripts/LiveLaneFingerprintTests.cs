@@ -62,7 +62,7 @@ public sealed class LiveLaneFingerprintTests
             && doc["gateCredit"] is false && doc["executionEvidence"] is false && LiveLaneData.Same(doc["state"], "DUE")
             && (string)Antiphon.Nightly.RcProjectSelection.Select(w.Root, b, c)["digest"]! == selectionBefore, LiveLaneData.Canonical(doc));
         var before = w.Fp(restored);
-        w.Repo.Git("update-index", "--chmod=+x", "src/Agents.Pty/A.cs");
+        GitIndexModes.SetExecutable(w.Repo.Root, true, "src/Agents.Pty/A.cs");
         var executable = w.Repo.CommitIndex();
         w.Cases.Check("mode", Differs(w.Fp(executable), before, "repositoryClosure"));
     }, "deterministic", "sha-free", "path-free", "absent-vs-empty", "domain", "missing-root", "shadow-only", "mode");

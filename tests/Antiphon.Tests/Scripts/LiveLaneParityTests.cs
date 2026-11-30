@@ -113,7 +113,7 @@ public sealed class LiveLaneParityTests
                 if (commit["write"] is LiveLaneMap write) foreach (var pair in write) repo.Put(pair.Key, (string)pair.Value);
                 if (commit["delete"] is List<object> delete) foreach (string path in delete) repo.Drop(path);
                 repo.Git("add", "--all");
-                if (commit["chmodX"] is List<object> chmod) foreach (string path in chmod) repo.Git("update-index", "--chmod=+x", path);
+                if (commit["chmodX"] is List<object> chmod) GitIndexModes.SetExecutable(repo.Root, true, chmod.Cast<string>());
                 if (commit["symlink"] is LiveLaneMap links) foreach (var pair in links) repo.StageLink(pair.Key, (string)pair.Value);
                 if (commit["gitlink"] is LiveLaneMap gitlinks) foreach (var pair in gitlinks) repo.StageGitlink(pair.Key, shas[(string)pair.Value]);
                 shas[(string)commit["name"]!] = repo.CommitIndex((string)commit["name"]!);
