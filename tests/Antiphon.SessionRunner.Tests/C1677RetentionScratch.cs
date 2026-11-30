@@ -48,6 +48,24 @@ internal sealed class C1677RetentionScratch : IDisposable
     }
 
     /// <summary>
+    /// A scratch holding the default <see cref="Mirror"/> already: cloned straight from the mirrored template
+    /// (no base clone to throw away first), or built with git when the template is off.
+    /// </summary>
+    public static C1677RetentionScratch Create(out MirrorTree mirror)
+    {
+        var scratch = new C1677RetentionScratch(Path.Combine(Path.GetTempPath(), "c1677-ret-" + Guid.NewGuid().ToString("N")));
+        if (!GitTreeTemplate.Enabled)
+        {
+            scratch.Build();
+            mirror = scratch.Mirror();
+            return scratch;
+        }
+        Directory.CreateDirectory(scratch.Root);
+        mirror = scratch.CloneMirrored();
+        return scratch;
+    }
+
+    /// <summary>
     /// The origin, seed and clone are the same for every test, so they are built with git once per test process
     /// and cloned with <see cref="GitTreeTemplate"/> (file copies, no git processes).
     /// <c>ANTIPHON_TEST_GIT_TEMPLATE=off</c> builds each one with git again.
@@ -104,6 +122,14 @@ internal sealed class C1677RetentionScratch : IDisposable
         if (_pristine is null || Fingerprint(Root) != _pristine)
             return null;
         _pristine = null;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(Root))
+            if (Directory.Exists(entry)) ReadOnlyDirectory.Delete(entry);
+            else File.Delete(entry);
+        return CloneMirrored();
+    }
+
+    private MirrorTree CloneMirrored()
+    {
         var template = GitTreeTemplate.BuildOnceAsync("c1677-retention-scratch-mirrored", [], (root, _) =>
         {
             var built = new C1677RetentionScratch(root);
@@ -111,9 +137,6 @@ internal sealed class C1677RetentionScratch : IDisposable
             BuildRepositories(built.Root);
             return Task.FromResult(new Dictionary<string, string> { ["head"] = built.Mirror().Head });
         }).GetAwaiter().GetResult();
-        foreach (var entry in Directory.EnumerateFileSystemEntries(Root))
-            if (Directory.Exists(entry)) ReadOnlyDirectory.Delete(entry);
-            else File.Delete(entry);
         template.CloneTo(Root);
         Directory.CreateDirectory(Worktrees);
         var branch = "feat/card-task-" + DefaultMirrorId;
