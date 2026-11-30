@@ -21334,6 +21334,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/ClaudeCliCostBasis.cs",
+      "classes": [
+        "ClaudeCliCostBasisTests",
+        "ClaudeCliTransportTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/CliReviewAgentRunner.cs",
       "classes": [
         "ClaudeCliTransportTests",
