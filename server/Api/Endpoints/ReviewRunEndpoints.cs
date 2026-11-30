@@ -51,6 +51,13 @@ public static class ReviewRunEndpoints
         runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)))
             .AllowRepositoryReview();
 
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/summary", async (Guid id, Guid executionId, int? offset, int? limit,
+            HttpContext http, ReviewExecutionSummaryReadService summaries, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/findings", async (Guid id, string? status, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();
