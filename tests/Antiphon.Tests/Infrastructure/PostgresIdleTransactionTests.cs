@@ -93,22 +93,40 @@ public sealed class PostgresIdleTransactionTests
         await using var activity = new NpgsqlCommand("SELECT 1", session, transaction);
         await activity.ExecuteScalarAsync(ct);
 
+        var idleBackendPid = session.ProcessID;
         await using var stillConnected = new NpgsqlCommand(
             "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)", observer);
-        stillConnected.Parameters.AddWithValue(session.ProcessID);
+        stillConnected.Parameters.AddWithValue(idleBackendPid);
         using var expiry = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         while ((bool)(await stillConnected.ExecuteScalarAsync(ct))! && !expiry.IsCancellationRequested)
             await Task.Delay(TimeSpan.FromMilliseconds(100), ct);
         expiry.IsCancellationRequested.ShouldBeFalse("PostgreSQL did not terminate the idle session");
 
-        var error = await Should.ThrowAsync<Exception>(() => activity.ExecuteScalarAsync(ct));
+        var error = await Should.ThrowAsync<NpgsqlException>(() => activity.ExecuteScalarAsync(ct));
+        PostgresException? serverError = null;
+        var transportFailure = false;
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
         {
-            Console.WriteLine($"Idle probe: {cause.GetType().FullName}: {cause.Message} " +
-                $"SqlState={(cause as NpgsqlException)?.SqlState ?? "none"}");
+            if (cause is PostgresException postgres)
+            {
+                serverError = postgres;
+                break;
+            }
+            transportFailure |= cause is IOException or SocketException;
         }
-        Console.WriteLine($"Idle probe retryable: {NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct)}");
-        error.ShouldBeOfType<PostgresException>().SqlState.ShouldBe("25P03");
-        NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct).ShouldBeTrue();
+
+        // The socket can close before Npgsql reads the server's termination error.
+        if (serverError is not null)
+            serverError.SqlState.ShouldBeOneOf("25P03", "57P01");
+        else
+            transportFailure.ShouldBeTrue($"Expected an I/O or socket failure after backend termination. {error}");
+        NpgsqlTransientFailureClassifier.IsRetryable(error, new ResilienceSettings(), ct)
+            .ShouldBeTrue($"Expected a retryable failure after backend termination. {error}");
+
+        await using var retrySession = source.CreateConnection();
+        await retrySession.OpenAsync(ct);
+        retrySession.ProcessID.ShouldNotBe(idleBackendPid);
+        await using var retryActivity = new NpgsqlCommand(activity.CommandText, retrySession);
+        (await retryActivity.ExecuteScalarAsync(ct)).ShouldBe(1);
     }
 }
