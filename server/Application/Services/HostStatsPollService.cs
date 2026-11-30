@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -21,6 +20,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly ILogger<HostStatsPollService> _logger;
     private readonly int _desktopCapacity;
     private readonly HostLoadCounterCache? _historyCounters;
+    private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -68,7 +68,12 @@ public sealed class HostStatsPollService : BackgroundService
         var ids = _directory.KnownRunnerIds
             .Select(id => RunnerRequestIntent.IsDesktopAlias(id) ? RunnerPlatformWire.DesktopId : id)
             .Distinct(StringComparer.Ordinal).ToArray();
-        var reads = ids.Select(id => PollHostAsync(id, ct)).ToArray();
+        var reads = ids.Select(id =>
+        {
+            if (!_polls.TryGetValue(id, out var state))
+                _polls.Add(id, state = new HostPollState(_time));
+            return PollHostAsync(id, state, ct);
+        }).ToArray();
         await Task.WhenAll(reads);
         IReadOnlyDictionary<string, HostStatsAntiphonDto> counts;
         var countsKnown = true;
@@ -111,26 +116,81 @@ public sealed class HostStatsPollService : BackgroundService
         }
     }
 
-    private async Task PollHostAsync(string id, CancellationToken ct)
+    private async Task PollHostAsync(string id, HostPollState state, CancellationToken ct)
     {
+        long? epoch = null;
         try
         {
+            var runner = _directory.TryResolveForPolling(id);
+            if (runner is null)
+            {
+                state.Backoff.Reset();
+                if (!state.DirectoryOffline)
+                    _cache.RecordFailure(id, HostStatsFailureKind.Offline);
+                state.DirectoryOffline = true;
+                ObserveAvailability(id, state, unavailable: true);
+                return;
+            }
+            state.DirectoryOffline = false;
+            epoch = runner.ConnectionEpoch;
+            state.Backoff.ObserveConnection(epoch);
+            if (state.Backoff.IsWaiting)
+                return;
+
+            var started = _time.GetTimestamp();
             using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(_settings.RequestTimeoutMs), _time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-            var answer = await _directory.Resolve(id).GetHostStatsAsync(linked.Token);
-            if (answer is not { At: not null, Current: not null })
-                _cache.RecordFailure(id, HostStatsFailureKind.Transient);
-            else
-                _cache.Record(id, id == RunnerPlatformWire.DesktopId ? AddServerProcess(answer) : answer);
+            RunnerHostPollResult<RunnerHostStatsDto> result;
+            try
+            {
+                result = await runner.PollHostStatsAsync(linked.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+            {
+                result = new(RunnerHostPollStatus.TimedOut);
+            }
+
+            var sample = result.Value is { At: not null, Current: not null } answer
+                ? id == RunnerPlatformWire.DesktopId ? AddServerProcess(answer) : answer
+                : null;
+            var previouslyUnavailable = state.Unavailable;
+            if (_directory.TryApplyHostPollResult(id, epoch, () =>
+            {
+                state.Backoff.Observe(result.Unavailable, started);
+                state.Unavailable = result.Unavailable;
+                if (sample is not null)
+                    _cache.Record(id, sample);
+                else
+                    _cache.RecordFailure(id, result.Status switch
+                    {
+                        RunnerHostPollStatus.Unsupported => HostStatsFailureKind.Unsupported,
+                        RunnerHostPollStatus.Offline => HostStatsFailureKind.Offline,
+                        _ => HostStatsFailureKind.Transient,
+                    });
+            }) && previouslyUnavailable != result.Unavailable)
+                LogAvailability(id, result.Unavailable);
         }
-        catch (HostStatsUnsupportedException) { _cache.RecordFailure(id, HostStatsFailureKind.Unsupported); }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            var kind = ex is Antiphon.Server.Application.Exceptions.ServiceUnavailableException
-                ? HostStatsFailureKind.Offline : HostStatsFailureKind.Transient;
-            _cache.RecordFailure(id, kind);
-            _logger.LogDebug(ex, "Host stats poll failed for {HostId}", id);
+            _directory.TryApplyHostPollResult(id, epoch, () => _cache.RecordFailure(id, HostStatsFailureKind.Transient));
+            _logger.LogWarning(ex, "Host stats poll fault for {HostId}", id);
         }
+    }
+
+    private void ObserveAvailability(string id, HostPollState state, bool unavailable)
+    {
+        if (state.Unavailable == unavailable)
+            return;
+        state.Unavailable = unavailable;
+        LogAvailability(id, unavailable);
+    }
+
+    private void LogAvailability(string id, bool unavailable)
+    {
+        if (unavailable)
+            _logger.LogWarning("Runner {HostId} became unavailable to the host stats poll", id);
+        else
+            _logger.LogInformation("Runner {HostId} recovered for the host stats poll", id);
     }
 
     private static RunnerHostStatsDto AddServerProcess(RunnerHostStatsDto answer)
@@ -145,10 +205,10 @@ public sealed class HostStatsPollService : BackgroundService
     private async Task<SessionRunnerCatalogueEntryDto> DescribeAsync(string id, CancellationToken ct)
     {
         RunnerDescriptor? descriptor = null;
-        try { descriptor = await _directory.DescribeAsync(id, ct); }
+        try { descriptor = await _directory.DescribeForPollingAsync(id, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "Host stats descriptor failed for {HostId}", id);
+            _logger.LogWarning(ex, "Host stats descriptor poll fault for {HostId}", id);
         }
         var desktop = id == RunnerPlatformWire.DesktopId;
         var eligible = desktop || descriptor?.DispatchEligible == true;
@@ -162,5 +222,12 @@ public sealed class HostStatsPollService : BackgroundService
             desktop ? _desktopCapacity : descriptor?.Capacity, null,
             desktop ? "delegatedTasks" : "sessions", null, descriptor?.Stale == true,
             descriptor?.Capabilities?.Features ?? []);
+    }
+
+    private sealed class HostPollState(TimeProvider time)
+    {
+        public RunnerHostPollBackoff Backoff { get; } = new(time);
+        public bool Unavailable { get; set; }
+        public bool DirectoryOffline { get; set; }
     }
 }
