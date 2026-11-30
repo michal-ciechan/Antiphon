@@ -240,11 +240,12 @@ public sealed partial class AgentTaskDispatcher
             if (candidates.Count == 0)
                 return;
 
-            // The next pass starts one candidate later even if this pass's first probe
-            // spends the entire diagnostic budget.
-            var start = _queuedAdmissionAlerts.NextStart(candidates.Count);
+            var start = _queuedAdmissionAlerts.NextStart(candidates);
             foreach (var task in candidates.Skip(start).Concat(candidates.Take(start)))
             {
+                token.ThrowIfCancellationRequested();
+                // Advance before the probe because it can spend the rest of the budget.
+                _queuedAdmissionAlerts.RecordAttempt(task);
                 if (!await HasFreeAdmissionCapacityAsync(task.RunnerId, task.Id, localRemaining, token))
                     continue;
                 if (await ClassifyRequiredPlatformAsync(task, token) is not null)
@@ -349,12 +350,28 @@ public sealed partial class AgentTaskDispatcher
 public sealed class QueuedAdmissionAlertCursor
 {
     private const int PruneIntervalPasses = 12;
-    private int _pass;
+    private readonly object _cursorGate = new();
+    private (DateTime CreatedAt, Guid Id)? _lastAttempt;
     private int _prunePass;
     private int _pruneRequested;
 
-    internal int NextStart(int count) =>
-        (int)(unchecked((uint)(Interlocked.Increment(ref _pass) - 1)) % (uint)count);
+    internal int NextStart(List<AgentTask> candidates)
+    {
+        lock (_cursorGate)
+        {
+            if (_lastAttempt is not { } last)
+                return 0;
+            var next = candidates.FindIndex(t => t.CreatedAt > last.CreatedAt
+                || (t.CreatedAt == last.CreatedAt && t.Id.CompareTo(last.Id) > 0));
+            return Math.Max(next, 0);
+        }
+    }
+
+    internal void RecordAttempt(AgentTask task)
+    {
+        lock (_cursorGate)
+            _lastAttempt = (task.CreatedAt, task.Id);
+    }
 
     internal void RequestPrune() => Interlocked.Exchange(ref _pruneRequested, 1);
 
