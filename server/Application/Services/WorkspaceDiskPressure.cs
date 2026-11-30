@@ -11,12 +11,24 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
     public Reading? Read(string runnerId, bool retainStaleHold = false) =>
         Read(cache, options.Value, runnerId, time.GetUtcNow(), retainStaleHold);
 
+    internal IEnumerable<Reading> ReadVolumes(string runnerId, bool retainStaleHold) =>
+        ReadVolumes(cache, options.Value, runnerId, time.GetUtcNow(), retainStaleHold);
+
     internal static Reading? Read(HostStatsCache cache, WorkspaceDiskAlarmSettings settings, string runnerId,
-        DateTimeOffset now, bool retainStaleHold = false)
+        DateTimeOffset now, bool retainStaleHold = false) =>
+        ReadVolumes(cache, settings, runnerId, now, retainStaleHold)
+            .OrderByDescending(reading => reading.Hold)
+            .ThenByDescending(reading => reading.Emergency)
+            .ThenByDescending(reading => reading.Warn)
+            .ThenBy(reading => reading.Disk.FreeBytes)
+            .FirstOrDefault();
+
+    private static IEnumerable<Reading> ReadVolumes(HostStatsCache cache, WorkspaceDiskAlarmSettings settings,
+        string runnerId, DateTimeOffset now, bool retainStaleHold)
     {
         if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume)
             || RunnerRequestIntent.IsDesktopAlias(runnerId) || string.IsNullOrWhiteSpace(volume))
-            return null;
+            return [];
         var sample = cache.Latest(runnerId);
         var disks = retainStaleHold ? cache.LatestDisks(runnerId)
             : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
@@ -28,12 +40,7 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
                     || Below(item.Disk, settings.WarnFreeGiB),
                 Below(item.Disk, settings.MinFreeGiB), Below(item.Disk, settings.HoldFreeGiB)))
             .Where(reading => now - reading.ObservedAt <= TimeSpan.FromMinutes(settings.SampleFreshMinutes)
-                || retainStaleHold && reading.Hold)
-            .OrderByDescending(reading => reading.Hold)
-            .ThenByDescending(reading => reading.Emergency)
-            .ThenByDescending(reading => reading.Warn)
-            .ThenBy(reading => reading.Disk.FreeBytes)
-            .FirstOrDefault();
+                || retainStaleHold && reading.Hold);
     }
 
     private static bool Below(RunnerHostDiskDto disk, int gib) =>

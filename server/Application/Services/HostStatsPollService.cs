@@ -24,8 +24,13 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly HostLoadCounterCache? _historyCounters;
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
-    private readonly Dictionary<string, AlertSeverity> _lastDiskAlert = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (Guid Id, AlertRaise Raise)> _pendingDiskAlerts = new(StringComparer.Ordinal);
+    private sealed class DiskAlerts
+    {
+        public AlertSeverity? HighestObserved { get; set; }
+        public Dictionary<AlertSeverity, (Guid Id, AlertRaise Raise)> Pending { get; } = [];
+    }
+
+    private readonly Dictionary<(string Runner, string Volume), DiskAlerts> _diskAlerts = [];
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -125,38 +130,46 @@ public sealed class HostStatsPollService : BackgroundService
         if (_diskPressure is null || _scopes is null)
             return;
         foreach (var id in ids)
+        foreach (var reading in _diskPressure.ReadVolumes(id, retainStaleHold: true))
         {
-            if (_diskPressure.Read(id, retainStaleHold: true) is not { } reading)
-                continue;
+            var disk = reading.Disk;
+            var volume = (id, disk.Path);
             if (!reading.Warn && !reading.Emergency && !reading.Hold)
             {
-                _lastDiskAlert.Remove(id);
-                _pendingDiskAlerts.Remove(id);
+                if (_diskAlerts.TryGetValue(volume, out var recovered))
+                    recovered.HighestObserved = null;
                 continue;
             }
 
+            if (!_diskAlerts.TryGetValue(volume, out var alerts))
+                _diskAlerts.Add(volume, alerts = new DiskAlerts());
             var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
-            if (!_pendingDiskAlerts.TryGetValue(id, out var pending))
-            {
-                if (_lastDiskAlert.TryGetValue(id, out var last) && last >= severity)
-                    continue;
+            if (alerts.HighestObserved is { } highest && highest >= severity)
+                continue;
+            alerts.HighestObserved = severity;
+            if (alerts.Pending.ContainsKey(severity))
+                continue;
 
-                var disk = reading.Disk;
-                var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
-                _pendingDiskAlerts[id] = pending = (Guid.NewGuid(), new AlertRaise(
-                    severity, "workspace-disk", $"Runner {id} disk space is low",
-                    $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                    $"workspace-disk-low:{id}"));
-            }
-            // Intake can persist an alert before acknowledging routing. Retry the same payload and identity.
-            await using var scope = _scopes.CreateAsyncScope();
-            var accepted = await scope.ServiceProvider.GetRequiredService<IAlertService>()
-                .TryRaiseAsync(pending.Id, pending.Raise, ct);
-            if (accepted)
+            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+            alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
+                severity, "workspace-disk", $"Runner {id} disk space is low",
+                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
+                $"workspace-disk-low:{id}:{disk.Path}:{severity}")));
+        }
+
+        foreach (var (volume, alerts) in _diskAlerts.ToArray())
+        {
+            // Intake can persist before acknowledging routing. Each observed escalation keeps
+            // its own payload and identity until accepted, including after disk recovery.
+            foreach (var (severity, pending) in alerts.Pending.OrderByDescending(entry => entry.Key).ToArray())
             {
-                _lastDiskAlert[id] = pending.Raise.Severity;
-                _pendingDiskAlerts.Remove(id);
+                await using var scope = _scopes.CreateAsyncScope();
+                if (await scope.ServiceProvider.GetRequiredService<IAlertService>()
+                        .TryRaiseAsync(pending.Id, pending.Raise, ct))
+                    alerts.Pending.Remove(severity);
             }
+            if (alerts.HighestObserved is null && alerts.Pending.Count == 0)
+                _diskAlerts.Remove(volume);
         }
     }
 
