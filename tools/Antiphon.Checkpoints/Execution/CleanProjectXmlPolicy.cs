@@ -35,10 +35,10 @@ internal static class CleanProjectXmlPolicy
         foreach (var element in xml.Root.DescendantsAndSelf())
         {
             var name = element.Name.LocalName;
-            if (element.Attribute("TreatAsLocalProperty") is not null
-                || element.Attribute("InitialTargets") is not null
-                || name.Equals("UsingTask", StringComparison.OrdinalIgnoreCase)
-                || selected && (name.Equals("Exec", StringComparison.OrdinalIgnoreCase)
+            if (name.Equals("UsingTask", StringComparison.OrdinalIgnoreCase)
+                || selected && (element.Attribute("TreatAsLocalProperty") is not null
+                    || element.Attribute("InitialTargets") is not null
+                    || name.Equals("Exec", StringComparison.OrdinalIgnoreCase)
                     || name.Equals("MSBuild", StringComparison.OrdinalIgnoreCase)
                     || name.Equals("CallTarget", StringComparison.OrdinalIgnoreCase)))
                 throw new ForbiddenCleanProject(path + ": " + name);

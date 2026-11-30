@@ -323,6 +323,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     {
         var (repo, _) = CreateRepository();
         WriteSdkProject(repo, "");
+        // A toolchain override in an unrelated project cannot change the selected graph.
+        File.WriteAllText(Path.Combine(repo, "Unselected.csproj"),
+            """<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="UseAppHost" />""");
         var sha = Commit(repo);
         var result = await RealRow(repo, sha, null, "--clean-source");
 
