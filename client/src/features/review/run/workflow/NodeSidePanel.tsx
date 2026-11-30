@@ -1,5 +1,5 @@
 import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@mantine/core'
-import { useState, type Ref } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
 import type { DiagnosticSeverity, NodeExecutionDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
@@ -135,6 +135,7 @@ export function NodeSidePanel({
   policy,
   policyPending,
   policyUnavailable,
+  draftFields,
   headingRef,
 }: {
   def: WorkflowNodeDto
@@ -144,6 +145,7 @@ export function NodeSidePanel({
   policy?: WorkflowNodePolicyDto
   policyPending: boolean
   policyUnavailable: boolean
+  draftFields?: ReactNode
   headingRef?: Ref<HTMLHeadingElement>
 }) {
   const kind = NODE_KIND_META[def.kind]
@@ -165,7 +167,7 @@ export function NodeSidePanel({
             </Text>
           )}
         </Group>
-        {def.description ? (
+        {draftFields ? null : def.description ? (
           <Text size="sm" mt={4}>
             {def.description}
           </Text>
@@ -175,9 +177,10 @@ export function NodeSidePanel({
           </Text>
         )}
       </Box>
+      {draftFields}
       {params.length > 0 && (
         <Box>
-          <SectionLabel>Parameters</SectionLabel>
+          <SectionLabel>{draftFields ? 'Pinned parameters' : 'Parameters'}</SectionLabel>
           <Table fz="xs" verticalSpacing={2} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
             <Table.Tbody>
               {params.map(([k, v]) => (
@@ -196,7 +199,9 @@ export function NodeSidePanel({
       )}
       {(policyPending || policyUnavailable || policy?.onFailure || policy?.gatesOff || policy?.chain) && (
         <Box>
-          <SectionLabel right={<Text size="xs" c="dimmed">Current settings</Text>}>Effective policy</SectionLabel>
+          <SectionLabel right={<Text size="xs" c="dimmed">Current settings</Text>}>
+            {draftFields ? 'Pinned revision policy' : 'Effective policy'}
+          </SectionLabel>
           {policyPending && <Text size="xs" c="dimmed">Loading current server policy…</Text>}
           {policyUnavailable && <Text size="xs" c="dimmed">Could not load current server policy.</Text>}
           {policy?.onFailure && (

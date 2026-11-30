@@ -236,11 +236,16 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   const initialResponse = deferred<WorkflowValidationDto>()
   const editedRequest = deferred<WorkflowGraphDto>()
   const description = 'A draft description'
+  const originalDelta = graph.nodes.find((node) => node.id === 'delta')!
   server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
     const candidate = await request.json() as WorkflowGraphDto
-    if (candidate.nodes.find((node) => node.id === 'delta')?.description !== description) {
+    const delta = candidate.nodes.find((node) => node.id === 'delta')
+    if (delta?.description === originalDelta.description && Object.keys(delta.params).length === 0) {
       initialRequest.resolve(candidate)
       return HttpResponse.json(await initialResponse.promise)
+    }
+    if (delta?.description !== description || delta.params.chain !== 'custom-chain') {
+      return HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })
     }
     editedRequest.resolve(candidate)
     return HttpResponse.json<WorkflowValidationDto>({
@@ -257,6 +262,9 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
 
   try {
     expect(await initialRequest.promise).toEqual(graph)
+    expect(screen.getByText('Instance override: stop')).toBeVisible()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'On failure' }), 'continue')
+    await user.type(screen.getByLabelText('Output declarations'), 'full{Enter}')
     const notes = screen.getByRole('textbox', { name: 'Description' })
     await user.clear(notes)
     await user.type(notes, description)
@@ -264,7 +272,7 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
     const submitted = await editedRequest.promise
     expect(submitted.nodes.find((node) => node.id === 'delta')).toMatchObject({
       description,
-      params: { chain: 'custom-chain' },
+      params: { chain: 'custom-chain', onFailure: 'continue', outputs: ['full'] },
     })
     expect(submitted.edges).toEqual(graph.edges)
     expect(await screen.findByText(/Choose a configured chain/)).toBeVisible()

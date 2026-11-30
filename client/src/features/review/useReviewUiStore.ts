@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { QueueScope, ReviewRunStatus } from '../../api/reviewEngine'
+import type { QueueScope, ReviewRunStatus, WorkflowGraphDto } from '../../api/reviewEngine'
 
 export type RunsView = 'table' | 'board'
 
@@ -16,6 +16,11 @@ export interface RunsFilters {
 
 export const EMPTY_RUNS_FILTERS: RunsFilters = { statuses: [], humans: false, deepRounds: false, models: [], repo: null, q: '' }
 
+interface WorkflowDraft {
+  base: WorkflowGraphDto
+  graph: WorkflowGraphDto
+}
+
 /**
  * Review-page UI state that should survive navigating into a run and back: the runs filters and
  * view, the queue tab, each viewer's expanded/collapsed workflow sections (design §3.3: "each
@@ -27,6 +32,8 @@ interface ReviewUiState {
   queueScope: QueueScope
   /** workflow name → section id → collapsed */
   sectionCollapse: Record<string, Record<string, boolean>>
+  /** Drafts live in this browser tab, keyed by run and pinned revision. */
+  workflowDrafts: Record<string, WorkflowDraft>
   /** `POST /api/review-runs/demo` answered 404 (seeding off), so "Load demo data" stays hidden */
   demoSeedUnavailable: boolean
   setRunsView: (view: RunsView) => void
@@ -35,6 +42,7 @@ interface ReviewUiState {
   setQueueScope: (scope: QueueScope) => void
   setSectionCollapsed: (workflow: string, sectionId: string, collapsed: boolean) => void
   setAllSectionsCollapsed: (workflow: string, sectionIds: string[], collapsed: boolean) => void
+  setWorkflowDraft: (key: string, draft?: WorkflowDraft) => void
   setDemoSeedUnavailable: (unavailable: boolean) => void
 }
 
@@ -43,6 +51,7 @@ export const useReviewUiStore = create<ReviewUiState>((set) => ({
   runsFilters: EMPTY_RUNS_FILTERS,
   queueScope: 'Mine',
   sectionCollapse: {},
+  workflowDrafts: {},
   demoSeedUnavailable: false,
   setRunsView: (runsView) => set({ runsView }),
   patchRunsFilters: (patch) => set((s) => ({ runsFilters: { ...s.runsFilters, ...patch } })),
@@ -52,5 +61,11 @@ export const useReviewUiStore = create<ReviewUiState>((set) => ({
     set((s) => ({ sectionCollapse: { ...s.sectionCollapse, [workflow]: { ...s.sectionCollapse[workflow], [sectionId]: collapsed } } })),
   setAllSectionsCollapsed: (workflow, sectionIds, collapsed) =>
     set((s) => ({ sectionCollapse: { ...s.sectionCollapse, [workflow]: Object.fromEntries(sectionIds.map((id) => [id, collapsed])) } })),
+  setWorkflowDraft: (key, draft) => set((s) => {
+    const workflowDrafts = { ...s.workflowDrafts }
+    if (draft) workflowDrafts[key] = draft
+    else delete workflowDrafts[key]
+    return { workflowDrafts }
+  }),
   setDemoSeedUnavailable: (demoSeedUnavailable) => set({ demoSeedUnavailable }),
 }))
