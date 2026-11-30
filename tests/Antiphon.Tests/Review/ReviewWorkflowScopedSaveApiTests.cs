@@ -29,7 +29,7 @@ public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApi
 
     private static readonly Dictionary<string, long> RepositoryIds = new(StringComparer.Ordinal)
     {
-        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204,
+        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204, ["acme/save-subject"] = 6205,
     };
 
     private static string Key(string repo) => $"{Issuer.AbsoluteUri}|{RepositoryIds[repo]}";
@@ -104,6 +104,23 @@ public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApi
             "another repository still inherits the instance revision");
     }
 
+    [Test]
+    public async Task Run_subject_carries_the_repository_key_the_save_route_accepts_and_null_without_an_identity(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var run = await IntakeAsync(client, "acme/save-subject", 262030, ct);
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{run.GetProperty("id")}", ct);
+        var key = detail.GetProperty("subject").GetProperty("repositoryKey").GetString();
+        key.ShouldBe(Key("acme/save-subject"));
+        var saved = await SaveAsync(client, "Repository", key, "from the run subject", await DraftAsync(client, "subject", ct), ct);
+        saved.GetProperty("repositoryKey").GetString().ShouldBe(key);
+
+        // A subject captured without a repository identity (legacy) exposes null, never a guessed key.
+        var legacy = await IntakeAsync(client, "acme/save-legacy", 262031, ct);
+        var legacyDetail = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{legacy.GetProperty("id")}", ct);
+        legacyDetail.GetProperty("subject").GetProperty("repositoryKey").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
     private static Guid Pin(JsonElement run) => run.GetProperty("workflowRevisionId").GetGuid();
 
     /// <summary>The embedded default graph with the first node's description changed: same topology.</summary>
@@ -142,7 +159,7 @@ public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApi
     {
         internal ScriptedCodeHost Host { get; } = new()
         {
-            RepositoryIdentity = target => new CodeHostRepositoryIdentity(Issuer, RepositoryIds[target.Repo]),
+            RepositoryIdentity = target => RepositoryIds.TryGetValue(target.Repo, out var id) ? new CodeHostRepositoryIdentity(Issuer, id) : null,
         };
 
         protected override void ApplyTestOverrides(IServiceCollection services)
