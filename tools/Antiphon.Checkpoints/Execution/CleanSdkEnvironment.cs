@@ -48,6 +48,8 @@ internal sealed class CleanSdkEnvironment
         _environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
         _environment["DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE"] = "true";
         _environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+        // CLR diagnostic sockets and compiler servers cannot outlive the row in its owned output.
+        _environment["DOTNET_EnableDiagnostics"] = "0";
         _environment["MSBUILDDISABLENODEREUSE"] = "1";
         _environment["MSBuildEnableWorkloadResolver"] = "false";
         _environment["NUGET_PACKAGES"] = PackageRoot;
@@ -80,6 +82,7 @@ internal sealed class CleanSdkEnvironment
         properties.Add("--property:RestoreConfigFile=" + _nugetConfig);
         properties.Add("--property:DisableImplicitNuGetFallbackFolder=true");
         properties.Add("--property:NuGetAudit=false");
+        properties.Add("--property:UseSharedCompilation=false");
         // The multi-build ledger guard has no work in a fresh detached checkout.
         properties.Add("--property:AntiphonCleanFileMaxBytes=0");
     }
