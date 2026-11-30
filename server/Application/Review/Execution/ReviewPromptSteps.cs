@@ -31,30 +31,37 @@ internal static partial class ReviewPromptSteps
     public const int MaxPromptChars = 8 * 1024;
     public const int MaxInputs = 8;
     private const int MaxTotalSeconds = 120;
+    public const int MaxTimeoutSeconds = 600;
 
     public static async Task<NodeResult> PromptAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         if (!TryReadParams(node, out var schema, out var template))
             return NodeResult.Fail("The prompt node needs prompt text and a flat string outputSchema.");
 
-        CompletionRequest request;
-        try
-        {
-            request = ReviewPromptInputs.BuildRequest(walk, execution, node.ListParam("inputs"), template);
-        }
-        catch (ArgumentException)
-        {
-            return NodeResult.Fail("The prompt node's inputs or template references are invalid.");
-        }
+        if (!TryReadTimeout(node, out var timeout))
+            return NodeResult.Fail($"The prompt node's timeout must be whole seconds from 1 to {MaxTimeoutSeconds}.");
 
-        request = request with { Instructions = $"{request.Instructions}\n\n{OutputRequirement(schema)}" };
         var chain = ReviewWorkflowSteps.Control(node.Kind)!.Contract.Chain!.Resolve(node).Value;
         var completions = walk.Services.GetRequiredService<CompletionChain>();
+        // One total budget covers the context fetch (the diff) and every chain call; each call is cut at what remains.
+        var total = TotalBudget(walk, timeout);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TotalBudget(walk));
+        budget.CancelAfter(total);
         CompletionChainResult answered;
         try
         {
+            CompletionRequest request;
+            try
+            {
+                var context = await ReviewPromptContext.BuildAsync(walk, execution, node.ListParam("context"), budget.Token);
+                request = ReviewPromptInputs.BuildRequest(walk, execution, node.ListParam("inputs"), template, context);
+            }
+            catch (ArgumentException)
+            {
+                return NodeResult.Fail("The prompt node's inputs, context or template references are invalid.");
+            }
+
+            request = request with { Instructions = $"{request.Instructions}\n\n{OutputRequirement(schema)}" };
             answered = await completions.CompleteAsync(chain, request, text => schema.TryParse(text, out _), budget.Token);
         }
         catch (DecisionChainException ex)
@@ -65,7 +72,7 @@ internal static partial class ReviewPromptSteps
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return NodeResult.Fail($"Prompt chain '{chain}' gave no answer within {TotalBudget(walk).TotalSeconds:0}s.");
+            return NodeResult.Fail($"Prompt chain '{chain}' gave no answer within {total.TotalSeconds:0}s.");
         }
 
         if (!schema.TryParse(answered.Text, out var values))
@@ -102,11 +109,36 @@ internal static partial class ReviewPromptSteps
         + $"each a nonblank string of at most {ReviewPromptOutputSchema.MaxFieldCharacters} characters: "
         + string.Join(", ", schema.Fields) + ".";
 
-    /// <summary>The smaller of 120 seconds and the executor lease less 10 seconds, so a walk keeps its claim.</summary>
-    private static TimeSpan TotalBudget(ReviewWalk walk)
+    /// <summary>
+    /// The node's <c>timeout</c> (whole seconds, 1 to <see cref="MaxTimeoutSeconds"/>), else 120 seconds; never more
+    /// than the executor lease less 10 seconds, so a walk keeps its claim.
+    /// </summary>
+    private static TimeSpan TotalBudget(ReviewWalk walk, int? timeout)
     {
         var lease = Math.Max(30, walk.Services.GetService<IOptions<ReviewExecutorSettings>>()?.Value.LeaseSeconds ?? 300);
-        return TimeSpan.FromSeconds(Math.Min(MaxTotalSeconds, lease - 10));
+        return TimeSpan.FromSeconds(Math.Min(timeout ?? MaxTotalSeconds, lease - 10));
+    }
+
+    /// <summary>An absent <c>timeout</c> reads as null; a present one must be whole seconds from 1 to <see cref="MaxTimeoutSeconds"/>.</summary>
+    internal static bool TryReadTimeout(WorkflowNode node, out int? seconds)
+    {
+        seconds = null;
+        if (!node.Params.TryGetValue("timeout", out var raw))
+            return true;
+
+        long? whole = raw switch
+        {
+            long l => l,
+            int i => i,
+            double d when d == Math.Floor(d) && Math.Abs(d) < int.MaxValue => (long)d,
+            decimal m when m == decimal.Floor(m) && Math.Abs(m) < int.MaxValue => (long)m,
+            _ => null,
+        };
+        if (whole is not (>= 1 and <= MaxTimeoutSeconds))
+            return false;
+
+        seconds = (int)whole.Value;
+        return true;
     }
 
     private static PromptAttempt[] Attempts(IReadOnlyList<DecisionCall> calls) =>

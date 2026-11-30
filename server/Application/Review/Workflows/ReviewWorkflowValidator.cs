@@ -111,7 +111,7 @@ public static class ReviewWorkflowValidator
                 case ReviewNodeKind.Prompt:
                     if (node.Run is not null)
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
-                    ValidatePromptNode(node, diagnostics);
+                    ValidatePromptNode(workflow, node, diagnostics);
                     break;
                 default:
                     if (contract is null)
@@ -207,14 +207,26 @@ public static class ReviewWorkflowValidator
 
     private static readonly HashSet<string> PromptFields = new(StringComparer.Ordinal)
     {
-        "inputs", "chain", "onFailure", "fallback", "outputSchema", "prompt",
+        "inputs", "chain", "onFailure", "fallback", "outputSchema", "prompt", "context", "timeout",
     };
 
-    // GH-63 S2: context and timeout are not supported yet, so they are refused.
-    private static void ValidatePromptNode(WorkflowNode node, DiagnosticList diagnostics)
+    private static void ValidatePromptNode(WorkflowDefinition workflow, WorkflowNode node, DiagnosticList diagnostics)
     {
         foreach (var field in node.Params.Keys.Where(field => !PromptFields.Contains(field)))
             diagnostics.Add(Error(Codes.InvalidParameter, $"Prompt '{node.Id}' does not support '{field}'.", [node.Id]) with { Field = field });
+        if (!ReviewPromptSteps.TryReadTimeout(node, out _))
+            diagnostics.Add(Error(Codes.InvalidParameter,
+                $"Prompt '{node.Id}' needs a timeout of whole seconds from 1 to {ReviewPromptSteps.MaxTimeoutSeconds}.", [node.Id]) with { Field = "timeout" });
+        var context = node.ListParam("context");
+        if ((node.Params.TryGetValue("context", out var rawContext) && (rawContext is not IEnumerable<object?> items || items.Any(item => item is not string)))
+            || context.Any(key => !ReviewPromptContext.Keys.Contains(key, StringComparer.Ordinal))
+            || context.Distinct(StringComparer.Ordinal).Count() != context.Count)
+            diagnostics.Add(Error(Codes.InvalidParameter,
+                $"Prompt '{node.Id}' context must list distinct keys from: {string.Join(", ", ReviewPromptContext.Keys)}.", [node.Id]) with { Field = "context" });
+        else if (context.Contains(ReviewPromptContext.Findings, StringComparer.Ordinal)
+            && !(workflow.Nodes.Any(n => n.Run == ReviewWorkflowSteps.CollateFindings) && workflow.Nodes.Any(n => n.Run == "VerifyFindings")))
+            diagnostics.Add(Error(Codes.InvalidParameter,
+                $"Prompt '{node.Id}' context 'findings' needs collate and verify nodes in the workflow.", [node.Id]) with { Field = "context" });
         if (!ReviewPromptSteps.TryReadParams(node, out _, out var template))
         {
             diagnostics.Add(Error(Codes.InvalidParameter,
@@ -229,8 +241,9 @@ public static class ReviewWorkflowValidator
         if (inputs.Contains(node.Id, StringComparer.Ordinal))
             diagnostics.Add(Error(Codes.InvalidInput, $"Prompt '{node.Id}' cannot read its own output.", [node.Id]) with { Field = "inputs" });
         foreach (var token in ReviewPromptSteps.TemplateTokens(template).Where(token =>
-            !token.StartsWith("input.", StringComparison.Ordinal) || !inputs.Contains(token["input.".Length..], StringComparer.Ordinal)))
-            diagnostics.Add(Error(Codes.InvalidParameter, $"Prompt '{node.Id}' references '{{{{{token}}}}}', which is not a declared input.", [node.Id]) with { Field = "prompt" });
+            !(token.StartsWith("input.", StringComparison.Ordinal) && inputs.Contains(token["input.".Length..], StringComparer.Ordinal))
+            && !(token.StartsWith("context.", StringComparison.Ordinal) && context.Contains(token["context.".Length..], StringComparer.Ordinal))))
+            diagnostics.Add(Error(Codes.InvalidParameter, $"Prompt '{node.Id}' references '{{{{{token}}}}}', which is not a declared input or context.", [node.Id]) with { Field = "prompt" });
     }
 
     private static void ValidateParameters(
