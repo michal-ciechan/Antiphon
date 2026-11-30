@@ -16416,6 +16416,7 @@
     {
       "path": "server/Infrastructure/Data/DbRateWindow.cs",
       "classes": [
+        "DbRateAvailabilityTests",
         "DbRateSamplerTests"
       ]
     },
@@ -17418,6 +17419,12 @@
       "classes": [
         "ChannelOutboundDiscoveryTests",
         "ChannelOutboundTrailingRecoveryTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Supervision/DbRateSampler.cs",
+      "classes": [
+        "DbRateAvailabilityTests"
       ]
     },
     {
