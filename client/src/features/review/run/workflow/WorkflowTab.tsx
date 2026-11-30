@@ -20,6 +20,7 @@ import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
 import { backEdgeTaken, edgeTakenIn, execsIn, groupByItem, iterationInfo, iterationsOf, rollupStatus } from './overlay'
 import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
+import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
 
@@ -92,6 +93,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const setAllCollapsed = useReviewUiStore((s) => s.setAllSectionsCollapsed)
   const draft = useReviewUiStore((s) => s.workflowDrafts[draftKey])
   const setDraft = useReviewUiStore((s) => s.setWorkflowDraft)
+  const [comparingDraft, setComparingDraft] = useState(false)
   const validate = useValidateWorkflow()
   const { mutate: validateGraph } = validate
   const candidate = draft?.graph ?? graph
@@ -147,6 +149,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
 
   function discardDraft() {
     if (dirty && !window.confirm('Discard your workflow draft?')) return
+    setComparingDraft(false)
     setDraft(draftKey)
     validate.reset()
   }
@@ -406,7 +409,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
         <WorkflowNodeDraftFields
           key={draftNode.id}
           node={draftNode}
-          edges={graph.edges}
+          graph={candidate}
           policy={selectedPolicy}
           onChange={changeDraftNode}
         />
@@ -514,7 +517,12 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
             </Button>
           </Tooltip>
           {draft ? (
-            <Button size="compact-xs" variant="default" onClick={discardDraft}>Discard draft</Button>
+            <>
+              <Button size="compact-xs" variant="default" aria-expanded={comparingDraft} onClick={() => setComparingDraft((open) => !open)}>
+                Compare with pinned workflow
+              </Button>
+              <Button size="compact-xs" variant="default" onClick={discardDraft}>Discard draft</Button>
+            </>
           ) : (
             <Button size="compact-xs" variant="default" onClick={() => {
               validate.reset()
@@ -543,6 +551,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       )}
     </>
   )
+  const comparison = draft && comparingDraft && <WorkflowDraftComparison base={draft.base} draft={draft.graph} />
 
   return (
     <Stack gap="xs">
@@ -554,6 +563,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           </Button>
         </Tooltip>
       </Group>
+      {!fullscreen && comparison && (
+        <Paper withBorder p="sm" mah={320} style={{ overflowY: 'auto' }}>
+          {comparison}
+        </Paper>
+      )}
       <Box style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)', gap: 12, alignItems: 'start' }}>
         <Paper withBorder radius="md" h={wide ? 680 : 520} style={{ overflow: 'hidden' }}>
           {canvas('inline')}
@@ -609,6 +623,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           </Group>
           <Box style={{ flex: 1, minHeight: 0, position: 'relative' }}>
             {fullscreen && canvas('fullscreen')}
+            {fullscreen && comparison && (
+              <FloatingWindow key="comparison" title="Draft comparison" anchor="top-left" width={460} onClose={() => setComparingDraft(false)}>
+                {comparison}
+              </FloatingWindow>
+            )}
             {selectedDef && (
               <FloatingWindow
                 key="node"
