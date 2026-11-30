@@ -20,7 +20,8 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     public void C2082_Historical_rows_keep_their_expanded_cases()
     {
         var root = DockerStackDocuments.RepoRoot;
-        var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root, CompiledCheckoutCases.Main);
+        var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root,
+            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints]);
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
