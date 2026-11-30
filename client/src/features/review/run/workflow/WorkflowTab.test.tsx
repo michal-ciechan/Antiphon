@@ -303,3 +303,34 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
     initialResponse.resolve({ valid: true, diagnostics: [] })
   }
 })
+
+test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async () => {
+  const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
+  server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
+    submitted(await request.json() as WorkflowGraphDto)
+    return HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })
+  }))
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Select publish' }))
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+
+  const declared = screen.queryByRole('switch', { name: 'Declare Publish inputs' })
+  expect(declared).toBeInTheDocument()
+  expect(declared).not.toBeChecked()
+  await user.click(declared!)
+  const collate = screen.getByRole('combobox', { name: 'Collate findings' })
+  expect(within(collate).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual(['', 'collate'])
+  await user.selectOptions(collate, 'collate')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Verify findings' }), 'verify')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Select checks' }), 'select')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params.inputs)
+    .toEqual(['collate', 'verify', 'select']))
+
+  await user.click(declared!)
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params)
+    .not.toHaveProperty('inputs'))
+  expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('inputs')
+})
