@@ -2,6 +2,7 @@ import { Button, Group, Stack, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ExecutionTextPageDto } from '../../../../api/reviewEngine'
+import { CopyOutputButton } from './CopyOutputButton'
 import { clipPage } from './executionOutput'
 
 const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
@@ -42,6 +43,7 @@ export function ServerPagedText({ queryKey, load, stopAt }: {
           </Button>
         </Group>
       )}
+      {page && <CopyOutputButton value={page.text} label="Copy page" />}
     </Stack>
   )
 }
