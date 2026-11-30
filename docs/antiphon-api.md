@@ -1224,6 +1224,8 @@ DELETE /api/workflows/{id}/artifacts/{stageExecutionId}/section-reviews/{**secti
 `ReviewRunEndpoints.cs` and `ReviewAuthEndpoints.cs` serve the PR review engine. See the
 [feature API contract](features/012-review-engine/api.md) for DTO fields, enums and errors and
 the [operator examples](ops-http.md#pr-review-engine) for common reads. IDs are GUIDs.
+A run's `subject.repositoryKey` is the immutable repository identity `issuer|id` captured at intake, the
+value `POST /api/review-workflows/revisions` takes for a `Repository` save; null for local and legacy subjects.
 Success is HTTP 200 unless shown otherwise. The [sign-in gate](#0-authentication) applies to these
 routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisions follow
 `Review:Auth:RequiredRepoPermission` and the viewer's access grants. People in
@@ -1237,7 +1239,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for a new run. A GitHub pull request keeps one open (not `Closed`) run: repeated or concurrent intake returns that run as 200 with `existing: true` and changes nothing; after an explicit close the next intake creates a new run and the closed history stays. 403 `review_run_repo_scope` without a grant for the repository, checked before any lookup. |
 | POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. Requires instance-wide access. 422 for empty text. |
 | POST | `/api/review-runs/demo` | No body | `{ items: ReviewRunSummaryDto[], total }` for seeded runs. Requires instance-wide access. 404 when `Review:DemoSeedEnabled` is false. |
-| GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` with iterations, node executions and gates. `subject.repositoryKey` is the immutable repository identity `issuer\|id` captured at intake, the value `POST /api/review-workflows/revisions` takes for a `Repository` save; null for local and legacy subjects. |
+| GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` with iterations, node executions and gates |
 | GET | `/api/review-runs/{id}/findings` | Optional query `status` | `{ items: ReviewFindingDto[], total }`, including response history |
 | GET | `/api/review-runs/{id}/packs/{iteration}/{group}` | Run GUID, integer iteration, URL-encoded reviewer group key. No body or query. | 200 with the stored pack as `text/markdown; charset=utf-8`. In GitHub mode, accepts a repository-granted cookie or the active reviewer task token for the exact tuple. Denied and missing packs use the same 404 Problem Details. |
 | GET | `/api/review-runs/{id}/workflow-policy` | Optional query `revisionId` | Effective node policy and value sources for the run's repository and chosen graph. Omit `revisionId` to use the run's graph. |
