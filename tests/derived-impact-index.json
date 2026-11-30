@@ -1289,18 +1289,18 @@
     },
     {
       "path": "server/Application/Services/SessionRuntimeActionCoordinator.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
+        "ChannelBridgeTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundRetentionTests",
         "ChannelPromptCorrelationTests",
         "CodexBootPointerCanaryTests",
         "CodexCliObservationGapTests",
         "CompactionRecoveryTests",
-        "DelegationDispatchRecoveryBoundaryTests",
-        "GrokRulesCompactionRecoveryTests"
+        "DelegationDispatchRecoveryBoundaryTests"
       ]
     },
     {
@@ -1407,9 +1407,9 @@
     },
     {
       "path": "server/Application/Settings/PhoneHomeRunnerSettings.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "RunnerCodexCliEvidenceTests",
         "RunnerStateAlarmExclusionTests",
@@ -1694,10 +1694,19 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 612,
+      "path": "server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs",
+      "classes": 26,
       "reason": "cap",
-      "owed": 587,
+      "owed": 1,
+      "first": [
+        "TranscriptSinceClientTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/AppDbContext.cs",
+      "classes": 613,
+      "reason": "cap",
+      "owed": 588,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1711,9 +1720,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 611,
+      "classes": 612,
       "reason": "cap",
-      "owed": 586,
+      "owed": 587,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1727,9 +1736,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 612,
+      "classes": 613,
       "reason": "cap",
-      "owed": 587,
+      "owed": 588,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -1881,18 +1890,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
+        "HostStatsPollServiceTests",
         "MultiRunnerDirectoryTests",
         "PhoneHomeSpillTransportTests",
         "C1677RetentionServerTests",
         "C1964RecoveryPumpStallTests",
         "PhoneHomeImmediateSendTests",
         "PhoneHomeRecoveryEligibilityTests",
-        "PhoneHomeStrandedQueueTests",
-        "C0824DesktopLegacyReleaseSwitchTests"
+        "PhoneHomeStrandedQueueTests"
       ]
     },
     {
@@ -2485,10 +2494,10 @@
       "reason": "cap",
       "owed": 46,
       "first": [
+        "SessionMessageQueuePhoneHomeDropTests",
         "C1960QuarantineReleaseRouteTests",
         "C1964RecoveryPumpStallTests",
         "DefaultRunnerPinTests",
-        "HostStatsPollServiceTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeSpillTransportTests",
         "PhoneHomeTranscriptIncidentTests",
@@ -5671,6 +5680,8 @@
     {
       "path": "server/Application/Dtos/HostStatsDtos.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
+        "DesktopLaunchMemoryAdmissionTests",
         "HostStatsEndpointTests",
         "HostStatsPollServiceTests"
       ]
@@ -10410,6 +10421,7 @@
     {
       "path": "server/Application/Services/HostStatsCache.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
         "C1677DiskAlarmTests",
         "DesktopLaunchMemoryAdmissionTests",
         "HostStatsCacheTests",
@@ -10420,6 +10432,8 @@
     {
       "path": "server/Application/Services/HostStatsPollService.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
+        "DesktopLaunchMemoryAdmissionTests",
         "HostStatsEndpointTests",
         "HostStatsPollServiceTests"
       ]
@@ -12202,7 +12216,6 @@
         "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "CapacityRecoveryTranscriptTests",
-        "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
         "ChannelReplyDurabilityTests",
         "ChannelReplyLateConfirmDispatchTests",
@@ -12211,6 +12224,7 @@
         "RuntimeActionClaimQueryTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionRuntimeActionDeferralTests",
+        "SessionRuntimeActionDiscoveryTests",
         "SessionRuntimeActionLogVolumeTests",
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
@@ -15828,6 +15842,14 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Agents/SessionRunner/DesktopRunnerHostPollClient.cs",
+      "classes": [
+        "DesktopCapabilitiesSnapshotTests",
+        "DesktopLaunchMemoryAdmissionTests",
+        "SessionRunnerHttpClientHostStatsTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Agents/SessionRunner/GrokStartupCaptureStore.cs",
       "classes": [
         "GrokStartupCaptureStoreTests"
@@ -15926,6 +15948,7 @@
         "C1960QuarantineReleaseRouteTests",
         "DelegateBranchDeliveryTests",
         "DesktopCapabilitiesSnapshotTests",
+        "DesktopLaunchMemoryAdmissionTests",
         "EffectiveSettingsPipelineTests",
         "ExpectationObservationAdapterTests",
         "ExpectationStatusTests",
@@ -16082,6 +16105,7 @@
         "ClaudeDialogDeliveryTests",
         "CompactionContinuationWireTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "DesktopLaunchMemoryAdmissionTests",
         "GrokAdapterTests",
         "GrokRulesTransportCompatibilityTests",
         "HttpResilienceRegistrationTests",
@@ -16100,7 +16124,6 @@
         "SessionRunnerHttpClientHostStatsTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingResumeReceiptReadinessTests",
-        "TranscriptSinceClientTests",
         "WorkingTranscriptRecoveryTests"
       ]
     },
@@ -19686,6 +19709,7 @@
       "classes": [
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
+        "C1514HostLoadHistoryTests",
         "C1677DiskAlarmTests",
         "C1744G2PlacementTests",
         "DesktopCapabilitiesSnapshotTests",
@@ -23107,6 +23131,7 @@
     {
       "path": "tests/Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
         "Card1619RunnerExitTests",
         "PhoneHomeBackpressureTests",
         "PhoneHomeCloseRaceTests",
@@ -24789,6 +24814,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/HostStatsCacheTests.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
         "HostStatsEndpointTests",
         "HostStatsPollServiceTests"
       ]
@@ -28766,6 +28792,7 @@
         "AgentTaskInputFallbackTests",
         "DefaultRunnerEligibilityTests",
         "EffectiveSettingsPipelineTests",
+        "HostStatsPollServiceTests",
         "MultiRunnerDirectoryTests",
         "MultiRunnerProjectionTests",
         "MultiRunnerRecoveryTests",
@@ -28786,7 +28813,6 @@
         "RunnerEligibilityObserverTests",
         "RunnerSlotEndpointTests",
         "RunnerStateAlarmExclusionTests",
-        "SessionMessageQueuePhoneHomeDropTests",
         "TaskPlatformDispatchTests"
       ]
     },
@@ -28895,6 +28921,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RecordingHostStatsEventBus.cs",
       "classes": [
+        "C1514HostLoadHistoryTests",
         "HostStatsEndpointTests",
         "HostStatsPollServiceTests"
       ]
