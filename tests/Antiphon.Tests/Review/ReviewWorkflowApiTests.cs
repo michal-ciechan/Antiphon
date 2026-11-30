@@ -399,6 +399,34 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
         diagnostic.GetProperty("message").GetString()!.ShouldContain("Code");
     }
 
+    /// <summary>GH-62 S3 (D-6): the step catalogue the draft editor offers, built from the server registry.</summary>
+    [Test]
+    public async Task C62S3_step_catalogue_lists_registered_steps_gate_decisions_and_wait_events()
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/api/review-workflows/steps");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var catalogue = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        var steps = catalogue.GetProperty("steps").EnumerateArray().ToDictionary(step => step.GetProperty("run").GetString()!);
+        steps.Keys.ShouldBe(ReviewWorkflowSteps.Names, ignoreOrder: true);
+        var simple = steps["SimpleChange"];
+        simple.GetProperty("kind").GetString().ShouldBe("Code");
+        simple.GetProperty("outputs").EnumerateArray().Select(output => output.GetString()).ShouldBe(["simple", "normal"]);
+        simple.GetProperty("chain").ValueKind.ShouldBe(JsonValueKind.Null);
+        var verify = steps["VerifyFindings"];
+        verify.GetProperty("kind").GetString().ShouldBe("Completion");
+        verify.GetProperty("chain").GetProperty("family").GetString().ShouldBe("Completion");
+        verify.GetProperty("chain").GetProperty("default").GetString().ShouldBe(ReviewCompletionSettings.DefaultChain);
+        verify.GetProperty("requiredSteps").EnumerateArray().Select(step => step.GetString()).ShouldBe(["CollateFindings"]);
+        steps["GroupChecks"].GetProperty("acceptsInputs").GetBoolean().ShouldBeFalse();
+
+        catalogue.GetProperty("gateDecisions").EnumerateArray().Select(decision => decision.GetString())
+            .ShouldBe(["approve", "another-round", "close"]);
+        catalogue.GetProperty("waitEvents").EnumerateArray().Select(evt => evt.GetString())
+            .ShouldBe(["push", "merge", "close", "base-moved", "recheck", "update-requested"]);
+    }
+
     [Test]
     public async Task The_default_graph_validates_and_a_loop_without_a_gate_does_not()
     {

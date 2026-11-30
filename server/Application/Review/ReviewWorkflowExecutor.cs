@@ -446,14 +446,7 @@ public sealed class ReviewWorkflowExecutor(
     private void StartIteration(ReviewWalk walk, WorkflowNode from, string? outcome)
     {
         var run = walk.Run;
-        var trigger = (from.Id, outcome) switch
-        {
-            (_, "push") => "push",
-            (_, "recheck") => "recheck",
-            (_, "another-round") => "another-round",
-            ("base-drift", "affected") => "base-moved",
-            _ => outcome ?? "manual",
-        };
+        var trigger = ReviewWorkflowRouting.IterationTrigger(from, outcome);
         if (trigger is "push" or "another-round")
             run.Round += 1;
         if (trigger == "another-round")
