@@ -131,6 +131,12 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public string ProxyAnchor { get; set; } = "off";
 
+    /// <summary>
+    /// GitHub #92: post a summary-only finding at minor or above in full (the reason it is not inline, its body and suggested
+    /// change, folded) instead of its title alone. Off by default: the legacy summary is pinned byte for byte.
+    /// </summary>
+    public bool SummaryOnlyDetails { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -152,6 +158,7 @@ public sealed class ReviewPolicySettings
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
+        policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -216,6 +223,8 @@ public sealed class ReviewRepoPolicySettings
     public List<ReviewShippedSource>? ShippedSources { get; set; }
 
     public string? ProxyAnchor { get; set; }
+
+    public bool? SummaryOnlyDetails { get; set; }
 }
 
 /// <summary>
