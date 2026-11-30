@@ -16,7 +16,12 @@ public static class ReviewGrouping
     public const string DeepTier = "deep";
     public const string StandardTier = "standard";
 
-    public static IReadOnlyList<ReviewGroup> Group(IReadOnlyList<ReviewCheck> checks, IReadOnlyList<string> bypassCategories, int tokenBudget)
+    /// <param name="ownGroupChecks">
+    /// GitHub #73: check ids that get a reviewer of their own (as does a check with <c>group: own</c>), without the
+    /// posting and verification rules of a bypass category. A bypass check stays in its bypass group.
+    /// </param>
+    public static IReadOnlyList<ReviewGroup> Group(IReadOnlyList<ReviewCheck> checks, IReadOnlyList<string> bypassCategories, int tokenBudget,
+        IReadOnlyCollection<string>? ownGroupChecks = null)
     {
         var budget = Math.Max(1, tokenBudget);
         var groups = new List<ReviewGroup>();
@@ -49,10 +54,16 @@ public static class ReviewGrouping
                 Emit(category, part, bypass: true);
         }
 
+        var own = checks.Where(c => bypassOf[c.Id] is null
+                && (c.OwnGroup || ownGroupChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true))
+            .OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
+        foreach (var check in own)
+            Emit(check.Id.ToLowerInvariant(), [check], bypass: false);
+
         var bin = new List<ReviewCheck>();
         var binCategories = new List<string>();
         var binTokens = 0;
-        foreach (var category in checks.Where(c => bypassOf[c.Id] is null).GroupBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
+        foreach (var category in checks.Where(c => bypassOf[c.Id] is null && !own.Contains(c)).GroupBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
                      .OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             var members = category.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();

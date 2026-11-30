@@ -191,6 +191,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Viewers:<login>:DisplayName`, `Viewers:<login>:Teams:<n>` | A viewer's display name and teams |
 | `AllowViewerHeader` (on in Development only) | Lets the `X-Review-Viewer` request header choose the viewer while sign-in is off. Only for tests, or behind a proxy that sets the header. |
 | `InstanceChecksPath` (none) | A folder of checks for every repo (section 9) |
+| `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
@@ -819,9 +820,16 @@ server reads checks from three places:
 2. **The repo:** `.antiphon/review/checks/**/*.md` in the repo itself, read at the PR's base commit.
    A repo check with the same `id` replaces the instance's.
 3. **Built-in seeds:** seven checks compiled into the server, one each for correctness, security,
-   data, concurrency, errors, tests and contracts. **They are used only when there are no instance
-   checks and no repo checks.** Your first check of your own turns all seven off, so copy any you
-   want to keep from `server/Application/Review/Checks/Seed/`.
+   data, concurrency, errors, tests and contracts. They are a base layer (GitHub #73). Instance and repo
+   checks add to them, and a check with the same `id` replaces one. Set `Review:IncludeSeeds` to
+   `false` to use the seeds only when there are no instance and no repo checks. The select step's
+   summary shows each selected check's layer, for example `SEED-0001 (seed), ACME-0001 (instance)`.
+
+A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
+give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
+in its front matter or list its id in `Review:Policy:OwnGroupChecks`. Unlike `BypassCategories`, this
+doesn't change when the check's findings are posted or verified. A check in a bypass category stays in
+its bypass group.
 
 ```markdown
 ---
