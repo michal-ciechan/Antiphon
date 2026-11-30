@@ -1005,6 +1005,7 @@ internal static class AntiphonComposition
         // Review engine: runs, findings, gates, workflow graph and decision chains.
         builder.Services.AddSingleton<ReviewWorkflowService>();
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
+        builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddScoped(sp =>
         {

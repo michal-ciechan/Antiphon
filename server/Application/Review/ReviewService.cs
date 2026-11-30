@@ -158,6 +158,7 @@ public sealed class ReviewService(
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
+        var workflow = await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -184,9 +185,9 @@ public sealed class ReviewService(
             Stage = ReviewStage.Intake,
             Round = 1,
             WaitingOn = ReviewWaitingOn.Bot,
-            WorkflowName = workflows.Default.Name,
-            WorkflowHash = workflows.DefaultHash,
-            WorkflowRevisionId = await EnsureDefaultRevisionAsync(ct),
+            WorkflowName = workflow.Name,
+            WorkflowHash = workflow.Hash,
+            WorkflowRevisionId = workflow.Id,
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
@@ -647,11 +648,29 @@ public sealed class ReviewService(
 
     // ---- Workflow revisions ----
 
+    /// <summary>
+    /// The revision a new run pins (GH-62 D-1): the newest saved revision of the run's repository
+    /// identity, else the newest instance-wide one, else the embedded default.
+    /// </summary>
+    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
+    {
+        var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
+            .Where(w => w.Scope == ReviewWorkflowScope.Instance
+                || (w.Scope == ReviewWorkflowScope.Repository && repositoryKey != null && w.RepositoryKey == repositoryKey))
+            .OrderBy(w => w.Scope == ReviewWorkflowScope.Repository ? 0 : 1)
+            .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
+            .Select(w => new { w.Id, w.Name, w.Hash })
+            .FirstOrDefaultAsync(ct);
+        return saved is not null
+            ? (saved.Id, saved.Name, saved.Hash)
+            : (await EnsureDefaultRevisionAsync(ct), workflows.Default.Name, workflows.DefaultHash);
+    }
+
     /// <summary>The stored revision of the default workflow, created on first use (design 3.3).</summary>
     public async Task<Guid> EnsureDefaultRevisionAsync(CancellationToken ct)
     {
         var hash = workflows.DefaultHash;
-        var existing = await db.ReviewWorkflowRevisions.Where(w => w.Hash == hash).Select(w => (Guid?)w.Id).SingleOrDefaultAsync(ct);
+        var existing = await db.ReviewWorkflowRevisions.Where(w => w.Scope == null && w.Hash == hash).Select(w => (Guid?)w.Id).SingleOrDefaultAsync(ct);
         if (existing is { } id)
             return id;
         var revision = new ReviewWorkflowRevision
@@ -672,7 +691,7 @@ public sealed class ReviewService(
         {
             // A concurrent first use stored the same hash; use that row.
             db.Entry(revision).State = EntityState.Detached;
-            return await db.ReviewWorkflowRevisions.Where(w => w.Hash == hash).Select(w => w.Id).SingleAsync(ct);
+            return await db.ReviewWorkflowRevisions.Where(w => w.Scope == null && w.Hash == hash).Select(w => w.Id).SingleAsync(ct);
         }
     }
 

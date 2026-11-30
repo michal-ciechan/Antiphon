@@ -190,7 +190,13 @@ public partial class AppDbContext
             e.Property(w => w.Name).HasMaxLength(200);
             e.Property(w => w.Hash).HasMaxLength(64);
             e.Property(w => w.GraphJson).HasColumnType("jsonb");
-            e.HasIndex(w => w.Hash).IsUnique();
+            e.Property(w => w.Scope).HasConversion<string>().HasMaxLength(32);
+            e.Property(w => w.RepositoryKey).HasMaxLength(500);
+            e.Property(w => w.Note).HasMaxLength(2000);
+            e.Property(w => w.AuthorLogin).HasMaxLength(200);
+            // GH-62 D-6: equal content saved twice keeps two revisions; the embedded seed stays convergent.
+            e.HasIndex(w => w.Hash).IsUnique().HasFilter("\"Scope\" IS NULL");
+            e.HasIndex(w => new { w.Scope, w.RepositoryKey, w.CreatedAt });
         });
     }
 }
