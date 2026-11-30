@@ -257,6 +257,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     picked.Sha = request.Sha;
                     picked.Cold = request.Cold;
                     picked.LeaseGeneration++;
+                    if (picked.ColdResetPending?.BoundToLease == true)
+                        picked.ColdResetPending = null;
                     picked.LingerAttempts = 0;
                     picked.NextLingerAt = null;
                     picked.ReleaseRequested = false;
@@ -1179,6 +1181,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.Path = path;
                 record.DirectoryGeneration = created;
                 record.LastPreparationId = null;
+                if (record.ColdResetPending?.BoundToLease == true)
+                    record.ColdResetPending = null;
                 record.LastResetKind = "rehome";
             });
             SignalFreed();
@@ -1442,6 +1446,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Requester = request.Requester,
             Reason = request.Reason,
             At = _clock.GetUtcNow(),
+            BoundToLease = requireCoordinates,
         };
         await MutateAsync(state =>
         {

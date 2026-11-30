@@ -56,6 +56,7 @@ public sealed class WorkspaceSlotColdResetRecord
     public string Requester { get; set; } = "";
     public string Reason { get; set; } = "";
     public DateTimeOffset At { get; set; }
+    public bool BoundToLease { get; set; }
 }
 
 public sealed class QuarantinedDirectoryRecord
