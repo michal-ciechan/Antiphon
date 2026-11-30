@@ -16,7 +16,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 [Category("Unit")]
-public class ReviewPromptNodeTests
+public partial class ReviewPromptNodeTests
 {
     private const string Template = "PROMPT_SENTINEL: summarise {{input.verify}} in one line.";
 
