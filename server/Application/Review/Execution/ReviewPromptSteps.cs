@@ -70,9 +70,12 @@ internal static partial class ReviewPromptSteps
             return NodeResult.Fail($"Prompt chain '{chain}' failed ({kind}): {DecisionChainException.SummarizeCalls(ex.Calls)}",
                 Spend(ex.Calls), new PromptOutput(null, Attempts(ex.Calls)));
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            return NodeResult.Fail($"Prompt chain '{chain}' gave no answer within {total.TotalSeconds:0}s.");
+            // The node's budget ran out: calls made before the cut, a paid schema failure included, keep their spend.
+            var calls = (ex as CompletionChainCanceledException)?.Calls ?? [];
+            return NodeResult.Fail($"Prompt chain '{chain}' gave no answer within {total.TotalSeconds:0}s.",
+                Spend(calls), calls.Count > 0 ? new PromptOutput(null, Attempts(calls)) : null);
         }
 
         if (!schema.TryParse(answered.Text, out var values))
