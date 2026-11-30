@@ -926,9 +926,9 @@
     },
     {
       "path": "README.md",
-      "classes": 136,
+      "classes": 137,
       "reason": "cap",
-      "owed": 111,
+      "owed": 112,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1020,6 +1020,7 @@
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "RepairSourceSettlementTests",
+        "ReviewCodeOwnersTests",
         "ReviewEngineE2ETests",
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests",
@@ -21005,6 +21006,7 @@
       "classes": [
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionSummaryApiTests",
@@ -21353,6 +21355,7 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewRunIntakeApiTests",
@@ -21462,6 +21465,13 @@
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowValidatorTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewCodeOwners.cs",
+      "classes": [
+        "ReviewCodeOwnersResolveTests",
+        "ReviewCodeOwnersTests"
       ]
     },
     {
@@ -28267,6 +28277,13 @@
       "classes": [
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewOwnerSettings.cs",
+      "classes": [
+        "ReviewCodeOwnersResolveTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -40822,6 +40839,7 @@
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewIntakeResolverTests",
