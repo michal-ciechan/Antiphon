@@ -16,4 +16,8 @@
     <!-- SafeDelete's tracked-path checks read IndexListing. -->
     <InternalsVisibleTo Include="Antiphon.HostCleanup" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.GitApi\Antiphon.GitApi.csproj" />
+  </ItemGroup>
+
 </Project>

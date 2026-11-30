@@ -41,6 +41,9 @@
     "src/Antiphon.FakeLlmApi/Antiphon.FakeLlmApi.csproj": [
       "tooling"
     ],
+    "src/Antiphon.GitApi/Antiphon.GitApi.csproj": [
+      "git-operations"
+    ],
     "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj": [
       "tooling"
     ],
@@ -88,6 +91,9 @@
     ],
     "src/Antiphon.Resilience/Antiphon.Resilience.csproj": [
       "shared-runtime"
+    ],
+    "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj": [
+      "server"
     ],
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
