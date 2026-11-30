@@ -926,9 +926,9 @@
     },
     {
       "path": "README.md",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1025,6 +1025,7 @@
         "ReviewEvidenceDeliveryTests",
         "ReviewEvidenceResettlementTests",
         "ReviewIntakeGitTests",
+        "ReviewPollingApiTests",
         "RunnerCompletionProgressTests",
         "RunnerInProcessGitTests",
         "RunnerSyncLeaseFairnessTests",
@@ -15114,9 +15115,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 600,
+      "classes": 601,
       "reason": "cap",
-      "owed": 575,
+      "owed": 576,
       "first": [
         "SessionRunnerHttpClientHerdrWireTests",
         "StandingResumeReceiptReadinessTests",
@@ -15194,6 +15195,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
+        "AgentTuiKeyRingStatusTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
@@ -27611,6 +27613,7 @@
       "path": "server/Application/Settings/AgentTuiSettings.cs",
       "classes": [
         "AgentTuiDiscoveryTests",
+        "AgentTuiKeyRingStatusTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiSecretProtectorTests",
         "OrchestratorInstructionsPathTests",
@@ -28158,6 +28161,7 @@
     {
       "path": "server/Application/Settings/ReviewAuthSettings.cs",
       "classes": [
+        "AgentTuiKeyRingStatusTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests"
@@ -28187,6 +28191,7 @@
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "AgentTuiKeyRingStatusTests",
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
@@ -31676,6 +31681,7 @@
     {
       "path": "server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs",
       "classes": [
+        "AgentTuiKeyRingStatusTests",
         "AgentTuiSecretProtectorTests",
         "ApiKeyProtectorTests"
       ]

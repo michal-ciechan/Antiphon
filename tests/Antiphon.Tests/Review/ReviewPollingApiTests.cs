@@ -26,7 +26,7 @@ namespace Antiphon.Tests.Review;
 [Category("Integration")]
 [NotInParallel("ReviewEndToEnd")]
 [ClassDataSource<ReviewPollingApiTests.Factory>(Shared = SharedType.PerClass)]
-public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
+public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
 {
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(60);
 

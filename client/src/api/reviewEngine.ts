@@ -539,6 +539,10 @@ export interface ReviewPollingRepoDto {
   includeDrafts: boolean
   skipLabels: string[]
   requireLabel: string | null
+  /** path globs a PR must touch to get a run automatically; empty means every PR (GitHub #85) */
+  includePaths: string[]
+  excludePaths: string[]
+  pathMatch: 'any' | 'all'
 }
 
 export interface ReviewPollingRepoPassDto {
@@ -549,6 +553,8 @@ export interface ReviewPollingRepoPassDto {
   commandsHandled: number
   /** the last error this pass hit for the repo (rate limit, 403, network), or null */
   error: string | null
+  /** open PRs without a run that the path filter kept from getting one */
+  pathSkipped: number
 }
 
 export interface ReviewPollingPassDto {

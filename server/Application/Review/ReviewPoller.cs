@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -163,7 +164,7 @@ public sealed class ReviewPoller(
             await gate.WaitAsync(ct);
             try
             {
-                await PollVerifiedRepositoryAsync(db, binding, repo, name, repositoryKey, settings, tally, ct);
+                await PollVerifiedRepositoryAsync(db, binding, repo, name, repositoryKey, settings, repositoryState, tally, ct);
             }
             finally
             {
@@ -184,7 +185,7 @@ public sealed class ReviewPoller(
     }
 
     private async Task PollVerifiedRepositoryAsync(AppDbContext db, CodeHostBinding binding, ReviewPollingRepo repo,
-        string name, string repositoryKey, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
+        string name, string repositoryKey, ReviewPollingSettings settings, ReviewPollingState.RepositoryState repositoryState, Tally tally, CancellationToken ct)
     {
         var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
         await ReportUnboundRunsAsync(db, repo.Host, name, ct);
@@ -192,10 +193,18 @@ public sealed class ReviewPoller(
         await HandleCommentsAsync(db, binding, repo, name, repositoryKey, open, settings, tally, ct);
 
         var existing = await LatestRunsAsync(db, repo.Host, repositoryKey, ct);
+        foreach (var gone in repositoryState.PathVerdicts.Keys.Where(n => !open.ContainsKey(n)).ToList())
+            repositoryState.PathVerdicts.TryRemove(gone, out _);
         foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number) && Matches(repo, p)).OrderBy(p => p.Number).ToList())
         {
             await ActAsync(tally, $"#{pr.Number}", async () =>
             {
+                if (!await PassesPathFilterAsync(binding, repo, repositoryState, pr, ct))
+                {
+                    tally.PathSkipped++;
+                    return;
+                }
+
                 await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
                     new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
                 tally.Started++;
@@ -495,6 +504,48 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>
+    /// The repo's path filter (GitHub #85) over a PR's changed files: files matching
+    /// <c>ExcludePaths</c> are dropped, then <c>IncludePaths</c> must match one remaining file (<c>any</c>)
+    /// or every one (<c>all</c>). A PR left with no files does not match. No include paths: always true.
+    /// </summary>
+    public static bool MatchesPaths(ReviewPollingRepo repo, IEnumerable<string> changedPaths)
+    {
+        if (!repo.HasPathFilter)
+            return true;
+        var include = new Matcher(StringComparison.OrdinalIgnoreCase);
+        include.AddIncludePatterns(repo.IncludePaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
+        var excludes = repo.ExcludePaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
+        var exclude = new Matcher(StringComparison.OrdinalIgnoreCase);
+        exclude.AddIncludePatterns(excludes);
+        var files = changedPaths.Where(p => excludes.Count == 0 || !exclude.Match(p).HasMatches).ToList();
+        if (files.Count == 0)
+            return false;
+        return repo.MatchAllPaths ? files.All(f => include.Match(f).HasMatches) : files.Any(f => include.Match(f).HasMatches);
+    }
+
+    /// <summary>
+    /// Whether an open PR passes the repo's path filter, reading its changed files once per head:
+    /// the verdict is remembered by PR number, head and filter, so an unchanged skipped PR costs no
+    /// file listing on later passes.
+    /// </summary>
+    private async Task<bool> PassesPathFilterAsync(CodeHostBinding binding, ReviewPollingRepo repo,
+        ReviewPollingState.RepositoryState repositoryState, CodeHostOpenPullRequest pr, CancellationToken ct)
+    {
+        if (!repo.HasPathFilter)
+            return true;
+        var filter = string.Join('\u0001', repo.IncludePaths) + '\u0002' + string.Join('\u0001', repo.ExcludePaths) + '\u0002' + repo.MatchAllPaths;
+        if (repositoryState.PathVerdicts.TryGetValue(pr.Number, out var known)
+            && string.Equals(known.HeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase) && known.Filter == filter)
+            return known.Passes;
+
+        var files = await binding.Host.ListChangedFilesAsync(binding.Target with { PrNumber = pr.Number },
+            new CodeHostRange(pr.BaseRef, pr.HeadSha), ct);
+        var passes = MatchesPaths(repo, files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }));
+        repositoryState.PathVerdicts[pr.Number] = (pr.HeadSha, filter, passes);
+        return passes;
+    }
+
+    /// <summary>
     /// A review service in its own scope, acting as <paramref name="actor"/>: a background scope has no
     /// request to resolve the viewer from, and a failed save never leaks into the next action.
     /// </summary>
@@ -605,9 +656,10 @@ public sealed class ReviewPoller(
         public int Started { get; set; }
         public int Refreshed { get; set; }
         public int Commands { get; set; }
+        public int PathSkipped { get; set; }
         public string? Error { get; set; }
 
-        public ReviewPollingRepoPassDto ToDto() => new(Repo, Open, Started, Refreshed, Commands, Error);
+        public ReviewPollingRepoPassDto ToDto() => new(Repo, Open, Started, Refreshed, Commands, Error, PathSkipped);
     }
 }
 
@@ -637,6 +689,8 @@ public sealed class ReviewPollingState
 
         // Serialize updates to one configured alias's last-pass snapshot independently of the identity gate.
         internal SemaphoreSlim Gate { get; } = new(1, 1);
+        // The path filter's verdict per open PR, by head and filter (GitHub #85).
+        internal ConcurrentDictionary<int, (string HeadSha, string Filter, bool Passes)> PathVerdicts { get; } = new();
         internal RepositorySnapshot Snapshot => Volatile.Read(ref _snapshot);
         internal void Start() => Volatile.Write(ref _snapshot, Snapshot with { Running = true, RunningRepositoryKey = null });
         internal void Identify(string? repositoryKey) =>
@@ -650,7 +704,8 @@ public sealed class ReviewPollingState
     {
         var configured = ConfiguredRepositories(settings, repositoryGrants).ToArray();
         var repos = configured
-            .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel))
+            .Select(r => new ReviewPollingRepoDto(r.Repo.Trim(), r.Host, r.BaseBranches, r.IncludeDrafts, r.EffectiveSkipLabels, r.RequireLabel,
+                r.IncludePaths, r.ExcludePaths, r.MatchAllPaths ? "all" : "any"))
             .ToList();
         var snapshots = configured.Select(repo =>
         {
