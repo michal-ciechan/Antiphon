@@ -14,7 +14,11 @@ namespace Antiphon.Tests.Invariants;
 [Category("RepositoryInvariant")]
 public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
 {
+    // rc run 7f01f9b0 repair: the coverage reader keeps its 3 s stall deadline (CheckpointFileReader.StallDeadline). Beside
+    // the whole RepositoryInvariant selection the second coverage pass stalled on a 95 KB source and refused it (2 of 2 full
+    // runs; green alone), so this real-plan read runs alone, after the parallel tests.
     [Test]
+    [NotInParallel]
     public void historical_plans_bind_without_suppression()
     {
         foreach (var (path, targets) in new[]
