@@ -161,6 +161,9 @@ public static class ReviewSelectionSteps
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
         var (prefix, ledger) = Prefix(walk, scope, diff, open);
+        // GitHub #95: a version bump is reviewed as the source range it ships.
+        var shipped = await ShippedRangesAsync(walk, ct);
+        prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
         var prefixHash = Sha(prefix);
 
         var db = walk.Db;
@@ -199,7 +202,22 @@ public static class ReviewSelectionSteps
         var summary = refs.Count == 0
             ? "No reviewer groups: no packs"
             : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
+        summary += string.Concat(shipped.Select(s => "\n" + s.Note));
         return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included));
+    }
+
+    /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>
+    private static async Task<IReadOnlyList<ShippedRange>> ShippedRangesAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var sources = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.ShippedSources;
+        if (sources is not { Count: > 0 } || !walk.Host.Capabilities.CanReadFiles)
+            return [];
+        var range = walk.WholeRange;
+        var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct);
+        var bumps = await ReviewShippedChanges.DetectAsync(walk.Host, walk.Binding.Target, range, files, sources, ct);
+        return bumps.Count == 0
+            ? []
+            : await ReviewShippedChanges.ResolveAsync(walk.Services.GetRequiredService<CodeHostRouter>(), walk.Run.Subject.Host, bumps, ct);
     }
 
     public static string AppliesName(string checkId) =>

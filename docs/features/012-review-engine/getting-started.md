@@ -847,6 +847,39 @@ every changed file. Its run then skips categorise, select and review and goes st
   set per repo.
 - The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
 
+### Shipped changes (GitHub #95)
+
+A deployment PR that bumps an image tag shows one changed line, but the risk is the code that the
+new tag ships. `ShippedSources` tells the engine where a version points:
+
+```json
+"Review": {
+  "Policy": {
+    "Repos": {
+      "owner/deployments": {
+        "ShippedSources": [
+          { "Files": ["tenants/orders/**/values.yaml"], "Keys": ["**.image.tag"], "SourceRepo": "owner/orders", "RefTemplate": "v{version}" }
+        ]
+      }
+    }
+  }
+}
+```
+
+When building packs, the engine reads each changed file that matches `Files` at the base and at the
+head. A value under one of the `Keys` that changed is a bump. `RefTemplate` turns the old and new
+values into refs in `SourceRepo`, and the code host compares those refs. Every reviewer's pack then
+gets a "Shipped changes" section with:
+- the range and its commit count;
+- its files, with migrations and schema files first;
+- its diff within `DiffWindowChars`;
+- an instruction to anchor findings on the bumped line, with the real location in the body.
+
+The packs step's summary says `reviewed bump 1.2.100 -> 1.2.150 = owner/orders v1.2.100..v1.2.150
+(12 commits, 40 files)`. When the refs can't be found, it says `source range not resolved`. Not built
+yet: resolvers from OCI image labels or a CI build lookup, a separate check catalogue selection for
+the range, and deployment-specific checks.
+
 ## 9. Tuning the review: checks and prompts
 
 A **check** is one thing reviewers look for, written as a Markdown file with YAML front matter. The

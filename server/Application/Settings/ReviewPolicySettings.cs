@@ -118,6 +118,12 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
+    /// <summary>
+    /// GitHub #95: where a version bump in this repo points to source. A changed value under one of an entry's keys is
+    /// reviewed as the source range it ships. Usually set per repo under <see cref="Repos"/>.
+    /// </summary>
+    public List<ReviewShippedSource>? ShippedSources { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -137,6 +143,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
+        policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -197,6 +204,26 @@ public sealed class ReviewRepoPolicySettings
     public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
 
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
+
+    public List<ReviewShippedSource>? ShippedSources { get; set; }
+}
+
+/// <summary>
+/// GitHub #95: one deployed artefact and its source. A changed value at one of <see cref="Keys"/> in a file matching
+/// <see cref="Files"/> is a version bump; <see cref="RefTemplate"/> turns each version into a ref in <see cref="SourceRepo"/>.
+/// </summary>
+public sealed class ReviewShippedSource
+{
+    public List<string> Files { get; set; } = [];
+
+    /// <summary>Dotted YAML keys, as in simple-change rules, for example <c>**.image.tag</c>.</summary>
+    public List<string> Keys { get; set; } = [];
+
+    /// <summary><c>owner/name</c> of the repo the artefact is built from.</summary>
+    public string SourceRepo { get; set; } = "";
+
+    /// <summary>The ref for a version: <c>{version}</c> (the default) or, for example, <c>v{version}</c> or <c>release/{version}</c>.</summary>
+    public string RefTemplate { get; set; } = "{version}";
 }
 
 /// <summary>
