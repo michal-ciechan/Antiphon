@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -18,6 +19,7 @@ namespace Antiphon.Tests.Scripts;
 /// branched from A) and hand-built stopped runs (a plan file, owner.json and one TRX per chunk that ran). The exporter uses the
 /// process-wide history link cache, so the class shares the stopped-seed tests' parallel key.
 /// </summary>
+[Category("Integration")]
 [NotInParallel("nightly-history-statics")]
 public sealed class QualificationRestartTests
 {
@@ -237,7 +239,7 @@ public sealed class QualificationRestartTests
 
         public void Dispose()
         {
-            try { Directory.Delete(Root, true); }
+            try { ReadOnlyDirectory.Delete(Root); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
