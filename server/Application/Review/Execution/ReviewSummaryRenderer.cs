@@ -11,6 +11,7 @@ internal static class ReviewSummaryRenderer
     private const int MaxLegacyBodyCharacters = 65536;
     private const string Heading = "**Antiphon review**, round ";
     private const string TruncationNotice = "_Some findings were omitted from this summary due to the size limit. View all findings in Antiphon._";
+    private const string OverviewLabel = "**Model-written overview**";
 
     internal sealed record RenderedSummary(string Body, int SummaryOnlyCount);
 
@@ -23,9 +24,14 @@ internal static class ReviewSummaryRenderer
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
         var footer = Footer(belowBar, verify, verifySkipped, newline);
+        // The composed overview is emitted once: at its slot, else after the header. Without a usable Prompt
+        // answer it is empty, so the body is the legacy body byte for byte.
+        var overview = Overview(inputs?.Composed, newline);
+        var overviewBlock = overview is null ? "" : overview + newline + newline;
+        var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + Findings(inline, summaryOnly, literal: false, newline).Body + footer;
+            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline).Body + footer;
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -35,6 +41,8 @@ internal static class ReviewSummaryRenderer
             if (ReviewSummaryTemplate.TryParse(raw, configuration, out var template)
                 && template!.TryRender(Section, MaxCustomBodyBytes, out var rendered))
             {
+                if (overview is not null && !overviewPlaced)
+                    rendered = $"{rendered.TrimEnd()}{newline}{newline}{overview}{newline}";
                 var final = runLink is null ? rendered : WithRunLink(rendered, runLink, newline);
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
                     return new(final, summaryOnly.Count);
@@ -44,15 +52,15 @@ internal static class ReviewSummaryRenderer
 
         // Reserve whole Markdown blocks before accepting any finding records.
         var notice = $"{newline}{TruncationNotice}{newline}";
-        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + footer + notice);
+        var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + footer + notice);
         if (budget < 0)
         {
             standardHeader = heading;
-            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + footer + notice);
+            budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + footer + notice);
         }
 
         var fallback = Findings(inline, summaryOnly, literal: true, newline, budget);
-        return new(standardHeader + fallback.Body + footer + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
+        return new(standardHeader + overviewBlock + fallback.Body + footer + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
         {
@@ -69,8 +77,24 @@ internal static class ReviewSummaryRenderer
             "blastRadius" => BlastRadius(walk.Run),
             "categories" => $"**Categories across all iterations** · {Categories(walk.Run.Categories)}",
             "selectedChecks" => SelectedChecks(inputs?.Selection),
+            "composedText" => Placed(),
             _ => throw new InvalidOperationException("Unrecognised Publish summary slot."),
         };
+
+        string Placed()
+        {
+            overviewPlaced = true;
+            return overview ?? "";
+        }
+    }
+
+    /// <summary>A fixed label and server-written attribution, then the model text as literal display text.</summary>
+    private static string? Overview(ReviewComposedText? composed, string newline)
+    {
+        if (composed is null)
+            return null;
+        var by = composed.Model is { } model ? $"{Literal(model)} via {Literal(composed.Provider)}" : Literal(composed.Provider);
+        return $"{OverviewLabel} · {by}{newline}{newline}{Literal(composed.Text)}";
     }
 
     /// <summary>Add the server-generated run link after rendering, outside template slots.</summary>

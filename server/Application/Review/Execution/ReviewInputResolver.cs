@@ -40,6 +40,9 @@ internal sealed class ReviewInputResolver(ReviewWalk walk, ReviewNodeExecution c
 internal sealed record ReviewPublishInputs(CollateOutput Collate, ReviewNodeExecution VerifyRow, VerifyOutput Verify,
     CategorisationOutcome? Categorisation, SelectOutput? Selection)
 {
+    /// <summary>The declared Prompt's accepted text, or null when the Prompt is absent, failed or continued after a failure.</summary>
+    public ReviewComposedText? Composed { get; init; }
+
     public static bool TryResolve(ReviewWalk walk, ReviewNodeExecution consumer, ReviewPublishConfiguration configuration,
         out ReviewPublishInputs? inputs, out string? failure)
     {
@@ -79,8 +82,29 @@ internal sealed record ReviewPublishInputs(CollateOutput Collate, ReviewNodeExec
         var selection = ReviewInputResolver.Read<SelectOutput>(resolver.Latest(configuration.Select));
         inputs = new(collate, verifyRow, verify,
             categorisation is { ChangeKind: not null, Categories: not null } ? categorisation : null,
-            selection?.Candidates is { } candidates && candidates.All(c => c is { Id: not null, Title: not null }) ? selection : null);
+            selection?.Candidates is { } candidates && candidates.All(c => c is { Id: not null, Title: not null }) ? selection : null)
+        {
+            Composed = ReviewComposedText.From(resolver.Latest(configuration.Prompt), configuration.PromptField),
+        };
         failure = null;
         return true;
+    }
+}
+
+/// <summary>A Prompt's accepted field and the provider and model whose answer the chain admitted (GH-63 S2).</summary>
+internal sealed record ReviewComposedText(string Text, string Provider, string? Model)
+{
+    /// <summary>
+    /// Only a succeeded row counts: a failed-continued Prompt has no values, so Publish keeps the legacy body.
+    /// A missing or blank field is treated the same way.
+    /// </summary>
+    public static ReviewComposedText? From(ReviewNodeExecution? row, string? field)
+    {
+        if (row?.Status is not ReviewNodeStatus.Succeeded || field is null
+            || ReviewInputResolver.Read<PromptOutput>(row) is not { Values: { } values, Attempts: { } attempts }
+            || !values.TryGetValue(field, out var text) || string.IsNullOrWhiteSpace(text)
+            || attempts.LastOrDefault(a => a?.Outcome == "ok") is not { Provider: { } provider } accepted)
+            return null;
+        return new(text, provider, accepted.Model);
     }
 }

@@ -210,7 +210,7 @@ public static class ReviewWorkflowValidator
         "inputs", "chain", "onFailure", "fallback", "outputSchema", "prompt",
     };
 
-    // GH-63 S2 first part: context, timeout and Publish consumption are not supported yet, so they are refused.
+    // GH-63 S2: context and timeout are not supported yet, so they are refused.
     private static void ValidatePromptNode(WorkflowNode node, DiagnosticList diagnostics)
     {
         foreach (var field in node.Params.Keys.Where(field => !PromptFields.Contains(field)))
