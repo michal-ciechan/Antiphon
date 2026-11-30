@@ -18,6 +18,7 @@ namespace Antiphon.Tests.Scripts;
 /// branched from A) and hand-built stopped runs (a plan file, owner.json and one TRX per chunk that ran). The exporter uses the
 /// process-wide history link cache, so the class shares the stopped-seed tests' parallel key.
 /// </summary>
+[Category("Integration")]
 [NotInParallel("nightly-history-statics")]
 public sealed class QualificationRestartTests
 {
