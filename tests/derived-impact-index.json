@@ -21458,6 +21458,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewDecideSteps.cs",
+      "classes": [
+        "ReviewApprovalBarTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewInputResolver.cs",
       "classes": [
         "ReviewPublishSummaryTests"
@@ -21634,6 +21640,7 @@
     {
       "path": "server/Application/Review/ReviewRoundsPolicy.cs",
       "classes": [
+        "ReviewApprovalBarTests",
         "ReviewRoundsPolicyTests"
       ]
     },
@@ -28396,6 +28403,7 @@
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
+        "ReviewApprovalBarTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
@@ -29862,6 +29870,7 @@
       "classes": [
         "AppDbContextModelTests",
         "LegacyMigrationChainTests",
+        "ReviewApprovalBarTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
