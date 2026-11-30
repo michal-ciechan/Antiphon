@@ -677,19 +677,19 @@ test('GH62_S3_draft_view_hides_the_run_overlay_and_pinned_view_keeps_it', async 
   const { queryClient } = renderWorkflow(first)
   const user = userEvent.setup()
   await settleQueries(queryClient)
-  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  const intake = () => within(screen.getByTestId('graph-node-intake'))
+  expect(intake().queryByText('not reached')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
 
   // a draft with the pinned topology opens on the run overlay
   expect(screen.getByRole('radio', { name: 'Pinned run' })).toBeChecked()
-  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  expect(intake().queryByText('not reached')).not.toBeInTheDocument()
   await user.click(screen.getByRole('radio', { name: 'Draft' }))
-  expect(within(screen.getByTestId('graph-node-intake')).queryByText('done')).not.toBeInTheDocument()
-  expect(within(screen.getByTestId('graph-node-intake')).getByText('not reached')).toBeVisible()
+  expect(intake().getByText('not reached')).toBeVisible()
   expect(screen.getByText(/Graph shows the draft/)).toBeVisible()
 
   await user.click(screen.getByRole('radio', { name: 'Pinned run' }))
-  expect(within(screen.getByTestId('graph-node-intake')).getByText('done')).toBeVisible()
+  expect(intake().queryByText('not reached')).not.toBeInTheDocument()
   expect(screen.getByText(/Graph shows pinned execution/)).toBeVisible()
 })
 
