@@ -32,18 +32,17 @@ public static class RunnerHttpCredentials
             return null;
         try
         {
-            var file = new FileInfo(path);
-            if ((file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0
-                || file.Length is 0 or > 4096)
+            using var stream = OwnerPrivateCredentialFile.OpenRead(path);
+            if (stream is null || stream.Length is 0 or > 4096)
                 return null;
-            using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
             var buffer = new char[4097];
             var count = reader.ReadBlock(buffer, 0, buffer.Length);
             var value = new string(buffer, 0, count).Trim();
             return count < buffer.Length && value.Length > 0 && value.All(ch => ch is >= '!' and <= '~') ? value : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or System.Security.SecurityException or EntryPointNotFoundException)
         {
             return null;
         }

@@ -1,8 +1,5 @@
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using Antiphon.SessionRunner.Contracts;
 
@@ -56,7 +53,7 @@ public static class OperatorTokenFile
         var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var stream = CreateOwnerOnly(temp))
+            using (var stream = OwnerPrivateCredentialFile.Create(temp))
             {
                 stream.Write(Encoding.ASCII.GetBytes(token));
                 stream.Flush(flushToDisk: true);
@@ -148,30 +145,4 @@ public static class OperatorTokenFile
     private static bool IsSharingViolation(IOException ex) =>
         (ex.HResult & 0xFFFF) is 32 or 33;
 
-    private static FileStream CreateOwnerOnly(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            return CreateWindowsOwnerOnly(path);
-        return new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-        });
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static FileStream CreateWindowsOwnerOnly(string path)
-    {
-        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var user = identity.User ?? throw new InvalidOperationException("The current Windows account has no SID.");
-        var security = new FileSecurity();
-        security.SetOwner(user);
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
-        return new FileInfo(path).Create(
-            FileMode.CreateNew, FileSystemRights.Write | FileSystemRights.ReadData, FileShare.None, 4096,
-            FileOptions.None, security);
-    }
 }

@@ -49,7 +49,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
                     FileSystemRights.Read, AccessControlType.Allow);
                 acl.AddAccessRule(everyone);
                 file.SetAccessControl(acl);
-                RunnerHttpCredentials.Read(path).ShouldBeNull();
+                (RunnerHttpCredentials.Read(path) is null).ShouldBeTrue("a broadly readable ACL is refused");
                 acl.RemoveAccessRuleSpecific(everyone);
                 file.SetAccessControl(acl);
             }
@@ -57,12 +57,19 @@ public sealed class C0824WorkspaceSlotCustodyTests
             {
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite
                     | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-                RunnerHttpCredentials.Read(path).ShouldBeNull();
+                (RunnerHttpCredentials.Read(path) is null).ShouldBeTrue("mode 0644 is refused");
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
             RunnerHttpCredentials.Matches(secret, RunnerHttpCredentials.Read(path)).ShouldBeTrue();
         }
         finally { File.Delete(path); }
+    }
+
+    private static void WriteCredential(string path, string value)
+    {
+        using var stream = OwnerPrivateCredentialFile.Create(path);
+        using var writer = new StreamWriter(stream);
+        writer.Write(value);
     }
 
     [Test]
@@ -208,7 +215,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         File.WriteAllText(phoneStorePath, store.ToString("D"));
         var secret = Guid.NewGuid().ToString("N");
         var secretPath = Path.Combine(scratch.Root, "transport-secret");
-        File.WriteAllText(secretPath, secret);
+        WriteCredential(secretPath, secret);
         var phoneSettings = new PhoneHomeSettings
         {
             Enabled = true, RunnerId = "runner-a", AllowedCwd = scratch.Work,
@@ -239,6 +246,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         {
             ["DirectWorkspaceSlots:Enabled"] = "true",
             ["DirectWorkspaceSlots:Root"] = scratch.Work,
+            ["PhoneHome:Enabled"] = "false",
             ["PhoneHome:AllowedCwd"] = phoneRoot,
             ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
         });
@@ -279,9 +287,10 @@ public sealed class C0824WorkspaceSlotCustodyTests
         File.WriteAllText(Path.Combine(scratch.Work, "workspace-store-id"), Guid.NewGuid().ToString("D"));
         var transportSecret = Guid.NewGuid().ToString("N");
         var secretPath = Path.Combine(scratch.Root, "transport-secret");
-        File.WriteAllText(secretPath, transportSecret);
+        WriteCredential(secretPath, transportSecret);
         var operatorPath = Path.Combine(scratch.Root, "operator-token");
-        File.WriteAllText(operatorPath, Guid.NewGuid().ToString("N"));
+        var operatorToken = Guid.NewGuid().ToString("N");
+        WriteCredential(operatorPath, operatorToken);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -289,12 +298,15 @@ public sealed class C0824WorkspaceSlotCustodyTests
         {
             ["DirectWorkspaceSlots:Enabled"] = "true",
             ["DirectWorkspaceSlots:Root"] = scratch.Work,
+            ["PhoneHome:Enabled"] = "false",
             ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
             ["Operator:TokenPath"] = operatorPath,
         });
         builder.AddDirectWorkspaceSlots();
         await using var app = builder.Build();
         app.MapDirectWorkspaceSlots();
+        app.MapGet("/capabilities", (HttpContext context) => DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(
+            context, new RunnerCapabilitiesDto("test", "test", "test", false)));
         await app.StartAsync(ct);
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -319,22 +331,27 @@ public sealed class C0824WorkspaceSlotCustodyTests
         {
             (await SendAsync(route, body, null)).ShouldBe(HttpStatusCode.Unauthorized, route);
             (await SendAsync(route, body, Guid.NewGuid().ToString("N"))).ShouldBe(HttpStatusCode.Unauthorized, route);
-            if (route == "quarantine-release")
+            if (route is "quarantine-release" or "cold-reset")
             {
                 (await SendAsync(route, body, transportSecret)).ShouldBe(HttpStatusCode.Forbidden, route);
                 (await SendAsync(route, body, transportSecret, Guid.NewGuid().ToString("N"))).ShouldBe(HttpStatusCode.Forbidden, route);
             }
         }
         Tree(scratch.Work).ShouldBe(before);
+        File.Delete(secretPath);
+        foreach (var (route, body) in requests)
+            (await SendAsync(route, body, transportSecret, operatorToken)).ShouldBe(HttpStatusCode.Unauthorized, route);
+        (await http.GetFromJsonAsync<RunnerCapabilitiesDto>("capabilities", ct))!.WorkspaceStoreId.ShouldBeNull();
+        Tree(scratch.Work).ShouldBe(before);
 
-        async Task<HttpStatusCode> SendAsync(string route, object body, string? secret, string? operatorToken = null)
+        async Task<HttpStatusCode> SendAsync(string route, object body, string? secret, string? suppliedOperator = null)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, DirectWorkspaceSlotWire.Route + "/" + route)
                 { Content = JsonContent.Create(body) };
             if (secret is not null)
                 request.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
-            if (operatorToken is not null)
-                request.Headers.Add("X-Antiphon-Operator-Token", operatorToken);
+            if (suppliedOperator is not null)
+                request.Headers.Add("X-Antiphon-Operator-Token", suppliedOperator);
             using var reply = await http.SendAsync(request, ct);
             return reply.StatusCode;
         }
@@ -352,7 +369,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         File.WriteAllText(Path.Combine(scratch.Work, "workspace-store-id"), store.ToString("D"));
         var transportSecret = Guid.NewGuid().ToString("N");
         var secretPath = Path.Combine(scratch.Root, "transport-secret");
-        File.WriteAllText(secretPath, transportSecret);
+        WriteCredential(secretPath, transportSecret);
         var request = new PhoneHomeWorkspaceMirrorRequest(BranchA, scratch.ShaA, "task-aaaaaaaa",
             Binding: new(TaskA, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + BranchA),
             Slot: true);

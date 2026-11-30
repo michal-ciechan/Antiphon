@@ -56,9 +56,9 @@ public sealed class C0824WorkspaceSlotServerTests
         File.WriteAllText(Path.Combine(root, "workspace-store-id"), store.ToString("D"));
         var secretPath = Path.Combine(fixture.Root, "transport-secret");
         var operatorPath = Path.Combine(fixture.Root, "operator-token");
-        File.WriteAllText(secretPath, Guid.NewGuid().ToString("N"));
+        WriteCredential(secretPath, Guid.NewGuid().ToString("N"));
         var operatorToken = Guid.NewGuid().ToString("N");
-        File.WriteAllText(operatorPath, operatorToken);
+        WriteCredential(operatorPath, operatorToken);
         var leaseRequest = new PhoneHomeWorkspaceMirrorRequest(branch, fixture.SeedSha, "task-" + task.ToString("N")[..8],
             Binding: new(task, 1, Guid.NewGuid(), "desktop", store.ToString("D"), "refs/heads/" + branch), Slot: true);
 
@@ -92,6 +92,10 @@ public sealed class C0824WorkspaceSlotServerTests
             () => retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken: null, ct));
         forbidden.StatusCode.ShouldBe(403);
         forbidden.Code.ShouldBe("workspace_slot_operator_required");
+        var reset = new DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest>(
+            Guid.NewGuid(), new(Guid.NewGuid(), ["ws-01"], false, "fixture", "operator check"));
+        (await Should.ThrowAsync<RunnerProblemException>(
+            () => retry.ColdResetWorkspaceSlotsAsync(reset, operatorToken: null, ct))).StatusCode.ShouldBe(403);
         (await Should.ThrowAsync<ConflictException>(() =>
             retry.ReleaseWorkspaceSlotQuarantineAsync(quarantine, operatorToken, ct))).Code.ShouldBe("runner_store_mismatch");
         (await retry.LeaseWorkspaceSlotAsync(leaseRequest, ct)).ShouldBe(replay);
@@ -105,6 +109,7 @@ public sealed class C0824WorkspaceSlotServerTests
             {
                 ["DirectWorkspaceSlots:Enabled"] = "true",
                 ["DirectWorkspaceSlots:Root"] = root,
+                ["PhoneHome:Enabled"] = "false",
                 ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
                 ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
                 ["Operator:TokenPath"] = operatorPath,
@@ -114,6 +119,13 @@ public sealed class C0824WorkspaceSlotServerTests
             app.MapDirectWorkspaceSlots();
             await app.StartAsync(ct);
             return app;
+        }
+
+        static void WriteCredential(string path, string value)
+        {
+            using var stream = OwnerPrivateCredentialFile.Create(path);
+            using var writer = new StreamWriter(stream);
+            writer.Write(value);
         }
 
         static SessionRunnerHttpClient Client(WebApplication app, HttpClient transport, string? secretFile, HttpMessageHandler? handler = null) =>

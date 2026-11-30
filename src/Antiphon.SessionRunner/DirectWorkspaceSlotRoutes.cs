@@ -122,9 +122,26 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
 
 internal static class DirectWorkspaceSlotRoutes
 {
-    private sealed record Credentials(bool Enabled, string? SecretPath, string OperatorPath)
+    private sealed class Credentials(bool enabled, string? secretPath, string? operatorPath, ILogger logger)
     {
-        internal string? ReadSecret() => Enabled ? RunnerHttpCredentials.Read(SecretPath) : null;
+        private int _secretRefused;
+        private int _operatorRefused;
+
+        internal bool Enabled => enabled;
+        internal string? ReadSecret() => enabled ? Read(secretPath, "transport secret", ref _secretRefused) : null;
+        internal string? ReadOperator() => Read(operatorPath ?? RunnerHttpCredentials.DefaultOperatorPath(),
+            "operator token", ref _operatorRefused);
+
+        internal bool CanAdvertise() => ReadSecret() is { } secret && (operatorPath is null
+            || ReadOperator() is { } token && !RunnerHttpCredentials.Matches(secret, token));
+
+        private string? Read(string? path, string kind, ref int refused)
+        {
+            var value = RunnerHttpCredentials.Read(path);
+            if (Interlocked.Exchange(ref refused, value is null ? 1 : 0) == 0 && value is null)
+                logger.LogWarning("Direct workspace slot {Credential} refused. Configure a readable owner-private file.", kind);
+            return value;
+        }
     }
 
     internal static void AddDirectWorkspaceSlots(this WebApplicationBuilder builder)
@@ -136,15 +153,16 @@ internal static class DirectWorkspaceSlotRoutes
         var operatorPath = builder.Configuration[RunnerHttpCredentials.OperatorPathKey];
         if (string.IsNullOrWhiteSpace(operatorPath))
             operatorPath = builder.Configuration[RunnerHttpCredentials.LegacyOperatorPathKey];
-        builder.Services.AddSingleton(new Credentials(settings.Enabled && !phoneHome,
-            builder.Configuration[RunnerHttpCredentials.WorkspaceSecretPathKey],
-            string.IsNullOrWhiteSpace(operatorPath) ? RunnerHttpCredentials.DefaultOperatorPath() : operatorPath));
+        var secretPath = builder.Configuration[RunnerHttpCredentials.WorkspaceSecretPathKey];
+        builder.Services.AddSingleton(sp => new Credentials(settings.Enabled && !phoneHome, secretPath,
+            string.IsNullOrWhiteSpace(operatorPath) ? null : operatorPath,
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DirectWorkspaceSlotRoutes).FullName!)));
         builder.Services.AddSingleton(sp => new DirectWorkspaceSlotHost(settings, phoneHome, phoneHomeRoot,
             phoneHomeRepository, sp.GetService<RunnerRepositoryActivity>()));
     }
 
     internal static RunnerCapabilitiesDto WithDirectWorkspaceSlots(HttpContext context, RunnerCapabilitiesDto capabilities) =>
-        IsDirectListener(context) && context.RequestServices.GetService<Credentials>()?.ReadSecret() is not null
+        IsDirectListener(context) && context.RequestServices.GetService<Credentials>()?.CanAdvertise() == true
             && context.RequestServices.GetService<DirectWorkspaceSlotHost>()?.StoreId is { } store && store != Guid.Empty
             ? capabilities with
             {
@@ -171,7 +189,7 @@ internal static class DirectWorkspaceSlotRoutes
                 DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> or
                 DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>))
             {
-                var operatorToken = RunnerHttpCredentials.Read(credentials.OperatorPath);
+                var operatorToken = credentials.ReadOperator();
                 if (RunnerHttpCredentials.Matches(secret, operatorToken)
                     || !RunnerHttpCredentials.Matches(operatorToken, context.Request.Headers[RunnerHttpCredentials.OperatorHeader].ToString()))
                     return ValueTask.FromResult<object?>(Results.Problem(statusCode: 403, type: "workspace_slot_operator_required"));
