@@ -21618,6 +21618,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewProxyAnchor.cs",
+      "classes": [
+        "ReviewProxyAnchorTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewReadScope.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
