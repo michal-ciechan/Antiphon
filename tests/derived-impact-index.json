@@ -16874,9 +16874,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
@@ -16908,6 +16908,7 @@
         "PhoneHomeMirrorJoinTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "QualificationRestartTests",
         "RcHistoricalEvidenceTests",
         "RemoteScriptContractTests",
         "RepositoryChildRecoveryCommandTests",
