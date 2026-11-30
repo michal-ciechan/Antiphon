@@ -140,9 +140,16 @@ internal static partial class InProcessGitReads
                 });
             }
             if (Stopped()) return Undone("cancelled");
+            // Everything that reads config or can fail on content is settled before the commit point, so only plain
+            // file writes follow it.
+            var headLog = GitReflogLines(repo, shape.Sha, branch: branchRef is not null, childEnvironment);
             // The commit point: from here the worktree is the answer, unless its caller has already abandoned it.
             if (abandoned is not null && !abandoned.TryCommit()) return Undone("cancelled");
-            WriteGitReflog(repo, admin, shape.Sha, branch: branchRef is not null, childEnvironment);
+            if (headLog is not null)
+            {
+                Directory.CreateDirectory(Path.Combine(admin, "logs"));
+                File.WriteAllText(Path.Combine(admin, "logs", "HEAD"), headLog);
+            }
             File.WriteAllText(Path.Combine(admin, "ORIG_HEAD"), shape.Sha + "\n");
             File.Delete(Path.Combine(admin, "locked"));
             createdPath = createdAdmin = null;
@@ -206,12 +213,13 @@ internal static partial class InProcessGitReads
     /// environment, else the user in the child's own global file (the server2 runner's identity file), else the user
     /// libgit2 reads, else git's fallback shape (login at host).
     /// </summary>
-    private static void WriteGitReflog(Repository repo, string admin, string sha, bool branch, IReadOnlyDictionary<string, string?> child)
+    /// <summary>The new worktree's HEAD reflog as git writes it, or null where git writes none (reflogs off).</summary>
+    private static string? GitReflogLines(Repository repo, string sha, bool branch, IReadOnlyDictionary<string, string?> child)
     {
         string? Env(string name) => child.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) ? v : null;
         // git writes no HEAD reflog for a new worktree where reflogs are off.
         // (Set only at the repository level here: other levels are declined.)
-        if (GitChildValue(repo, child, "core.logAllRefUpdates") is { } logSetting && GitRemoteConfigView.GitBool(logSetting) == false) return;
+        if (GitChildValue(repo, child, "core.logAllRefUpdates") is { } logSetting && GitRemoteConfigView.GitBool(logSetting) == false) return null;
         var now = DateTimeOffset.Now;
         // git's committer identity, field by field: the environment, then committer.<field>, then user.<field>, each
         // resolved over the levels the git child reads (GitChildValue), then for the email $EMAIL, then git's
@@ -224,11 +232,9 @@ internal static partial class InProcessGitReads
         var offset = now.Offset;
         var zone = (offset < TimeSpan.Zero ? "-" : "+") + offset.Duration().ToString("hhmm", System.Globalization.CultureInfo.InvariantCulture);
         var identity = who + " " + now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + zone;
-        var logs = Path.Combine(admin, "logs");
-        Directory.CreateDirectory(logs);
         var lines = new string('0', 40) + " " + sha + " " + identity + "\n";
         if (branch) lines += sha + " " + sha + " " + identity + "\treset: moving to HEAD\n";
-        File.WriteAllText(Path.Combine(logs, "HEAD"), lines);
+        return lines;
     }
 
     /// <summary>

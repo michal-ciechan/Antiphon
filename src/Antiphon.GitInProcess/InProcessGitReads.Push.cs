@@ -161,7 +161,9 @@ internal static partial class InProcessGitReads
                     RemoveScratch(remotePath, scratch);
                 }
             }
-            // Published: from here the answer is success, whatever the local bookkeeping below does.
+            // Published: from here the answer is success, whatever the local bookkeeping below does. An up-to-date
+            // push commits here (the swap above already did; this is then a no-op), so an abandoned one writes nothing.
+            if (abandoned is not null && !abandoned.TryCommit()) return Declined("abandoned by the caller");
             if (shape.Url is null)
             {
                 try
