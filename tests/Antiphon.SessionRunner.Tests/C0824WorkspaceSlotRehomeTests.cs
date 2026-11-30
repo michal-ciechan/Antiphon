@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
@@ -18,6 +19,7 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotRehomeTests
 {
     private const string Eacces = "warning: failed to remove src/a: Permission denied";
+    private const string QuarantineChildRoot = "ANTIPHON_C2126_QUARANTINE_CHILD_ROOT";
 
     private static GitFault CleanupInventoryFailure(string path, string detail) =>
         new((cwd, args) => cwd == path && args.Contains("status") && args.Contains("--ignored=matching"), detail);
@@ -200,6 +202,115 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         held.IsOpen.ShouldBeTrue();
         held.Outcome.ShouldBe(execute ? "automatic: protected_repository" : "automatic: scheduled_execution_disabled");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2126_Quarantine_restart_only_removes_the_original_registration(bool replaceRegistration, CancellationToken ct)
+    {
+        var settings = Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+            settings.IdleRetireHours = 0;
+        });
+        if (Environment.GetEnvironmentVariable(QuarantineChildRoot) is { } childRoot)
+        {
+            var service = new RunnerWorkspaceService(Path.Combine(childRoot, "repo"), Path.Combine(childRoot, "work"),
+                Path.Combine(childRoot, "origin"), Process.Start, publishedBranch: "main");
+            var interrupted = new RunnerWorkspaceSlotPool(service, settings, 2,
+                processes: new FakeProcesses(), disk: new FakeDisk());
+            interrupted.PhaseCut = phase =>
+            {
+                if (phase != "after-quarantine-worktree-unlink")
+                    return;
+                File.WriteAllText(Path.Combine(childRoot, "after-worktree-unlink"), "ready");
+                Thread.Sleep(Timeout.Infinite);
+            };
+            await interrupted.MaintainAsync(ct);
+            throw new InvalidOperationException("The disposal child did not reach the crash boundary.");
+        }
+
+        using var scratch = Create();
+        var pool = scratch.Pool(settings);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var registration = GitDir(lease.Path);
+        scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "fixture", "cwd")] : [];
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+        var sibling = await pool.LeaseAsync(scratch.RequestB(), ct);
+        var siblingRegistration = GitDir(sibling.Path);
+        Plant(sibling.Path, "untouched", "sibling worktree");
+        var siblingGitDir = File.ReadAllText(Path.Combine(siblingRegistration, "gitdir"));
+
+        var childStart = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = scratch.Root,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        childStart.ArgumentList.Add(typeof(C0824WorkspaceSlotRehomeTests).Assembly.Location);
+        childStart.ArgumentList.Add("--treenode-filter");
+        childStart.ArgumentList.Add("/*/*/C0824WorkspaceSlotRehomeTests/C2126_Quarantine_restart_only_removes_the_original_registration");
+        childStart.Environment[QuarantineChildRoot] = scratch.Root;
+        childStart.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        childStart.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(scratch.Root, "empty.gitconfig");
+        using var child = Process.Start(childStart)!;
+        var stdout = child.StandardOutput.ReadToEndAsync();
+        var stderr = child.StandardError.ReadToEndAsync();
+        var marker = Path.Combine(scratch.Root, "after-worktree-unlink");
+        try
+        {
+            using var reached = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            reached.CancelAfter(TimeSpan.FromSeconds(30));
+            while (!File.Exists(marker) && !child.HasExited)
+                await Task.Delay(25, reached.Token);
+            if (child.HasExited)
+                throw new InvalidOperationException("Disposal child exited before the boundary: " + await stdout + await stderr);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        child.ExitCode.ShouldBe(137, "the disposal process was killed at the boundary");
+        Directory.Exists(lease.Path).ShouldBeFalse();
+        File.Exists(Path.Combine(registration, "locked")).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+
+        if (replaceRegistration)
+        {
+            // Keep the original inode allocated and reproduce the back-pointer at the same path.
+            var original = Path.Combine(scratch.Root, "original-registration");
+            Directory.Move(registration, original);
+            Directory.CreateDirectory(registration);
+            foreach (var file in Directory.EnumerateFiles(original))
+                File.Copy(file, Path.Combine(registration, Path.GetFileName(file)));
+            Plant(registration, "only-copy", "replacement registration");
+        }
+
+        var restarted = scratch.Pool(settings);
+        await restarted.StartAsync(ct);
+
+        var quarantine = restarted.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        File.ReadAllText(Path.Combine(sibling.Path, "untouched")).ShouldBe("sibling worktree");
+        File.ReadAllText(Path.Combine(siblingRegistration, "gitdir")).ShouldBe(siblingGitDir);
+        if (replaceRegistration)
+        {
+            quarantine.IsOpen.ShouldBeTrue();
+            File.ReadAllText(Path.Combine(registration, "only-copy")).ShouldBe("replacement registration");
+            quarantine.Outcome.ShouldBe("automatic: registration_changed");
+        }
+        else
+        {
+            Directory.Exists(registration).ShouldBeFalse("startup must finish removing the originally proved registration");
+            quarantine.IsOpen.ShouldBeFalse();
+            quarantine.Disposition.ShouldBe("Pushed");
+        }
     }
 
     [Test]

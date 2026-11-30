@@ -18,7 +18,7 @@ public sealed class C0824WorkspaceSlotNativeRehomeTests
     [NativeLinuxOnly("CARD-2126 requires Linux mode-bit denial for a non-root runner")]
     public async Task C2126_Release_preserves_unreadable_ignored_file(CancellationToken ct)
     {
-        TempSweepNative.EffectiveUid().ShouldNotBe(0u);
+        TempSweepNative.EffectiveUid().ShouldBeGreaterThan(0);
         using var scratch = Create();
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);

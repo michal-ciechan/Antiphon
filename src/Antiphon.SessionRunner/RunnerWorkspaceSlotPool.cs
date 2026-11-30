@@ -1466,6 +1466,8 @@ public sealed class RunnerWorkspaceSlotPool
                         }))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
                 });
+            if (quarantine is not null)
+                PhaseCut?.Invoke("after-quarantine-worktree-unlink");
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.AdminDir, adminLeaf.Identity, adminEntries, null,
                 null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir,
                 beforeDisposition: _ =>
