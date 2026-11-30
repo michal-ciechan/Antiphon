@@ -633,14 +633,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -649,14 +649,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -665,14 +665,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -681,14 +681,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -697,14 +697,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -713,14 +713,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -729,14 +729,14 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -745,14 +745,14 @@
       "reason": "cap",
       "owed": 109,
       "first": [
+        "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
         "PoolProviderProjectionStampTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationRoundDeliveryTests",
-        "CheckNoteDeliveryHandoffTests"
+        "VerificationRoundDeliveryTests"
       ]
     },
     {
@@ -6474,6 +6474,7 @@
         "AlertPersistenceTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "ChannelIngressIncidentTests",
+        "DispatcherLockedQueueTests",
         "OutputDistillationCleanupTests",
         "PhoneHomeReconciliationTests",
         "SessionReconciliationServiceTests"
@@ -8167,6 +8168,7 @@
         "AgentTaskCheckInterpreterTests",
         "AlertPersistenceTests",
         "CardDiagnosisApplyTests",
+        "DispatcherLockedQueueTests",
         "HerdrAlwaysOnChannelParityTests",
         "SessionHealthTests",
         "SessionReconciliationServiceTests",
