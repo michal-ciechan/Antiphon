@@ -80,7 +80,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
     {
         await using var f = new CompletedCardRunnerFixture();
         CompletedCardRunnerFixture.Git(f.Checkout, "-c", "user.name=c1032", "-c", "user.email=c1032@localhost", "commit", "--allow-empty", "-m", "unpublished");
-        var actual = CompletedCardRunnerFixture.Git(f.Checkout, "rev-parse", "HEAD").Trim();
+        var actual = CompletedCardRunnerFixture.Head(f.Checkout);
         var tree = CompletedCardRunnerFixture.Git(f.Checkout, "rev-parse", "HEAD^{tree}").Trim();
         var forged = CompletedCardRunnerFixture.Git(f.Checkout, "-c", "user.name=c1032", "-c", "user.email=c1032@localhost", "commit-tree", tree, "-p", actual, "-m", "forged ancestry").Trim();
         var graft = Path.Combine(f.Binding.CommonDirectory, "info", "grafts");
@@ -123,7 +123,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
             // A repository-configured foreign remote helper must not participate in proof reads.
             CompletedCardRunnerFixture.Git(f.Checkout, "config", "remote.origin.vcs", "inspection-forbidden-helper");
             var proofBefore = InspectionDigest(f.Root);
-            var actual = CompletedCardRunnerFixture.Git(f.Checkout, "rev-parse", "HEAD").Trim();
+            var actual = CompletedCardRunnerFixture.Head(f.Checkout);
             var proof = f.Command().Proof with { ExpectedHeadSha = actual, PreservedSourceSha = actual,
                 DestinationFingerprint = f.Binding.RepositoryIdentity };
             (await new RunnerCompletedCardWorkspaceRemoval(f.Workspace(false, "main")).CheckProofAsync(f.Binding, proof,
