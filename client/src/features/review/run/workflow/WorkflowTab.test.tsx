@@ -802,3 +802,57 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   expect(screen.getByText(/Node 'base-drift' needs a route for 'unaffected'\./)).toBeVisible()
   expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: 'human-review' }])
 })
+
+test('C2110 S3 adds a Prompt step and saves its fields and the Publish template into the draft', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'verify')
+  await settleQueries(queryClient)
+
+  const form = within(screen.getByRole('group', { name: 'Add step' }))
+  await user.selectOptions(form.getByRole('combobox', { name: 'Step' }), 'Prompt')
+  const id = form.getByRole('textbox', { name: 'Step id' })
+  await user.clear(id)
+  await user.type(id, 'compose-summary')
+  await user.click(form.getByRole('button', { name: 'Add step' }))
+  expect(screen.getByTestId('graph-node-compose-summary')).toBeInTheDocument()
+
+  await user.type(screen.getByRole('textbox', { name: 'Prompt inputs' }), 'verify{Enter}')
+  await user.click(screen.getByRole('checkbox', { name: 'Diff (base to head)' }))
+  await user.type(screen.getByRole('textbox', { name: 'Timeout (seconds)' }), '45')
+  await user.click(screen.getByRole('textbox', { name: 'Prompt' }))
+  await user.paste('Summarise {{input.verify}} and {{context.findings}}.')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  // the mirror's token check names the prompt field, so the error sits on that control
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveAttribute('aria-invalid', 'true'))
+
+  await user.click(screen.getByRole('checkbox', { name: 'Findings above the bar' }))
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'compose-summary')).toMatchObject({
+    kind: 'Prompt',
+    run: null,
+    params: {
+      onFailure: 'continue',
+      outputSchema: { summary: 'string' },
+      prompt: 'Summarise {{input.verify}} and {{context.findings}}.',
+      inputs: ['verify'],
+      context: ['diff', 'findings'],
+      timeout: 45,
+    },
+  }))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).not.toHaveAttribute('aria-invalid', 'true'))
+
+  await user.click(screen.getByRole('button', { name: 'Select publish' }))
+  await user.click(screen.getByRole('switch', { name: 'Declare Publish inputs' }))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Model-written overview' }), 'compose-summary')
+  await user.click(screen.getByRole('textbox', { name: 'Summary template' }))
+  await user.paste('{{defaultBody}}\n\n{{composedText}}')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params).toMatchObject({
+    inputs: ['compose-summary'],
+    summaryTemplate: '{{defaultBody}}\n\n{{composedText}}',
+  }))
+  expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('summaryTemplate')
+})
