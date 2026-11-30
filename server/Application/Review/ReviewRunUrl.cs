@@ -27,4 +27,13 @@ internal static class ReviewRunUrl
     /// </summary>
     public static string? Link(string? publicBaseUrl, Guid runId) =>
         Create(publicBaseUrl, runId) is { } url ? $"[View this review in Antiphon](<{url}>)" : null;
+
+    /// <summary>
+    /// The backlink for one finding (inline comments and thread replies, GH-59): the run page with the Findings tab
+    /// opened on <paramref name="findingKey"/>, or null when <paramref name="publicBaseUrl"/> is absent or invalid.
+    /// </summary>
+    public static string? FindingLink(string? publicBaseUrl, Guid runId, string findingKey) =>
+        Create(publicBaseUrl, runId) is { } url
+            ? $"[View this finding in Antiphon](<{url}?tab=findings&finding={Uri.EscapeDataString(findingKey)}>)"
+            : null;
 }

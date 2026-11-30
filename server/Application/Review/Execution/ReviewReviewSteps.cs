@@ -492,8 +492,8 @@ public static class ReviewReviewSteps
             var headSha = walk.Iteration.HeadSha ?? walk.HeadSha;
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
-                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, runLink))
-                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, runLink))).ToList();
+                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
+                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))).ToList();
             var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
             reviewId = posted.ReviewId;
             reviewUrl = posted.Url;
@@ -565,7 +565,7 @@ public static class ReviewReviewSteps
         child.CostBasis = usage.CostBasis;
     }
 
-    private static string CommentBody(ReviewFinding finding, string? runLink)
+    private static string CommentBody(ReviewFinding finding, string? findingLink)
     {
         var text = new StringBuilder()
             .Append("**").Append(finding.Key).Append(" · ").Append(finding.Severity.ToString().ToLowerInvariant()).Append("** ")
@@ -576,8 +576,8 @@ public static class ReviewReviewSteps
             text.AppendLine().AppendLine("```suggestion").AppendLine(finding.Suggestion.TrimEnd()).AppendLine("```");
         if (finding.CheckId is { } check)
             text.AppendLine().Append("_Check ").Append(check).AppendLine("_");
-        if (runLink is not null)
-            text.AppendLine().AppendLine(runLink);
+        if (findingLink is not null)
+            text.AppendLine().AppendLine(findingLink);
         return text.ToString();
     }
 

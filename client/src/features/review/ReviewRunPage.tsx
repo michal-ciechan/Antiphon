@@ -43,7 +43,8 @@ function RunSkeleton() {
 }
 
 /**
- * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline tabs (?tab=). The
+ * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline tabs (?tab=). `?finding=<key>`
+ * opens the Findings tab on that finding (the link in each inline comment and thread reply, GH-59). The
  * viewer is `GET /api/review-me`; what they may decide comes from each gate's `viewerCanDecide`.
  */
 export function ReviewRunPage() {
@@ -153,7 +154,7 @@ export function ReviewRunPage() {
               ))}
             </Stack>
           ) : (
-            <FindingsTab key={r.id} run={r} findings={items} viewer={me.data} now={now} />
+            <FindingsTab key={r.id} run={r} findings={items} viewer={me.data} now={now} initialFindingKey={params.get('finding')} />
           )}
         </Tabs.Panel>
         <Tabs.Panel value="workflow" pt="sm">
