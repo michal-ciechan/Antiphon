@@ -1347,7 +1347,7 @@ public sealed class RunnerWorkspaceSlotPool
             return "qualification_fence";
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
-        if (entry.AutoRemovalStarted && !Path.Exists(entry.Path))
+        if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
         var lease = new WorkspaceSlotRecord
@@ -1526,7 +1526,7 @@ public sealed class RunnerWorkspaceSlotPool
                     if (quarantine is not null && !await MutateAsync(state =>
                         {
                             var entry = state.QuarantinedDirectories.First(item => item.DirId == quarantine.DirId);
-                            if (!entry.IsOpen)
+                            if (!entry.IsOpen || entry.AutoRemovalStarted)
                                 return false;
                             entry.AutoRemovalStarted = true;
                             entry.AutoRemovalRegistration = proof;

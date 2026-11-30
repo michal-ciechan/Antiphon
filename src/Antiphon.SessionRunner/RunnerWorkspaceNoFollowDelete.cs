@@ -122,7 +122,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             Changed(path);
         using var stream = new FileStream(handle, FileAccess.Read);
         var bytes = new byte[limit + 1];
-        var length = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+        var length = stream.ReadAtLeast(bytes, bytes.Length, false);
         if (length != listed.Size || LinuxMetadata(opened) != listed || LinuxMetadata(fd, name) != listed)
             Changed(path);
         return new System.Text.UTF8Encoding(false, true).GetString(bytes, 0, length);
