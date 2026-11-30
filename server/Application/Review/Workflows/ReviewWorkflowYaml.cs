@@ -53,23 +53,7 @@ public static class ReviewWorkflowYaml
         if (Child(root, "nodes") is YamlMappingNode nodeMap)
         {
             foreach (var (key, value) in nodeMap.Children)
-            {
-                var id = ((YamlScalarNode)key).Value ?? "";
-                if (value is not YamlMappingNode body)
-                    throw new WorkflowYamlException($"Node '{id}' must be a mapping.");
-                var kindText = Scalar(body, "kind");
-                if (!WorkflowDefinition.TryParseKind(kindText, out var kind))
-                    throw new WorkflowYamlException($"Node '{id}' has unknown kind '{kindText}'.");
-                var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
-                foreach (var (paramKey, paramValue) in body.Children)
-                {
-                    var keyText = ((YamlScalarNode)paramKey).Value ?? "";
-                    if (!NodeKeys.Contains(keyText))
-                        parameters[keyText] = ToValue(paramValue);
-                }
-
-                nodes.Add(new WorkflowNode(id, kind, Scalar(body, "run"), Scalar(body, "description"), parameters));
-            }
+                nodes.Add(ParseNode(((YamlScalarNode)key).Value ?? "", value));
         }
 
         var sections = new List<WorkflowSection>();
@@ -92,31 +76,58 @@ public static class ReviewWorkflowYaml
         if (Child(root, "edges") is YamlSequenceNode edgeList)
         {
             foreach (var item in edgeList.Children)
-            {
-                switch (item)
-                {
-                    case YamlScalarNode scalar:
-                        edges.AddRange(ParseArrows(scalar.Value ?? "", null, null, null));
-                        break;
-                    case YamlMappingNode mapping:
-                        var text = Scalar(mapping, "edge") ?? throw new WorkflowYamlException("An edge mapping needs 'edge'.");
-                        int? max = null;
-                        if (Scalar(mapping, "maxIterations") is { } maxText)
-                        {
-                            if (!int.TryParse(maxText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
-                                throw new WorkflowYamlException($"Edge '{text}' has a non-integer maxIterations '{maxText}'.");
-                            max = parsed;
-                        }
-
-                        edges.AddRange(ParseArrows(text, max, Scalar(mapping, "overflow"), Scalar(mapping, "description")));
-                        break;
-                    default:
-                        throw new WorkflowYamlException("An edge must be a string or a mapping.");
-                }
-            }
+                edges.AddRange(ParseEdgeItem(item));
         }
 
         return new WorkflowDefinition(name, version, sections, nodes, edges);
+    }
+
+    /// <summary>One node mapping (<c>{ kind: code, run: X, ... }</c>): its kind, step, description and the rest as params.</summary>
+    internal static WorkflowNode ParseNode(string id, YamlNode value)
+    {
+        if (value is not YamlMappingNode body)
+            throw new WorkflowYamlException($"Node '{id}' must be a mapping.");
+        var kindText = Scalar(body, "kind");
+        if (!WorkflowDefinition.TryParseKind(kindText, out var kind))
+            throw new WorkflowYamlException($"Node '{id}' has unknown kind '{kindText}'.");
+        return new WorkflowNode(id, kind, Scalar(body, "run"), Scalar(body, "description"), ParseParams(body));
+    }
+
+    /// <summary>A node mapping's keys other than kind, run and description.</summary>
+    internal static Dictionary<string, object?> ParseParams(YamlMappingNode body)
+    {
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (paramKey, paramValue) in body.Children)
+        {
+            var keyText = ((YamlScalarNode)paramKey).Value ?? "";
+            if (!NodeKeys.Contains(keyText))
+                parameters[keyText] = ToValue(paramValue);
+        }
+
+        return parameters;
+    }
+
+    /// <summary>One <c>edges</c> item: an arrow chain, or a mapping with <c>edge</c> and its options.</summary>
+    internal static IEnumerable<WorkflowEdge> ParseEdgeItem(YamlNode item)
+    {
+        switch (item)
+        {
+            case YamlScalarNode scalar:
+                return ParseArrows(scalar.Value ?? "", null, null, null);
+            case YamlMappingNode mapping:
+                var text = Scalar(mapping, "edge") ?? throw new WorkflowYamlException("An edge mapping needs 'edge'.");
+                int? max = null;
+                if (Scalar(mapping, "maxIterations") is { } maxText)
+                {
+                    if (!int.TryParse(maxText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+                        throw new WorkflowYamlException($"Edge '{text}' has a non-integer maxIterations '{maxText}'.");
+                    max = parsed;
+                }
+
+                return ParseArrows(text, max, Scalar(mapping, "overflow"), Scalar(mapping, "description"));
+            default:
+                throw new WorkflowYamlException("An edge must be a string or a mapping.");
+        }
     }
 
     /// <summary><c>a -> b[x] -> c</c>: a label belongs to the node it follows and names that node's outputs.</summary>

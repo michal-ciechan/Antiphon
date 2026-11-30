@@ -315,6 +315,12 @@ public sealed class ReviewSettings
     /// </summary>
     public string? InstanceChecksPath { get; set; }
 
+    /// <summary>
+    /// An instance workflow overlay file (GitHub #81): changes to the default <c>pr-review</c> graph, applied
+    /// to the current default for every new run. A conflicted or invalid overlay keeps the last good graph.
+    /// </summary>
+    public string? WorkflowOverlayPath { get; set; }
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 

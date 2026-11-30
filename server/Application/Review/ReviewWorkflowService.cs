@@ -19,12 +19,19 @@ public sealed class ReviewWorkflowService
     private readonly IOptions<ReviewDecisionSettings> _decisions;
     private readonly IOptions<ReviewCompletionSettings> _completions;
     private readonly IOptions<ReviewPolicySettings> _policy;
+    private readonly IOptions<ReviewSettings> _settings;
+    private readonly Microsoft.Extensions.Logging.ILogger<ReviewWorkflowService> _logger;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _reported = new(StringComparer.Ordinal);
 
     public ReviewWorkflowService(
         IOptions<ReviewDecisionSettings> decisions,
         IOptions<ReviewCompletionSettings> completions,
-        IOptions<ReviewPolicySettings> policy)
+        IOptions<ReviewPolicySettings> policy,
+        IOptions<ReviewSettings> settings,
+        Microsoft.Extensions.Logging.ILogger<ReviewWorkflowService> logger)
     {
+        _settings = settings;
+        _logger = logger;
         _decisions = decisions;
         _completions = completions;
         _policy = policy;
@@ -35,6 +42,59 @@ public sealed class ReviewWorkflowService
     public string DefaultHash => _defaultHash.Value;
 
     public WorkflowGraphDto GetDefault() => ToDto(Default, revisionId: null);
+
+    /// <summary>The revision name of an effective graph built from an instance overlay (GitHub #81).</summary>
+    public string OverlayRevisionPrefix => Default.Name + "+overlay";
+
+    /// <summary>
+    /// The graph new runs use: the default, or the default with <c>Review:WorkflowOverlayPath</c> applied
+    /// (GitHub #81). The overlay is applied to the current default every time, so an upstream change is
+    /// merged in on the next run. A conflicted or invalid result is null with its reasons, logged once per
+    /// overlay and default: the caller then keeps the last good effective graph.
+    /// </summary>
+    public (WorkflowDefinition? Workflow, string Name, WorkflowOverlayResult? Overlay) ResolveEffective()
+    {
+        var path = _settings.Value.WorkflowOverlayPath;
+        if (string.IsNullOrWhiteSpace(path))
+            return (Default, Default.Name, null);
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(path.Trim());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Report($"read:{path}", "Review:WorkflowOverlayPath {Path} cannot be read ({Error}); runs keep the last good workflow", path, ex.Message);
+            return (null, OverlayRevisionPrefix, null);
+        }
+
+        var result = ReviewWorkflowOverlay.Apply(Default, text);
+        var conflicts = result.Conflicts.ToList();
+        if (result.Effective is { } effective)
+            conflicts.AddRange(ReviewWorkflowValidator.Validate(effective).Diagnostics
+                .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message));
+        var name = $"{OverlayRevisionPrefix} {result.OverlayHash[..12]} on {result.BaseHash[..12]}";
+        if (conflicts.Count > 0)
+        {
+            Report($"{result.OverlayHash}:{result.BaseHash}",
+                "The workflow overlay {Path} does not apply to {Workflow} {BaseHash}: {Conflicts}. Runs keep the last good workflow until it is fixed",
+                path, Default.Name, result.BaseHash[..12], string.Join("; ", conflicts));
+            return (null, name, result with { Conflicts = conflicts });
+        }
+
+        if (result.Rebased)
+            Report($"rebased:{result.OverlayHash}:{result.BaseHash}",
+                "The workflow overlay {Path} extends {Workflow}@{Extends} and was applied to the new default {BaseHash} without conflicts",
+                path, Default.Name, result.ExtendsHash!, result.BaseHash[..12]);
+        return (result.Effective, name, result);
+    }
+
+    private void Report(string key, string template, params object[] args)
+    {
+        if (_reported.TryAdd(key, 0))
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(_logger, template, args);
+    }
 
     /// <summary>How a revision's graph is stored (<c>ReviewWorkflowRevisions.GraphJson</c>).</summary>
     public static readonly JsonSerializerOptions GraphJsonOptions = new(JsonSerializerDefaults.Web)

@@ -191,6 +191,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Viewers:<login>:DisplayName`, `Viewers:<login>:Teams:<n>` | A viewer's display name and teams |
 | `AllowViewerHeader` (on in Development only) | Lets the `X-Review-Viewer` request header choose the viewer while sign-in is off. Only for tests, or behind a proxy that sets the header. |
 | `InstanceChecksPath` (none) | A folder of checks for every repo (section 9) |
+| `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
 **`Review:Auth`** (sign-in, section 7.1)
@@ -817,7 +818,8 @@ So you tune a review through checks: what to look for (`@model` sections) and wh
 ## 10. Changing the workflow
 
 The workflow is `server/Application/Review/Workflows/pr-review.yaml`. It is compiled into the server,
-so changing it means editing that file and rebuilding. Each run keeps the version of the workflow it
+so changing it means editing that file and rebuilding. To change it for one instance without a fork, use
+an overlay (below). Each run keeps the version of the workflow it
 started with (stored by hash), so a change applies to new runs only. The run page's Workflow tab
 shows the pinned graph and its hash. Choose **Validate** to check it against the server's graph and
 execution rules. Error and warning counts appear on affected steps and routes. Select a location
@@ -877,7 +879,7 @@ to use the step default. Runtime deadlines require server support. A legacy wait
 - An edge into `intake` starts a new iteration.
 - Every cycle needs a gate, a wait or `maxIterations`.
 
-**Steps available to `run`:** `Intake`, `Delta`, `Categorise`, `SelectChecks`, `GroupChecks`,
+**Steps available to `run`:** `Intake`, `Delta`, `SimpleChange`, `Categorise`, `SelectChecks`, `GroupChecks`,
 `BuildPacks`, `CollateFindings`, `VerifyFindings`, `Publish`, `RouteAfterRound`,
 `NeedsHumanApproval`, `BotApprove`, `RecordBaseDrift`, `CheckBaseMoved`, `BaseDriftCheck`,
 `UpdateBranch`, `Merge`. Section 4 of design.md describes what each one does.
@@ -917,6 +919,40 @@ Pass `?revisionId=` to inspect another stored graph in the same repository conte
 Choose **Compare with pinned workflow** while editing to see changed descriptions and parameters
 next to their pinned values. Expand the pinned workflow details for its revision ID and hash.
 The comparison is also available in fullscreen.
+
+### An instance overlay (GitHub #81)
+
+`Review:WorkflowOverlayPath` names a YAML file that changes the default graph rather than copying
+it. Every new run applies it to the current default. So when an upgrade changes `pr-review.yaml`,
+the next run picks up both the change and the overlay, with no merge by hand.
+
+```yaml
+extends: pr-review@3f2a9c1d0b7e    # the default it was written against; the hash part is optional
+insert:                            # a node on an existing edge: packs -> note -> review
+  - node: note
+    between: "packs -> review"
+    section: intake
+    definition: { kind: code, run: RecordBaseDrift, description: "An extra step." }
+add:
+  nodes: { my-gate: { kind: gate, decisions: [approve, close] } }
+  edges: [ "my-gate[approve] -> base-moved" ]
+remove: [ record-drift ]           # the node, its edges and its place in a section
+removeEdges: [ "merge-gate[approve] -> base-moved" ]
+override:                          # the keys given replace the node's; the rest are kept
+  categorise: { onFailure: stop, description: "Categorise, tuned here." }
+```
+
+- Every operation names its anchors. A missing anchor, such as a node removed or renamed upstream or
+  an edge that is gone, is a conflict. So is a result that fails validation. Then no graph is made.
+  New runs keep the last good overlaid graph, and the server logs one warning with the conflicts.
+  Fix the overlay to move on.
+- An overlay whose `extends` hash is older than the current default is applied again. If that is
+  clean, the server logs that it was carried forward.
+- Each overlaid graph is stored as a workflow revision named
+  `pr-review+overlay <overlay hash> on <default hash>`, so both hashes are on record. Runs pin it
+  like any revision. Nodes the overlay adds, inserts or overrides carry `overlay: added`, `inserted`
+  or `overridden`, which the Workflow tab shows with their other parameters.
+- A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81).
 
 ### Configuring the PR review summary
 
@@ -1009,6 +1045,8 @@ These are in [design.md](design.md) but not in the code:
 - Team sync from CODEOWNERS or GitHub teams; gate queues by team.
 - Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
 - Saving workflow edits from the UI.
+- For the workflow overlay: a custom command node, a gate where a person approves a conflicted
+  re-merge, and an audit of who approved it.
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.
