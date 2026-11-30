@@ -67,7 +67,7 @@ public static class ReviewIntakeSteps
                 var diff = await walk.DiffAsync(scope.Range, ct);
                 var questions = asked.Select(f => DecisionQuestion.Noul(StillPresentName(f.Key),
                     $"Is finding {f.Key} ({f.Title}, at {f.FilePath}: `{f.Anchor.Trim()}`) still present after the change below?")).ToList();
-                var state = StillPresentState(asked, diff);
+                var state = StillPresentState(asked, diff, walk.Policy.DiffWindowChars);
                 var decided = await walk.Services.GetRequiredService<DecisionChain>()
                     .DecideAsync(ReviewWorkflowSteps.ChainName(node), new DecisionRequest(state, questions), ct);
                 usage = NodeUsage.From(decided);
@@ -100,7 +100,8 @@ public static class ReviewIntakeSteps
         var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, ct);
         var diff = await walk.DiffAsync(scope.Range, ct);
         var diffNote = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
-        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, diff, diffNote);
+        var window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars);
+        var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, diffNote);
         var chain = ReviewWorkflowSteps.ChainName(node);
         var decided = await walk.Services.GetRequiredService<DecisionChain>()
             .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.Questions), ct);
@@ -118,7 +119,8 @@ public static class ReviewIntakeSteps
         run.BlastExposure = Raise(run.BlastExposure, outcome.Exposure);
         run.Categories = run.Categories.Union(outcome.Categories, StringComparer.Ordinal).ToList();
         var others = decided.Calls.Where(c => c.Outcome == "ok" && c.Provider != usage.Provider).Select(c => c.Provider).Distinct().ToList();
-        var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "");
+        var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "")
+            + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Categorised: {outcome.ChangeKind}", ct);
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);
     }
@@ -212,7 +214,7 @@ public static class ReviewIntakeSteps
     private static int? PreviousIteration(ReviewWalk walk) =>
         walk.Run.Iterations.Where(i => i.Iteration < walk.Iteration.Iteration).Select(i => (int?)i.Iteration).Max();
 
-    private static string StillPresentState(IReadOnlyList<ReviewFinding> findings, string? diff)
+    private static string StillPresentState(IReadOnlyList<ReviewFinding> findings, string? diff, int budget)
     {
         var state = new StringBuilder("Open review findings, each anchored on one line of code:\n");
         foreach (var finding in findings)
@@ -224,7 +226,7 @@ public static class ReviewIntakeSteps
 
         state.AppendLine().AppendLine("The change since the findings were raised:");
         state.AppendLine(diff is null ? "(the code host will not render this diff)"
-            : diff.Length > ReviewCategorisation.MaxDiffChars ? diff[..ReviewCategorisation.MaxDiffChars] : diff);
+            : ReviewDiffWindow.Build(diff, budget).Text);
         return state.ToString();
     }
 

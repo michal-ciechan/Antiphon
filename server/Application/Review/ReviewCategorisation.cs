@@ -49,8 +49,15 @@ public static class ReviewCategorisation
             "Internal only", "Low", "Medium", "High", "Critical path"),
     ];
 
-    /// <summary>The decision state: title, description, scope, the file list with stats, and the diff up to <see cref="MaxDiffChars"/>.</summary>
+    /// <summary>
+    /// The decision state: title, description, scope, the file list with stats, and a window of the diff (GitHub #77):
+    /// production code first, tests next, generated files and lockfiles last, with the files left out named.
+    /// </summary>
     public static string BuildState(string title, string? description, string scope, IReadOnlyList<CodeHostChangedFile> files, string? diff,
+        string? diffNote, int diffBudget = MaxDiffChars) =>
+        BuildState(title, description, scope, files, string.IsNullOrEmpty(diff) ? null : ReviewDiffWindow.Build(diff, diffBudget), diffNote);
+
+    public static string BuildState(string title, string? description, string scope, IReadOnlyList<CodeHostChangedFile> files, DiffWindow? window,
         string? diffNote)
     {
         var additions = files.Sum(f => f.Additions);
@@ -71,10 +78,12 @@ public static class ReviewCategorisation
         state.AppendLine();
         if (diffNote is not null)
             state.AppendLine(diffNote);
-        if (!string.IsNullOrEmpty(diff))
+        if (window is { Files: > 0 })
         {
-            state.AppendLine(diff.Length > MaxDiffChars ? $"Diff (first {MaxDiffChars} characters):" : "Diff:")
-                .AppendLine(Truncate(diff, MaxDiffChars));
+            state.AppendLine(window.Complete
+                    ? "Diff:"
+                    : $"Diff ({window.Describe()}; production code first, then tests and docs, then generated files and lockfiles):")
+                .AppendLine(window.Text);
         }
 
         return state.ToString();

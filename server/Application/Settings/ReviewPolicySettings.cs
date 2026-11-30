@@ -55,6 +55,12 @@ public sealed class ReviewPolicySettings
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;
 
+    /// <summary>
+    /// The diff a decision or the verifier is shown, in characters (GitHub #77): categorise, select and the still-present
+    /// check get a window of it by file priority; the verifier gets each finding's own files within it.
+    /// </summary>
+    public int DiffWindowChars { get; set; } = 24_000;
+
     /// <summary>The diff's share of the pack prefix, in estimated tokens (four characters each).</summary>
     public int PackDiffTokenBudget { get; set; } = 24_000;
 

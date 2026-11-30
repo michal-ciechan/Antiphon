@@ -280,6 +280,7 @@ public static class ReviewReviewSteps
         var requestId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
         var questions = candidates.Select(c => new AbfQuestion(HoldsName(c.Cid), "noul",
             $"Does finding {c.Cid} hold: is it a real defect in the change?", [])).ToList();
+        var context = VerifyContext(candidates, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
         var request = new CompletionRequest(
             $"""
             You verify code review findings. Try to disprove each finding below against the diff: a finding holds only when the
@@ -290,8 +291,9 @@ public static class ReviewReviewSteps
             """,
             [
                 new CompletionInput("findings", string.Join("\n\n", candidates.Select(c =>
-                    $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"))),
-                new CompletionInput("diff", Truncate(await walk.DiffAsync(walk.WholeRange, ct) ?? "(no diff)", ReviewCategorisation.MaxDiffChars)),
+                    $"{c.Cid} [{c.Severity}, check {c.Check}] {c.File}:{c.Line}\nanchor: {c.Anchor}\n{c.Title}\n{c.Body}"
+                    + (string.IsNullOrEmpty(c.Hunk) ? "" : $"\nhunk at the reviewed head:\n{c.Hunk}")))),
+                new CompletionInput("diff", context.Text),
             ],
             "decision-response/1.0");
         // Verification only drops findings: when it cannot run and may continue, every finding goes through unverified.
@@ -342,7 +344,8 @@ public static class ReviewReviewSteps
             keptIds.Add(candidate.Cid);
         }
 
-        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved", new VerifyOutput(keptIds, dropped, true), usage);
+        return NodeResult.Ok(null, $"{keptIds.Count} kept, {dropped.Count} disproved; saw {context.Describe()} of the findings' files",
+            new VerifyOutput(keptIds, dropped, true), usage);
     }
 
     /// <summary>
@@ -545,6 +548,22 @@ public static class ReviewReviewSteps
     private static string FirstLine(string text) => text.Trim().Split('\n')[0].Trim();
 
     private static string Truncate(string text, int max) => text.Length <= max ? text : text[..max];
+
+    /// <summary>
+    /// What the verifier reads beside the findings (GitHub #77): the diff of the files the findings are in, windowed to the
+    /// budget, not the first characters of the whole diff, which on a large PR can hold only tests. Each finding also
+    /// carries its own hunk.
+    /// </summary>
+    internal static DiffWindow VerifyContext(IReadOnlyList<FindingCandidate> candidates, string? diff, int budget)
+    {
+        if (string.IsNullOrEmpty(diff))
+            return new DiffWindow("(no diff)", 0, [], []);
+        var sections = ReviewDiffAnchors.Sections(diff);
+        var files = candidates.Select(c => c.File).Distinct(StringComparer.Ordinal).Where(sections.ContainsKey).ToList();
+        if (files.Count == 0)
+            return ReviewDiffWindow.Build(diff, budget);
+        return ReviewDiffWindow.Build(string.Concat(files.Select(f => sections[f])), budget);
+    }
 }
 
 /// <summary>The log category for the executor's node steps.</summary>
