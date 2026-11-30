@@ -725,6 +725,49 @@ public sealed class ReviewService(
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
+    /// <summary>
+    /// The candidates collate and the verifier dropped, every iteration, newest first (GitHub #79): what
+    /// the reviewer said, why it was dropped and, for a disproved one, the verifier's probability.
+    /// </summary>
+    public async Task<ReviewItemsDto<DroppedFindingDto>> ListDroppedFindingsAsync(Guid runId, CancellationToken ct)
+    {
+        await reads.RequireRunAsync(runId, viewer, ct);
+        var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
+        var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
+        var stages = workflow.Nodes
+            .Where(n => n.Run is ReviewWorkflowSteps.CollateFindings or "VerifyFindings")
+            .ToDictionary(n => n.Id, n => n.Run == ReviewWorkflowSteps.CollateFindings ? "collate" : "verify", StringComparer.Ordinal);
+        var ids = stages.Keys.ToList();
+        var executions = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => n.RunId == runId && ids.Contains(n.NodeId) && n.ItemKey == null && n.OutputJson != null)
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .ToListAsync(ct);
+        var items = new List<DroppedFindingDto>();
+        foreach (var execution in executions)
+        {
+            var stage = stages[execution.NodeId];
+            var dropped = stage == "collate"
+                ? ReviewWalk.Output<CollateOutput>(execution)?.Dropped
+                : ReviewWalk.Output<VerifyOutput>(execution)?.Dropped;
+            foreach (var d in dropped ?? [])
+                items.Add(new DroppedFindingDto(execution.Iteration, stage, d.Group, d.Check, d.File, d.Line, d.Anchor, d.Title,
+                    d.Severity, d.Confidence, d.VerifierProbability, d.Reason));
+        }
+
+        return new ReviewItemsDto<DroppedFindingDto>(items);
+    }
+
+    /// <summary>A run's findings for scoring replays side by side (GitHub #79): posted, kept below the bar, and dropped.</summary>
+    public async Task<ReviewFindingsExportDto> ExportFindingsAsync(Guid runId, CancellationToken ct)
+    {
+        var findings = await ListFindingsAsync(runId, null, ct);
+        var dropped = await ListDroppedFindingsAsync(runId, ct);
+        return new ReviewFindingsExportDto(runId, Now(),
+            findings.Items.Where(f => f.Posted).ToList(),
+            findings.Items.Where(f => !f.Posted).ToList(),
+            dropped.Items);
+    }
+
     public async Task<ReviewFindingDto> RespondAsync(Guid findingId, FindingResponseRequest request, CancellationToken ct)
     {
         var runIds = reads.RunIds(viewer);

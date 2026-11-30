@@ -39,7 +39,13 @@ public sealed record FindingCandidate(
     IReadOnlyList<string> Flags,
     string? Hunk);
 
-public sealed record DroppedFinding(string Group, string Check, string File, string Anchor, string Reason);
+/// <summary>
+/// A candidate that collate or the verifier dropped, and why (GitHub #79): what the reviewer said (severity,
+/// confidence, title, line) and, for a disproved one, the verifier's probability that it holds. The later
+/// members are null in outputs stored before they existed.
+/// </summary>
+public sealed record DroppedFinding(string Group, string Check, string File, string Anchor, string Reason,
+    string? Severity = null, double? Confidence = null, string? Title = null, int? Line = null, double? VerifierProbability = null);
 
 public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks);
 
@@ -204,7 +210,8 @@ public static class ReviewReviewSteps
                 var print = Fingerprint(finding.File, finding.Anchor);
                 if (openKeys.TryGetValue(print, out var existing))
                 {
-                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, $"duplicate of open finding {existing}"));
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, $"duplicate of open finding {existing}",
+                        finding.Severity, finding.Confidence, finding.Title));
                     continue;
                 }
 
@@ -219,7 +226,8 @@ public static class ReviewReviewSteps
 
                 if (location is null)
                 {
-                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, "anchor not found at the reviewed head"));
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, "anchor not found at the reviewed head",
+                        finding.Severity, finding.Confidence, finding.Title));
                     continue;
                 }
 
@@ -233,7 +241,8 @@ public static class ReviewReviewSteps
                 {
                     var better = (candidate.Severity, candidate.Confidence).CompareTo((twin.Severity, twin.Confidence)) > 0 ? candidate : twin;
                     kept[key] = better with { Flags = twin.Flags.Union(candidate.Flags).ToList() };
-                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, "duplicate across reviewer groups"));
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, "duplicate across reviewer groups",
+                        finding.Severity, finding.Confidence, candidate.Title, candidate.Line));
                     continue;
                 }
 
@@ -325,7 +334,8 @@ public static class ReviewReviewSteps
                 }
 
                 dropped.Add(new DroppedFinding(candidate.Group, candidate.Check, candidate.File, candidate.Anchor,
-                    $"disproved by the verifier (p={holds:0.00})"));
+                    $"disproved by the verifier (p={holds:0.00})", candidate.Severity.ToString().ToLowerInvariant(), candidate.Confidence,
+                    candidate.Title, candidate.Line, holds));
                 continue;
             }
 

@@ -308,6 +308,23 @@ export interface ReviewFindingDto {
   events: FindingEventDto[]
 }
 
+/** A candidate dropped before publishing (GitHub #79): by collate (duplicate, anchor not found) or the verifier. */
+export interface DroppedFindingDto {
+  iteration: number
+  stage: 'collate' | 'verify' | (string & {})
+  group: string
+  checkId: string
+  filePath: string
+  line: number | null
+  anchor: string
+  title: string | null
+  severity: string | null
+  confidence: number | null
+  /** the verifier's probability that the finding holds; null unless disproved */
+  verifierProbability: number | null
+  reason: string
+}
+
 export interface FindingResponseRequest {
   action: FindingAction
   reasonCategory?: ReasonCategory
@@ -601,6 +618,8 @@ export interface ReviewApi {
     runId: string, executionId: string, part: ExecutionArtifactPart, attempt: number | null, offset?: number, limit?: number,
   ): Promise<ExecutionTextPageDto>
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
+  /** Candidates collate and the verifier dropped, newest iteration first. */
+  listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
   refreshRun(runId: string): Promise<void>
   /**
    * A manual review round with an optional steer. 409 when the run waits at a gate (decide it with
@@ -657,6 +676,7 @@ export const httpReviewApi: ReviewApi = {
     apiGet(`/review-runs/${enc(runId)}/executions/${enc(executionId)}/artifacts/${enc(part)}${
       query({ attempt: attempt?.toString(), offset: offset?.toString(), limit: limit?.toString() })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
+  listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   getPolling: () => apiGet('/review-polling'),
@@ -725,6 +745,7 @@ export const reviewEngineKeys = {
   runList: (filter: ReviewRunFilter) => ['reviewRuns', filter] as const,
   run: (runId: string) => [...reviewRunDetailsKey, runId] as const,
   findings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings'] as const,
+  droppedFindings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings', 'dropped'] as const,
   queue: ['reviewQueue'] as const,
   queueScope: (scope: QueueScope, login: string | undefined) => ['reviewQueue', scope, login ?? null] as const,
   kpis: ['reviewKpis'] as const,

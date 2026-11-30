@@ -145,6 +145,33 @@ public sealed record ReviewFindingDto(
     string? ExternalThreadUrl,
     IReadOnlyList<FindingEventDto> Events);
 
+/// <summary>
+/// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an
+/// anchor not found) or <c>verify</c> (disproved, with <c>VerifierProbability</c>). Reviewer fields are null
+/// for candidates stored before they were recorded.
+/// </summary>
+public sealed record DroppedFindingDto(
+    int Iteration,
+    string Stage,
+    string Group,
+    string CheckId,
+    string FilePath,
+    int? Line,
+    string Anchor,
+    string? Title,
+    string? Severity,
+    double? Confidence,
+    double? VerifierProbability,
+    string Reason);
+
+/// <summary><c>GET /api/review-runs/{id}/findings/export</c>: posted, kept below the bar (not posted), and dropped.</summary>
+public sealed record ReviewFindingsExportDto(
+    Guid RunId,
+    DateTime ExportedAt,
+    IReadOnlyList<ReviewFindingDto> Posted,
+    IReadOnlyList<ReviewFindingDto> NotPosted,
+    IReadOnlyList<DroppedFindingDto> Dropped);
+
 public sealed record FindingResponseRequest(
     ReviewFindingAction Action,
     ReviewReasonCategory? ReasonCategory = null,

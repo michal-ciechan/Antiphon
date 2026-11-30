@@ -712,6 +712,12 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return { items, total: items.length }
       }),
 
+    listDroppedFindings: (runId) =>
+      respond(() => {
+        requireRun(runId)
+        return { items: [] }
+      }),
+
     refreshRun: (runId) =>
       respond(() => {
         const run = requireRun(runId)
