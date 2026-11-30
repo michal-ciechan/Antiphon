@@ -70,7 +70,7 @@ namespace Antiphon.Nightly
             var document = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
             foreach (var field in new[] { "format", "runId", "attempt", "historyDigest", "canonicalPlanDigest", "preparationComplete", "unresolved" })
                 document[field] = PsValue.Prop(schedule, field);
-            foreach (var field in new[] { "historyFallbackReason", "orderingReason", "lanes", "invariantPrefix" })
+            foreach (var field in new[] { "historyFallbackReason", "orderingReason", "lanes", "invariantPrefix", "impact" })
                 if (PsOps.HasName(schedule, field)) document[field] = PsValue.Prop(schedule, field);
             var entries = new List<object>();
             foreach (var entry in Each(PsValue.Prop(schedule, "entries")))
@@ -261,6 +261,73 @@ namespace Antiphon.Nightly
 
         private static (string Suite, string Chunk) Identity(object suite, object chunk) =>
             (PsValue.Str(PsValue.Prop(suite, "id")), PsValue.Str(PsValue.Prop(chunk, "id")));
+
+        /// <summary>
+        /// Task 4996c6f8, the Impact executor (-SelectionMode Impact). Every selected suite is prepared with discovery (one that
+        /// does not run is skipped); a history resolves its prior failures against the whole suites. Each suite is then narrowed to its prior-failure chunks and the chunks of the selected classes
+        /// (RcImpactSelection.SelectChunks: a Whole plan keeps every chunk); a suite left with none does not run. One schedule
+        /// over the narrowed suites (prior failures first, then canonical order; dispatch-schedule.json, with an impact
+        /// record) runs through RunPrepared. A narrowed suite is marked complete without the whole-suite union check (its
+        /// subset is the expected coverage); a suite that runs every chunk completes as in a Full run. The run stays
+        /// qualification-only: its state is marked coverageScope Impact, no gate credit (RcImpactSelection.Mark).
+        /// </summary>
+        public static void RunImpact(NightlyRunState state, NightlyDispatchSteps steps, object[] suites, RcImpactPlan plan, object[] priorityMembers,
+            object[] unresolved, string historyDigest, object history, string fallbackReason)
+        {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            if (steps == null) throw new ArgumentNullException(nameof(steps));
+            if (plan == null) throw new NightlyRefusal(RcImpactSelection.SelectionRequired);
+            if (!state.NpmOk || state.LintBlocksPipeline || !state.DotnetOk) throw new NightlyRefusal("impact-preparation-blocked");
+            var selectedSuites = suites ?? Array.Empty<object>();
+            // A suite that does not run (its Prepare added its own row) is skipped, as the lazy Full dispatch skips it.
+            var prepared = selectedSuites.Select(PsValue.Str).Select(id => steps.Prepare(id, true)).Where(suite => suite != null).ToArray();
+            priorityMembers = priorityMembers ?? new object[0];
+            unresolved = unresolved ?? new object[0];
+            if (PsValue.IsTrue(history))
+            {
+                var resolved = PriorFailureHistory.Resolve(history, prepared, "Full", null, null);
+                foreach (var warning in PsValue.AsArray(PsValue.Prop(resolved, "warnings"))) state.Warn(PsValue.Str(warning));
+                priorityMembers = Each(PsValue.Prop(resolved, "members"));
+                unresolved = Each(PsValue.Prop(resolved, "unresolved"));
+            }
+            var narrowed = new List<object>();
+            var origin = new Dictionary<object, (object Suite, bool Whole)>(ReferenceEqualityComparer.Instance);
+            foreach (var suite in prepared)
+            {
+                var id = PsValue.Str(PsValue.Prop(suite, "id"));
+                var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
+                var all = Each(PsValue.Prop(suite, "chunks"));
+                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior);
+                if (chosen.Length == 0) continue;
+                var view = PsValue.Record(("id", id), ("chunks", chosen));
+                narrowed.Add(view);
+                origin[view] = (suite, chosen.Length == all.Length);
+            }
+            if (narrowed.Count == 0) state.Warn("impact-selection-empty: no chunk of the selected suites holds a selected class or a prior failure");
+            var schedule = Schedule(narrowed.ToArray(), priorityMembers, historyDigest, unresolved, true, state.InvocationId, state.Attempt, null, state.Sha,
+                state.UtcNow, fallbackReason);
+            PsValue.AddMemberForce(schedule, "impact", PsValue.Record(("whole", plan.Whole), ("incompleteReasons", plan.IncompleteReasons),
+                ("classes", plan.Classes.Length), ("suites", narrowed.Select(v => PsValue.Prop(v, "id")).ToArray())));
+            state.DispatchSchedule = schedule;
+            WriteBestEffort(state, schedule);
+            (object Suite, bool Whole) Origin(object view) => origin.TryGetValue(view, out var known) ? known : throw new NightlyRefusal("impact-suite-unbound");
+            RunPrepared(state, new NightlyDispatchSteps
+            {
+                Prepare = steps.Prepare,
+                RunChunk = (view, chunk) => steps.RunChunk(Origin(view).Suite, chunk),
+                Complete = view =>
+                {
+                    var (suite, whole) = Origin(view);
+                    if (whole) steps.Complete(suite);
+                    else if (PsValue.BaseObject(suite) is NightlyPreparedSuite subset) subset.Completed = true;
+                },
+            }, schedule, new HashSet<(string Suite, string Chunk)>(), selectedSuites);
+        }
+
+        // The suite's test project: a prepared suite's policy row, else the record's own project.
+        private static string SuiteProject(object suite) => PsValue.BaseObject(suite) is NightlyPreparedSuite prepared
+            ? PsValue.Str(PsValue.Prop(prepared.State.Suite, "project")) : PsValue.Str(PsValue.Prop(suite, "project"));
 
         internal static RcIncrementalExecution RunIncremental(NightlyRunState state, NightlySuiteRunner runner,
             string[] selectedSuites, NightlyRunOptions binding)

@@ -609,6 +609,8 @@ namespace Antiphon.Nightly
                 exitCode = reportExit != 0 ? reportExit : testExit;
 
                 state["phase"] = "final";
+                // An Impact run is qualification-only whatever its summary says: coverageScope Impact, no gate credit.
+                RcImpactSelection.Mark(state, options.SelectionMode);
                 state["testExit"] = testExit;
                 state["reportExit"] = reportExit;
                 state["exitCode"] = exitCode;
@@ -857,6 +859,7 @@ namespace Antiphon.Nightly
             if (!string.IsNullOrEmpty(priorFailuresPath)) a.AddRange(new[] { "-PriorFailuresPath", priorFailuresPath, "-PriorFailuresDigest", priorFailuresDigest ?? "" });
             if (options.AcceptCrossCandidateSeed) a.Add("-AcceptCrossCandidateSeed");
             if (!string.IsNullOrEmpty(options.SeedSourceCandidateId)) a.AddRange(new[] { "-SeedSourceCandidateId", options.SeedSourceCandidateId });
+            if (!string.IsNullOrEmpty(options.ImpactSelectionPath)) a.AddRange(new[] { "-ImpactSelectionPath", options.ImpactSelectionPath });
             if (!Has(a, "-Attempt")) a.AddRange(new[] { "-Attempt", attempt });
             if (!string.IsNullOrWhiteSpace(options.ExpectedSha)) a.AddRange(new[] { "-ExpectedSha", options.ExpectedSha });
             if (!string.IsNullOrWhiteSpace(candidateId)) a.AddRange(new[] { "-CandidateId", candidateId });
@@ -920,6 +923,7 @@ namespace Antiphon.Nightly
             t.IncrementalInventoryDigest = options.IncrementalInventoryDigest ?? "";
             t.IncrementalOwedDigest = options.IncrementalOwedDigest ?? "";
             t.AcceptCrossCandidateSeed = options.AcceptCrossCandidateSeed;
+            if (!string.IsNullOrEmpty(options.ImpactSelectionPath)) t.ImpactSelectionPath = options.ImpactSelectionPath;
             if (!string.IsNullOrEmpty(options.SeedSourceCandidateId)) t.SeedSourceCandidateId = options.SeedSourceCandidateId;
             return t;
         }

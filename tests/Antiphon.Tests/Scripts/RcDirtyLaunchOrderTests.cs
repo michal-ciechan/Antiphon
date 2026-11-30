@@ -119,7 +119,7 @@ public sealed class RcDirtyLaunchOrderTests
         foreach (var name in new[] { "release-cut.ps1", "nightly-run.ps1" })
         {
             var text = RcInputFixtureRepository.ReadSource("scripts/" + name);
-            Note(text.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full'", StringComparison.Ordinal),
+            Note(text.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full'", StringComparison.Ordinal),
                 name + "-modes-unchanged");
             Note(!HasDirtyOrderCaller(text), name + "-has-no-dirty-order-caller");
         }
@@ -136,7 +136,7 @@ public sealed class RcDirtyLaunchOrderTests
         // are NightlyTestsOptions', Full by default.
         var testsOptions = RcInputFixtureRepository.ReadSource("scripts/lib/Antiphon.Nightly/NightlyTestsOptions.cs");
         var testsRun = RcInputFixtureRepository.ReadSource("scripts/lib/Antiphon.Nightly/NightlyTests.cs");
-        Note(NightlyTestsOptions.SelectionModes.SequenceEqual(["Full", "Shadow", "ChangeAware"]) && new NightlyTestsOptions().SelectionMode == "Full", "nightly-tests-modes-unchanged");
+        Note(NightlyTestsOptions.SelectionModes.SequenceEqual(["Full", "Shadow", "ChangeAware", "Impact"]) && new NightlyTestsOptions().SelectionMode == "Full", "nightly-tests-modes-unchanged");
         Note(!HasDirtyOrderCaller(testsOptions) && !HasDirtyOrderCaller(testsRun), "nightly-tests-has-no-dirty-order-caller");
         string[] directMode = ["--selection-mode", "Incremental"];
         Note(NightlyRunOptions.Parse([]).SelectionMode == "Full" && NightlyTestsOptions.Parse([]).SelectionMode == "Full",

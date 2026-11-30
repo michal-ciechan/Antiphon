@@ -457,8 +457,8 @@ public sealed class ReleaseCutTests
         var refusedFlag = Should.Throw<NightlyUsageException>(() => ReleaseCutOptions.Parse(["--ref", ReleaseCutWorld.Ref, "--selection-mode", "Incremental"], scriptsRoot, _ => null));
         rows.Check(new ReleaseCutOptions().SelectionMode == "Full" && new NightlyRunOptions().SelectionMode == "Full" && new NightlyRunOptions().RequestedSelectionMode == ""
             && new NightlyTestsOptions().SelectionMode == "Full" && parsed.SelectionMode == "Full" && refusedFlag.Message.Contains("--selection-mode", StringComparison.Ordinal)
-            && cutScript.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full'", StringComparison.Ordinal)
-            && runScript.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full'", StringComparison.Ordinal), "s6-default-full");
+            && cutScript.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full'", StringComparison.Ordinal)
+            && runScript.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full'", StringComparison.Ordinal), "s6-default-full");
 
         var stale = Setup("c1836-stale", beforeTests: o => File.AppendAllText(o.IncrementalInventoryPath, " "));
         using (stale.World)
@@ -1007,8 +1007,9 @@ internal sealed class ReleaseCutWorld : IDisposable
     /// <summary>ReleaseCut.Run of this world's options on its host.</summary>
     public ReleaseCutResult Cut(Action<ReleaseCutOptions>? edit = null) => ReleaseCut.Run(Options(edit), Host());
 
-    public ReleaseCutHost Host() => new()
+    public ReleaseCutHost Host(IRcImpactSelector? impactSelector = null) => new()
     {
+        ImpactSelector = impactSelector == null ? null : _ => impactSelector,
         Nightly = Fixture.Host(git: HostGit),
         Files = new System.IO.Abstractions.FileSystem(),
         CandidateRemote = CandidateRemote,

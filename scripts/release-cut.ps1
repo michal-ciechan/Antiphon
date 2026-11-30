@@ -26,8 +26,11 @@
     blank-coordination-root, blank-remote-url, blank-repository): the launcher drops a blank
     value, and the CLI would read the production default. Exit 9: the CLI could not be built
     or started (one stderr line, then a record with refusal release-cut-cli-unavailable).
-    -PassThru returns the record (read back from the CLI's --result-file) and never exits. No
-    library is dot-sourced except the launcher itself.
+    -PassThru returns the record (read back from the CLI's --result-file) and never exits.
+    -SelectionMode Impact (task 17f33138) is qualification-only and needs -ImpactSelectionPath
+    (the release-mode impacted-classes JSON); it runs the prior failures, then only the
+    chunks of the selected classes (task 4996c6f8), and never publishes. No library is
+    dot-sourced except the launcher itself.
 
     ASCII-only on purpose - parseable under Windows PowerShell 5.1.
 #>
@@ -40,7 +43,7 @@ param(
     [string]$ScheduleSlot = '',
     [string]$JobId = '',
     [string]$Ref = '',
-    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',
+    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',
     [string]$BaselineSha = '',
     [string]$BaselineReceiptPath = '',
     [string]$QualificationPath = '',
@@ -53,6 +56,7 @@ param(
     [string]$SelectionDigest = '',
     [int]$Attempt = 1,
     [string]$SeamsPath = '',
+    [string]$ImpactSelectionPath = '',
     [switch]$SkipPublish,
     [switch]$WhatIf,
     [switch]$PassThru
@@ -110,7 +114,8 @@ $arguments = @(
     '--selection-attempt-digest', $SelectionAttemptDigest,
     '--selection-path', $SelectionPath,
     '--selection-digest', $SelectionDigest,
-    '--attempt', [string]$Attempt
+    '--attempt', [string]$Attempt,
+    '--impact-selection-path', $ImpactSelectionPath
 )
 if ($SkipPublish) { $arguments += '--skip-publish' }
 if ($WhatIf) { $arguments += '--what-if' }

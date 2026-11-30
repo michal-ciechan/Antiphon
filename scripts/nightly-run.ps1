@@ -61,6 +61,10 @@
     them in C#), so a non-empty value refuses with exit 3 (seams-path-unsupported)
     and the completion record is still printed. Never used by the schedule.
 
+.PARAMETER ImpactSelectionPath
+    Task 4996c6f8: with -SelectionMode Impact, the impacted-classes --release-uncapped
+    JSON; the tests run the prior failures, then only the chunks of its classes.
+
 .PARAMETER Profile
     CARD-0599 D-5: nightly (default, the seven existing suites) or rc (those seven
     plus automated E2E). The selected profile is authoritative for required suites.
@@ -107,7 +111,7 @@ param(
     [string]$Ref = 'master',
     [string]$RemoteUrl = 'https://github.com/michal-ciechan/Antiphon',
     [string]$StateRoot = 'C:\Antiphon\nightly',
-    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',
+    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',
     [string]$Repository = 'michal-ciechan/Antiphon',
     [string]$BaselineSha = '',
     [string]$BaselineReceiptPath = '',
@@ -141,6 +145,7 @@ param(
     [string]$ContinueRunId = '',
     [int]$ContinueParentPid = 0,
     [string]$ContinueParentStartedAt = '',
+    [string]$ImpactSelectionPath = '',
     [switch]$PassThru,
     [switch]$WhatIf
 )
@@ -222,6 +227,7 @@ if (-not [string]::IsNullOrWhiteSpace($IncrementalBaselineSha)) { $arguments += 
 if (-not [string]::IsNullOrWhiteSpace($IncrementalInventoryPath)) { $arguments += @('--incremental-inventory-path', $IncrementalInventoryPath) }
 if (-not [string]::IsNullOrWhiteSpace($IncrementalInventoryDigest)) { $arguments += @('--incremental-inventory-digest', $IncrementalInventoryDigest) }
 if (-not [string]::IsNullOrWhiteSpace($IncrementalOwedDigest)) { $arguments += @('--incremental-owed-digest', $IncrementalOwedDigest) }
+if (-not [string]::IsNullOrWhiteSpace($ImpactSelectionPath)) { $arguments += @('--impact-selection-path', $ImpactSelectionPath) }
 
 # Always a result file: -PassThru reads it back, and its absence after exit 9 means the CLI never ran.
 $resultFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'antiphon-nightly-run-' + [guid]::NewGuid().ToString('N') + '.json')

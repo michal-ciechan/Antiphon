@@ -19,7 +19,7 @@ namespace Antiphon.Nightly
             "--repo-root", "--log-root", "--suites", "--sha", "--git-ref", "--trigger", "--profile", "--expected-sha", "--run-id", "--selection-mode",
             "--release-root", "--candidate-id", "--repository", "--baseline-sha", "--baseline-receipt-path", "--qualification-path", "--timing-root",
             "--train-manifest-path", "--release-intent-path", "--selection-attempt-path", "--selection-attempt-digest", "--selection-path",
-            "--selection-digest", "--attempt", "--prior-failures-path", "--prior-failures-digest", "--seed-source-candidate-id", "--rc-evidence-root",
+            "--selection-digest", "--attempt", "--prior-failures-path", "--prior-failures-digest", "--impact-selection-path", "--seed-source-candidate-id", "--rc-evidence-root",
             "--policy-path",
             "--requested-selection-mode", "--incremental-approval-digest", "--incremental-baseline-sha",
             "--incremental-inventory-path", "--incremental-inventory-digest", "--incremental-owed-digest",
@@ -29,7 +29,7 @@ namespace Antiphon.Nightly
         public static readonly string[] Switches = { "--accept-cross-candidate-seed", "--allow-shared-tree", "--what-if" };
 
         /// <summary>The selection modes -SelectionMode accepts ([ValidateSet], case-insensitive), in their declared spelling.</summary>
-        public static readonly string[] SelectionModes = { "Full", "Shadow", "ChangeAware" };
+        public static readonly string[] SelectionModes = { "Full", "Shadow", "ChangeAware", RcImpactSelection.Mode };
 
         /// <summary>The checkout to run in. Blank: the checkout this code was built from (NightlyTests.DefaultRepoRoot).</summary>
         public string RepoRoot { get; set; } = "";
@@ -68,6 +68,9 @@ namespace Antiphon.Nightly
         public string SelectionDigest { get; set; } = "";
         public int Attempt { get; set; } = 1;
         public string PriorFailuresPath { get; set; } = "";
+
+        /// <summary>An Impact run: the release-mode impacted-classes JSON (RcImpactSelectionFile; task 4996c6f8).</summary>
+        public string ImpactSelectionPath { get; set; } = "";
         public string PriorFailuresDigest { get; set; } = "";
         public bool AcceptCrossCandidateSeed { get; set; }
         public string SeedSourceCandidateId { get; set; } = "";
@@ -79,7 +82,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// The arguments after the command name: --kebab value flags and bare switches (NightlyArgs), an absent flag taking
         /// the default. --suites is split at commas with empty entries kept (an explicit empty or comma-only selection is
-        /// refused by the run, as -Suites '' is). --selection-mode takes Full, Shadow or ChangeAware (any case, kept in
+        /// refused by the run, as -Suites '' is). --selection-mode takes Full, Shadow, ChangeAware or Impact (any case, kept in
         /// that spelling) and --attempt an integer; anything else, and any NightlyArgs error, is NightlyUsageException.
         /// </summary>
         public static NightlyTestsOptions Parse(IReadOnlyList<string> arguments)
@@ -123,6 +126,7 @@ namespace Antiphon.Nightly
             options.SelectionDigest = Text("--selection-digest", options.SelectionDigest);
             options.Attempt = flags.Int("--attempt", options.Attempt);
             options.PriorFailuresPath = Text("--prior-failures-path", options.PriorFailuresPath);
+            options.ImpactSelectionPath = Text("--impact-selection-path", options.ImpactSelectionPath);
             options.PriorFailuresDigest = Text("--prior-failures-digest", options.PriorFailuresDigest);
             options.AcceptCrossCandidateSeed = flags.Switch("--accept-cross-candidate-seed");
             options.SeedSourceCandidateId = Text("--seed-source-candidate-id", options.SeedSourceCandidateId);
@@ -176,6 +180,7 @@ namespace Antiphon.Nightly
             Add("--selection-digest", SelectionDigest, defaults.SelectionDigest);
             Add("--attempt", Attempt.ToString(CultureInfo.InvariantCulture), defaults.Attempt.ToString(CultureInfo.InvariantCulture));
             Add("--prior-failures-path", PriorFailuresPath, defaults.PriorFailuresPath);
+            Add("--impact-selection-path", ImpactSelectionPath, defaults.ImpactSelectionPath);
             Add("--prior-failures-digest", PriorFailuresDigest, defaults.PriorFailuresDigest);
             Add("--seed-source-candidate-id", SeedSourceCandidateId, defaults.SeedSourceCandidateId);
             Add("--rc-evidence-root", RcEvidenceRoot, defaults.RcEvidenceRoot);
