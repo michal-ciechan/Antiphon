@@ -56,6 +56,13 @@ namespace Antiphon.Nightly
 
         // PowerShell -cmatch: case-sensitive.
         private static readonly Regex FullShaPattern = new Regex("^[0-9a-f]{40}$", RegexOptions.CultureInvariant);
+        private static readonly Regex RcLinePattern = new Regex(@"\Arc/\d{4}-\d{2}-\d{2}\z", RegexOptions.CultureInvariant);
+
+        /// <summary>An rc line branch name (no refs/heads/), case-sensitive.</summary>
+        public static bool RcLine(string value) => value != null && RcLinePattern.IsMatch(value);
+
+        /// <summary>rc refs in order.</summary>
+        public static readonly IComparer<string> RcRefOrder = StringComparer.Ordinal;
 
 
         // Join-Path: on Windows '/' becomes '\'; at most one separator is dropped from each side of the join.
