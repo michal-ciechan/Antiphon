@@ -106,9 +106,66 @@ public sealed class HostStatsPollServiceTests
         }
     }
 
+    [Test]
+    public async Task C2126_Volume_escalations_survive_another_volumes_pending_warning()
+    {
+        var (host, peer, time, cache, bus, _) = await SetupAsync();
+        await using (host)
+        await using (peer)
+        {
+            var intake = new DiskAlertIntake { AcceptWarning = false };
+            using var services = new ServiceCollection().AddSingleton<IAlertService>(intake).BuildServiceProvider();
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [host.AllowedRunnerId] = "/work" },
+                WarnFreeGiB = 60,
+                IncludeRootAndTemp = true,
+            }), time);
+            var poll = new HostStatsPollService(host.Directory, cache, new EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            const long giB = 1L << 30;
+            var workFree = 50;
+            var tempFree = 150;
+            peer.Reply = frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.HostStats)
+                    return null;
+                var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+                return Reply(frame, sample with
+                {
+                    Current = sample.Current! with { Disks = [new("/work", workFree * giB, 200 * giB), new("/tmp", tempFree * giB, 200 * giB)] }
+                });
+            };
+
+            await poll.TickOnceAsync();
+            var warning = intake.Attempts.ShouldHaveSingleItem();
+            warning.Raise.Severity.ShouldBe(AlertSeverity.Warning);
+            warning.Raise.Detail!.ShouldStartWith("/work has 50 GiB free");
+
+            tempFree = 10;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var tempCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical).ShouldHaveSingleItem();
+            tempCritical.Raise.Detail!.ShouldStartWith("/tmp has 10 GiB free");
+            intake.Attempts.Count(attempt => attempt == warning).ShouldBe(2);
+
+            workFree = 9;
+            time.Advance(TimeSpan.FromSeconds(5));
+            await poll.TickOnceAsync();
+            var workCritical = intake.Attempts.Where(attempt => attempt.Raise.Severity == AlertSeverity.Critical
+                && attempt != tempCritical).ShouldHaveSingleItem();
+            workCritical.Raise.Detail!.ShouldStartWith("/work has 9 GiB free");
+            workCritical.Id.ShouldNotBe(tempCritical.Id);
+            intake.Attempts.Count(attempt => attempt == tempCritical).ShouldBe(1);
+            intake.Attempts.Count(attempt => attempt == warning).ShouldBe(3);
+        }
+    }
+
     private sealed class DiskAlertIntake : IAlertService
     {
         public bool AcceptError { get; set; }
+        public bool AcceptWarning { get; set; } = true;
         public List<(Guid Id, AlertRaise Raise)> Attempts { get; } = [];
 
         public Task RaiseAsync(AlertRaise alert, CancellationToken ct) => throw new InvalidOperationException();
@@ -116,7 +173,12 @@ public sealed class HostStatsPollServiceTests
         public Task<bool> TryRaiseAsync(Guid id, AlertRaise alert, CancellationToken ct)
         {
             Attempts.Add((id, alert));
-            return Task.FromResult(alert.Severity != AlertSeverity.Error || AcceptError);
+            return Task.FromResult(alert.Severity switch
+            {
+                AlertSeverity.Warning => AcceptWarning,
+                AlertSeverity.Error => AcceptError,
+                _ => true,
+            });
         }
     }
 
