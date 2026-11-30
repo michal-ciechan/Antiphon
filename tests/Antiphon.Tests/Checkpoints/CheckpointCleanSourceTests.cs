@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -256,6 +257,86 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task C2122_refuses_external_property_read_before_preprocessing()
+    {
+        var (repo, _) = CreateRepository();
+        var outside = Path.Combine(TempDir(), "fixture.txt");
+        File.WriteAllText(outside, "fixture bytes");
+        var escaped = System.Security.SecurityElement.Escape(outside);
+        WriteSdkProject(repo, $"""
+            <PropertyGroup>
+              <ExternalText>$([System.IO.File]::ReadAllText('{{escaped}}'))</ExternalText>
+            </PropertyGroup>
+            """);
+        var sha = Commit(repo);
+        var driver = FailingBuild();
+
+        var result = await RealRow(repo, sha, driver, "--clean-source");
+
+        result.Exit.ShouldBe(2, result.Output);
+        result.Output.ShouldContain("clean_source_forbidden_construct");
+        result.Output.ShouldNotContain("CLEAN SOURCE import-preflight");
+        driver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2122_refuses_import_introduced_by_restore_before_build()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        var sha = Commit(repo);
+        var outside = Path.Combine(TempDir(), "External.targets");
+        File.WriteAllText(outside, "<Project />");
+        var driver = FailingBuild();
+        driver.When(request => request.Arguments[0] == "restore", (request, _) =>
+        {
+            var output = BuildConfinement.LayoutFor(request.WorkingDirectory, Project, "bin-clean-source/");
+            var generated = Path.Combine(output.Artifacts, "obj", "App", "App.csproj.nuget.g.targets");
+            Directory.CreateDirectory(Path.GetDirectoryName(generated)!);
+            File.WriteAllText(generated, $"""<Project><Import Project="{System.Security.SecurityElement.Escape(outside)}" /></Project>""");
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+
+        var result = await RealRow(repo, sha, driver, "--clean-source");
+
+        result.Exit.ShouldBe(2, result.Output);
+        driver.Count(request => request.Arguments[0] == "restore").ShouldBe(1);
+        driver.Count(CheckpointFixtures.IsBuild).ShouldBe(0);
+        result.Output.ShouldContain("CLEAN SOURCE import-trace phase=pre-restore");
+        result.Output.ShouldContain("CLEAN SOURCE import-preflight phase=post-restore");
+        result.Output.ShouldContain("clean_source_project_outside");
+        result.Output.ShouldContain(outside);
+    }
+
+    [Test]
+    public async Task C2122_preprocessed_sdk_inputs_are_required_to_validate_receipt()
+    {
+        var (repo, _) = CreateRepository();
+        WriteSdkProject(repo, "");
+        var sha = Commit(repo);
+        var result = await RealRow(repo, sha, null, "--clean-source");
+
+        result.Exit.ShouldBe(0, result.Output);
+        var raw = JsonSerializer.Serialize(result.Report, CheckpointApp.Json);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(raw)!;
+        var source = json["source"]!.AsObject();
+        source.ContainsKey("externalInputs").ShouldBeTrue("preprocessing must bind the SDK and NuGet imports");
+        result.Output.ShouldContain("CLEAN SOURCE import-trace phase=pre-restore");
+        result.Output.ShouldContain("CLEAN SOURCE import-trace phase=post-restore");
+        var inputs = source["externalInputs"]!.AsObject();
+        inputs["sdkVersion"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+        var files = inputs["files"]!.AsArray();
+        files.ShouldContain(file => file!["path"]!.GetValue<string>().EndsWith("Sdk.props", StringComparison.Ordinal));
+        files.ShouldContain(file => file!["path"]!.GetValue<string>().Contains("tunit", StringComparison.OrdinalIgnoreCase));
+        ReceiptQualification.Validate(raw, sha, [], 1, repo).ShouldBeNull();
+        source.Remove("externalInputs").ShouldBeTrue();
+        ReceiptQualification.Validate(json.ToJsonString(), sha, [], 1, repo).ShouldNotBeNull();
+        source["externalInputs"] = inputs;
+        files[0]!["sha256"] = new string('0', 64);
+        ReceiptQualification.Validate(json.ToJsonString(), sha, [], 1, repo).ShouldNotBeNull();
+    }
+
+    [Test]
     public async Task C2122_real_row_deadline_refuses_before_tracked_stamps_or_sdk_launch()
     {
         var (repo, sha) = CreateRepository();
@@ -381,9 +462,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 });
 
             exit.ShouldBe(2, output.ToString());
-            output.ToString().ShouldContain("cleanup_refused");
             File.Exists(sentinel.ShouldNotBeNull()).ShouldBeTrue("the replacement registration was never authorized for deletion");
             File.ReadAllText(sentinel!).ShouldBe("replacement bytes");
+            output.ToString().ShouldContain("cleanup_refused");
         }
         finally
         {
@@ -420,10 +501,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                 });
 
             exit.ShouldBe(2, output.ToString());
-            output.ToString().ShouldContain("cleanup_refused");
-            output.ToString().ShouldContain("mount");
             File.Exists(sentinel.ShouldNotBeNull()).ShouldBeTrue("cleanup must stop before reading the mounted directory");
             File.ReadAllText(sentinel!).ShouldBe("mounted bytes");
+            output.ToString().ShouldContain("cleanup_refused");
+            output.ToString().ShouldContain("mount");
         }
         finally { RemoveRetiredFixtureParent(output.Checkout); }
     }
