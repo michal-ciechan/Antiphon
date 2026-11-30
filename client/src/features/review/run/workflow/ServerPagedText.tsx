@@ -2,14 +2,9 @@ import { Button, Group, Stack, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ExecutionTextPageDto } from '../../../../api/reviewEngine'
+import { clipPage } from './executionOutput'
 
 const WRAP_OUTPUT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const
-
-/** Ends the page at `stopAt` (Unicode scalars, the server's offset unit), so text after it is never shown. */
-export function clipPage(page: ExecutionTextPageDto, offset: number, stopAt: number | null | undefined): ExecutionTextPageDto {
-  if (stopAt == null || (page.nextOffset !== null && page.nextOffset < stopAt)) return page
-  return { text: Array.from(page.text).slice(0, Math.max(0, stopAt - offset)).join(''), nextOffset: null }
-}
 
 /**
  * Stored text read from the server one page at a time. The server sends only the next offset and no total,

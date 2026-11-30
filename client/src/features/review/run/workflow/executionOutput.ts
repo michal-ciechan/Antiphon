@@ -1,4 +1,4 @@
-import type { NodeExecutionDto } from '../../../../api/reviewEngine'
+import type { ExecutionTextPageDto, NodeExecutionDto } from '../../../../api/reviewEngine'
 
 const GRAPH_PREVIEW_SIZE = 160
 export const OUTPUT_PAGE_SIZE = 4096
@@ -47,4 +47,10 @@ export function graphSummaryPreview(summary: string | null): string {
 
 export function graphExecution({ status, outcome, model, inputTokens, summary }: NodeExecutionDto) {
   return { status, outcome, model, inputTokens, preview: status === 'Succeeded' ? graphSummaryPreview(summary) : '' }
+}
+
+/** Ends the page at `stopAt` (Unicode scalars, the server's offset unit), so text after it is never shown. */
+export function clipPage(page: ExecutionTextPageDto, offset: number, stopAt: number | null | undefined): ExecutionTextPageDto {
+  if (stopAt == null || (page.nextOffset !== null && page.nextOffset < stopAt)) return page
+  return { text: Array.from(page.text).slice(0, Math.max(0, stopAt - offset)).join(''), nextOffset: null }
 }
