@@ -324,11 +324,29 @@ public sealed class ReviewSettings
     /// </summary>
     public bool AllowViewerHeader { get; set; }
 
+    /// <summary>GitHub #96: the header a trusted proxy names the viewer in (with <see cref="AllowViewerHeader"/>).</summary>
+    public string ViewerHeaderName { get; set; } = "X-Review-Viewer";
+
+    /// <summary>GitHub #96: an optional header with the viewer's display name, used when <see cref="Viewers"/> has none.</summary>
+    public string? ViewerDisplayNameHeader { get; set; }
+
+    /// <summary>GitHub #96: an optional header with the viewer's e-mail address.</summary>
+    public string? ViewerEmailHeader { get; set; }
+
+    /// <summary>
+    /// GitHub #96: with sign-in off, the repo permission (read, triage, write, maintain, admin) a header or default viewer's
+    /// code-host login needs on a repo to decide its gates, checked with the instance's GitHub token. Null: not checked.
+    /// </summary>
+    public string? HeaderViewerRequiredRepoPermission { get; set; }
+
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Code owners at intake: CODEOWNERS, then fallbacks (GitHub #75).</summary>
     public ReviewOwnerSettings Owners { get; set; } = new();
+
+    /// <summary>Identity to code-host login mapping (GitHub #97).</summary>
+    public ReviewIdentitySettings Identity { get; set; } = new();
 
     /// <summary>
     /// The instance check catalogue: a folder of <c>&lt;category&gt;/&lt;id&gt;.md</c> check files (design 9).
@@ -350,6 +368,13 @@ public sealed class ReviewSettings
 
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
+
+    /// <summary>
+    /// GH-62 D-5: logins allowed to save instance-wide workflow revisions (<c>POST /api/review-workflows/revisions</c>
+    /// with scope <c>Instance</c>), case-insensitive. Empty (default): any viewer with instance-wide access may.
+    /// Repository saves keep the per-repository grant rule.
+    /// </summary>
+    public List<string> WorkflowEditors { get; set; } = [];
 
     /// <summary>Sign-in (<c>Review:Auth</c>); off by default.</summary>
     public ReviewAuthSettings Auth { get; set; } = new();

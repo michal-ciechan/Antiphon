@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 import type { CardStatus } from './boards'
 
-export type ScheduleKind = 'Prompt' | 'Card'
+/** Delegate (GitHub #98): each fire creates an agent task. */
+export type ScheduleKind = 'Prompt' | 'Card' | 'Delegate'
 export type ScheduleRepeat = 'Once' | 'Interval' | 'Daily'
 export type ScheduleStart = 'None' | 'Release' | 'Spawn'
 export type ScheduleWhenTargetDown = 'Queue' | 'Skip'
@@ -19,6 +20,8 @@ export type ScheduleFireOutcome =
   | 'Spawned'
   | 'Refused'
   | 'Failed'
+  | 'Delegated'
+  | 'SkippedPreviousOpen'
 
 export interface ScheduleFireDto {
   id: string
@@ -31,6 +34,8 @@ export interface ScheduleFireDto {
   queuedMessageId: string | null
   spawnedSessionId: string | null
   manual: boolean
+  /** Delegate kind: the agent task this fire created */
+  createdTaskId?: string | null
 }
 
 export interface ScheduleDto {
@@ -69,6 +74,9 @@ export interface ScheduleDto {
   atLocal: string | null
   daysOfWeek: number
   fires?: ScheduleFireDto[] | null
+  /** Delegate kind: the task request each fire sends (the POST /api/agent-tasks shape) */
+  delegate?: Record<string, unknown> | null
+  skipIfPreviousOpen?: boolean
 }
 
 export interface ScheduleListDto {
@@ -92,6 +100,8 @@ export interface CreateScheduleRequest {
   targetStatus?: CardStatus
   start?: ScheduleStart
   acceptSpend?: boolean
+  delegate?: Record<string, unknown>
+  skipIfPreviousOpen?: boolean
 }
 
 export const scheduleKeys = {

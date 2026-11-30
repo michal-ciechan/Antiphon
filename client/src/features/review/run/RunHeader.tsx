@@ -57,7 +57,7 @@ export function RunHeader({
               </Anchor>
             )}
             <RunStatusBadge status={run.status} />
-            <StageText stage={run.stage} />
+            <StageText stage={run.stage} openGate={run.openGate} />
             {run.waitingOn && (
               <Badge size="sm" variant="light" color={WAITING_ON_META[run.waitingOn].color}>
                 waiting on {WAITING_ON_META[run.waitingOn].label.toLowerCase()}

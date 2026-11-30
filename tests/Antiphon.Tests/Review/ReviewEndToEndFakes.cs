@@ -99,8 +99,13 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(new CodeHostBranchState(pr.BaseTip, pr.MergeBase, pr.BaseTip == pr.MergeBase ? 0 : 1, 1));
     }
 
+    /// <summary>With <see cref="CodeHostCapabilities.CanReadFiles"/> on, the scripted files under the folder; otherwise refused.</summary>
     public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
-        throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+        Capabilities.CanReadFiles
+            ? Task.FromResult<IReadOnlyList<string>>(FileContents.Keys
+                .Where(k => k.Sha == sha && k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal))
+                .Select(k => k.Path).ToList())
+            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
     /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
     public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();
@@ -456,6 +461,9 @@ public sealed partial class ScriptedCompletions : ICompletionModel
     /// <summary>The probability each <c>holds_cN</c> answer gives; 0.9 (every finding holds) unless a test sets it.</summary>
     public Func<string, double> Probability { get; set; } = _ => 0.9;
 
+    /// <summary>GH-63: answers a Prompt-node request when it returns non-null; verify requests keep the scripted ABF answer.</summary>
+    public Func<CompletionRequest, CompletionOptions, CancellationToken, Task<CompletionResult?>>? Prompted { get; set; }
+
     public bool Serves(string dialect) => dialect == "scripted";
 
     [GeneratedRegex("request (?<id>verify-[0-9a-f]+-\\d+)")]
@@ -464,15 +472,17 @@ public sealed partial class ScriptedCompletions : ICompletionModel
     [GeneratedRegex("holds_c\\d+")]
     private static partial Regex Holds();
 
-    public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+    public async Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
     {
         Requests.Enqueue(request);
+        if (Prompted is { } prompted && await prompted(request, options, ct) is { } answer)
+            return answer;
         var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ").Append(RequestId().Match(request.Instructions).Groups["id"].Value).Append('\n');
         foreach (var name in Holds().Matches(request.Instructions).Select(m => m.Value).Distinct())
             text.Append("=== answer ").Append(name).Append("\nvalue: ")
                 .Append(Probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\n");
         text.Append("=== end\n");
-        return Task.FromResult(new CompletionResult(text.ToString(), new DecisionUsage(500, 50), 0.001m, "actual",
-            new DecisionServedBy(options.ProviderId, "Http", Model)));
+        return new CompletionResult(text.ToString(), new DecisionUsage(500, 50), 0.001m, "actual",
+            new DecisionServedBy(options.ProviderId, "Http", Model));
     }
 }

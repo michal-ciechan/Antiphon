@@ -13,6 +13,16 @@ public sealed record CompletionChainResult(string Text, IReadOnlyList<DecisionCa
 }
 
 /// <summary>
+/// The caller cancelled the chain mid-call. It is still an <see cref="OperationCanceledException"/>, and carries
+/// every call made so far, so a paid answer before the cut keeps its spend.
+/// </summary>
+public sealed class CompletionChainCanceledException(IReadOnlyList<DecisionCall> calls, Exception inner, CancellationToken token)
+    : OperationCanceledException("The completion chain was cancelled.", inner, token)
+{
+    public IReadOnlyList<DecisionCall> Calls { get; } = calls;
+}
+
+/// <summary>
 /// Runs a named completion chain (design 7.4) like <see cref="DecisionChain"/>: each entry in order,
 /// skipped when its provider is not configured, rate-limited, timed out, unavailable or wrong-shaped;
 /// a rejected request fails the chain with no fallback. There is no per-question escalation: one
@@ -73,6 +83,13 @@ public sealed class CompletionChain(
                         PublicDiagnostic = message,
                     };
                 }
+            }
+            catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
+            {
+                // The caller's budget ended mid-call: keep the calls already made, paid ones included, for its spend.
+                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "Cancelled", asked, 0, 0, 0m, "actual",
+                    Stopwatch.GetElapsedTime(started)));
+                throw new CompletionChainCanceledException(calls, ex, ct);
             }
             catch (CompletionProviderException ex)
             {

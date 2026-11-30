@@ -133,6 +133,7 @@ beforeEach(() => {
     http.get('/api/review-runs/:id/workflow-policy', ({ params }) =>
       HttpResponse.json(policy(params.id === first.id ? first : second, false))),
     http.get('/api/review-workflows/steps', () => HttpResponse.json(STEP_CATALOGUE)),
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: null, teams: [], maySaveInstanceWorkflow: true })),
   )
 })
 
@@ -454,6 +455,53 @@ test('C2109_S2_save_revision', async () => {
   const status = screen.getByRole('status')
   expect(status).toHaveTextContent('Saved revision ' + savedId)
   expect(status).toHaveTextContent('New runs use it; existing runs keep their pinned revision.')
+})
+
+test('GH62_D5_instance_scope_is_disabled_for_a_viewer_off_the_allow_list', async () => {
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'mallory', displayName: null, teams: [], maySaveInstanceWorkflow: false })),
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [], total: 0 })),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await settleQueries(queryClient)
+
+  expect(screen.getByRole('radio', { name: 'All repositories' })).toBeDisabled()
+  expect(screen.getByRole('radio', { name: 'This repository' })).toBeEnabled()
+  expect(screen.getByText(/operator allow-list \(Review:WorkflowEditors\)/)).toBeVisible()
+})
+
+test('GH62_save_sends_its_base_and_a_conflict_offers_save_anyway', async () => {
+  const newest = summary('7a1d0f6e-0000-4000-8000-000000000009', 'Someone else', '2026-11-30T09:00:00Z')
+  const posted: Record<string, unknown>[] = []
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [newest], total: 1 })),
+    http.post('/api/review-workflows/revisions', async ({ request }) => {
+      const body = await request.json() as Record<string, unknown>
+      posted.push(body)
+      return body.force
+        ? HttpResponse.json(summary(savedId, 'Stricter drift', '2026-11-30T10:00:00Z'), { status: 201 })
+        : HttpResponse.json({ title: 'The workflow at this scope changed since you started editing.', status: 409, code: 'workflow_save_conflict' }, { status: 409 })
+    }),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  await settleQueries(queryClient)
+
+  expect(posted[0]).toMatchObject({ scope: 'Repository', baseRevisionId: newest.id })
+  expect(posted[0].force).toBeUndefined()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+  await settleQueries(queryClient)
+
+  expect(posted[1]).toMatchObject({ baseRevisionId: newest.id, force: true })
+  expect(screen.getByRole('status')).toHaveTextContent('Saved revision ' + savedId)
 })
 
 test('C2109_S2_save_refused_shows_diagnostics', async () => {
@@ -801,4 +849,58 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   await waitFor(() => expect(screen.getByText('missing-successor')).toBeVisible())
   expect(screen.getByText(/Node 'base-drift' needs a route for 'unaffected'\./)).toBeVisible()
   expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: 'human-review' }])
+})
+
+test('C2110 S3 adds a Prompt step and saves its fields and the Publish template into the draft', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'verify')
+  await settleQueries(queryClient)
+
+  const form = within(screen.getByRole('group', { name: 'Add step' }))
+  await user.selectOptions(form.getByRole('combobox', { name: 'Step' }), 'Prompt')
+  const id = form.getByRole('textbox', { name: 'Step id' })
+  await user.clear(id)
+  await user.type(id, 'compose-summary')
+  await user.click(form.getByRole('button', { name: 'Add step' }))
+  expect(screen.getByTestId('graph-node-compose-summary')).toBeInTheDocument()
+
+  await user.type(screen.getByRole('textbox', { name: 'Prompt inputs' }), 'verify{Enter}')
+  await user.click(screen.getByRole('checkbox', { name: 'Diff (base to head)' }))
+  await user.type(screen.getByRole('textbox', { name: 'Timeout (seconds)' }), '45')
+  await user.click(screen.getByRole('textbox', { name: 'Prompt' }))
+  await user.paste('Summarise {{input.verify}} and {{context.findings}}.')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  // the mirror's token check names the prompt field, so the error sits on that control
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveAttribute('aria-invalid', 'true'))
+
+  await user.click(screen.getByRole('checkbox', { name: 'Findings above the bar' }))
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'compose-summary')).toMatchObject({
+    kind: 'Prompt',
+    run: null,
+    params: {
+      onFailure: 'continue',
+      outputSchema: { summary: 'string' },
+      prompt: 'Summarise {{input.verify}} and {{context.findings}}.',
+      inputs: ['verify'],
+      context: ['diff', 'findings'],
+      timeout: 45,
+    },
+  }))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).not.toHaveAttribute('aria-invalid', 'true'))
+
+  await user.click(screen.getByRole('button', { name: 'Select publish' }))
+  await user.click(screen.getByRole('switch', { name: 'Declare Publish inputs' }))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Model-written overview' }), 'compose-summary')
+  await user.click(screen.getByRole('textbox', { name: 'Summary template' }))
+  await user.paste('{{defaultBody}}\n\n{{composedText}}')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params).toMatchObject({
+    inputs: ['compose-summary'],
+    summaryTemplate: '{{defaultBody}}\n\n{{composedText}}',
+  }))
+  expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('summaryTemplate')
 })

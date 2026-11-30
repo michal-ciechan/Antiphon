@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../api/client'
 import { createFakeReviewApi, type FakeReviewApi } from './fakeReviewApi'
 import { runIdFor } from './seed'
+import type { WorkflowGraphDto, WorkflowNodeDto } from '../../../api/reviewEngine'
+import { fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
+import { DEFAULT_WORKFLOW } from './workflowSeed'
 
 const RUN_612 = runIdFor(612)
 const NOW = Date.parse('2026-11-22T12:00:00Z')
@@ -89,5 +92,67 @@ describe('fake review API state transitions', () => {
     expect(picked.assigneeLogin).not.toBe('hmartin') // resolved author of #617
     expect(picked.assigneeLogin).not.toBe('asmith') // passed
     expect(picked.status).toBe('Assigned')
+  })
+})
+
+/** GH-63 S3: the guide's compose-summary graph (verify -> compose-summary -> publish). */
+function composeSummaryGraph(prompt: Partial<WorkflowNodeDto['params']> = {}): WorkflowGraphDto {
+  const compose: WorkflowNodeDto = {
+    id: 'compose-summary',
+    kind: 'Prompt',
+    run: null,
+    description: 'Write a short overview of this change and its risk.',
+    params: {
+      inputs: ['collate', 'verify', 'categorise', 'select'],
+      context: ['diff', 'findings'],
+      chain: 'completions-cheap',
+      onFailure: 'continue',
+      timeout: 60,
+      outputSchema: { summary: 'string' },
+      prompt: 'Summarise {{context.diff}} and {{context.findings}} using {{input.verify}} and {{input.categorise}}.',
+      ...prompt,
+    },
+  }
+  return {
+    ...DEFAULT_WORKFLOW,
+    sections: DEFAULT_WORKFLOW.sections.map((section) => section.id === 'review'
+      ? { ...section, nodeIds: section.nodeIds.flatMap((id) => (id === 'publish' ? ['compose-summary', id] : [id])) }
+      : section),
+    nodes: [
+      ...DEFAULT_WORKFLOW.nodes.map((node) => node.id === 'publish'
+        ? { ...node, params: { ...node.params, inputs: ['collate', 'verify', 'compose-summary'], summaryTemplate: '{{defaultBody}}\n\n{{composedText}}' } }
+        : node),
+      compose,
+    ],
+    edges: DEFAULT_WORKFLOW.edges.flatMap((edge) => edge.from === 'verify' && edge.to === 'publish'
+      ? [{ ...edge, to: 'compose-summary' }, { ...edge, from: 'compose-summary' }]
+      : [edge]),
+  }
+}
+
+describe('GH-63 S3 fake workflow validation', () => {
+  it('C2110 S3 validates the shared Prompt graph and rejects an unknown field', () => {
+    const valid = validateWorkflowGraph(composeSummaryGraph())
+    expect(valid.diagnostics.filter((d) => d.severity === 'Error')).toEqual([])
+    expect(valid.valid).toBe(true)
+    expect(fakeWorkflowNodePolicy(composeSummaryGraph().nodes.find((node) => node.id === 'compose-summary')!)).toMatchObject({
+      onFailure: { value: 'continue', source: 'WorkflowRevision' },
+      chain: { value: 'completions-cheap', source: 'WorkflowRevision' },
+    })
+
+    const invalid = validateWorkflowGraph(composeSummaryGraph({
+      temperature: 0.2,
+      timeout: 601,
+      prompt: 'Summarise {{input.nope}}.',
+    }))
+    expect(invalid.valid).toBe(false)
+    const errors = invalid.diagnostics.filter((d) => d.severity === 'Error')
+      .map((d) => ({ code: d.code, field: d.field, nodeIds: d.nodeIds }))
+    expect(errors).toEqual(expect.arrayContaining([
+      { code: 'invalid-parameter', field: 'temperature', nodeIds: ['compose-summary'] },
+      { code: 'invalid-parameter', field: 'timeout', nodeIds: ['compose-summary'] },
+      { code: 'invalid-parameter', field: 'prompt', nodeIds: ['compose-summary'] },
+    ]))
+    expect(errors).toHaveLength(3)
   })
 })

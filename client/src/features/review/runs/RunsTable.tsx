@@ -95,7 +95,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                   </Group>
                 </Table.Td>
                 <Table.Td>
-                  <StageText stage={r.stage} />
+                  <StageText stage={r.stage} openGate={r.openGate} />
                   <RunStatusBadge status={r.status} size="xs" />
                 </Table.Td>
                 <Table.Td>

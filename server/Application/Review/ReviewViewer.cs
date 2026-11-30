@@ -12,6 +12,12 @@ namespace Antiphon.Server.Application.Review;
 /// <param name="RepositoryKeys">The issuer-bound repositories the viewer may access. Null means every repository.</param>
 public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyList<string> Teams, IReadOnlySet<string>? RepositoryKeys = null)
 {
+    /// <summary>GitHub #97: the identity the viewer was known by before mapping (the header, default or current user).</summary>
+    public string Identity { get; init; } = Login;
+
+    /// <summary>GitHub #97: how <see cref="Login"/> was found: code-host sign-in, override, resolver, rule or identity.</summary>
+    public string LoginSource { get; init; } = "identity";
+
     public const string HeaderName = "X-Review-Viewer";
 
     /// <summary>The session cookie's authentication scheme.</summary>
@@ -27,18 +33,34 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
 
     public const string DisplayNameClaim = "antiphon:display-name";
 
-    public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null)
+    public static ReviewViewer Resolve(ReviewSettings settings, string? header, string fallbackLogin, ClaimsPrincipal? user = null,
+        ReviewIdentityMapper? mapper = null, string? displayNameHeader = null, string? emailHeader = null)
     {
         if (settings.Auth.IsGitHub && user?.Identity is { IsAuthenticated: true, AuthenticationType: AuthScheme } identity
             && !string.IsNullOrWhiteSpace(identity.Name))
-            return FromPrincipal(settings, user, identity.Name!);
+            return FromPrincipal(settings, user, identity.Name!) with { LoginSource = "code-host sign-in" };
 
-        var login = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header)
+        var name = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header)
             ? header.Trim()
             : !string.IsNullOrWhiteSpace(settings.DefaultViewerLogin) ? settings.DefaultViewerLogin.Trim() : fallbackLogin;
-        settings.Viewers.TryGetValue(login, out var known);
-        return new ReviewViewer(login, known?.DisplayName, known?.Teams ?? []);
+        // GitHub #97: an identity-provider name becomes the code-host login that runs, owners and gates use.
+        var mapped = mapper?.Map(name) ?? new ReviewMappedLogin(name, "identity");
+        var login = mapped.Login;
+        if (!settings.Viewers.TryGetValue(login, out var known))
+            settings.Viewers.TryGetValue(name, out known);
+        // GitHub #96: a trusted proxy's display-name and e-mail headers count only for a header-named viewer.
+        var fromHeader = settings.AllowViewerHeader && !settings.Auth.IsGitHub && !string.IsNullOrWhiteSpace(header);
+        var displayName = known?.DisplayName ?? (fromHeader && !string.IsNullOrWhiteSpace(displayNameHeader) ? displayNameHeader.Trim() : null);
+        return new ReviewViewer(login, displayName, known?.Teams ?? [])
+        {
+            Identity = name,
+            LoginSource = mapped.Source,
+            Email = fromHeader && !string.IsNullOrWhiteSpace(emailHeader) ? emailHeader.Trim() : null,
+        };
     }
+
+    /// <summary>GitHub #96: the e-mail address a trusted proxy sent for the viewer, if any.</summary>
+    public string? Email { get; init; }
 
     private static ReviewViewer FromPrincipal(ReviewSettings settings, ClaimsPrincipal user, string login)
     {
@@ -50,5 +72,5 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos);
     }
 
-    public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams);
+    public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams) { Identity = Identity, LoginSource = LoginSource, Email = Email };
 }

@@ -139,6 +139,18 @@ export interface ReviewRunSummaryDto {
   startedAt: string
   updatedAt: string
   waitingOn: WaitingOn | null
+  /** GitHub #90: the gate the run is parked on, or null */
+  openGate?: ReviewOpenGateDto | null
+}
+
+/** GitHub #90: which gate a parked run waits on, with a readable title. */
+export interface ReviewOpenGateDto {
+  id: string
+  kind: GateKind
+  nodeId: string | null
+  title: string
+  assignee: string | null
+  openedAt: string
 }
 
 export interface NodeExecutionDto {
@@ -382,6 +394,13 @@ export interface ReviewViewerDto {
   login: string
   displayName: string | null
   teams: string[]
+  /** GH-62 D-5: false when `Review:WorkflowEditors` (or a repository-only sign-in) keeps this viewer off instance-wide saves */
+  maySaveInstanceWorkflow?: boolean
+  /** GitHub #97: the identity before mapping to the code-host login, and the step that produced it */
+  identity?: string | null
+  loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
+  /** GitHub #96: the e-mail a trusted proxy sent */
+  email?: string | null
 }
 
 export interface ModelUsageDto {
@@ -443,6 +462,8 @@ export interface WorkflowDiagnosticDto {
   message: string
   nodeIds: string[]
   edge: { from: string; to: string; index?: number } | null
+  /** The node parameter the diagnostic is about, when the validator names one (for example `prompt` or `timeout`). */
+  field?: string | null
 }
 
 export interface WorkflowValidationDto {
@@ -464,7 +485,14 @@ export interface SaveWorkflowRevisionRequest {
   name: string
   note: string
   graph: WorkflowGraphDto
+  /** the newest saved revision at the scope when editing began, `EMPTY_REVISION_ID` for none; 409 `workflow_save_conflict` once stale */
+  baseRevisionId?: string
+  /** save even though the base is stale */
+  force?: boolean
 }
+
+/** `baseRevisionId` when the scope had no saved revision. */
+export const EMPTY_REVISION_ID = '00000000-0000-0000-0000-000000000000'
 
 /** A saved revision's metadata; its graph is `getWorkflowRevision(id)`. */
 export interface WorkflowRevisionSummaryDto {

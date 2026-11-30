@@ -20,6 +20,9 @@ public class ScheduleFire
     public Guid? QueuedMessageId { get; set; }
     public Guid? SpawnedSessionId { get; set; }
 
+    /// <summary>Delegate kind: the agent task this fire created (GitHub #98).</summary>
+    public Guid? CreatedTaskId { get; set; }
+
     /// <summary>True for POST .../fire-now: bypasses grace and does not advance recurrence.</summary>
     public bool Manual { get; set; }
 

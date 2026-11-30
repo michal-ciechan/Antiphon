@@ -153,6 +153,21 @@ public static class ReviewSimpleChange
 
     private sealed record Leaf(string Path, string? Value);
 
+    /// <summary>
+    /// The YAML values that differ between two versions of a file, by dotted path (GitHub #95 reads image bumps with it).
+    /// A value absent on one side is null there. Throws <see cref="YamlException"/> for text that is not YAML.
+    /// </summary>
+    public static IReadOnlyList<(string Path, string? Before, string? After)> ChangedValues(string before, string after)
+    {
+        var a = Flatten(before);
+        var b = Flatten(after);
+        return a.Keys.Union(b.Keys, StringComparer.Ordinal)
+            .Where(k => !a.TryGetValue(k, out var x) || !b.TryGetValue(k, out var y) || x.Value != y.Value)
+            .Order(StringComparer.Ordinal)
+            .Select(k => ((a.GetValueOrDefault(k) ?? b[k]).Path, a.GetValueOrDefault(k)?.Value, b.GetValueOrDefault(k)?.Value))
+            .ToList();
+    }
+
     /// <summary>Every leaf of every document, keyed by document index and dotted path (sequence items by index).</summary>
     private static Dictionary<string, Leaf> Flatten(string yaml)
     {

@@ -1105,6 +1105,22 @@ POST   /api/schedules/{id}/fire-now          bypasses grace, does not advance re
 
 `CreateScheduleRequest` / `ScheduleDto` live in `server/Application/Dtos/ScheduleDtos.cs`. `kind: Prompt` enqueues WhenIdle onto a standing agent. `kind: Card` moves a card (`Start=None` bookkeeping, `Release` lifts the auto-dispatch hold, `Spawn` launches now). `Release`/`Spawn` without `acceptSpend: true` is 422 `spend_unacknowledged` with the preview embedded. Repeat is `Once` / `Interval` / `Daily` — no cron. Enums are names. Long prompt text belongs in `--prompt-file` on the command, never inline. Card create: `scripts/antiphon schedule new --card … --to … --start … --accept-spend`. `cardId` on create/preview/list is identifier-or-guid (`CARD-nnnn`, `card-51`, `#51`, `51`, or the guid), resolved by `CardService.ResolveCardIdAsync`.
 
+`kind: Delegate` (GitHub #98) creates an agent task each fire. `delegate` is the task request, exactly as
+`POST /api/agent-tasks` takes it: goal, title, role, agentKind, model, workspace, runnerId, scope,
+worktreeBaseRequestedRef, and the rest. Create needs `acceptSpend: true`; without it the answer is 422
+`spend_unacknowledged` and the preview says `spend: immediate task`. A fire is a manual (operator) creation, so
+every pipeline, stage and host cap, quota and model hold applies. A 403, 409 or 422 is a `Refused` fire, which
+raises `ScheduleMisfired`. It is never retried or rerouted, and the next occurrence tries again. A created task is
+`Delegated`, with the task id in the fire's `createdTaskId`. With `skipIfPreviousOpen`, a fire is
+`SkippedPreviousOpen` while the previous fire's task is still open. `PATCH` takes `delegate` and
+`skipIfPreviousOpen`. On the command line:
+`scripts/antiphon schedule new --delegate --role Review [--kind K] [--model M] [--worktree] [--runner r]
+[--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
+`scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a
+Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a keep-six orchestrator previews
+`spend: possible`, because its prompt may make the orchestrator delegate. There is no schedules page for Delegate
+schedules in the UI yet.
+
 ### Runner profiles and credentials
 
 `AgentTuiEndpoints.cs`, `ApiKeyEndpoints.cs` — see
@@ -1234,7 +1250,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 
 | Method | Route | Request | Response |
 |---|---|---|---|
-| GET | `/api/review-runs` | Optional query `status`, `repo`, `stage`, `q` (title, repo, author or PR number) | `{ items: ReviewRunSummaryDto[], total }`, newest update first |
+| GET | `/api/review-runs` | Optional query `status`, `repo`, `stage`, `q` (title, repo, author or PR number), `gate` (a `ReviewGateKind`: only runs with that gate open, GitHub #90) | `{ items: ReviewRunSummaryDto[], total }`, newest update first. Each item has `openGate` `{ id, kind, nodeId, title, assignee, openedAt }` or null: the gate the run is parked on, with a readable title such as `Merge gate`, `Approval gate` or `Human review (bot-round limit)`. The run detail has it too. |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` with counts, rounds, cost and model usage |
 | POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }`. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for a new run. A GitHub pull request keeps one open (not `Closed`) run: repeated or concurrent intake returns that run as 200 with `existing: true` and changes nothing; after an explicit close the next intake creates a new run and the closed history stays. 403 `review_run_repo_scope` without a grant for the repository, checked before any lookup. |
 | POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. Requires instance-wide access. 422 for empty text. |
@@ -1257,11 +1273,11 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | POST | `/api/review-gates/{id}/assign` | Optional body `{ login? }`. Omit login to pick an eligible user code owner. | Updated `ReviewGateDto` |
 | POST | `/api/review-gates/{id}/pass` | `{ reason }` | Updated `ReviewGateDto` after returning the gate to the queue |
 | POST | `/api/review-gates/{id}/decision` | `{ decision, steerPrompt? }`. Use one of the gate's `allowedDecisions`. | Updated `ReviewRunDetailDto` |
-| GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams }`) |
+| GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams, maySaveInstanceWorkflow }`) |
 | GET | `/api/review-workflows/default` | | Default `WorkflowGraphDto` |
 | GET | `/api/review-workflows/steps` | | `WorkflowStepCatalogueDto` (`{ steps, gateDecisions, waitEvents }`): the registered steps for the workflow editor |
 | GET | `/api/review-workflows/revisions/{id}` | Workflow revision GUID | Saved `WorkflowGraphDto` |
-| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` (`{ scope, repositoryKey?, name, note, graph }`) | 201 `WorkflowRevisionSummaryDto`; 422 `{ error: 'workflow_invalid', validation }` when the graph is refused (nothing stored) |
+| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` (`{ scope, repositoryKey?, name, note, graph, baseRevisionId?, force? }`) | 201 `WorkflowRevisionSummaryDto`; 422 `{ error: 'workflow_invalid', validation }` when the graph is refused (nothing stored); 403 `review_workflow_editor_not_allowed` for an `Instance` save by a login off a non-empty `Review:WorkflowEditors`; 409 `workflow_save_conflict` when `baseRevisionId` is no longer the scope's newest and `force` is not set |
 | GET | `/api/review-workflows/revisions` | Query `scope` (`Instance` or `Repository`), `repositoryKey`, `page`, `pageSize` | `{ items: WorkflowRevisionSummaryDto[], total }`, newest first |
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |

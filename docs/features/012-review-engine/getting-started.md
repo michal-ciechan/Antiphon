@@ -193,6 +193,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `InstanceChecksPath` (none) | A folder of checks for every repo (section 9) |
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
+| `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
 **`Review:Auth`** (sign-in, section 7.1)
@@ -624,6 +625,40 @@ In both modes:
 - **PR comment commands** act as the GitHub user who wrote the comment.
 - **The poller** acts as `antiphon`, and everything is posted on GitHub as the App's bot.
 
+**Mapping an identity to a GitHub login (GitHub #97).** Behind a proxy or with a default viewer, the
+viewer is known by an identity-provider name such as `first.last`. That rarely equals the GitHub
+login, so the author check, the Mine queue and owners would not match. `Review:Identity` maps the
+name. The steps run in order, and the first answer wins:
+1. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
+2. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
+   bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
+   A failure, or a timeout after `ResolverTimeoutSeconds` (2), is logged and the next step runs.
+3. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
+   then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
+4. Otherwise the identity is used unchanged.
+
+Answers are cached for `CacheMinutes` (10). `GET /api/review-me` shows the `identity`, the mapped
+`login` and its `loginSource` (`override`, `resolver`, `rule`, `identity`, or `code-host sign-in` when
+GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
+each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.
+
+**Behind an authenticating proxy (GitHub #96).** A gateway that signs people in, for example Envoy
+doing OIDC against Keycloak, can name the viewer in a header:
+- Set `Review:AllowViewerHeader` to `true`. `Review:ViewerHeaderName` (`X-Review-Viewer`) names the
+  header. `ViewerDisplayNameHeader` and `ViewerEmailHeader` optionally name headers for the display
+  name and e-mail. A `Viewers` entry's display name wins over the header.
+- Map the identity to a GitHub login with `Review:Identity` (above), not a rewrite at the gateway.
+- Set `Review:HeaderViewerRequiredRepoPermission` (for example `write`) to check repo access as GitHub
+  sign-in does. A header viewer then decides a repo's gates only when the code host reports that
+  permission for their login. The check uses the instance's GitHub token. Without it, any viewer may
+  decide any gate.
+- The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
+  the proxy, because anyone who can reach the server directly can send the header. API clients go
+  through the proxy with their bearer token like a browser does.
+
+Not built yet: a generic OIDC sign-in mode in Antiphon itself, and using the header identity for
+actions outside the review engine, which still run as the default user.
+
 ### 7.2 Who may decide a gate
 
 Anyone may decide a gate, except the PR's author, compared case-insensitively. A repo listed in
@@ -714,6 +749,9 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SelectThreshold`, `VerifyDropBelow` | 0.5, 0.5 | The probability needed to select a check, and the probability below which verification drops a finding |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Production code comes first, then tests and docs, then generated files and lockfiles, and each file gets a share. Verify sees only the files its findings are in, plus each finding's hunk. Each step's summary says what was cut. |
+| `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already has a thread. `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
+| `SummaryOnlyDetails` | false | GitHub #92. When true, a finding at minor or above that is listed only in the review summary is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change. First-round nits stay one line. Off by default, because the legacy summary is pinned byte for byte. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
+| `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -801,7 +839,7 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `OnPatternMismatch` (GitHub #99) decides what a refused value does when every changed key is
   allowed. `review` (the default) leaves it to the normal review. `human` still runs the normal review
   for findings, and also makes a person approve the PR. The reason reads, for example,
-  `simple-change release-image-bump: value '11.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
+  `simple-change release-image-bump: value '1.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
   whatever the model scores or the selected checks say. A key outside the rule is the normal path
   either way.
 - One file must be explained by one rule. Different files may match different rules.
@@ -811,6 +849,39 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
 - The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+
+### Shipped changes (GitHub #95)
+
+A deployment PR that bumps an image tag shows one changed line, but the risk is the code that the
+new tag ships. `ShippedSources` tells the engine where a version points:
+
+```json
+"Review": {
+  "Policy": {
+    "Repos": {
+      "owner/deployments": {
+        "ShippedSources": [
+          { "Files": ["tenants/orders/**/values.yaml"], "Keys": ["**.image.tag"], "SourceRepo": "owner/orders", "RefTemplate": "v{version}" }
+        ]
+      }
+    }
+  }
+}
+```
+
+When building packs, the engine reads each changed file that matches `Files` at the base and at the
+head. A value under one of the `Keys` that changed is a bump. `RefTemplate` turns the old and new
+values into refs in `SourceRepo`, and the code host compares those refs. Every reviewer's pack then
+gets a "Shipped changes" section with:
+- the range and its commit count;
+- its files, with migrations and schema files first;
+- its diff within `DiffWindowChars`;
+- an instruction to anchor findings on the bumped line, with the real location in the body.
+
+The packs step's summary says `reviewed bump 1.2.100 -> 1.2.150 = owner/orders v1.2.100..v1.2.150
+(12 commits, 40 files)`. When the refs can't be found, it says `source range not resolved`. Not built
+yet: resolvers from OCI image labels or a CI build lookup, a separate check catalogue selection for
+the range, and deployment-specific checks.
 
 ## 9. Tuning the review: checks and prompts
 
@@ -929,7 +1000,10 @@ overlay again. For the selected step:
   (`missing-overflow`).
 
 A saved revision applies to new runs at instance or repository scope. Runs already in flight keep
-the revision they started with.
+the revision they started with. When `Review:WorkflowEditors` lists logins, only those may save for
+all repositories; the save panel disables that scope for everyone else. If someone saved at the same
+scope after you started editing, **Save revision** is refused as a conflict: open the newest revision
+to start again, or choose **Save anyway**.
 
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;
@@ -1140,9 +1214,22 @@ edges:
   - intake -> delta -> ... -> collate -> verify -> compose-summary -> publish -> route
 ```
 
-To use it today, copy the node, the Publish parameters and the edge into `pr-review.yaml` and
-rebuild. The Workflow tab shows a Prompt node's fields read-only (its parameters and the input and
-context blocks it was given); it cannot edit them yet.
+To use it, either copy the node, the Publish parameters and the edge into `pr-review.yaml` and
+rebuild, or build it in the Workflow tab's editor (see [Editing the workflow graph](#editing-the-workflow-graph)):
+
+1. Choose **Edit workflow**, select **verify**, and under **Add step** choose **Prompt (a model writes
+   text)** with the step id `compose-summary`. A new Prompt starts with `onFailure: continue` and one
+   `summary` output field.
+2. In its inspector, fill **Prompt inputs** (step ids, in order), tick **Prompt context** keys, set
+   **Timeout (seconds)** if needed, adjust **Output fields**, and write the **Prompt**.
+3. Reroute `verify -> compose-summary -> publish` in the route fields.
+4. Select **publish**, turn on **Declare Publish inputs**, choose the Prompt under **Model-written
+   overview**, and write the **Summary template** with `{{composedText}}` where the overview goes.
+5. Choose **Validate**. An error that names a field (an undeclared `{{...}}` token, a bad timeout or
+   context key) shows on that control. Then save the revision as for any other edit.
+
+Editing and validating make no model call. A pinned run's Workflow tab shows a Prompt node's fields
+read-only (its parameters and the input and context blocks it was given).
 
 **Fields.** A Prompt node has no `run`. It accepts only these fields; anything else is a validation error.
 
@@ -1178,7 +1265,11 @@ after it. Any other answer is rejected and the chain moves to its next provider.
 
 **Failure and the legacy body.** The node fails when the chain is exhausted, a request is
 rejected, or the context fetch and the whole chain run past the node's `timeout` (default 120 seconds),
-never more than the executor lease less 10 seconds. A timeout fails as "gave no answer within Ns".
+never more than the executor lease less 10 seconds. A timeout fails as "gave no answer within Ns"
+and keeps the spend of the calls made before it; the cut call is listed as `Cancelled`. A server
+shutdown is not a failure: the node goes back to pending and runs again. A push that starts a new
+iteration while the Prompt runs discards its answer: the row shows skipped ("superseded by iteration
+N"), is not charged, and nothing is posted for the old head.
 With `onFailure: continue` it shows failed-continued and the run goes on; with `stop` the review
 fails. Publish uses only the latest Prompt row in the same iteration, and only if it succeeded.
 Otherwise it posts exactly today's body.

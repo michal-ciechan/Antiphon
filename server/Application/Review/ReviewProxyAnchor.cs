@@ -1,0 +1,118 @@
+using System.Text.RegularExpressions;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>A diff line that hosts the thread of a finding anchored outside the diff, and the rule that chose it (GitHub #93).</summary>
+public sealed record ReviewProxyHost(string Path, int Line, string Rule);
+
+/// <summary>
+/// GitHub #93: GitHub takes inline comments only on lines in the PR diff, so a finding anchored elsewhere (an unchanged
+/// line, or a file the PR does not touch) got no thread. A proxy host is the most innocent right-side diff line: in the
+/// finding's file when it is in the diff, else (with <c>any-file</c>) a file in the same folder, else any changed file.
+/// Within a file: a blank line, then a comment or closing bracket, then the file's first line in the diff, then any line;
+/// never a line that already hosts a thread. Rules only, no model.
+/// </summary>
+public static partial class ReviewProxyAnchor
+{
+    public const string Off = "off";
+    public const string SameFile = "same-file";
+    public const string AnyFile = "any-file";
+
+    [GeneratedRegex(@"^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@", RegexOptions.CultureInvariant)]
+    private static partial Regex HunkHeader();
+
+    /// <summary>Right-side diff lines (added or context) per file: new-file line number and text.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<(int Line, string Text)>> RightSideLines(string? diff)
+    {
+        var lines = new Dictionary<string, IReadOnlyList<(int, string)>>(StringComparer.Ordinal);
+        foreach (var (path, section) in ReviewDiffAnchors.Sections(diff))
+        {
+            var list = new List<(int, string)>();
+            var next = 0;
+            var inHunk = false;
+            foreach (var raw in section.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                if (HunkHeader().Match(line) is { Success: true } header)
+                {
+                    next = int.Parse(header.Groups["start"].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    inHunk = true;
+                    continue;
+                }
+
+                if (!inHunk || line.Length == 0 || line.StartsWith('\\'))
+                    continue;
+                if (line[0] == '+' || line[0] == ' ')
+                    list.Add((next++, line[1..]));
+            }
+
+            if (list.Count > 0)
+                lines[path] = list;
+        }
+
+        return lines;
+    }
+
+    public static ReviewProxyHost? Pick(string? diff, string findingFile, string mode, IReadOnlySet<(string Path, int Line)> taken)
+    {
+        mode = (mode ?? SameFile).Trim().ToLowerInvariant();
+        if (mode == Off)
+            return null;
+        var right = RightSideLines(diff);
+        if (right.TryGetValue(findingFile, out var own) && Best(own, findingFile, taken) is { } inFile)
+            return inFile with { Rule = "same file, " + inFile.Rule };
+        if (mode != AnyFile)
+            return null;
+
+        var folder = Folder(findingFile);
+        foreach (var (path, list) in right.Where(r => Folder(r.Key) == folder).Concat(right.Where(r => Folder(r.Key) != folder)))
+        {
+            if (Best(list, path, taken) is { } host)
+                return host with { Rule = (Folder(path) == folder ? "same folder, " : "another changed file, ") + host.Rule };
+        }
+
+        return null;
+    }
+
+    private static ReviewProxyHost? Best(IReadOnlyList<(int Line, string Text)> lines, string path, IReadOnlySet<(string, int)> taken)
+    {
+        var first = lines[0].Line;
+        return lines.Where(l => !taken.Contains((path, l.Line)))
+            .Select(l => (l.Line, Rank: Rank(l.Text, l.Line == first)))
+            .OrderBy(l => l.Rank.Order).ThenBy(l => l.Line)
+            .Select(l => new ReviewProxyHost(path, l.Line, l.Rank.Rule))
+            .FirstOrDefault();
+    }
+
+    private static (int Order, string Rule) Rank(string text, bool first)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+            return (0, "blank line");
+        if (trimmed.StartsWith("//") || trimmed.StartsWith('#') || trimmed.StartsWith("/*") || trimmed.StartsWith('*')
+            || trimmed.StartsWith("<!--") || trimmed.StartsWith("--"))
+            return (1, "comment line");
+        if (trimmed.Trim('}', ']', ')', ';', ',').Length == 0)
+            return (1, "closing bracket");
+        return first ? (2, "first line in the diff") : (3, "a line of the diff");
+    }
+
+    private static string Folder(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+
+    /// <summary>The note above a proxied finding: what it is really about, with a permalink at the reviewed head when known.</summary>
+    public static string Header(string path, int? line, string? blobRoot, string headSha)
+    {
+        var where = line is { } l ? $"{path}:{l}" : path;
+        var link = blobRoot is null ? "" : $" ([view]({blobRoot}/blob/{headSha}/{path}{(line is { } n ? $"#L{n}" : "")}))";
+        return $"ℹ️ This thread is about `{where}`{link}, outside this PR's diff. It is attached to this line only so the item has its own conversation; this line is not the subject.\n\n";
+    }
+
+    /// <summary><c>https://github.com/owner/repo</c> from a pull request URL, or null.</summary>
+    public static string? BlobRoot(string? pullRequestUrl)
+    {
+        if (string.IsNullOrWhiteSpace(pullRequestUrl))
+            return null;
+        var at = pullRequestUrl.IndexOf("/pull/", StringComparison.Ordinal);
+        return at > 0 ? pullRequestUrl[..at] : null;
+    }
+}

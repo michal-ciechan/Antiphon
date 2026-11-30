@@ -27,7 +27,7 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
           <AuthorLine run={run} />
         </Box>
         <Group gap={6} mt={4} wrap="nowrap">
-          <StageText stage={run.stage} />
+          <StageText stage={run.stage} openGate={run.openGate} />
           {run.status === 'Failed' && (
             <Badge size="xs" color="danger" variant="light">
               failed

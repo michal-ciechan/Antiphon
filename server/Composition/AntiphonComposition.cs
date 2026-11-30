@@ -591,6 +591,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentTaskCheckQueue>();
         builder.Services.AddScoped<AgentTaskCheckService>();
         builder.Services.AddSingleton<ScheduleFireQueue>();
+        builder.Services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
         builder.Services.AddScoped<ScheduleService>();
         // The standing specialist that interprets a check's bundle (CARD-0047 slice 4). Provisioning is
         // idempotent and self-healing, so it is safe to call at startup and again from any check.
@@ -1018,16 +1019,24 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<ReviewReadScope>();
+        builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
+        builder.Services.AddSingleton<ReviewIdentityMapper>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+            var reviewSettings = sp.GetRequiredService<IOptions<ReviewSettings>>().Value;
+            // GitHub #96: the proxy's header names are configurable.
+            string? Header(string? name) => string.IsNullOrWhiteSpace(name) ? null : http?.Request.Headers[name.Trim()].ToString();
             return ReviewViewer.Resolve(
-                sp.GetRequiredService<IOptions<ReviewSettings>>().Value,
-                http?.Request.Headers[ReviewViewer.HeaderName].ToString(),
+                reviewSettings,
+                Header(string.IsNullOrWhiteSpace(reviewSettings.ViewerHeaderName) ? ReviewViewer.HeaderName : reviewSettings.ViewerHeaderName),
                 sp.GetRequiredService<ICurrentUser>().UserName,
-                http?.User);
+                http?.User,
+                sp.GetRequiredService<ReviewIdentityMapper>(),
+                Header(reviewSettings.ViewerDisplayNameHeader),
+                Header(reviewSettings.ViewerEmailHeader));
         });
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();

@@ -36,19 +36,28 @@ namespace Antiphon.Nightly
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "schedule <list [--agent a] [--card c] [--json] | get <id> [--json] | preview|new [--name n] [--agent a] [--prompt s | --prompt-file p]"
             + " [--repeat Once|Interval|Daily] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--when-target-down w]"
-            + " [--by who] [--card c --to Backlog|InProgress|Review] [--start None|Release|Spawn] [--accept-spend] [--json] | enable|disable|remove|fire <id>>";
+            + " [--by who] [--card c --to Backlog|InProgress|Review] [--start None|Release|Spawn] [--delegate --role R [--kind K] [--model M] [--worktree] [--runner r]"
+            + " [--scope s] [--base-ref ref] [--directory d] [--skip-if-previous-open]] [--accept-spend] [--json]"
+            + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--json]"
+            + " | enable|disable|remove|fire <id>>";
 
-        private static readonly string[] Verbs = { "list", "get", "preview", "new", "enable", "disable", "remove", "fire" };
+        private static readonly string[] Verbs = { "list", "get", "preview", "new", "edit", "enable", "disable", "remove", "fire" };
         private static readonly string[] Valued =
         {
             "--id", "--agent", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone",
             "--when-target-down", "--by", "--card", "--to", "--start",
+            "--role", "--kind", "--model", "--runner", "--scope", "--base-ref", "--directory",
         };
-        private static readonly string[] Switches = { "--accept-spend", "--json" };
+        private static readonly string[] Switches = { "--accept-spend", "--json", "--delegate", "--worktree", "--skip-if-previous-open" };
         private static readonly string[] CreateFlags =
         {
             "--agent", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone",
             "--when-target-down", "--by", "--card", "--to", "--start", "--accept-spend", "--json",
+            "--delegate", "--role", "--kind", "--model", "--worktree", "--runner", "--scope", "--base-ref", "--directory", "--skip-if-previous-open",
+        };
+        private static readonly string[] EditFlags =
+        {
+            "--id", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone", "--json",
         };
 
         private static readonly string[] Repeats = { "Once", "Interval", "Daily" };
@@ -57,6 +66,21 @@ namespace Antiphon.Nightly
 
         /// <summary>The verb.</summary>
         public string Verb { get; init; } = "list";
+
+        /// <summary>GitHub #98: a Delegate schedule; the prompt is the task goal, --name its title.</summary>
+        public bool Delegate { get; init; }
+        public string Role { get; init; } = "";
+        public string Kind { get; init; } = "";
+        public string Model { get; init; } = "";
+        public bool Worktree { get; init; }
+        public string Runner { get; init; } = "";
+        public string Scope { get; init; } = "";
+        public string BaseRef { get; init; } = "";
+        public string Directory { get; init; } = "";
+        public bool SkipIfPreviousOpen { get; init; }
+
+        /// <summary>Whether --repeat was given (edit changes it only then).</summary>
+        public bool RepeatGiven { get; init; }
 
         /// <summary>get, enable, disable, remove, fire: the schedule.</summary>
         public string Id { get; init; } = "";
@@ -146,11 +170,14 @@ namespace Antiphon.Nightly
                     if (positional != null) throw new NightlyUsageException(verb + " takes no id");
                     if (verb == "new" && string.IsNullOrWhiteSpace(flags.Value("--name"))) throw new NightlyUsageException("new requires --name");
                     break;
+                case "edit":
+                    BoardCli.Only(flags, verb, declared, EditFlags);
+                    break;
                 default:
                     BoardCli.Only(flags, verb, declared, new[] { "--id" });
                     break;
             }
-            if ((verb == "get" || verb == "enable" || verb == "disable" || verb == "remove" || verb == "fire") && string.IsNullOrWhiteSpace(id))
+            if ((verb == "get" || verb == "edit" || verb == "enable" || verb == "disable" || verb == "remove" || verb == "fire") && string.IsNullOrWhiteSpace(id))
                 throw new NightlyUsageException(verb + " requires the schedule id");
             var agent = flags.Value("--agent", "");
             return new ScheduleCliOptions
@@ -173,6 +200,17 @@ namespace Antiphon.Nightly
                 To = BoardCli.Choice("--to", flags.Value("--to"), Targets) ?? "",
                 Start = BoardCli.Choice("--start", flags.Value("--start"), Starts) ?? "None",
                 AcceptSpend = flags.Switch("--accept-spend"),
+                Delegate = flags.Switch("--delegate"),
+                Role = flags.Value("--role", ""),
+                Kind = flags.Value("--kind", ""),
+                Model = flags.Value("--model", ""),
+                Worktree = flags.Switch("--worktree"),
+                Runner = flags.Value("--runner", ""),
+                Scope = flags.Value("--scope", ""),
+                BaseRef = flags.Value("--base-ref", ""),
+                Directory = flags.Value("--directory", ""),
+                SkipIfPreviousOpen = flags.Switch("--skip-if-previous-open"),
+                RepeatGiven = flags.Has("--repeat"),
                 Json = flags.Switch("--json"),
                 Api = OperatorApi.Base(api),
                 TaskToken = taskToken ?? "",
@@ -250,6 +288,35 @@ namespace Antiphon.Nightly
                     host.Out.WriteLine(ScheduleLine(answer));
                     return 0;
                 }
+                case "edit":
+                {
+                    // GitHub #98: only the given fields change. A Delegate schedule's prompt is its task goal.
+                    if (!BoardCli.Send(http, options.Api, "GET", route, headers, null, out var current, out failure)) return BoardCli.Refuse(host, failure);
+                    var patch = new JsonObject { ["concurrencyToken"] = BoardCli.Get(current, "concurrencyToken")?.DeepClone() };
+                    if (!string.IsNullOrWhiteSpace(options.Name)) patch["name"] = options.Name;
+                    var prompt = ReadPrompt(options, files, out var promptRefusal);
+                    if (promptRefusal != null) return BoardCli.Refuse(host, promptRefusal);
+                    if (!string.IsNullOrEmpty(prompt))
+                    {
+                        if (T(current, "kind") == "Delegate" && BoardCli.Get(current, "delegate") is JsonObject task)
+                        {
+                            var edited = (JsonObject)task.DeepClone();
+                            edited["goal"] = prompt;
+                            patch["delegate"] = edited;
+                        }
+                        else patch["promptText"] = prompt;
+                    }
+                    if (options.RepeatGiven) patch["repeat"] = options.Repeat;
+                    if (!string.IsNullOrWhiteSpace(options.FireAt)) patch["fireAt"] = options.FireAt;
+                    if (options.EveryMinutes > 0) patch["everyMinutes"] = options.EveryMinutes;
+                    if (!string.IsNullOrWhiteSpace(options.AtLocal)) patch["atLocal"] = options.AtLocal;
+                    if (options.DaysOfWeek != 0) patch["daysOfWeek"] = options.DaysOfWeek;
+                    if (!string.IsNullOrWhiteSpace(options.TimeZone)) patch["timeZoneId"] = options.TimeZone;
+                    if (patch.Count == 1) return BoardCli.Refuse(host, "edit changes nothing: give at least one field.");
+                    if (!BoardCli.Send(http, options.Api, "PATCH", route, headers, OperatorApi.Json(patch), out answer, out failure)) return BoardCli.Refuse(host, failure);
+                    host.Out.WriteLine(options.Json ? OperatorApi.Pretty(answer) : ScheduleLine(answer));
+                    return 0;
+                }
                 case "enable":
                 case "disable":
                 {
@@ -270,15 +337,63 @@ namespace Antiphon.Nightly
             }
         }
 
+        // --prompt, or the text of --prompt-file; null with the refusal when both are given or the file is missing.
+        private static string ReadPrompt(ScheduleCliOptions options, IFileSystem files, out string refusal)
+        {
+            refusal = null;
+            if (string.IsNullOrWhiteSpace(options.PromptFile)) return options.Prompt;
+            if (!string.IsNullOrWhiteSpace(options.Prompt))
+            {
+                refusal = "Pass --prompt or --prompt-file, not both.";
+                return null;
+            }
+            if (!files.File.Exists(options.PromptFile))
+            {
+                refusal = "PromptFile '" + options.PromptFile + "' was not found.";
+                return null;
+            }
+            return files.File.ReadAllText(options.PromptFile, Encoding.UTF8);
+        }
+
         // New-CreateBody: a Card schedule when --card is given, else a Prompt one for the agent; then the repeat's own field.
         // null with the refusal when a required value is missing or the prompt file cannot be read.
         private static JsonObject CreateBody(ScheduleCliOptions options, IFileSystem files, out string refusal)
         {
             refusal = null;
             var isCard = !string.IsNullOrWhiteSpace(options.Card);
-            var body = new JsonObject { ["name"] = options.Name, ["kind"] = isCard ? "Card" : "Prompt", ["repeat"] = options.Repeat };
+            if (isCard && options.Delegate)
+            {
+                refusal = "Pass --card or --delegate, not both.";
+                return null;
+            }
+            var body = new JsonObject
+            {
+                ["name"] = options.Name, ["kind"] = options.Delegate ? "Delegate" : isCard ? "Card" : "Prompt", ["repeat"] = options.Repeat,
+            };
             if (!string.IsNullOrWhiteSpace(options.By)) body["createdBy"] = options.By;
-            if (isCard)
+            if (options.Delegate)
+            {
+                // GitHub #98: the task each fire creates, as POST /api/agent-tasks takes it.
+                var goal = ReadPrompt(options, files, out refusal);
+                if (refusal != null) return null;
+                if (string.IsNullOrWhiteSpace(goal) || string.IsNullOrWhiteSpace(options.Role))
+                {
+                    refusal = "A delegate schedule requires --role and the task prompt (--prompt or --prompt-file).";
+                    return null;
+                }
+                var task = new JsonObject { ["goal"] = goal, ["title"] = options.Name, ["role"] = options.Role };
+                if (!string.IsNullOrWhiteSpace(options.Kind)) task["agentKind"] = options.Kind;
+                if (!string.IsNullOrWhiteSpace(options.Model)) task["model"] = options.Model;
+                if (options.Worktree) task["workspace"] = "Worktree";
+                if (!string.IsNullOrWhiteSpace(options.Runner)) task["runnerId"] = options.Runner;
+                if (!string.IsNullOrWhiteSpace(options.Scope)) task["scope"] = options.Scope;
+                if (!string.IsNullOrWhiteSpace(options.BaseRef)) task["worktreeBaseRequestedRef"] = options.BaseRef;
+                if (!string.IsNullOrWhiteSpace(options.Directory)) task["workingDirectory"] = options.Directory;
+                body["delegate"] = task;
+                if (options.SkipIfPreviousOpen) body["skipIfPreviousOpen"] = true;
+                if (options.AcceptSpend) body["acceptSpend"] = true;
+            }
+            else if (isCard)
             {
                 if (options.To.Length == 0)
                 {
@@ -292,21 +407,8 @@ namespace Antiphon.Nightly
             }
             else
             {
-                var prompt = options.Prompt;
-                if (!string.IsNullOrWhiteSpace(options.PromptFile))
-                {
-                    if (!string.IsNullOrWhiteSpace(options.Prompt))
-                    {
-                        refusal = "Pass --prompt or --prompt-file, not both.";
-                        return null;
-                    }
-                    if (!files.File.Exists(options.PromptFile))
-                    {
-                        refusal = "PromptFile '" + options.PromptFile + "' was not found.";
-                        return null;
-                    }
-                    prompt = files.File.ReadAllText(options.PromptFile, Encoding.UTF8);
-                }
+                var prompt = ReadPrompt(options, files, out refusal);
+                if (refusal != null) return null;
                 body["agent"] = string.IsNullOrWhiteSpace(options.Agent) ? null : options.Agent;
                 if (!string.IsNullOrEmpty(prompt)) body["promptText"] = prompt;
             }

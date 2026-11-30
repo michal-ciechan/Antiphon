@@ -1,0 +1,51 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public partial class ReviewEndToEndApiTests
+{
+    /// <summary>GitHub #92: with SummaryOnlyDetails, a major outside the diff reaches the PR in full, saying why it is not inline.</summary>
+    [Test]
+    public async Task A_major_outside_the_diff_is_posted_in_full_in_the_summary()
+    {
+        const int number = 114;
+        const string anchor = "public Lease(IDbContext db)";
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(HeadSha, "src/Lease.cs")] = "namespace Leasing;\n\npublic sealed class Lease\n{\n    " + anchor + "\n    {\n    }\n}\n";
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", anchor, "The constructor never takes the lock",
+                "The lease is usable before it holds the lock.\nTake it in the constructor."));
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var capabilities = factory.Host.Capabilities;
+        using var client = factory.CreateClient();
+        try
+        {
+            policy.SummaryOnlyDetails = true;
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+
+            var review = pr.Read(p => p.Reviews.ShouldHaveSingleItem());
+            review.Comments.ShouldBeEmpty("off-diff and ProxyAnchor is off");
+            review.Body.ShouldContain("- F1 major · `src/Lease.cs:5`: The constructor never takes the lock");
+            review.Body.ShouldContain("<details><summary>Not inline: `src/Lease.cs:5` is outside this PR's diff</summary>");
+            review.Body.ShouldContain("  The lease is usable before it holds the lock.");
+        }
+        finally
+        {
+            policy.SummaryOnlyDetails = false;
+            factory.Host.Capabilities = capabilities;
+        }
+    }
+}

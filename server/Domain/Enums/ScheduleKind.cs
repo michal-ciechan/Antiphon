@@ -8,4 +8,10 @@ public enum ScheduleKind
 
     /// <summary>Move a card, optionally releasing the auto-dispatch hold or spawning.</summary>
     Card = 1,
+
+    /// <summary>
+    /// Create an on-demand delegate task, as <c>POST /api/agent-tasks</c> would (GitHub #98). Each fire is a
+    /// paid task, so creating one needs <c>acceptSpend</c>.
+    /// </summary>
+    Delegate = 2,
 }

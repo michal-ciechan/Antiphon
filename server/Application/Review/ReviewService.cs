@@ -33,7 +33,8 @@ public sealed class ReviewService(
     ReviewExecutorSignal executor,
     CodeHostRouter router,
     IOptions<ReviewPolicySettings> policy,
-    IReviewTaskGateway reviewTasks)
+    IReviewTaskGateway reviewTasks,
+    IReviewRepoAccess? repoAccess = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -56,14 +57,19 @@ public sealed class ReviewService(
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public ReviewViewerDto GetViewer() => viewer.ToDto();
+    public ReviewViewerDto GetViewer() => viewer.ToDto() with
+    {
+        MaySaveInstanceWorkflow = reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer),
+    };
 
     // ---- Runs ----
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> ListRunsAsync(
-        ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct)
+        ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct, ReviewGateKind? gate = null)
     {
         var query = reads.Runs(viewer).Include(r => r.Subject).AsQueryable();
+        if (gate is { } kind)
+            query = query.Where(r => r.Gates.Any(g => g.Status != ReviewQueueItemStatus.Done && g.Kind == kind));
         if (status is { } s)
             query = query.Where(r => r.Status == s);
         if (stage is { } st)
@@ -1032,6 +1038,25 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #96: with sign-in off and <c>Review:HeaderViewerRequiredRepoPermission</c> set, a header or default viewer
+    /// decides a GitHub repo's gates only with that permission, checked for their code-host login with the instance token.
+    /// GitHub sign-in checks repo access at sign-in instead.
+    /// </summary>
+    private async Task RequireHeaderViewerPermissionAsync(ReviewSubject subject, CancellationToken ct)
+    {
+        var required = settings.Value.HeaderViewerRequiredRepoPermission;
+        if (settings.Value.Auth.IsGitHub || string.IsNullOrWhiteSpace(required) || subject.Host != ReviewHost.GitHub)
+            return;
+        var permission = repoAccess is null ? null : await repoAccess.GetLoginPermissionAsync(subject.Repo, viewer.Login, ct);
+        if (permission is null || ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank(required))
+        {
+            throw new ForbiddenException(
+                $"{viewer.Login} needs {required.Trim()} permission on {subject.Repo} to decide its gates (has {permission ?? "none"}).",
+                "review_gate_repo_permission");
+        }
+    }
+
+    /// <summary>
     /// A human gate decision (design 3.3 gates): Approve approves the run; AnotherRound starts the next
     /// round, queued, carrying the steer prompt; Close closes the review. The author cannot decide.
     /// </summary>
@@ -1047,6 +1072,7 @@ public sealed class ReviewService(
         var allowed = AllowedDecisions(gate, workflow);
         if (CannotDecideReason(gate, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin), allowed.Count > 0) is { } reason)
             throw new ForbiddenException(reason, "review_gate_not_decider");
+        await RequireHeaderViewerPermissionAsync(run.Subject, ct);
         if (allowed.FirstOrDefault(rule => rule.Decision == request.Decision) is not { } decision)
             throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
 
@@ -1242,11 +1268,14 @@ public sealed class ReviewService(
                 .ToListAsync(ct))
             .GroupBy(m => m.RunId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Model!).Order(StringComparer.Ordinal).ToList());
-        return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? []))
+        var gates = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
+            .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => ReviewOpenGateDto.From(g));
+        return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
+                gates.GetValueOrDefault(r.Id)))
             .ToList();
     }
 
-    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models) => new()
+    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models, ReviewOpenGateDto? openGate = null) => new()
     {
         Id = run.Id,
         Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
@@ -1268,12 +1297,13 @@ public sealed class ReviewService(
         StartedAt = run.StartedAt,
         UpdatedAt = run.UpdatedAt,
         WaitingOn = run.WaitingOn,
+        OpenGate = openGate,
     };
 
     private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
-        var summary = ToSummary(run, counts, costs, models);
+        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates));
         return new ReviewRunDetailDto
         {
             Id = summary.Id,
@@ -1293,6 +1323,7 @@ public sealed class ReviewService(
             StartedAt = summary.StartedAt,
             UpdatedAt = summary.UpdatedAt,
             WaitingOn = summary.WaitingOn,
+            OpenGate = summary.OpenGate,
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,

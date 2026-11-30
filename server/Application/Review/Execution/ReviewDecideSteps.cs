@@ -38,7 +38,7 @@ public static class ReviewDecideSteps
     public static async Task<NodeResult> RouteAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var run = walk.Run;
-        var policy = walk.Policy;
+        var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var counted = walk.Run.Nodes.Any(n => n.NodeId == node.Id && n.Iteration == walk.Iteration.Iteration && n.Id != execution.Id
             && n.Status == ReviewNodeStatus.Succeeded);
         if (!counted && RoundTriggers.Contains(walk.Iteration.Trigger))
@@ -118,27 +118,40 @@ public static class ReviewDecideSteps
         var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
         if (findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
-        if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, walk.Policy)) is { } open)
+        var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
+        if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
 
         var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, ct);
         if (!string.Equals(pr.HeadSha, walk.HeadSha, StringComparison.OrdinalIgnoreCase))
             return NodeResult.Fail($"Bot approval refused: the head moved from the reviewed {ReviewIntake.Short(walk.HeadSha)} to {ReviewIntake.Short(pr.HeadSha)}; Refresh starts a new iteration.");
 
+        // GitHub #91: open findings below the approval bar are advice; the approval names them.
+        var advice = findings.Where(f => ReviewRoundsPolicy.IsAdvice(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
         var approved = false;
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
-            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha,
-                $"Approved by Antiphon: round {run.Round} is clean and no rule needs a human.", ct);
+            await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, ApprovalBody(run.Round, advice), ct);
             approved = true;
         }
 
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, "Approved by Antiphon", ct);
         run.Status = ReviewRunStatus.Approved;
         return NodeResult.Ok(null,
-            $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}",
+            $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
+            + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked));
+    }
+
+    /// <summary>The approval review body; GitHub #91: it names the open advice findings the bot approved over.</summary>
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice)
+    {
+        var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
+        if (advice.Count == 0)
+            return body;
+        return body + "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
+            + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
     }
 
     /// <summary>

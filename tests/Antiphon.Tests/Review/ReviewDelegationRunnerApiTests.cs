@@ -199,7 +199,8 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
 
         var (_, _, _, taskId) = await WaitForTaskAsync();
         var parked = await WaitForRunAsync(client, id, r => Reviewer(r)?.GetProperty("status").GetString() == "Waiting"
-            && Reviewer(r)!.Value.GetProperty("summary").GetString()!.Contains(taskId.ToString("D")));
+            && Reviewer(r)!.Value.GetProperty("summary").GetString()!.Contains(taskId.ToString("D"))
+            && Node(r, "review").GetProperty("status").GetString() == "Waiting");
         Node(parked, "review").GetProperty("status").GetString().ShouldBe("Waiting");
         factory.Tasks.Created.Count.ShouldBe(1);
     }

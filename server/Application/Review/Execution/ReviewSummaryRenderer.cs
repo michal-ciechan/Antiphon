@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -24,6 +25,8 @@ internal static class ReviewSummaryRenderer
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
         var footer = Footer(belowBar, verify, verifySkipped, newline);
+        // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
+        var details = walk.Services is not null && walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.SummaryOnlyDetails;
         // The composed overview is emitted once: at its slot, else after the header. Without a usable Prompt
         // answer it is empty, so the body is the legacy body byte for byte.
         var overview = Overview(inputs?.Composed, newline);
@@ -31,7 +34,7 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline).Body + footer;
+            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details).Body + footer;
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -59,7 +62,7 @@ internal static class ReviewSummaryRenderer
             budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + footer + notice);
         }
 
-        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget);
+        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details);
         return new(standardHeader + overviewBlock + fallback.Body + footer + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
@@ -69,8 +72,8 @@ internal static class ReviewSummaryRenderer
                 ? $"{walk.Run.Subject.Repo} #{number}" : walk.Run.Subject.Repo),
             "round" => walk.Run.Round.ToString(CultureInfo.InvariantCulture),
             "iteration" => walk.Iteration.Iteration.ToString(CultureInfo.InvariantCulture),
-            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline).Body + footer).TrimEnd(),
-            "findings" => Findings(inline, summaryOnly, literal: true, newline).Body.TrimEnd(),
+            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details).Body + footer).TrimEnd(),
+            "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details).Body.TrimEnd(),
             "belowBar" => BelowBar(belowBar) ?? "",
             "verification" => Verification(verify, verifySkipped) ?? "",
             "categorisation" => Categorisation(inputs?.Categorisation),
@@ -117,7 +120,7 @@ internal static class ReviewSummaryRenderer
     }
 
     private static (string Body, int SummaryOnlyCount, bool Truncated) Findings(IReadOnlyList<ReviewFinding> inline,
-        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null)
+        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false)
     {
         var text = new StringBuilder();
         var inlineCount = AppendGroup(inline, $"Findings:{newline}", includeLine: false);
@@ -134,7 +137,8 @@ internal static class ReviewSummaryRenderer
                 var path = includeLine ? $"{finding.FilePath}:{finding.LineStart}" : finding.FilePath;
                 var location = literal ? Literal(path) : "\x60" + path + "\x60";
                 var prefix = includeLine ? $"- {key}" : $"- **{key}**";
-                var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{newline}";
+                var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{newline}"
+                    + (includeLine && details ? Details(finding, location) : "");
                 if (budget is int remaining)
                 {
                     var bytes = Encoding.UTF8.GetByteCount(record);
@@ -150,6 +154,28 @@ internal static class ReviewSummaryRenderer
         }
 
         string Display(string value) => literal ? Literal(value) : value;
+
+        // GitHub #92: a summary-only finding at minor or above is posted in full, not as its title alone: the reason it is not
+        // inline, its body and its suggested change, folded so the summary stays short. First-round nits keep one line.
+        string Details(ReviewFinding finding, string location)
+        {
+            if (finding.Severity < ReviewSeverity.Minor)
+                return "";
+            var block = new StringBuilder()
+                .Append("  <details><summary>Not inline: ").Append(location).Append(" is outside this PR's diff</summary>")
+                .Append(newline).Append(newline);
+            foreach (var line in (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n'))
+                block.Append("  ").Append(Display(line)).Append(newline);
+            if (!string.IsNullOrWhiteSpace(finding.Suggestion))
+            {
+                block.Append(newline).Append("  Suggested change:").Append(newline).Append("  ```").Append(newline);
+                foreach (var line in finding.Suggestion.Trim().ReplaceLineEndings("\n").Split('\n'))
+                    block.Append("  ").Append(line).Append(newline);
+                block.Append("  ```").Append(newline);
+            }
+
+            return block.Append(newline).Append("  </details>").Append(newline).ToString();
+        }
     }
 
     private static string? BelowBar(int count) => count > 0 ? $"{count} more below this round's bar are kept in Antiphon." : null;

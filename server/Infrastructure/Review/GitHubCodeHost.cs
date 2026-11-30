@@ -739,6 +739,28 @@ public sealed class GitHubCodeHost(
             : null;
     }
 
+    /// <summary>
+    /// GitHub #96: a login's permission on a repository, by login alone, for a viewer a trusted proxy named (there is no
+    /// signed-in user id to verify). Null when GitHub knows no such collaborator.
+    /// </summary>
+    public async Task<string?> GetLoginPermissionAsync(CodeHostTarget target, string login, CancellationToken ct)
+    {
+        try
+        {
+            var repository = await GetRepositoryIdentityAsync(target, ct);
+            if (repository is null)
+                return null;
+            var path = FormattableString.Invariant($"repositories/{repository.Id}/collaborators/{Uri.EscapeDataString(login)}/permission");
+            var body = await GetAsync(target, path, JsonMediaType, ct);
+            using var doc = Parse(body, "permission");
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? Text(doc.RootElement, "permission") : null;
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+        {
+            return null;
+        }
+    }
+
     internal static Uri ApiRoot(string? url) =>
         new((string.IsNullOrWhiteSpace(url) ? DefaultApiRoot : url).TrimEnd('/') + "/");
 
