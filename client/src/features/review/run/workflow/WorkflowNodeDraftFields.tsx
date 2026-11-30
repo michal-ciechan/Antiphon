@@ -1,4 +1,5 @@
 import { NativeSelect, Stack, Switch, TagsInput, Textarea, TextInput } from '@mantine/core'
+import { useId } from 'react'
 import type { WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto } from '../../../../api/reviewEngine'
 
 const PUBLISH_PRODUCERS = [
@@ -99,12 +100,16 @@ function PublishInputs({ node, nodes, onChange }: {
   const declared = Object.hasOwn(node.params, 'inputs')
   const inputs: unknown[] = Array.isArray(node.params.inputs) ? node.params.inputs : []
   const children = new Set(nodes.filter((candidate) => candidate.kind === 'FanOut').map((candidate) => candidate.params.node))
+  const labelId = useId()
+  const descriptionId = useId()
 
   return (
     <>
       <Switch
-        label="Declare Publish inputs"
-        description="Leave off to use the workflow's default input lookup."
+        label={<span id={labelId}>Declare Publish inputs</span>}
+        aria-labelledby={labelId}
+        description={<span id={descriptionId}>Leave off to use the workflow's default input lookup.</span>}
+        aria-describedby={descriptionId}
         checked={declared}
         onChange={(event) => onChange(event.currentTarget.checked ? [] : undefined)}
       />
@@ -116,7 +121,7 @@ function PublishInputs({ node, nodes, onChange }: {
           <NativeSelect
             key={run}
             label={label}
-            withAsterisk={required}
+            required={required}
             data={[{ value: '', label: required ? 'Select a producer' : 'None' }, ...ids]}
             value={selected}
             onChange={(event) => {
