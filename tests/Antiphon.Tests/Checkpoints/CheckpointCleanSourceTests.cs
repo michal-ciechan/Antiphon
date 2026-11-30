@@ -265,7 +265,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var escaped = System.Security.SecurityElement.Escape(outside);
         WriteSdkProject(repo, $"""
             <PropertyGroup>
-              <ExternalText>$([System.IO.File]::ReadAllText('{{escaped}}'))</ExternalText>
+              <ExternalText>$([System.IO.File]::ReadAllText('{escaped}'))</ExternalText>
             </PropertyGroup>
             """);
         var sha = Commit(repo);
