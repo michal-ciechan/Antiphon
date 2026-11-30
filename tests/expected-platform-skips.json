@@ -215,32 +215,32 @@
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.A_body_spanning_two_chunks_arrives_as_its_final_whole_chunk",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
     },
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Keep_first_models_the_first_chunk_only_shape",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
     },
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Non_ascii_input_reaches_a_dotnet_peer_narrowed_to_one_byte_per_char",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
     },
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Deterministic_clipping_gives_identical_survivors_on_three_identical_trials",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
     },
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.FakeClaudeContractTests.Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour."
     },
     {
       "platform": "windows",
       "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_delivers_no_bracketed_paste_markers",
-      "reasonPrefix": "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client"
+      "reasonPrefix": "Inbox conhost on Windows build 26300+ forwards bracketed-paste markers to a VT-input client; this pins the older stripping conhost."
     }
   ]
 }
