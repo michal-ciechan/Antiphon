@@ -693,7 +693,8 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     [Arguments(true)]
     public async Task Refresh_retires_the_old_reviewer_and_accepts_only_the_current_pack_credential(bool busy)
     {
-        const int number = 670;
+        // One PR per case: a PR keeps its open run across cases of the shared host (GH-56).
+        var number = busy ? 671 : 670;
         const string group = "refresh-fixture";
         var pr = factory.PollingHost.Open(number, "Review fixture", "tester", new string('a', 40), new string('b', 40), [], "");
         using var operatorClient = NewClient();
