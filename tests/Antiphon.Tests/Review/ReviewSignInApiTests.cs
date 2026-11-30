@@ -19,6 +19,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -57,6 +58,30 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         status.GetProperty("mode").GetString().ShouldBe("GitHub");
         status.GetProperty("signedIn").GetBoolean().ShouldBeFalse();
         (await client.GetAsync("/api/version")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Resolving_intake_requires_an_instance_wide_cookie_in_GitHub_mode()
+    {
+        const string route = "/api/review-runs/resolve";
+        var request = new { text = Path.Combine(Path.GetTempPath(), $"antiphon-unconfigured-{Guid.NewGuid():N}") };
+
+        using var unsigned = NewClient();
+        using var unauthenticated = await unsigned.PostAsJsonAsync(route, request);
+        unauthenticated.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        using var restricted = NewClient();
+        await SignInAsync(restricted, "dev-code", "/reviews");
+        restricted.DefaultRequestHeaders.Add("X-Correlation-Id", "review-repository-scope");
+        using var denied = await restricted.PostAsJsonAsync(route, request);
+        using var missing = await restricted.PostAsJsonAsync("/api/review-runs/missing", request);
+        await AssertMaskedAsync(denied, missing, route);
+
+        using var instance = NewClient();
+        await SignInAsync(instance, "boss-code", "/reviews");
+        using var resolved = await instance.PostAsJsonAsync(route, request);
+        resolved.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await resolved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().ShouldBe("Unresolved");
     }
 
     [Test]
@@ -782,6 +807,180 @@ public class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
             await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), sessionId, working: false);
             return (nodeId, taskId, sessionId, now, token);
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_reused_repository_name_cannot_change_its_legacy_run(bool replacementClosed)
+    {
+        var number = replacementClosed ? 675 : 676;
+        using var client = NewClient();
+        await SignInAsync(client, "boss-code", "/reviews");
+        var runId = await CreateReviewFixtureAsync(client, number);
+        var host = factory.PollingHost;
+        var pr = host.Pr(number);
+        pr.Labels.Add("antiphon:skip");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var run = await db.ReviewRuns.Include(row => row.Subject).SingleAsync(row => row.Id == runId);
+        var originalIdentity = host.RepositoryIdentity;
+        var originalFilter = host.ContainsPullRequest;
+        var firstKey = run.Subject.ProviderRepositoryKey;
+        firstKey.ShouldNotBeNull();
+        run.Subject.ProviderRepositoryKey = null;
+        run.Status = ReviewRunStatus.Failed;
+        await db.SaveChangesAsync();
+        var updatedAt = run.UpdatedAt;
+
+        var replacement = new CodeHostRepositoryIdentity(FixtureIssuer, 91876);
+        replacement.Key.ShouldNotBe(firstKey);
+        host.RepositoryIdentity = _ => replacement;
+        host.ContainsPullRequest = (_, candidate) => candidate == number;
+        if (replacementClosed)
+            pr.Close();
+        else
+            host.Comment(number, "678", "tester", "COLLABORATOR", "/antiphon review");
+
+        try
+        {
+            var pass = await factory.Services.GetRequiredService<ReviewPoller>().PollOnceAsync("name-reuse", default);
+            pass.Ok.ShouldBeTrue(pass.Repos.Single().Error);
+            var legacy = await db.ReviewRuns.AsNoTracking().Include(row => row.Subject)
+                .Include(row => row.Iterations).SingleAsync(row => row.Id == runId);
+            legacy.UpdatedAt.ShouldBe(updatedAt);
+            legacy.Status.ShouldBe(ReviewRunStatus.Failed);
+            legacy.Iterations.Count.ShouldBe(1);
+            legacy.Subject.ProviderRepositoryKey.ShouldBeNull();
+            using var readable = await client.GetAsync($"/api/review-runs/{runId:D}");
+            readable.StatusCode.ShouldBe(HttpStatusCode.OK);
+            if (!replacementClosed)
+            {
+                var newRun = await db.ReviewRuns.Include(row => row.Subject)
+                    .SingleAsync(row => row.Id != runId && row.Subject.PrNumber == number);
+                newRun.Subject.ProviderRepositoryKey.ShouldBe(replacement.Key);
+            }
+        }
+        finally
+        {
+            host.RepositoryIdentity = originalIdentity;
+            host.ContainsPullRequest = originalFilter;
+        }
+    }
+
+    [Test]
+    public async Task Retirement_sweep_advances_past_twenty_deferred_reviewer_tasks()
+    {
+        await AssertRetirementSweepAsync(20, expectRelease: true);
+    }
+
+    [Test]
+    public async Task Retirement_sweep_preserves_a_session_from_a_different_generation()
+    {
+        await AssertRetirementSweepAsync(1, expectRelease: false);
+    }
+
+    private async Task AssertRetirementSweepAsync(int deferredCount, bool expectRelease)
+    {
+        using var client = NewClient();
+        await SignInAsync(client, "boss-code", "/reviews");
+        var runId = await CreateReviewFixtureAsync(client, expectRelease ? 679 : 680);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var runtime = factory.Services.GetRequiredService<AgentSessionRuntime>();
+        var now = SessionGeneration.Normalize(DateTime.UtcNow);
+        var seeded = new List<(Guid Task, Guid Session, bool Mismatch, FakeAgentProtocolAdapter Adapter)>();
+
+        for (var index = 0; index < deferredCount + (expectRelease ? 1 : 0); index++)
+        {
+            var mismatch = index < deferredCount;
+            var (nodeId, taskId, sessionId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var adapter = new FakeAgentProtocolAdapter();
+            seeded.Add((taskId, sessionId, mismatch, adapter));
+            runtime.Register(sessionId, adapter);
+            runtime.SetTestAcceptedStartedAt(sessionId, now);
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = nodeId, RunId = runId, Iteration = 1, ItemKey = $"retired-{index}", NodeId = "reviewer",
+                Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Superseded, CompletedAt = now,
+            });
+            db.AgentSessions.Add(new AgentSession
+            {
+                Id = sessionId, DefinitionName = "review-fixture", Cwd = Path.GetTempPath(), Status = SessionStatus.Running,
+                CreatedAt = now, StartedAt = now, LastSeenAt = now,
+            });
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId, RootTaskId = taskId, AgentSessionId = sessionId, Status = AgentTaskStatus.Working,
+                Goal = "Review fixture", Title = "Review fixture", WorkingDirectory = Path.GetTempPath(),
+                CreatedAt = now.AddSeconds(index - deferredCount),
+                DispatchedAt = mismatch ? now.AddMinutes(-1) : now,
+                ReviewerRunId = runId, ReviewerNodeId = nodeId, ReviewerAttempt = 1,
+            });
+        }
+        await db.SaveChangesAsync();
+        foreach (var entry in seeded)
+            await StoreAwareTranscript.SetWorkingAsync(factory.Services, db.Database.GetConnectionString(), entry.Session, working: false);
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await using var sweep = factory.Services.CreateAsyncScope();
+            await sweep.ServiceProvider.GetRequiredService<IReviewTaskGateway>().ReconcileSupersededAsync(null, default);
+        }
+
+        foreach (var (taskId, sessionId, mismatch, adapter) in seeded)
+        {
+            (await db.AgentTasks.AsNoTracking().SingleAsync(row => row.Id == taskId)).Status.ShouldBe(
+                mismatch ? AgentTaskStatus.Working : AgentTaskStatus.Canceled);
+            (await db.AgentSessions.AsNoTracking().SingleAsync(row => row.Id == sessionId)).Status.ShouldBe(
+                mismatch ? SessionStatus.Running : SessionStatus.Stopped);
+            adapter.KillGenerationCalls.ShouldBe(mismatch ? [] : [now]);
+            adapter.KillCount.ShouldBe(0);
+        }
+    }
+
+    [Test]
+    public async Task The_previous_status_converter_can_read_a_reviewer_retired_by_refresh()
+    {
+        const int number = 681;
+        using var client = NewClient();
+        await SignInAsync(client, "boss-code", "/reviews");
+        var runId = await CreateReviewFixtureAsync(client, number);
+        var nodeId = Guid.NewGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = nodeId, RunId = runId, Iteration = 1, ItemKey = "rollback", NodeId = "reviewer",
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Waiting,
+        });
+        await db.SaveChangesAsync();
+        factory.PollingHost.Pr(number).Push(new string('c', 40), [], "");
+        using var refreshed = await client.PostAsync($"/api/review-runs/{runId:D}/refresh", null);
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+        var stored = await db.Database.SqlQuery<string>($"""
+            SELECT "Status" AS "Value" FROM "ReviewNodeExecutions" WHERE "Id" = {nodeId}
+            """).SingleAsync();
+        var previousRead = new EnumToStringConverter<PreviousReviewNodeStatus>().ConvertFromProvider(stored);
+        previousRead.ShouldBe(PreviousReviewNodeStatus.Skipped);
+        var current = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{runId:D}");
+        current.GetProperty("nodes").EnumerateArray().Single(node => node.GetProperty("id").GetGuid() == nodeId)
+            .GetProperty("status").GetString().ShouldBe("Superseded");
+    }
+
+    private enum PreviousReviewNodeStatus
+    {
+        Pending, Running, Succeeded, Failed, Skipped, Waiting, NotReached, FailedContinued,
+    }
+
+    private async Task<Guid> CreateReviewFixtureAsync(HttpClient client, int number)
+    {
+        factory.PollingHost.Open(number, "Review fixture", "tester", new string('a', 40), new string('b', 40), [], "");
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = WritableRepo, prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
     private async Task<(Guid AllowedRun, Guid OtherRun, Guid SharedRevision, Guid OtherRevision)> PinOtherRevisionAsync()

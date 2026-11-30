@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -257,6 +258,96 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
                 { ValueKind: JsonValueKind.Number } pr && pr.GetInt32() == number);
             var id = run.GetProperty("id").GetString()!;
             return await WaitForAsync(client, id, "AwaitingFixes", iterations);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Renamed_repository_aliases_handle_one_command(bool separateServers)
+    {
+        const string oldName = "acme/old-widgets";
+        const string newName = "acme/renamed-widgets";
+        const int number = 751;
+        const string commentId = "752";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 751);
+        var oldAlias = new ReviewPollingRepo { Repo = oldName };
+        var newAlias = new ReviewPollingRepo { Repo = newName };
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var pr = factory.Host.Open(number, "Renamed repository", "tester", BaseSha, HeadSha, Files, Diff);
+        pr.Labels.Add("antiphon:skip");
+        factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
+
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var firstClaimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newAliasEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        settings.Repos = [oldAlias, newAlias];
+        factory.Host.RepositoryIdentity = _ => identity;
+        factory.Host.ContainsPullRequest = (_, candidate) => candidate == number;
+        factory.Host.BeforeListOpen = (target, _) =>
+        {
+            if (target.Repo == newName)
+                newAliasEntered.TrySetResult();
+            return Task.CompletedTask;
+        };
+        factory.Host.BeforeReaction = async (target, token) =>
+        {
+            if (target.Repo == oldName)
+            {
+                firstClaimed.TrySetResult();
+                await releaseFirst.Task.WaitAsync(token);
+            }
+        };
+
+        var first = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
+        var second = separateServers
+            ? ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState())
+            : first;
+        var firstPass = first.PollOnceAsync("old-name", new Dictionary<ReviewPollingRepo, string> { [oldAlias] = identity.Key }, ct);
+        Task<ReviewPollingPassDto>? secondPass = null;
+        try
+        {
+            await firstClaimed.Task.WaitAsync(ct);
+            secondPass = second.PollOnceAsync("new-name", new Dictionary<ReviewPollingRepo, string> { [newAlias] = identity.Key }, ct);
+            if (separateServers)
+                await newAliasEntered.Task.WaitAsync(ct);
+            var enteredBeforeRelease = newAliasEntered.Task.IsCompleted;
+            releaseFirst.TrySetResult();
+
+            var passes = await Task.WhenAll(firstPass, secondPass);
+            enteredBeforeRelease.ShouldBe(separateServers, "aliases in one server share admission before the provider listing");
+            passes.ShouldAllBe(pass => pass.Ok);
+            passes.Sum(pass => pass.Repos.Single().CommandsHandled).ShouldBe(1);
+            pr.Read(p => p.Reactions.ToArray()).ShouldBe([(commentId, "eyes")]);
+            pr.Read(p => p.ConversationReplies.Single()).ShouldContain(ReviewCommand.AnswerTag(commentId));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var triggers = await db.ReviewRuns
+                .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key)
+                .SelectMany(run => run.Iterations).Select(iteration => iteration.Trigger).ToListAsync(ct);
+            triggers.Count(trigger => trigger == ReviewCommand.Marker(commentId)).ShouldBe(1);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            try
+            {
+                await firstPass;
+                if (secondPass is not null)
+                    await secondPass;
+            }
+            finally
+            {
+                settings.Repos = original;
+                factory.Host.RepositoryIdentity = null;
+                factory.Host.ContainsPullRequest = null;
+                factory.Host.BeforeListOpen = null;
+                factory.Host.BeforeReaction = null;
+            }
         }
     }
 

@@ -222,12 +222,15 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
-    public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforeReaction { get; set; }
+
+    public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
     {
+        if (BeforeReaction is { } before)
+            await before(target, ct);
         var pr = Of(target);
         lock (pr)
             pr.Reactions.Add((commentId, reaction));
-        return Task.CompletedTask;
     }
 }
 
