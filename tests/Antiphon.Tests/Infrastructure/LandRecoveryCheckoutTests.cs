@@ -351,7 +351,7 @@ public sealed class LandRecoveryCheckoutTests
         if (shape == "gitlink") await f.RequiredAsync(f.Source, "update-index", "--add", "--cacheinfo", "160000," + f.SeedSha + ",module");
         if (shape == "mode")
         {
-            await f.RequiredAsync(f.Source, "update-index", "--chmod=+x", "feature.txt");
+            GitIndexModes.SetExecutable(f.Source, true, "feature.txt");
             if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(feature, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

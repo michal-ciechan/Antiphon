@@ -63,25 +63,25 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 85,
+      "classes": 92,
       "reason": "cap",
-      "owed": 60,
+      "owed": 67,
       "first": [
+        "AgentTaskLandCheckpointMatrixTests",
+        "AgentTaskLandCheckpointWorkerTests",
+        "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLandVerifierTests",
-        "AgentTaskServiceIntegrationTests",
-        "AgentTaskWorktreeBaseCreateTests",
-        "AgentTaskWorktreeBaseResolverTests",
-        "AgentTaskWorktreeBaseSyncDebtTests"
+        "AgentTaskServiceIntegrationTests"
       ]
     },
     {
       "path": ".gitignore",
-      "classes": 170,
+      "classes": 176,
       "reason": "cap",
-      "owed": 145,
+      "owed": 151,
       "first": [
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
@@ -142,9 +142,9 @@
     },
     {
       "path": "README.md",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1845,19 +1845,19 @@
       ]
     },
     {
-      "path": "src/Antiphon.GitInProcess/LandingGitResult.cs",
+      "path": "src/Antiphon.GitApi/LandingGitResult.cs",
       "classes": 83,
       "reason": "cap",
       "owed": 58,
       "first": [
+        "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskLandCleanupSafetyTests",
         "C0824PublishedBranchDeletionTests",
         "DelegateScriptWorktreeBaseTests",
         "AgentTaskLandTargetRaceFakeTests",
         "AgentTaskLandTargetRaceTests",
         "C0824DesktopLegacyReleaseSwitchTests",
-        "WorktreeResidueRecoveryTests",
-        "AgentTaskLandRefusedRetryTests"
+        "LibGit2VsGitWorkingTreeVerdictTests"
       ]
     },
     {
@@ -2444,9 +2444,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 146,
+      "classes": 149,
       "reason": "cap",
-      "owed": 121,
+      "owed": 124,
       "first": [
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
@@ -2588,9 +2588,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 49,
+      "classes": 52,
       "reason": "cap",
-      "owed": 24,
+      "owed": 27,
       "first": [
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
@@ -2732,9 +2732,6 @@
         "AgentTaskDecisionQuestionTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskInternalDecisionLifecycleTests",
-        "AgentTaskLandCheckpointMatrixTests",
-        "AgentTaskLandCheckpointWorkerTests",
-        "AgentTaskLandRecoveryTests",
         "AgentTaskReplyIntegrationTests",
         "C0824RefOnlyConsumerTests",
         "CardTaskFileServiceTests",
@@ -2743,7 +2740,10 @@
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
+        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "NightlyScriptsTests",
         "ReleaseImpactEnvelopeTests",
         "SessionRunnerGrokLineEndingContractTests",
@@ -4938,6 +4938,21 @@
       ]
     },
     {
+      "path": "server/Application/Core/ApiKeyNaming.cs",
+      "classes": [
+        "AgentLaunchEnvTests",
+        "ApiKeyStoreTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ApiKeyPlaceholder.cs",
+      "classes": [
+        "AgentLaunchEnvTests",
+        "ApiKeyPlaceholderTests",
+        "ProviderEndpointProjectionTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/CardFilePreCommitSweep.cs",
       "classes": [
         "CardFileBoardLookupTests"
@@ -4966,6 +4981,15 @@
         "CardFilePolicyTests",
         "CardRankingOrderTests",
         "CardTaskFileRendererTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/CardWorktreeBaseSelection.cs",
+      "classes": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskWorktreeBaseResolverTests",
+        "AgentTaskWorktreeBaseSyncDebtTests",
+        "DispatchSiblingInspectionTests"
       ]
     },
     {
@@ -4999,6 +5023,21 @@
         "TierReasoningEffortAgreementTests",
         "VerificationRoundDeliveryTests",
         "WorktreeDefaultContinuationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/CodexLaunchArgs.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests",
+        "CardSpawnModelArgumentTests",
+        "CodexBootPointerCanaryTests",
+        "CodexBootWedgeProbeTests",
+        "CodexDelegateDispatchTests",
+        "CodexLaunchArgsTests",
+        "CodexPhoneHomeProjectionTests",
+        "DelegateLaunchArgvIntegrityTests",
+        "ProviderEndpointProjectionTests",
+        "TierReasoningEffortAgreementTests"
       ]
     },
     {
@@ -5145,6 +5184,27 @@
       ]
     },
     {
+      "path": "server/Application/Core/ProviderEndpoint.cs",
+      "classes": [
+        "AgentAttachHerdrTests",
+        "AgentLaunchEnvTests",
+        "AgentTuiLaunchResolverTests",
+        "LaunchEnvLayersIntegrationTests",
+        "PhoneHomeTaskRoutingTests",
+        "PoolProviderProjectionStampTests",
+        "ProviderEndpointProjectionInvariantTests",
+        "ProviderEndpointProjectionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ProviderEndpointProjection.cs",
+      "classes": [
+        "PhoneHomeTaskRoutingTests",
+        "ProviderEndpointDocumentationTests",
+        "ProviderEndpointProjectionTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/RepositoryLeaseWaiters.cs",
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
@@ -5212,6 +5272,13 @@
         "RunnerCatalogueTests",
         "RunnerCodexCliEvidenceTests",
         "RunnerStateAlarmExclusionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/SessionExitPolicy.cs",
+      "classes": [
+        "Card1619ExitPolicyTests",
+        "Card1619StopAttributionTests"
       ]
     },
     {
@@ -7007,6 +7074,7 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
+        "CompletionModelTests",
         "DecisionChainTests",
         "ReviewCliFailureWorkflowTests"
       ]
@@ -8406,21 +8474,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/ApiKeyNaming.cs",
-      "classes": [
-        "AgentLaunchEnvTests",
-        "ApiKeyStoreTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/ApiKeyPlaceholder.cs",
-      "classes": [
-        "AgentLaunchEnvTests",
-        "ApiKeyPlaceholderTests",
-        "ProviderEndpointProjectionTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ApiKeyService.cs",
       "classes": [
         "ApiKeyStoreTests"
@@ -9491,21 +9544,6 @@
       "path": "server/Application/Services/CodexCliProbeDescriptor.cs",
       "classes": [
         "CodexCliObservationTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/CodexLaunchArgs.cs",
-      "classes": [
-        "AgentTuiLaunchResolverTests",
-        "CardSpawnModelArgumentTests",
-        "CodexBootPointerCanaryTests",
-        "CodexBootWedgeProbeTests",
-        "CodexDelegateDispatchTests",
-        "CodexLaunchArgsTests",
-        "CodexPhoneHomeProjectionTests",
-        "DelegateLaunchArgvIntegrityTests",
-        "ProviderEndpointProjectionTests",
-        "TierReasoningEffortAgreementTests"
       ]
     },
     {
@@ -11354,19 +11392,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/ProviderEndpoint.cs",
-      "classes": [
-        "AgentAttachHerdrTests",
-        "AgentLaunchEnvTests",
-        "AgentTuiLaunchResolverTests",
-        "LaunchEnvLayersIntegrationTests",
-        "PhoneHomeTaskRoutingTests",
-        "PoolProviderProjectionStampTests",
-        "ProviderEndpointProjectionInvariantTests",
-        "ProviderEndpointProjectionTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ProviderEndpointLayers.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -11379,14 +11404,6 @@
       "path": "server/Application/Services/ProviderEndpointMapping.cs",
       "classes": [
         "AgentTuiLaunchResolverTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/ProviderEndpointProjection.cs",
-      "classes": [
-        "PhoneHomeTaskRoutingTests",
-        "ProviderEndpointDocumentationTests",
-        "ProviderEndpointProjectionTests"
       ]
     },
     {
@@ -11973,13 +11990,6 @@
       "path": "server/Application/Services/SessionExitEvidence.cs",
       "classes": [
         "Card1619ExitPersistenceTests",
-        "Card1619StopAttributionTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/SessionExitPolicy.cs",
-      "classes": [
-        "Card1619ExitPolicyTests",
         "Card1619StopAttributionTests"
       ]
     },
@@ -18091,6 +18101,73 @@
       ]
     },
     {
+      "path": "src/Antiphon.GitApi/Antiphon.GitApi.csproj",
+      "classes": [
+        "CheckpointToolProjectContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitApi/Git/GitCommandRepository.cs",
+      "classes": [
+        "LibGit2VsGitInspectionTests",
+        "RealGitRepositoryContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitApi/Git/IGitRepository.cs",
+      "classes": [
+        "GitRepositoryContractTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitApi/LandingGitResult.cs",
+      "classes": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskLandFailureDiagnosticTests",
+        "AgentTaskLandHalfResetTests",
+        "AgentTaskLandPublicationTests",
+        "AgentTaskPipelineStatusTests",
+        "C0824DesktopLegacyReleasePolicyTests",
+        "C0824WindowsSlotCheckoutTests",
+        "CapacityAdmissionLifecycleTests",
+        "DispatchSiblingInspectionTests",
+        "DispatcherRemotePrepStarvationTests",
+        "LandRecoveryCheckoutTests",
+        "LandingGitTests",
+        "LandingRemovalPolicyControlTests",
+        "LibGit2VsGitDifferentialTests",
+        "PhoneHomeMirrorJoinTests",
+        "PhoneHomeRollingRunnerTests",
+        "PhoneHomeTaskDispatchProjectionTests",
+        "PostLandMutationCleanupTests",
+        "RemoteWorktreeMirrorTests",
+        "RepairSourceDispatchTests",
+        "RoutingExhaustedPlacementTests",
+        "RunnerSettlementSyncTests",
+        "SettledWorktreeRemovalTests",
+        "TaskPlatformDispatchTests",
+        "TaskProgressGitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitApi/LandingIndexLockObservation.cs",
+      "classes": [
+        "AgentTaskPipelineStatusTests",
+        "C0824WindowsSlotAdmissionTests",
+        "C0824WindowsSlotCheckoutTests",
+        "CapacityAdmissionLifecycleTests",
+        "DispatcherRemotePrepStarvationTests",
+        "GitIndexLockTests",
+        "LandingRemovalPolicyControlTests",
+        "PhoneHomeMirrorJoinTests",
+        "PhoneHomeRollingRunnerTests",
+        "PhoneHomeTaskDispatchProjectionTests",
+        "RemoteWorktreeMirrorTests",
+        "RoutingExhaustedPlacementTests",
+        "TaskPlatformDispatchTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj",
       "classes": [
         "CheckpointToolCommandTests",
@@ -18098,23 +18175,10 @@
       ]
     },
     {
-      "path": "src/Antiphon.GitInProcess/Git/GitCommandRepository.cs",
-      "classes": [
-        "LibGit2VsGitInspectionTests",
-        "RealGitRepositoryContractTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.GitInProcess/Git/GitRepository.cs",
       "classes": [
         "InProcessGitRepositoryContractTests",
         "LibGit2VsGitInspectionTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.GitInProcess/Git/IGitRepository.cs",
-      "classes": [
-        "GitRepositoryContractTests"
       ]
     },
     {
@@ -18136,15 +18200,34 @@
       ]
     },
     {
-      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Inspection.cs",
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Fetch.cs",
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Inspection.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "ServerGitProcessTests"
       ]
     },
@@ -18153,11 +18236,30 @@
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Push.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "ServerGitProcessTests"
       ]
     },
@@ -18166,11 +18268,30 @@
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
+        "ServerGitProcessTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.GitInProcess/InProcessGitReads.Worktree.cs",
+      "classes": [
+        "GitInProcessAssemblyTests",
+        "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
+        "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
+        "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorkingTreeVerdictTests",
+        "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "ServerGitProcessTests"
       ]
     },
@@ -18179,11 +18300,14 @@
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "ServerGitProcessTests"
       ]
     },
@@ -18192,11 +18316,14 @@
       "classes": [
         "GitInProcessAssemblyTests",
         "InProcessGitCommandsTests",
+        "LibGit2FetchVsGitTests",
+        "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
+        "LibGit2WorktreeAddVsGitTests",
         "ServerGitProcessTests"
       ]
     },
@@ -18207,33 +18334,9 @@
       ]
     },
     {
-      "path": "src/Antiphon.GitInProcess/LandingGitResult.cs",
+      "path": "src/Antiphon.GitInProcess/InProcessWriteState.cs",
       "classes": [
-        "AgentTaskDispatchBaseGuardTests",
-        "AgentTaskLandFailureDiagnosticTests",
-        "AgentTaskLandHalfResetTests",
-        "AgentTaskLandPublicationTests",
-        "AgentTaskPipelineStatusTests",
-        "AgentTaskWorktreeBaseResolverTests",
-        "C0824DesktopLegacyReleasePolicyTests",
-        "C0824WindowsSlotCheckoutTests",
-        "CapacityAdmissionLifecycleTests",
-        "DispatchSiblingInspectionTests",
-        "DispatcherRemotePrepStarvationTests",
-        "LandRecoveryCheckoutTests",
-        "LandingGitTests",
-        "LandingRemovalPolicyControlTests",
-        "PhoneHomeMirrorJoinTests",
-        "PhoneHomeRollingRunnerTests",
-        "PhoneHomeTaskDispatchProjectionTests",
-        "PostLandMutationCleanupTests",
-        "RemoteWorktreeMirrorTests",
-        "RepairSourceDispatchTests",
-        "RoutingExhaustedPlacementTests",
-        "RunnerSettlementSyncTests",
-        "SettledWorktreeRemovalTests",
-        "TaskPlatformDispatchTests",
-        "TaskProgressGitTests"
+        "LibGit2WorktreeAddVsGitTests"
       ]
     },
     {
@@ -19352,24 +19455,6 @@
         "GitIndexLockPathTests",
         "GitIndexLockTests",
         "LandWorkspaceTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.Server.Git/LandingIndexLockObservation.cs",
-      "classes": [
-        "AgentTaskPipelineStatusTests",
-        "C0824WindowsSlotAdmissionTests",
-        "C0824WindowsSlotCheckoutTests",
-        "CapacityAdmissionLifecycleTests",
-        "DispatcherRemotePrepStarvationTests",
-        "GitIndexLockTests",
-        "LandingRemovalPolicyControlTests",
-        "PhoneHomeMirrorJoinTests",
-        "PhoneHomeRollingRunnerTests",
-        "PhoneHomeTaskDispatchProjectionTests",
-        "RemoteWorktreeMirrorTests",
-        "RoutingExhaustedPlacementTests",
-        "TaskPlatformDispatchTests"
       ]
     },
     {
@@ -22648,6 +22733,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Core.Tests/Application/GrokLaunchArgsTests.cs",
+      "classes": [
+        "Grok47RoutingNameCensusTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -23264,6 +23361,23 @@
       "path": "tests/Antiphon.SessionRunner.Tests/RunnerStartupReadinessTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.SessionRunner.Tests/ScratchGit.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "C0824RunnerBranchRefsTests",
+        "C0824WorkspaceSlotColdResetTests",
+        "C0824WorkspaceSlotCustodyTests",
+        "C0824WorkspaceSlotOverflowTests",
+        "C0824WorkspaceSlotRehomeTests",
+        "C0824WorkspaceSlotResetTests",
+        "C1677TempSweepNativeTests",
+        "CompletedCardWorkspaceRemovalTests",
+        "RunnerWorkspaceBindingTests",
+        "RunnerWorkspaceServiceTests",
+        "WorkspaceParkPublicationTests"
       ]
     },
     {
@@ -24923,12 +25037,6 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/GrokLaunchArgsTests.cs",
-      "classes": [
-        "Grok47RoutingNameCensusTests"
       ]
     },
     {
@@ -28337,6 +28445,15 @@
         "RunCheckpointSourceScriptTests",
         "ServerImagePushCredentialTests",
         "ServerRepositoryMirrorsTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/GitIndexModes.cs",
+      "classes": [
+        "LandNonCodeSkipTests",
+        "LandRecoveryCheckoutTests",
+        "LiveLaneFingerprintTests",
+        "LiveLaneParityTests"
       ]
     },
     {

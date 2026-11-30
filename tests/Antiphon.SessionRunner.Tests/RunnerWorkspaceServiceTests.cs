@@ -22,16 +22,16 @@ public sealed class RunnerWorkspaceServiceTests
         foreach (var branch in new[] { Scratch.Branch, "feat/card-1213-code-deadbeef" })
         {
             using var scratch = Scratch.Create();
-            if (branch != Scratch.Branch) Scratch.Git(scratch.Origin, "branch", branch, scratch.Sha);
+            if (branch != Scratch.Branch) ScratchGit.CreateBranch(scratch.Origin, branch, scratch.Sha);
             var starts = new List<ProcessStartInfo>();
             var service = scratch.Service(scratch.Clone, starts);
             var mirror = (await service.MirrorAsync(new(branch, scratch.Sha, "task-deadbeef"), default)).Path;
             File.WriteAllText(Path.Combine(mirror, "work.txt"), "owned branch");
-            Scratch.Git(mirror, "add", "work.txt"); Scratch.Git(mirror, "commit", "-m", "work");
-            var tip = Scratch.Git(mirror, "rev-parse", "HEAD").Trim();
+            ScratchGit.CommitPath(mirror, "work.txt", "work", "c604");
+            var tip = ScratchGit.Head(mirror);
             var result = await service.PublishAsync(new(mirror, branch, scratch.Sha, branch == Scratch.Branch ? scratch.Sha : null, true), default);
             result.Pushed.ShouldBeTrue("publish-receipt");
-            Scratch.Git(scratch.Origin, "rev-parse", branch).Trim().ShouldBe(tip, "publish-receipt");
+            ScratchGit.RefSha(scratch.Origin, "refs/heads/" + branch).ShouldBe(tip, "publish-receipt");
             foreach (var foreign in new[] { "feat/card-task-cafebabe", "feat/card-1213-code-cafebabe", branch + "\n" })
             {
                 starts.Clear();
@@ -63,14 +63,13 @@ public sealed class RunnerWorkspaceServiceTests
         var service = scratch.Service(scratch.Clone, starts);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
         File.WriteAllText(Path.Combine(mirror, "more.txt"), "more");
-        Scratch.Git(mirror, "add", "more.txt");
-        Scratch.Git(mirror, "commit", "-m", "more");
-        var tip = Scratch.Git(mirror, "rev-parse", "HEAD").Trim();
+        ScratchGit.CommitPath(mirror, "more.txt", "more", "c604");
+        var tip = ScratchGit.Head(mirror);
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, scratch.Sha, true), CancellationToken.None);
         answer.Tip.ShouldBe(tip);
         answer.Relation.ShouldBe("descends");
         answer.Pushed.ShouldBeTrue();
-        Scratch.Git(scratch.Origin, "rev-parse", Scratch.Branch).Trim().ShouldBe(tip);
+        ScratchGit.RefSha(scratch.Origin, "refs/heads/" + Scratch.Branch).ShouldBe(tip);
         starts.Where(x => x.ArgumentList.FirstOrDefault() == "push").Single().ArgumentList
             .ShouldBe(new[] { "push", "origin", "refs/heads/" + Scratch.Branch + ":refs/heads/" + Scratch.Branch });
     }
@@ -81,11 +80,11 @@ public sealed class RunnerWorkspaceServiceTests
         using var scratch = Scratch.Create();
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
-        Scratch.Git(mirror, "reset", "--hard", scratch.PublishedSha);
+        ScratchGit.ResetHard(mirror, scratch.PublishedSha);
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, scratch.Sha, true), CancellationToken.None);
         answer.Relation.ShouldBe("diverged");
         answer.Pushed.ShouldBeFalse();
-        Scratch.Git(scratch.Origin, "rev-parse", Scratch.Branch).Trim().ShouldBe(scratch.Sha);
+        ScratchGit.RefSha(scratch.Origin, "refs/heads/" + Scratch.Branch).ShouldBe(scratch.Sha);
     }
 
     [Test]
@@ -127,7 +126,7 @@ public sealed class RunnerWorkspaceServiceTests
         using var scratch = Scratch.Create();
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
-        Scratch.Git(mirror, "checkout", "--detach");
+        ScratchGit.Detach(mirror);
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, null, true), CancellationToken.None);
         answer.Refusal.ShouldBe("not_on_branch");
         answer.Pushed.ShouldBeFalse();
@@ -140,7 +139,7 @@ public sealed class RunnerWorkspaceServiceTests
         var starts = new List<ProcessStartInfo>();
         var service = scratch.Service(scratch.Clone, starts);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
-        var gitDir = Scratch.Git(mirror, "rev-parse", "--absolute-git-dir").Trim();
+        var gitDir = ScratchGit.GitDir(mirror);
         File.WriteAllText(Path.Combine(gitDir, "MERGE_HEAD"), scratch.PublishedSha + "\n");
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, null, true), CancellationToken.None);
         answer.Refusal.ShouldBe("sequencer_active");
@@ -154,13 +153,11 @@ public sealed class RunnerWorkspaceServiceTests
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
         File.WriteAllText(Path.Combine(mirror, "runner.txt"), "runner");
-        Scratch.Git(mirror, "add", "runner.txt");
-        Scratch.Git(mirror, "commit", "-m", "runner");
-        Scratch.Git(scratch.Origin, "checkout", Scratch.Branch);
+        ScratchGit.CommitPath(mirror, "runner.txt", "runner", "c604");
+        ScratchGit.CheckoutBranch(scratch.Origin, Scratch.Branch);
         File.WriteAllText(Path.Combine(scratch.Origin, "other.txt"), "other");
-        Scratch.Git(scratch.Origin, "add", "other.txt");
-        Scratch.Git(scratch.Origin, "commit", "-m", "other");
-        Scratch.Git(scratch.Origin, "checkout", Scratch.Published);
+        ScratchGit.CommitPath(scratch.Origin, "other.txt", "other", "c604");
+        ScratchGit.CheckoutBranch(scratch.Origin, Scratch.Published);
 
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, scratch.Sha, true), CancellationToken.None);
         answer.Relation.ShouldBe("descends");
@@ -176,10 +173,9 @@ public sealed class RunnerWorkspaceServiceTests
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
         File.WriteAllText(Path.Combine(mirror, "later.txt"), "later");
-        Scratch.Git(mirror, "add", "later.txt");
-        Scratch.Git(mirror, "commit", "-m", "later");
-        var later = Scratch.Git(mirror, "rev-parse", "HEAD").Trim();
-        Scratch.Git(mirror, "reset", "--hard", scratch.Sha);
+        ScratchGit.CommitPath(mirror, "later.txt", "later", "c604");
+        var later = ScratchGit.Head(mirror);
+        ScratchGit.ResetHard(mirror, scratch.Sha);
 
         var answer = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, later, true), CancellationToken.None);
         answer.Relation.ShouldBe("behind");
@@ -193,12 +189,11 @@ public sealed class RunnerWorkspaceServiceTests
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
         File.WriteAllText(Path.Combine(mirror, "more.txt"), "more");
-        Scratch.Git(mirror, "add", "more.txt");
-        Scratch.Git(mirror, "commit", "-m", "more");
+        ScratchGit.CommitPath(mirror, "more.txt", "more", "c604");
         var refused = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => service.RemoveAsync(
             new(mirror, PublishedSha: scratch.Sha), CancellationToken.None));
         refused.Code.ShouldBe(PhoneHomeProblemTypes.UnpublishedWork);
-        refused.Message.ShouldContain(Scratch.Git(mirror, "rev-parse", "HEAD").Trim());
+        refused.Message.ShouldContain(ScratchGit.Head(mirror));
         Directory.Exists(mirror).ShouldBeTrue();
         (await service.RemoveAsync(new(mirror, Force: true, PublishedSha: scratch.Sha), CancellationToken.None)).Removed.ShouldBeTrue();
     }
@@ -219,10 +214,9 @@ public sealed class RunnerWorkspaceServiceTests
         var service = scratch.Service(scratch.Clone);
         var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), CancellationToken.None)).Path;
         File.WriteAllText(Path.Combine(mirror, "published.txt"), "published");
-        Scratch.Git(mirror, "add", "published.txt");
-        Scratch.Git(mirror, "commit", "-m", "published");
-        var published = Scratch.Git(mirror, "rev-parse", "HEAD").Trim();
-        Scratch.Git(mirror, "reset", "--hard", scratch.Sha);
+        ScratchGit.CommitPath(mirror, "published.txt", "published", "c604");
+        var published = ScratchGit.Head(mirror);
+        ScratchGit.ResetHard(mirror, scratch.Sha);
 
         (await service.RemoveAsync(new(mirror, PublishedSha: published), CancellationToken.None)).Removed.ShouldBeTrue();
     }
@@ -231,7 +225,7 @@ public sealed class RunnerWorkspaceServiceTests
     {
         using var scratch = Scratch.Create();
         var secondary = Path.Combine(scratch.Root, "secondary");
-        Scratch.Git(scratch.Root, "clone", "--bare", scratch.Origin, secondary);
+        ScratchGit.BareClone(scratch.Origin, secondary);
         var starts = new List<ProcessStartInfo>();
         var root = Path.Combine(scratch.Root, "repos");
         var service = RepositoryService(scratch, root, starts);
@@ -294,17 +288,17 @@ public sealed class RunnerWorkspaceServiceTests
     {
         using var scratch = Scratch.Create();
         var secondary = Path.Combine(scratch.Root, "secondary");
-        Scratch.Git(scratch.Root, "clone", "--bare", scratch.Origin, secondary);
+        ScratchGit.BareClone(scratch.Origin, secondary);
         var root = Path.Combine(scratch.Root, "repos");
         Directory.CreateDirectory(root);
         var checkout = Path.Combine(root, "secondary");
-        Scratch.Git(root, "clone", scratch.Origin, checkout);
+        LibGit2Sharp.Repository.Clone(scratch.Origin, checkout);
         var service = RepositoryService(scratch, root);
         var refused = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => service.MirrorAsync(
             new PhoneHomeWorkspaceMirrorRequest(Scratch.Branch, scratch.Sha, "task-deadbeef", secondary),
             CancellationToken.None));
         refused.Code.ShouldBe(PhoneHomeProblemTypes.RepositoryMismatch);
-        Scratch.Git(checkout, "remote", "get-url", "origin").Trim().ShouldBe(scratch.Origin);
+        ScratchGit.RemoteUrl(checkout).ShouldBe(scratch.Origin);
         Directory.Exists(Path.Combine(scratch.Work, "worktrees", "task-deadbeef")).ShouldBeFalse();
         var primary = await service.MirrorAsync(new PhoneHomeWorkspaceMirrorRequest(
             Scratch.Branch, scratch.Sha, "task-cafef00d", scratch.Origin), CancellationToken.None);
@@ -322,7 +316,7 @@ public sealed class RunnerWorkspaceServiceTests
             ("ssh://git:secret-ssh@github.com/owner/repo.git", "secret-ssh")
         })
         {
-            Scratch.Git(scratch.Clone, "remote", "set-url", "origin", source);
+            ScratchGit.SetRemoteUrl(scratch.Clone, source);
             var refused = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => service.MirrorAsync(
                 new PhoneHomeWorkspaceMirrorRequest(Scratch.Branch, scratch.Sha, "task-deadbeef", scratch.Origin),
                 CancellationToken.None));
@@ -337,7 +331,7 @@ public sealed class RunnerWorkspaceServiceTests
     {
         using var scratch = Scratch.Create();
         var secondary = Path.Combine(scratch.Root, "secondary");
-        Scratch.Git(scratch.Root, "clone", "--bare", scratch.Origin, secondary);
+        ScratchGit.BareClone(scratch.Origin, secondary);
         var root = Path.Combine(scratch.Root, "repos");
         var starts = new List<ProcessStartInfo>();
         var service = RepositoryService(scratch, root, starts, failProbe: true);
@@ -359,7 +353,7 @@ public sealed class RunnerWorkspaceServiceTests
     {
         using var scratch = Scratch.Create();
         var secondary = Path.Combine(scratch.Root, "secondary");
-        Scratch.Git(scratch.Root, "clone", "--bare", scratch.Origin, secondary);
+        ScratchGit.BareClone(scratch.Origin, secondary);
         var starts = new List<ProcessStartInfo>();
         var service = RepositoryService(scratch, Path.Combine(scratch.Root, "repos"), starts);
 
@@ -368,7 +362,7 @@ public sealed class RunnerWorkspaceServiceTests
 
         Directory.Exists(mirror.Path).ShouldBeTrue();
         AssertPushProbe(starts.Single(psi => psi.ArgumentList.FirstOrDefault() == "push"), secondary);
-        Scratch.Git(secondary, "for-each-ref", "refs/heads/antiphon-push-access-probe-*").ShouldBeEmpty();
+        ScratchGit.RefNames(secondary, "refs/heads/antiphon-push-access-probe-*").ShouldBeEmpty();
     }
 
     private static void AssertPushProbe(ProcessStartInfo start, string pushUrl)
@@ -413,8 +407,8 @@ public sealed class RunnerWorkspaceServiceTests
 
         response.Path.ShouldBe(scratch.Work.Replace('\\', '/') + "/worktrees/task-deadbeef");
         Directory.Exists(response.Path).ShouldBeTrue();
-        Scratch.Git(response.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.Sha);
-        Scratch.Git(response.Path, "rev-parse", "--abbrev-ref", "HEAD").Trim().ShouldBe(Scratch.Branch);
+        ScratchGit.Head(response.Path).ShouldBe(scratch.Sha);
+        ScratchGit.BranchName(response.Path).ShouldBe(Scratch.Branch);
     }
 
     [Test]
@@ -460,9 +454,9 @@ public sealed class RunnerWorkspaceServiceTests
         var mirror = (await service.MirrorAsync(request, CancellationToken.None)).Path;
 
         Directory.Exists(Path.Combine(repository, ".git")).ShouldBeTrue();
-        Scratch.Git(repository, "remote", "get-url", "origin").Trim().ShouldBe(scratch.Origin);
-        Scratch.Git(mirror, "rev-parse", "HEAD").Trim().ShouldBe(scratch.Sha);
-        Scratch.Git(mirror, "rev-parse", "--abbrev-ref", "HEAD").Trim().ShouldBe(Scratch.Branch);
+        ScratchGit.RemoteUrl(repository).ShouldBe(scratch.Origin);
+        ScratchGit.Head(mirror).ShouldBe(scratch.Sha);
+        ScratchGit.BranchName(mirror).ShouldBe(Scratch.Branch);
         File.ReadAllText(Path.Combine(mirror, "task.txt")).ShouldBe("task work");
 
         // Pinned argv: a blobless, no-checkout clone of the runner-owned source into the repository
@@ -477,11 +471,11 @@ public sealed class RunnerWorkspaceServiceTests
         // clones again. The second is another task branch, as every mirror is: git never checks one
         // branch out twice, and the clone's own HEAD still holds its default branch.
         (await service.MirrorAsync(request, CancellationToken.None)).Path.ShouldBe(mirror);
-        Scratch.Git(scratch.Origin, "branch", "feat/card-task-cafef00d", scratch.PublishedSha);
+        ScratchGit.CreateBranch(scratch.Origin, "feat/card-task-cafef00d", scratch.PublishedSha);
         var second = (await service.MirrorAsync(
             new PhoneHomeWorkspaceMirrorRequest("feat/card-task-cafef00d", scratch.PublishedSha, "task-cafef00d"),
             CancellationToken.None)).Path;
-        Scratch.Git(second, "rev-parse", "HEAD").Trim().ShouldBe(scratch.PublishedSha);
+        ScratchGit.Head(second).ShouldBe(scratch.PublishedSha);
         starts.Count(IsClone).ShouldBe(1);
 
         // An EMPTY destination directory is a valid clone target too.
@@ -490,7 +484,7 @@ public sealed class RunnerWorkspaceServiceTests
         var emptyStarts = new List<ProcessStartInfo>();
         var fromEmpty = await scratch.Service(empty, emptyStarts, work: "work-empty")
             .MirrorAsync(request, CancellationToken.None);
-        Scratch.Git(fromEmpty.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.Sha);
+        ScratchGit.Head(fromEmpty.Path).ShouldBe(scratch.Sha);
         emptyStarts.Count(IsClone).ShouldBe(1);
 
         // A populated directory without .git is someone else's data: refused, never overwritten,
@@ -907,7 +901,7 @@ public sealed class RunnerWorkspaceServiceTests
         created.Coordinates.Branch.ShouldBe("feat/card-task-1234abcd");
         created.Coordinates.CreationId.ShouldNotBe(Guid.Empty);
         created.Coordinates.WorktreePath.ShouldBe(scratch.Work + "/worktrees/task-1234abcd");
-        Scratch.Git(created.Coordinates.WorktreePath, "rev-parse", "HEAD").Trim().ShouldBe(scratch.PublishedSha);
+        ScratchGit.Head(created.Coordinates.WorktreePath).ShouldBe(scratch.PublishedSha);
 
         // Schema 2 with CreationComplete and a GitDirectory, exactly as the desktop manager
         // writes it -- the equality checks on both sides read the same fields.
@@ -964,7 +958,7 @@ public sealed class RunnerWorkspaceServiceTests
 
         // With only the exact expected outputs present, the removal proceeds and takes the
         // branch and the creation metadata with it.
-        Scratch.Git(created.Coordinates.WorktreePath, "checkout", "--", "README.md");
+        ScratchGit.RestorePath(created.Coordinates.WorktreePath, "README.md");
         var removed = await service.RemoveVerificationAsync(
             new PhoneHomeVerificationRemoveRequest(created.Coordinates, scratch.PublishedSha, ["report.md"]),
             CancellationToken.None);
@@ -1050,27 +1044,19 @@ public sealed class RunnerWorkspaceServiceTests
         {
             var origin = Path.Combine(root, "origin");
             var clone = Path.Combine(root, "repo");
+            // Through LibGit2Sharp (ScratchGit): no git process. The runner's own git is the code under test.
             Directory.CreateDirectory(origin);
-            Git(origin, "init", "--initial-branch=main");
-            Git(origin, "config", "user.email", "c604@localhost");
-            Git(origin, "config", "user.name", "c604");
+            ScratchGit.InitOnMain(origin, "c604");
             File.WriteAllText(Path.Combine(origin, "README.md"), "c604");
-            Git(origin, "add", "README.md");
-            Git(origin, "commit", "-m", "base");
-            Git(origin, "checkout", "-b", Branch);
+            ScratchGit.CommitPath(origin, "README.md", "base", "c604");
+            ScratchGit.CheckoutNewBranch(origin, Branch);
             File.WriteAllText(Path.Combine(origin, "task.txt"), "task work");
-            Git(origin, "add", "task.txt");
-            Git(origin, "commit", "-m", "task");
-            var sha = Git(origin, "rev-parse", "HEAD").Trim();
-            Git(origin, "checkout", Published);
+            var sha = ScratchGit.CommitPath(origin, "task.txt", "task", "c604");
+            ScratchGit.CheckoutBranch(origin, Published);
             File.WriteAllText(Path.Combine(origin, "published.txt"), "landed");
-            Git(origin, "add", "published.txt");
-            Git(origin, "commit", "-m", "land");
-            var publishedSha = Git(origin, "rev-parse", "HEAD").Trim();
+            var publishedSha = ScratchGit.CommitPath(origin, "published.txt", "land", "c604");
 
-            Git(root, "clone", origin, clone);
-            Git(clone, "config", "user.email", "c604@localhost");
-            Git(clone, "config", "user.name", "c604");
+            ScratchGit.CloneWithIdentity(origin, clone, "c604");
             return new Dictionary<string, string>(StringComparer.Ordinal) { ["sha"] = sha, ["published"] = publishedSha };
         }
 
@@ -1107,28 +1093,6 @@ public sealed class RunnerWorkspaceServiceTests
             {
                 // A scratch directory left behind in TEMP is noise, never a failed assertion.
             }
-        }
-
-        public static string Git(string workingDirectory, params string[] args)
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "git",
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            foreach (var arg in args)
-                psi.ArgumentList.Add(arg);
-            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-            using var process = Process.Start(psi)!;
-            var stdout = process.StandardOutput.ReadToEnd();
-            var stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {stderr}");
-            return stdout;
         }
     }
 }

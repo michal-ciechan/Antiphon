@@ -25,13 +25,13 @@ public sealed class RunnerWorkspaceBindingTests
         foreach (var branch in new[] { Scratch.Branch, "feat/card-1213-code-deadbeef" })
         {
             using var scratch = Scratch.Create();
-            if (branch != Scratch.Branch) Scratch.Git(scratch.Origin, "branch", branch, scratch.Sha);
+            if (branch != Scratch.Branch) ScratchGit.CreateBranch(scratch.Origin, branch, scratch.Sha);
             var taskId = Guid.Parse("deadbeef-0000-0000-0000-000000000001");
             var request = Request(scratch, taskId, Guid.NewGuid(), branch: branch);
             var service = scratch.Service(scratch.Clone);
             var result = await service.MirrorAsync(request, default);
             Path.GetFileName(result.Path).ShouldBe("task-deadbeef", "mirror-directory");
-            Scratch.Git(result.Path, "symbolic-ref", "HEAD").Trim().ShouldBe("refs/heads/" + branch, "binding-branch");
+            ScratchGit.HeadRef(result.Path).ShouldBe("refs/heads/" + branch, "binding-branch");
             var record = service.OpenBindingStore().Read(request.Binding!.PreparationId).Record!;
             record.SourceFullRef.ShouldBe("refs/heads/" + branch, "binding-branch");
             (await service.PublishAsync(new(result.Path, branch, scratch.Sha, scratch.Sha, true), default)).Tip.ShouldBe(scratch.Sha, "bound-publish-control");
@@ -168,7 +168,7 @@ public sealed class RunnerWorkspaceBindingTests
     public async Task C1032_BindingStateRootIsolation()
     {
         using var scratch = Scratch.Create();
-        Scratch.Git(scratch.Origin, "branch", "feat/card-task-cafef00d", scratch.Sha);
+        ScratchGit.CreateBranch(scratch.Origin, "feat/card-task-cafef00d", scratch.Sha);
         var service = scratch.Service(scratch.Clone);
         var inside = scratch.Work + "/worktrees/task-deadbeef/requested-state";
         var outside = scratch.Root + "/outside-state";
@@ -634,12 +634,12 @@ public sealed class RunnerWorkspaceBindingTests
         var tree = scratch.Work.TrimEnd('/') + "/worktrees/" + request.Name;
         mirrored.Path.ShouldBe(tree);
         Directory.Exists(tree).ShouldBeTrue();
-        Scratch.Git(tree, "rev-parse", "HEAD").Trim().ShouldBe(scratch.Sha);
+        ScratchGit.Head(tree).ShouldBe(scratch.Sha);
         mirrored.Binding.ShouldBeNull();
         var ledgerRoot = scratch.Work.TrimEnd('/') + "/workspace-bindings";
         Directory.Exists(ledgerRoot).ShouldBeFalse();
         new RunnerWorkspaceBindingStore(ledgerRoot).Read(Guid.Empty).Kind.ShouldBe(BindingReadKind.Missing);
-        var gitDirectory = Scratch.Git(tree, "rev-parse", "--absolute-git-dir").Trim();
+        var gitDirectory = ScratchGit.GitDir(tree);
         File.Exists(RunnerWorkspaceBindingStore.OwnerStampPath(gitDirectory)).ShouldBeFalse();
         File.Exists(storePath).ShouldBeFalse();
         Directory.Exists(Path.GetDirectoryName(storePath)).ShouldBeFalse();
@@ -725,23 +725,17 @@ public sealed class RunnerWorkspaceBindingTests
         {
             var origin = Path.Combine(root, "origin");
             var clone = Path.Combine(root, "repo");
+            // Through LibGit2Sharp (ScratchGit): no git process. The runner's own git is the code under test.
             Directory.CreateDirectory(origin);
-            Git(origin, "init", "--initial-branch=main");
-            Git(origin, "config", "user.email", "c1032@localhost");
-            Git(origin, "config", "user.name", "c1032");
+            ScratchGit.InitOnMain(origin, "c1032");
             File.WriteAllText(Path.Combine(origin, "README.md"), "c1032");
-            Git(origin, "add", "README.md");
-            Git(origin, "commit", "-m", "base");
-            Git(origin, "checkout", "-b", Branch);
+            ScratchGit.CommitPath(origin, "README.md", "base", "c1032");
+            ScratchGit.CheckoutNewBranch(origin, Branch);
             File.WriteAllText(Path.Combine(origin, "task.txt"), "task work");
-            Git(origin, "add", "task.txt");
-            Git(origin, "commit", "-m", "task");
-            var sha = Git(origin, "rev-parse", "HEAD").Trim();
+            var sha = ScratchGit.CommitPath(origin, "task.txt", "task", "c1032");
             // The clone must not have the task branch checked out, or worktree add -B refuses it.
-            Git(origin, "checkout", "main");
-            Git(root, "clone", origin, clone);
-            Git(clone, "config", "user.email", "c1032@localhost");
-            Git(clone, "config", "user.name", "c1032");
+            ScratchGit.CheckoutBranch(origin, "main");
+            ScratchGit.CloneWithIdentity(origin, clone, "c1032");
             return sha;
         }
 
@@ -772,28 +766,6 @@ public sealed class RunnerWorkspaceBindingTests
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
-        }
-
-        public static string Git(string workingDirectory, params string[] args)
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "git",
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            foreach (var arg in args)
-                psi.ArgumentList.Add(arg);
-            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-            using var process = Process.Start(psi)!;
-            var stdout = process.StandardOutput.ReadToEnd();
-            var stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {stderr}");
-            return stdout;
         }
     }
 

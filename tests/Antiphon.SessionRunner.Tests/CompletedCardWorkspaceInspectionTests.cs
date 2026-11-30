@@ -94,7 +94,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         foreach (var vector in new[] { "dirty", "untracked", "protected", "evidence", "nested", "locked", "link" })
         {
             await using var f = new CompletedCardRunnerFixture();
-            CompletedCardRunnerFixture.Git(f.Checkout, "config", "user.name", "c1032");
+            CompletedCardRunnerFixture.SetIdentity(f.Checkout, email: false);
             File.WriteAllText(Path.Combine(f.Binding.GitDirectory, "info-exclude-unused"), "unused");
             File.AppendAllText(Path.Combine(f.Binding.CommonDirectory, "info", "exclude"), "\nbin/\n.antiphon/\n");
             string expected;
@@ -127,11 +127,10 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         await using var f = new CompletedCardRunnerFixture();
         var service = f.Workspace(gated: false, publishedBranch: "main");
         dynamic inspector = Inspector(service);
-        CompletedCardRunnerFixture.Git(f.Checkout, "config", "user.name", "c1032");
-        CompletedCardRunnerFixture.Git(f.Checkout, "config", "user.email", "c1032@localhost");
+        CompletedCardRunnerFixture.SetIdentity(f.Checkout);
         File.WriteAllText(Path.Combine(f.Checkout, "source"), "advanced");
         CompletedCardRunnerFixture.Git(f.Checkout, "commit", "-am", "advance mirror");
-        var actual = CompletedCardRunnerFixture.Git(f.Checkout, "rev-parse", "HEAD").Trim();
+        var actual = CompletedCardRunnerFixture.Head(f.Checkout);
         actual.ShouldNotBe(f.Binding.CreationBaselineSha);
         dynamic observed = await inspector.InspectAsync(new CompletedCardWorkspaceInspectRequest(1, f.Binding), CancellationToken.None);
         ((string)observed.HeadSha).ShouldBe(actual, "observedHead");

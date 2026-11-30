@@ -233,6 +233,32 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// What <c>git config user.name/user.email</c> run in <paramref name="checkout"/> writes (the repository's shared
+    /// config, which a linked worktree reads), through LibGit2Sharp: no git process.
+    /// </summary>
+    public static void SetIdentity(string checkout, bool email = true)
+    {
+        // libgit2's local level for a linked worktree is not the shared config git reads: open the common directory.
+        string common;
+        using (var worktree = new LibGit2Sharp.Repository(checkout))
+        {
+            var gitDir = worktree.Info.Path;
+            var commonFile = Path.Combine(gitDir, "commondir");
+            common = File.Exists(commonFile) ? Path.GetFullPath(Path.Combine(gitDir, File.ReadAllText(commonFile).Trim())) : gitDir;
+        }
+        using var repo = new LibGit2Sharp.Repository(common);
+        repo.Config.Set("user.name", "c1032", LibGit2Sharp.ConfigurationLevel.Local);
+        if (email)
+            repo.Config.Set("user.email", "c1032@localhost", LibGit2Sharp.ConfigurationLevel.Local);
+    }
+
+    /// <summary>What <c>git rev-parse HEAD</c> in <paramref name="checkout"/> prints (trimmed), read with LibGit2Sharp.</summary>
+    public static string Head(string checkout)
+    {
+        using var repo = new LibGit2Sharp.Repository(checkout);
+        return repo.Head.Tip.Sha;
+    }
     public static string Git(string cwd, params string[] args)
     {
         var psi = new ProcessStartInfo("git") { WorkingDirectory = cwd, RedirectStandardOutput = true,

@@ -768,6 +768,10 @@ The YAML also accepts these params, but nothing acts on them yet:
 - `over` and `policy` on fan-outs;
 - `role`, `output` and `runner` on agent nodes.
 
+In **Edit workflow**, **Verify findings** accepts a draft timeout in whole seconds. Clear the value
+to use the step default. Runtime deadlines require server support. A legacy wait value such as
+`14d` is informational, and the wait ends when a configured event arrives.
+
 **Edges:**
 - `a -> b -> c` is a chain.
 - `a[x|y] -> b` follows the edge when `a`'s outcome is `x` or `y`.
@@ -813,7 +817,15 @@ A new decision name, such as "approve with conditions", or a new gate kind needs
 uses. `GET /api/review-runs/{id}/workflow-policy` reads effective policy for that run's repository.
 Pass `?revisionId=` to inspect another stored graph in the same repository context.
 
+Choose **Compare with pinned workflow** while editing to see changed descriptions and parameters
+next to their pinned values. Expand the pinned workflow details for its revision ID and hash.
+The comparison is also available in fullscreen.
+
 ### Configuring the PR review summary
+
+In a run's Workflow tab, choose **Edit workflow**, select **Publish**, and turn on **Declare Publish
+inputs** to choose the producers. **Validate** checks the draft, including whether the required
+producers run before Publish. Turn the switch off to restore the default input lookup.
 
 Add the following parameters to the existing **Publish** node in the embedded workflow. Keep the
 existing edges and the other nodes.

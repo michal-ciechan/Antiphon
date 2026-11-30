@@ -57,8 +57,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
     {
         await using var f = new CompletedCardRunnerFixture();
         var flaggedPath = "source";
-        CompletedCardRunnerFixture.Git(f.Checkout, "config", "user.name", "c1032");
-        CompletedCardRunnerFixture.Git(f.Checkout, "config", "user.email", "c1032@localhost");
+        CompletedCardRunnerFixture.SetIdentity(f.Checkout);
         File.AppendAllText(Path.Combine(f.Binding.CommonDirectory, "info", "exclude"), "\nbin/\n.antiphon/\n");
         var bin = Path.Combine(f.Checkout, "bin");
         if (shape.Contains("bare"))
@@ -79,9 +78,9 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
                 CompletedCardRunnerFixture.Git(f.Checkout, "commit", "-m", "flagged filename");
             }
             if (shape.StartsWith("skip-") || shape == "both-flags")
-                CompletedCardRunnerFixture.Git(f.Checkout, "update-index", "--skip-worktree", "--", flaggedPath);
+                ScratchGit.UpdateIndex(f.Checkout, "--skip-worktree", flaggedPath);
             if (!shape.StartsWith("skip-"))
-                CompletedCardRunnerFixture.Git(f.Checkout, "update-index", "--assume-unchanged", "--", flaggedPath);
+                ScratchGit.UpdateIndex(f.Checkout, "--assume-unchanged", flaggedPath);
             if (!shape.EndsWith("clean")) File.WriteAllText(Path.Combine(f.Checkout, flaggedPath), "hidden source edit");
             CompletedCardRunnerFixture.Git(f.Checkout, "status", "--porcelain").ShouldBeEmpty("Git status suppresses flagged paths");
         }
@@ -162,7 +161,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         var calls = new List<string[]>();
         f.BeforeGitStart = psi => { AssertInspectionGitRead(psi); calls.Add(psi.ArgumentList.ToArray()); };
         var actualHead = shape is "unborn" or "other-repository" or "prunable-registration" ? null
-            : CompletedCardRunnerFixture.Git(f.Checkout, "rev-parse", "HEAD").Trim();
+            : CompletedCardRunnerFixture.Head(f.Checkout);
         var before = InspectionDigest(f.Root);
         dynamic result = await Inspector(service).InspectAsync(new CompletedCardWorkspaceInspectRequest(1, f.Binding), CancellationToken.None);
         InspectionDigest(f.Root).ShouldBe(before, shape + " files/index/refs/store unchanged");

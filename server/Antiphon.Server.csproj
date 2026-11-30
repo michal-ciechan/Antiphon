@@ -99,6 +99,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- CARD-1729 phase 2: these folders are compiled by src/Antiphon.Server.Core, by link. -->
+    <Compile Remove="Domain\**;Application\Interfaces\**;Application\Dtos\**;Application\Exceptions\**;Application\Settings\**;Application\Core\**" />
+    <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <ProjectReference Include="..\src\Antiphon.GitInProcess\Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Git\Antiphon.Server.Git.csproj" />

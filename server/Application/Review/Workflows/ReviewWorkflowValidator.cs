@@ -108,6 +108,11 @@ public static class ReviewWorkflowValidator
                         diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
                     ValidateControlNode(graph, node, diagnostics);
                     break;
+                case ReviewNodeKind.Prompt:
+                    if (node.Run is not null)
+                        diagnostics.Add(Error(Codes.KindMismatch, $"Node '{node.Id}' is handled by its kind and cannot name a step.", [node.Id]));
+                    ValidatePromptNode(node, diagnostics);
+                    break;
                 default:
                     if (contract is null)
                         diagnostics.Add(Error(Codes.UnknownStep, $"Node '{node.Id}' has no registered step '{node.Run}'.", [node.Id]));
@@ -200,6 +205,34 @@ public static class ReviewWorkflowValidator
             diagnostics.Add(Error(Codes.InvalidParameter, $"Node '{node.Id}' has unsupported {node.Kind} parameters.", [node.Id]));
     }
 
+    private static readonly HashSet<string> PromptFields = new(StringComparer.Ordinal)
+    {
+        "inputs", "chain", "onFailure", "fallback", "outputSchema", "prompt",
+    };
+
+    // GH-63 S2 first part: context, timeout and Publish consumption are not supported yet, so they are refused.
+    private static void ValidatePromptNode(WorkflowNode node, DiagnosticList diagnostics)
+    {
+        foreach (var field in node.Params.Keys.Where(field => !PromptFields.Contains(field)))
+            diagnostics.Add(Error(Codes.InvalidParameter, $"Prompt '{node.Id}' does not support '{field}'.", [node.Id]) with { Field = field });
+        if (!ReviewPromptSteps.TryReadParams(node, out _, out var template))
+        {
+            diagnostics.Add(Error(Codes.InvalidParameter,
+                $"Prompt '{node.Id}' needs prompt text up to {ReviewPromptSteps.MaxPromptChars} characters and an outputSchema of 1 to 8 string fields.",
+                [node.Id]));
+            return;
+        }
+
+        var inputs = node.ListParam("inputs");
+        if (inputs.Count > ReviewPromptSteps.MaxInputs)
+            diagnostics.Add(Error(Codes.InvalidInput, $"Prompt '{node.Id}' declares more than {ReviewPromptSteps.MaxInputs} inputs.", [node.Id]) with { Field = "inputs" });
+        if (inputs.Contains(node.Id, StringComparer.Ordinal))
+            diagnostics.Add(Error(Codes.InvalidInput, $"Prompt '{node.Id}' cannot read its own output.", [node.Id]) with { Field = "inputs" });
+        foreach (var token in ReviewPromptSteps.TemplateTokens(template).Where(token =>
+            !token.StartsWith("input.", StringComparison.Ordinal) || !inputs.Contains(token["input.".Length..], StringComparer.Ordinal)))
+            diagnostics.Add(Error(Codes.InvalidParameter, $"Prompt '{node.Id}' references '{{{{{token}}}}}', which is not a declared input.", [node.Id]) with { Field = "prompt" });
+    }
+
     private static void ValidateParameters(
         ValidationGraph graph,
         WorkflowNode node,
@@ -246,10 +279,13 @@ public static class ReviewWorkflowValidator
             diagnostics.Add(Error(Codes.UnsupportedInput, $"Node '{node.Id}' does not support declared inputs.", [node.Id]));
             return;
         }
+        // A Prompt renders an unusable producer row (failed-continued, no output) as an [Unavailable] block,
+        // so its producers need only run on every path; a continued failure does not split the route.
+        Func<WorkflowNode, bool>? producerContinues = node.Kind == ReviewNodeKind.Prompt ? _ => false : continuesOnFailure;
         foreach (var id in inputs.Cast<string>().Distinct(StringComparer.Ordinal))
         {
             var producer = graph.Node(id);
-            if (producer is null || !ProducerAvailable(graph, producer, node, continuesOnFailure))
+            if (producer is null || !ProducerAvailable(graph, producer, node, producerContinues))
                 diagnostics.Add(Error(Codes.UnavailableInput, $"Input '{id}' is not available on every path to '{node.Id}'.", [node.Id]));
         }
     }
