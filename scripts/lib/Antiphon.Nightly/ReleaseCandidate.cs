@@ -34,7 +34,7 @@ namespace Antiphon.Nightly
     public sealed class ReleaseCandidateOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "release-candidate [--ref <rc/YYYY-MM-DD|release/rc-YYYYMMDDTHHMMSSZ>] [--release-root <dir>] [--checkout-root <dir>]"
+        public const string Usage = "release-candidate [--ref <rc/YYYY-MM-DD[.N]|release/rc-YYYYMMDDTHHMMSSZ>] [--release-root <dir>] [--checkout-root <dir>]"
             + " [--remote-url <url>] [--source-ref <ref>] [--schedule-slot <slot>] [--what-if]";
 
         /// <summary>The source ref a legacy stamp candidate pins.</summary>

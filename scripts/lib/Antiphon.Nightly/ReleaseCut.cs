@@ -43,7 +43,7 @@ namespace Antiphon.Nightly
     public sealed class ReleaseCutOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "release-cut --ref <rc/YYYY-MM-DD> [--release-root <dir>] [--coordination-root <dir>] [--remote-url <url>]"
+        public const string Usage = "release-cut --ref <rc/YYYY-MM-DD[.N]> [--release-root <dir>] [--coordination-root <dir>] [--remote-url <url>]"
             + " [--repository <owner/name>] [--run-id <id>] [--schedule-slot <slot>] [--job-id <id>] [--selection-mode <Full|Shadow|ChangeAware>]"
             + " [--baseline-sha <sha>] [--baseline-receipt-path <file>] [--qualification-path <file>] [--timing-root <dir>] [--train-manifest-path <file>]"
             + " [--release-intent-path <file>] [--selection-attempt-path <file>] [--selection-attempt-digest <sha256>] [--selection-path <file>]"
@@ -83,7 +83,7 @@ namespace Antiphon.Nightly
         /// <summary>The Windmill job id, recorded as is (windmillJobId).</summary>
         public string JobId { get; set; } = "";
 
-        /// <summary>rc/YYYY-MM-DD (refs/heads/ accepted); anything else refuses.</summary>
+        /// <summary>rc/YYYY-MM-DD or rc/YYYY-MM-DD.N (refs/heads/ accepted); anything else refuses.</summary>
         public string Ref { get; set; } = "";
 
         /// <summary>Full, Shadow or ChangeAware (intent only: every admitted attempt executes Full).</summary>
@@ -275,7 +275,7 @@ namespace Antiphon.Nightly
             var releaseRoot = string.IsNullOrWhiteSpace(options.ReleaseRoot) ? ReleaseGateCredit.DefaultReleaseRoot : options.ReleaseRoot;
             var checkout = ReleaseGateCredit.Join(releaseRoot, "checkout");
 
-            // Only a long-lived rc/YYYY-MM-DD: a legacy stamp is the release-candidate command's, never this lane's.
+            // Only a long-lived rc/YYYY-MM-DD[.N]: a legacy stamp is the release-candidate command's, never this lane's.
             var wanted = ReleaseGateCredit.Candidate(options.Ref, "");
             if (string.IsNullOrWhiteSpace(options.Ref) || !wanted.Ok || wanted.Kind != "long-lived")
             {

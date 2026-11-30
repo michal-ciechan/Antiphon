@@ -351,7 +351,6 @@ namespace Antiphon.Nightly
             return results.Values.ToArray();
         }
 
-        private static readonly Regex RcLine = new Regex(@"\Arc/\d{4}-\d{2}-\d{2}\z", RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The admission of a carried chunk: the sealed envelope names this run and source, the evidence bundle verifies,
@@ -377,7 +376,7 @@ namespace Antiphon.Nightly
                 if (S(envelope, "format") != "antiphon-rc-admission-v1" || S(envelope, "sourceSha") != expectedSha || S(envelope, "runId") != expectedRunId
                     || string.IsNullOrEmpty(expectedRunId) || S(envelope, "repository") != origin || S(envelope, "repository") != currentContext.Repository
                     || S(envelope, "platform") != currentContext.Platform || S(envelope, "rcLine") != currentContext.RcLine || S(envelope, "platform") != "windows"
-                    || S(envelope, "rcLine") == null || !RcLine.IsMatch(S(envelope, "rcLine"))) throw Refuse("admission-run-source-identity");
+                    || S(envelope, "rcLine") == null || !ReleaseGateCredit.RcLine(S(envelope, "rcLine"))) throw Refuse("admission-run-source-identity");
                 if (git.Run("merge-base", expectedSha, currentSha).Trim() != expectedSha) throw Refuse("admission-lineage");
                 var inventory = HistoricalEvidence.Verify(evidenceRoot, S(envelope, "inventorySha256"));
                 if (!inventory.valid) throw Refuse("inventory-unproven");

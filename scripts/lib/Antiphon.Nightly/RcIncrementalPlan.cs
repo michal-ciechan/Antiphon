@@ -21,7 +21,6 @@ namespace Antiphon.Nightly
     {
         private static Exception Refuse(string what) => new RcAdmissionRefusal(what);
         private static readonly Regex FullSha = new Regex(@"\A[0-9a-f]{40}\z", RegexOptions.CultureInvariant);
-        private static readonly Regex RcLine = new Regex(@"\Arc/\d{4}-\d{2}-\d{2}\z", RegexOptions.CultureInvariant);
         private static readonly string[] Outcomes = { "Passed", "Failed", "Interrupted", "Unproven", "NotRun", "ExpectedSkip", "UnexpectedSkip" };
 
         // ---- canonical values -----------------------------------------------------------------------------------
@@ -314,7 +313,7 @@ namespace Antiphon.Nightly
                 || Rev("rev-parse", "--verify", expectedSha + "^{commit}") != expectedSha || Rev("rev-parse", "HEAD") != expectedSha
                 || Rev("rev-parse", expectedSha + "^{tree}") != S(request, "treeId")) throw Refuse("candidate-binding-mismatch");
             var platform = S(request, "platform");
-            if ((platform != "windows" && platform != "linux") || S(request, "rcLine") == null || !RcLine.IsMatch(S(request, "rcLine"))) throw Refuse("invalid-plan-context");
+            if ((platform != "windows" && platform != "linux") || S(request, "rcLine") == null || !ReleaseGateCredit.RcLine(S(request, "rcLine"))) throw Refuse("invalid-plan-context");
             foreach (var field in new[] { "exclusionDigest", "contractDigest", "boundaryMapDigest", "historyDigest" })
                 if (!RcForcedFull.IsDigest(S(request, field))) throw Refuse("missing-plan-binding:" + field);
             RcChunkDigest.AssertDigestText(S(request, "sampleSeed"), "sample-seed");

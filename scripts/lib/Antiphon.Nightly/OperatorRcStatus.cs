@@ -12,7 +12,7 @@ namespace Antiphon.Nightly
 {
     internal static class OperatorRcStatus
     {
-        private static readonly Regex CandidateName = new Regex(@"^rc-\d{4}-\d{2}-\d{2}-[a-f0-9]{12}$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        private static readonly Regex CandidateName = new Regex(@"^rc-\d{4}-\d{2}-\d{2}(?:\.[1-9][0-9]*)?-[a-f0-9]{12}$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         internal static JsonObject Read(StatusSnapshotOptions options, IFileSystem files, DateTimeOffset now, List<string> errors)
         {

@@ -256,7 +256,7 @@ namespace Antiphon.Nightly
                     var candidate = ReleaseGateCredit.Candidate(options.Ref, options.ExpectedSha);
                     if (!candidate.Ok)
                     {
-                        Say("REFUSED: rc profile needs an rc/YYYY-MM-DD ref or a legacy release/rc-<stamp> (" + candidate.Reason + ").");
+                        Say("REFUSED: rc profile needs an rc/YYYY-MM-DD[.N] ref or a legacy release/rc-<stamp> (" + candidate.Reason + ").");
                         return Refuse("rc-ref", "profile");
                     }
                     if (!ReleaseGateCredit.FullSha(options.ExpectedSha))

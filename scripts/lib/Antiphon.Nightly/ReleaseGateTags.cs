@@ -63,7 +63,7 @@ namespace Antiphon.Nightly
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // PowerShell -cmatch: case-sensitive.
-        private static readonly Regex LongLivedCandidateIdPattern = new Regex(@"^rc-\d{4}-\d{2}-\d{2}-[0-9a-f]{12}$", RegexOptions.CultureInvariant);
+        private static readonly Regex LongLivedCandidateIdPattern = new Regex(@"^rc-\d{4}-\d{2}-\d{2}(?:\.[1-9][0-9]*)?-[0-9a-f]{12}$", RegexOptions.CultureInvariant);
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.CultureInvariant);
 
         /// <summary>Test-ReleaseGateTag: the tag parsed, or refused (empty-tag, tag-shape, tag-date).</summary>
@@ -113,7 +113,7 @@ namespace Antiphon.Nightly
             return parsed.Prerelease ? canonical + "-rc." + parsed.Rc.ToString(CultureInfo.InvariantCulture) : canonical;
         }
 
-        /// <summary>Test-ReleaseGateLongLivedCandidateId: rc-YYYY-MM-DD- plus 12 lower-case hex digits.</summary>
+        /// <summary>Test-ReleaseGateLongLivedCandidateId: rc-YYYY-MM-DD- or rc-YYYY-MM-DD.N- (N positive, no leading zero) plus 12 lower-case hex digits.</summary>
         public static bool LongLivedCandidateId(string candidateId) =>
             !string.IsNullOrWhiteSpace(candidateId) && LongLivedCandidateIdPattern.IsMatch(candidateId);
 
