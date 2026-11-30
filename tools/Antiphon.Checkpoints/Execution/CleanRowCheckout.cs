@@ -41,6 +41,8 @@ internal sealed class CleanRowCheckout
 
     public string Path { get; }
 
+    private static CheckpointNativeIo NativeIo => (CheckpointNativeIo)Io;
+
     public static CleanRowCheckout Create(string repository, string? git, string project, string outputPath,
         SlotLease lease, TextWriter console, CancellationToken cancellationToken)
     {
@@ -163,13 +165,11 @@ internal sealed class CleanRowCheckout
                 var removeWatch = Stopwatch.StartNew();
                 (long Entries, long Bytes) removedTree = default;
                 if (original)
-                {
-                    removedTree = DeleteContents(Path, _owner.CheckoutIdentity);
-                    Io.DeleteAnchored(Path, _owner.CheckoutIdentity, directory: true);
-                }
+                    removedTree = NativeIo.DeleteOwnedTree(root, _owner.ParentIdentity, null, CheckoutName,
+                        _owner.CheckoutIdentity, mountId: mountId);
                 removeWatch.Stop();
                 var gitWatch = Stopwatch.StartNew();
-                Unregister(resuming: deleting, registrationVerified);
+                Unregister(resuming: deleting, registrationVerified, mountId);
                 gitWatch.Stop();
                 if (replaced || Io.Stat(Path).Kind != "absent")
                     return Refused("cleanup_refused: replacement checkout preserved");
@@ -184,7 +184,7 @@ internal sealed class CleanRowCheckout
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException)
-        { return Refused(ex.Message); }
+        { return Refused("cleanup_refused: " + ex.Message); }
     }
 
     private void BindRegistration()
@@ -223,7 +223,7 @@ internal sealed class CleanRowCheckout
         _owner = bound;
     }
 
-    private void Unregister(bool resuming, Action<string>? registrationVerified)
+    private void Unregister(bool resuming, Action<string>? registrationVerified, Func<string, ulong, ulong>? mountId)
     {
         if (_owner.CheckoutIdentity.SameAs(Identity(Path)))
             throw new IOException("original checkout is still at its registered path");
@@ -237,33 +237,11 @@ internal sealed class CleanRowCheckout
             throw new IOException("invalid Git worktree id in ownership marker");
         var directory = System.IO.Path.Combine(WorktreesDirectory, registration.Id);
         if (Io.Stat(directory).Kind == "absent") return;
-        RequireRegistrationDirectory();
-        var pointer = System.IO.Path.Combine(directory, GitdirName);
-        if (!resuming || Io.Stat(pointer).Kind != "absent")
-        {
-            RequireBackPointer();
-            DeleteContents(directory, registration.Directory, skipEntry: GitdirName, verified: registrationVerified);
-            RequireBackPointer();
-            Io.DeleteAnchored(pointer, registration.Gitdir, directory: false);
-        }
-        // If a previous cleanup reached the pointer unlink, only an empty
-        // registration directory can remain. This unlink is non-recursive.
-        Io.DeleteAnchored(directory, registration.Directory, directory: true);
-
-        void RequireRegistrationDirectory()
-        {
-            if (!CommonMatches(_owner.CommonDirectory, _owner.CommonIdentity) || !DirectoryMatches(directory, registration.Directory)
-                || _owner.CheckoutIdentity.SameAs(Identity(Path)))
-                throw new IOException("registration custody changed: " + directory);
-        }
-
-        void RequireBackPointer()
-        {
-            RequireRegistrationDirectory();
-            var (text, identity) = ReadPointer(pointer);
-            if (!registration.Gitdir.SameAs(identity) || text != registration.BackPointer || !BackPointerMatches(directory, text))
-                throw new IOException("registration Git pointer changed: " + pointer);
-        }
+        if (!BackPointerMatches(directory, registration.BackPointer))
+            throw new IOException("registration Git pointer changed: " + directory);
+        var proof = new CheckpointNativeIo.TreeProof(GitdirName, registration.Gitdir, registration.BackPointer, resuming);
+        NativeIo.DeleteOwnedTree(_owner.CommonDirectory, _owner.CommonIdentity, "worktrees", registration.Id,
+            registration.Directory, proof, registrationVerified, mountId);
     }
 
     private string WorktreesDirectory => System.IO.Path.Combine(_owner.CommonDirectory, "worktrees");
@@ -327,49 +305,6 @@ internal sealed class CleanRowCheckout
             }
         }
         return null;
-    }
-
-    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected, string? skipEntry = null,
-        Action<string>? verified = null)
-    {
-        if (!DirectoryMatches(_owner.Root, _owner.ParentIdentity) || !DirectoryMatches(directory, expected))
-            throw new IOException("anchored-identity-changed: " + directory);
-        verified?.Invoke(directory);
-        long entries = 0, bytes = 0;
-        foreach (var entry in Io.ListAnchored(directory))
-        {
-            if (string.Equals(entry.Name, skipEntry, Context.PathComparison)) continue;
-            var full = System.IO.Path.Combine(directory, entry.Name);
-            var childDirectory = entry.Kind == "directory";
-            var device = entry.Device;
-            var inode = entry.Inode;
-            // Windows enumeration supplies the name and kind. Bind that exact name
-            // through the no-follow custody open before passing it to anchored unlink.
-            if (inode == 0)
-            {
-                var observed = Io.CustodyStat(full);
-                if (observed.Kind != entry.Kind) throw new IOException("anchored-kind-changed: " + full);
-                device = observed.Device;
-                inode = observed.Inode;
-            }
-            if (inode == 0 || device != expected.Volume)
-                throw new IOException("unbound or foreign volume entry: " + full);
-            if (childDirectory)
-            {
-                var identity = Identity(full);
-                if (identity.Volume != device || identity.FileId != inode)
-                    throw new IOException("anchored-identity-changed: " + full);
-                var nested = DeleteContents(full, identity);
-                entries += nested.Entries;
-                bytes += nested.Bytes;
-            }
-            if (!expected.SameAs(Identity(directory)))
-                throw new IOException("anchored-identity-changed: " + directory);
-            Io.UnlinkAnchored(directory, entry.Name, childDirectory, device, inode);
-            entries++;
-            bytes += entry.Size;
-        }
-        return (entries, bytes);
     }
 
     private static void Recover(string repository, string? git, string temp, string commonPath, FilesystemIdentity commonIdentity,
