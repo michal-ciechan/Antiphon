@@ -10375,16 +10375,16 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 620,
+      "classes": 621,
       "reason": "cap",
-      "owed": 595,
+      "owed": 596,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "RolePolicyToolBundleDispatchTests",
         "ReviewSignInApiTests",
+        "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
       ],
@@ -10852,6 +10852,7 @@
         "ReviewLoopTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -10988,16 +10989,16 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 619,
+      "classes": 620,
       "reason": "cap",
-      "owed": 594,
+      "owed": 595,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "RolePolicyToolBundleDispatchTests",
         "ReviewSignInApiTests",
+        "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
       ],
@@ -11464,6 +11465,7 @@
         "ReviewLoopTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -11600,16 +11602,16 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 620,
+      "classes": 621,
       "reason": "cap",
-      "owed": 595,
+      "owed": 596,
       "first": [
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "RolePolicyToolBundleDispatchTests",
         "ReviewSignInApiTests",
+        "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests",
         "AgentTaskLandQueueAgingTests"
       ],
@@ -12077,6 +12079,7 @@
         "ReviewLoopTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -14616,9 +14619,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 79,
+      "classes": 81,
       "reason": "cap",
-      "owed": 54,
+      "owed": 56,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -14673,10 +14676,12 @@
         "ReviewLiveGitHubTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests",
         "RunnerAlarmWiringTests",
         "ScheduleEndpointsTests",
         "StageOutcomeFindingEndpointTests",
@@ -21001,13 +21006,15 @@
         "GitHubThreadResolutionTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewExecutionSummaryApiTests",
         "ReviewExecutorApiTests",
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -21393,6 +21400,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewPromptSteps.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewPromptExecutionApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
@@ -21425,6 +21439,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
@@ -21480,7 +21495,8 @@
     {
       "path": "server/Application/Review/ReviewIntake.cs",
       "classes": [
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewExecutionSummaryApiTests"
       ]
     },
     {
@@ -21522,6 +21538,12 @@
       "path": "server/Application/Review/ReviewRoundsPolicy.cs",
       "classes": [
         "ReviewRoundsPolicyTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewRunUrl.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -21601,6 +21623,7 @@
       "path": "server/Application/Review/Workflows/ReviewWorkflow.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
+        "ReviewEndToEndApiTests",
         "ReviewPromptNodeTests",
         "ReviewWorkflowValidatorTests"
       ]
@@ -28194,7 +28217,8 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
-        "ReviewWorkflowApiTests"
+        "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -28220,7 +28244,8 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
-        "ReviewWorkflowApiTests"
+        "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -28251,7 +28276,8 @@
         "ReviewPollingApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
-        "ReviewWorkflowApiTests"
+        "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -29699,6 +29725,7 @@
         "ReviewExecutionSummaryApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
+        "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
@@ -40799,7 +40826,8 @@
         "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "ReviewWorkflowScopedSaveApiTests"
       ]
     },
     {
@@ -40822,6 +40850,12 @@
       "classes": [
         "ClaudeCliFailureTests",
         "ReviewCliFailureWorkflowTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.cs",
+      "classes": [
+        "ReviewSignInApiTests"
       ]
     },
     {
