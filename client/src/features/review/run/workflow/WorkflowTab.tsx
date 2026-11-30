@@ -23,6 +23,7 @@ import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
 import { WorkflowRevisions } from './WorkflowRevisions'
+import { WorkflowRouteFields } from './WorkflowRouteFields'
 import { draftDirty, topologyKey, withBackEdges } from './workflowDraft'
 import { WorkflowTopologyControls } from './WorkflowTopologyControls'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
@@ -450,6 +451,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
             policy={selectedPolicy}
             onChange={changeDraftNode}
           />
+          <WorkflowRouteFields key={'routes:' + draftNode.id} graph={candidate} nodeId={draftNode.id} onChange={(next) => changeDraftTopology(next, draftNode.id)} />
           <WorkflowTopologyControls key={'topology:' + draftNode.id} graph={candidate} nodeId={draftNode.id} onChange={changeDraftTopology} />
         </>
       )}

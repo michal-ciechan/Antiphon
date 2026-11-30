@@ -37,6 +37,25 @@ export const FAKE_STEP_CATALOGUE: WorkflowStepCatalogueDto = {
 }
 const CONTROL_KINDS = new Set<NodeKind>(['Gate', 'Wait', 'FanOut'])
 const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent'])
+const NODE_ID = /^[A-Za-z][A-Za-z0-9_-]*$/
+/** `ReviewWorkflowRouting.TerminalStatus`: these outcomes end the run and need no route. */
+const TERMINAL_OUTCOMES = new Set(['merge', 'close'])
+
+const listParam = (value: unknown) => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value])
+  .filter((item): item is string => typeof item === 'string')
+/** `ReviewDecideSteps.GateOutcomes`: the decisions, plus approve for an optional or merge gate. */
+const gateOutcomes = (node: WorkflowNodeDto) => [...listParam(node.params.decisions),
+  ...(String(node.params.optional).toLowerCase() === 'true' || String(node.params.gateKind).toLowerCase() === 'mergegate' ? ['approve'] : [])]
+const edgeLabels = (label: string | null) => label?.split('|').map((part) => part.trim()).filter(Boolean) ?? []
+
+/** The outcomes `node` must route (`ReviewStepContract.Outcomes`); null is the unlabelled outcome. */
+function requiredOutcomes(node: WorkflowNodeDto): (string | null)[] {
+  if (node.kind === 'Gate') return gateOutcomes(node).filter((outcome) => outcome === 'approve')
+  if (node.kind === 'Wait') return listParam(node.params.on)
+  if (node.kind === 'FanOut') return [null]
+  if (!node.run || !Object.hasOwn(STEPS, node.run) || STEPS[node.run] !== node.kind) return []
+  return STEP_OUTPUTS[node.run]?.length ? [...STEP_OUTPUTS[node.run]] : [null]
+}
 
 export function fakeWorkflowNodePolicy(node: WorkflowNodeDto): WorkflowNodePolicyDto {
   const step = node.run && STEPS[node.run] === node.kind ? node.run : null
@@ -58,6 +77,8 @@ export function fakeWorkflowNodePolicy(node: WorkflowNodeDto): WorkflowNodePolic
  * The fake's POST /api/review-workflows/validate. It applies the design's cycle rule (§3.2): every
  * cycle must contain a Gate or Wait node, or be closed by an edge with `maxIterations`. A missing
  * description or an empty section is a warning. Instance-specific execution policy comes from the HTTP API.
+ * The topology rules (GH-62 S3 T4) use the server validator's codes; required step order, input
+ * availability and failure routes stay server-only (D-2).
  */
 export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidationDto {
   const diagnostics: WorkflowDiagnosticDto[] = []
@@ -67,7 +88,10 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
   const children = new Set(graph.nodes.flatMap((node) =>
     node.kind === 'FanOut' && typeof node.params.node === 'string' ? [node.params.node] : [],
   ))
+  const entry = graph.nodes.find((n) => n.run === 'Intake') ?? graph.nodes[0]
+  if (!entry || children.has(entry.id)) add('Error', 'missing-entry', 'A workflow needs an entry node that can run on its own.', [])
   for (const n of graph.nodes) {
+    if (!NODE_ID.test(n.id)) add('Error', 'invalid-node-id', 'Use a letter followed by letters, digits, dashes or underscores for a node ID.', [n.id])
     if (ids.has(n.id)) add('Error', 'duplicate-node', `Node "${n.id}" is defined twice.`, [n.id])
     ids.add(n.id)
     if (!KINDS.has(n.kind)) add('Error', 'invalid-kind', 'Unknown kind for ' + n.id + '.', [n.id])
@@ -90,9 +114,18 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
         add('Error', 'invalid-input', 'Inputs must be an array of node IDs.', [n.id])
       else if (n.run !== 'Publish') add('Error', 'unsupported-input', 'This step does not support declared inputs.', [n.id])
     }
+    if (!children.has(n.id)) {
+      const outgoing = graph.edges.filter((e) => e.from === n.id).map((e) => edgeLabels(e.label))
+      for (const outcome of new Set(requiredOutcomes(n))) {
+        const routed = (outcome !== null && (TERMINAL_OUTCOMES.has(outcome) || outgoing.some((labels) => labels.includes(outcome))))
+          || outgoing.some((labels) => labels.length === 0)
+        if (!routed) add('Error', 'missing-successor', `Node '${n.id}' needs a route for '${outcome ?? 'the unlabelled outcome'}'.`, [n.id])
+      }
+    }
     if (!n.description?.trim()) add('Warning', 'missing-description', `Node "${n.id}" has no description.`, [n.id])
   }
   const routes = new Map<string, Set<string>>()
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]))
   for (const [index, e] of graph.edges.entries()) {
     const edge = { from: e.from, to: e.to, index }
     const missing = [e.from, e.to].filter((id) => !ids.has(id))
@@ -101,20 +134,36 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
       add('Error', 'child-only', 'Fan-out children can only run through their parent fan-out.', [e.from, e.to], edge)
     const used = routes.get(e.from) ?? new Set<string>()
     routes.set(e.from, used)
-    const labels = e.label?.split('|').map((label) => label.trim()).filter(Boolean)
-    for (const label of new Set(labels?.length ? labels : [''])) {
+    const labels = edgeLabels(e.label)
+    for (const label of new Set(labels.length ? labels : [''])) {
       if (used.has(label)) add('Error', 'ambiguous-route', 'More than one route for ' + (label || 'the default outcome') + '.', [e.from, e.to], edge)
       used.add(label)
+    }
+    const source = nodeById.get(e.from)
+    const allowed = !source ? [] : source.kind === 'Gate' ? gateOutcomes(source) : source.kind === 'Wait' ? listParam(source.params.on) : listParam(source.params.outputs)
+    for (const label of allowed.length > 0 ? labels : []) {
+      if (!allowed.includes(label)) add('Error', 'unknown-output', `Edge ${e.from}[${label}] -> ${e.to}: '${e.from}' has no output '${label}'.`, [e.from], edge)
+    }
+    const overflow = e.overflow ? nodeById.get(e.overflow) : undefined
+    if (e.maxIterations != null) {
+      if (!Number.isInteger(e.maxIterations) || e.maxIterations < 1)
+        add('Error', 'max-iterations', `Edge ${e.from} -> ${e.to} maxIterations must be at least 1.`, [e.from, e.to], edge)
+      if (!e.overflow) add('Error', 'missing-overflow', `Edge ${e.from} -> ${e.to} has maxIterations but no overflow gate to open over the limit (D-2).`, [e.from, e.to], edge)
+      else if (!overflow) add('Error', 'unknown-node', `Edge ${e.from} -> ${e.to} overflows to unknown node '${e.overflow}'.`, [e.overflow], edge)
+      else if (overflow.kind !== 'Gate')
+        add('Error', 'overflow-not-gate', `Edge ${e.from} -> ${e.to} overflows to '${e.overflow}', which is a ${overflow.kind === 'FanOut' ? 'fan-out' : overflow.kind.toLowerCase()} node, not a gate (D-2).`, [e.overflow], edge)
+    } else if (e.overflow) {
+      add('Error', 'max-iterations', `Edge ${e.from} -> ${e.to} names an overflow gate but no maxIterations.`, [e.from, e.to], edge)
     }
   }
   const sectionOf = new Map<string, string>()
   for (const s of graph.sections) {
     if (s.nodeIds.length === 0) add('Warning', 'empty-section', `Section "${s.title}" has no steps.`, [])
     for (const id of s.nodeIds) {
-      if (!ids.has(id)) add('Error', 'section-unknown-node', `Section "${s.title}" lists unknown node "${id}".`, [id])
       const prior = sectionOf.get(id)
-      if (prior && prior !== s.id) add('Error', 'node-in-two-sections', `Node "${id}" is in sections "${prior}" and "${s.id}".`, [id])
-      sectionOf.set(id, s.id)
+      if (!ids.has(id)) add('Error', 'unknown-node', `Section '${s.id}' lists unknown node '${id}'.`, [id])
+      else if (prior && prior !== s.id) add('Error', 'section-overlap', `Node '${id}' is in sections '${prior}' and '${s.id}'; a node is in at most one.`, [id])
+      else sectionOf.set(id, s.id)
     }
   }
 
