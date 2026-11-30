@@ -21487,6 +21487,7 @@
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
+        "ReviewCrossCheckDedupeTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewPromptInputTests",
@@ -21538,6 +21539,12 @@
       "classes": [
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewCrossCheckDedupe.cs",
+      "classes": [
+        "ReviewCrossCheckDedupeTests"
       ]
     },
     {
