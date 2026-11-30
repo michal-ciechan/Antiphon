@@ -27,6 +27,8 @@
     <InternalsVisibleTo Include="Antiphon.Server" />
     <InternalsVisibleTo Include="Antiphon.Server.Persistence" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Persistence" />
+    <InternalsVisibleTo Include="Antiphon.Server.Persistence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Core.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />

@@ -27,6 +27,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Persistence" />
+    <InternalsVisibleTo Include="Antiphon.Server.Persistence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
     <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />

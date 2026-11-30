@@ -180,6 +180,9 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj": [
       "git-operations"
     ],
+    "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -204,6 +207,9 @@
       "tooling"
     ],
     "tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj": [
+      "test-support"
+    ],
+    "tests/Antiphon.Tests.Support.Persistence/Antiphon.Tests.Support.Persistence.csproj": [
       "test-support"
     ],
     "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [

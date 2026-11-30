@@ -22762,6 +22762,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/AgentPinWorkspaceStoreTests.cs",
       "classes": [
         "WindowsUnitPlatformAdmissionInvariantTests"
