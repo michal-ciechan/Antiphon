@@ -430,6 +430,45 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
+    [Test]
+    [Arguments(21140, null)]
+    [Arguments(21141, "http://localhost:17202")]
+    [Arguments(21142, " https://ANTIPHON.test/review-base/// ")]
+    public async Task GH59_Thread_reply_carries_the_run_link_only_with_a_valid_public_base(int number, string? publicBase)
+    {
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var publicBaseUrl = settings.PublicBaseUrl;
+        settings.PublicBaseUrl = publicBase;
+        var configured = number == 21142;
+        try
+        {
+            var fixture = await PostFixtureAsync(number, PublishGraph(new Dictionary<string, object?>()),
+                [PublishCandidate("A", "Reply target", 13)]);
+            var finding = fixture.Findings.ShouldHaveSingleItem();
+            var commentId = finding.ExternalCommentId.ShouldNotBeNull();
+            using var client = factory.CreateClient();
+            using (var answer = Request(HttpMethod.Post, $"/api/review-findings/{finding.Id}/responses", "dana",
+                       new { action = "WillFix", text = "Moving the release after the flush." }))
+            using (var answered = await client.SendAsync(answer))
+                answered.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await answered.Content.ReadAsStringAsync());
+            await WaitForFindingAsync(client, fixture.RunId.ToString(), "F1", f => f.GetProperty("syncState").GetString() == "Synced");
+
+            await using var reader = factory.Services.CreateAsyncScope();
+            var evt = await reader.ServiceProvider.GetRequiredService<AppDbContext>().ReviewFindingEvents.AsNoTracking()
+                .SingleAsync(e => e.FindingId == finding.Id);
+            var legacy = $"{evt.ActorDisplayName ?? evt.ActorLogin} will fix this.\n\nMoving the release after the flush.";
+            var reply = fixture.Pr.Read(p => p.Replies.ShouldHaveSingleItem());
+            reply.CommentId.ShouldBe(commentId);
+            reply.Body.ShouldBe(configured
+                ? $"{legacy}\n\n[View this review in Antiphon](<https://antiphon.test/review-base/reviews/{fixture.RunId:D}>)"
+                : legacy, "an absent or invalid (loopback) base keeps the legacy reply bytes");
+        }
+        finally
+        {
+            settings.PublicBaseUrl = publicBaseUrl;
+        }
+    }
+
     private async Task<(Guid RunId, ScriptedPr Pr, PublishOutput Output, List<ReviewFinding> Findings)> PostFixtureAsync(
         int number, WorkflowDefinition graph, IReadOnlyList<FindingCandidate> candidates, VerifyOutput? verify = null,
         ReviewNodeStatus status = ReviewNodeStatus.Succeeded, bool hasPr = true, Action<ReviewRun>? arrange = null)
