@@ -337,13 +337,13 @@ internal sealed class C1677RetentionScratch : IDisposable
                 .ToList();
     }
 
-    private static int _registeredCrossChecked;
+    private static int _registeredTrueChecked, _registeredFalseChecked;
 
     public bool Registered(string path)
     {
         var answer = RegisteredFromAdminFiles(path);
-        // Once per process the reading is checked against git's own listing.
-        if (Interlocked.Exchange(ref _registeredCrossChecked, 1) == 0)
+        // Once per process for each answer (listed, not listed) the reading is checked against git's own listing.
+        if (Interlocked.Exchange(ref answer ? ref _registeredTrueChecked : ref _registeredFalseChecked, 1) == 0)
         {
             var line = "worktree " + System.IO.Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
             var byGit = Git(Repository, "worktree", "list", "--porcelain").Replace("\r\n", "\n").Split('\n').Contains(line);
@@ -425,7 +425,7 @@ internal sealed class C1677RetentionScratch : IDisposable
     }
 
     public void ResetOriginBehind(MirrorTree m) => OnOrigin(origin =>
-        origin.Refs.Add("refs/heads/" + m.Branch, ((LibGit2Sharp.Commit)origin.Lookup(new LibGit2Sharp.ObjectId(m.Head))).Parents.Single().Id, allowOverwrite: true));
+        origin.Refs.Add("refs/heads/" + m.Branch, ((LibGit2Sharp.Commit)origin.Lookup(new LibGit2Sharp.ObjectId(m.Head))).Parents.First().Id, allowOverwrite: true));
 
     public void DeleteOriginBranch(MirrorTree m) => OnOrigin(origin => origin.Refs.Remove("refs/heads/" + m.Branch));
 
