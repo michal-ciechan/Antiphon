@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -84,9 +85,17 @@ public interface IReviewTaskGateway
 /// <see cref="IReviewTaskGateway"/> over <see cref="AgentTaskService"/>. Each call runs in its own DI
 /// scope, so task creation never shares the executor walk's <see cref="AppDbContext"/> and its tracked rows.
 /// </summary>
-public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRefAvailability startRefs, ILogger<AgentTaskReviewGateway> logger)
+public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRefAvailability startRefs, TimeProvider time,
+    ILogger<AgentTaskReviewGateway> logger)
     : IReviewTaskGateway
 {
+    private const int RetirementBatchSize = 20;
+    private readonly SemaphoreSlim _sweepGate = new(1, 1);
+    private DateTime? _sweepThrough;
+    private RetirementPosition? _sweepAfter;
+
+    private sealed record RetirementPosition(DateTime CreatedAt, Guid Id);
+
     public async Task EnsureHeadAsync(string repoPath, ReviewHost host, int? prNumber, string headSha, CancellationToken ct)
     {
         if (host != ReviewHost.GitHub || prNumber is not { } number)
@@ -155,18 +164,18 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var taskIds = await db.AgentTasks.AsNoTracking()
+        var candidates = db.AgentTasks.AsNoTracking()
             .Where(task => task.ReviewerRunId != null && (runId == null || task.ReviewerRunId == runId)
                 && (task.Status == AgentTaskStatus.Queued || task.Status == AgentTaskStatus.Dispatched
                     || task.Status == AgentTaskStatus.Working || task.Status == AgentTaskStatus.Blocked)
                 && db.ReviewNodeExecutions.Any(node => node.Id == task.ReviewerNodeId
-                    && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded))
-            .OrderBy(task => task.CreatedAt)
-            .Select(task => task.Id)
-            .Take(20)
-            .ToListAsync(ct);
-        foreach (var taskId in taskIds)
+                    && node.RunId == task.ReviewerRunId && node.Status == ReviewNodeStatus.Superseded));
+        var batch = runId is null
+            ? await AdvanceRetirementSweepAsync(candidates, ct)
+            : await ReadRetirementBatchAsync(candidates, ct);
+        foreach (var position in batch)
         {
+            var taskId = position.Id;
             try
             {
                 await using var retire = scopes.CreateAsyncScope();
@@ -178,4 +187,32 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
             }
         }
     }
+
+    private async Task<List<RetirementPosition>> AdvanceRetirementSweepAsync(IQueryable<AgentTask> candidates, CancellationToken ct)
+    {
+        await _sweepGate.WaitAsync(ct);
+        try
+        {
+            // New arrivals belong to the next sweep so a growing queue cannot prevent wrapping.
+            var through = _sweepThrough ??= time.GetUtcNow().UtcDateTime;
+            candidates = candidates.Where(task => task.CreatedAt <= through);
+            if (_sweepAfter is { } after)
+                candidates = candidates.Where(task => task.CreatedAt > after.CreatedAt
+                    || task.CreatedAt == after.CreatedAt && task.Id.CompareTo(after.Id) > 0);
+            var batch = await ReadRetirementBatchAsync(candidates, ct);
+            if (batch.Count == RetirementBatchSize)
+                _sweepAfter = batch[^1];
+            else
+                (_sweepAfter, _sweepThrough) = (null, null);
+            return batch;
+        }
+        finally
+        {
+            _sweepGate.Release();
+        }
+    }
+
+    private static Task<List<RetirementPosition>> ReadRetirementBatchAsync(IQueryable<AgentTask> candidates, CancellationToken ct) =>
+        candidates.OrderBy(task => task.CreatedAt).ThenBy(task => task.Id).Take(RetirementBatchSize)
+            .Select(task => new RetirementPosition(task.CreatedAt, task.Id)).ToListAsync(ct);
 }
