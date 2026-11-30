@@ -318,6 +318,61 @@ public class PtyDeliveryCeilingsTests
     }
 
     /// <summary>
+    /// Windows 26300+: the inbox conhost forwards the paste markers to a VT-input TUI, and real
+    /// Claude kept 86 400 bytes in one write through it (2026-11-30). The inbox profile there carries
+    /// the paste-path numbers, still labelled inbox; an older build keeps the shipped set.
+    /// </summary>
+    [Test]
+    public async Task The_inbox_conhost_on_a_marker_forwarding_build_carries_the_paste_path_ceilings()
+    {
+        RequireWindowsInboxProfile();
+        await using var current = BuildProfile("inbox", reported: null, windowsBuild: PtyBackendPolicy.InboxForwardsPasteMarkersBuild);
+        var raised = await current.Value.RefreshAsync(CancellationToken.None);
+        raised.Backend.ShouldBe(DeliveryBackend.InboxConhost);
+        raised.IsPastePath.ShouldBeTrue();
+        raised.BriefInlineMaxBytes.ShouldBe(43_200);
+        raised.SingleWriteMaxBytes.ShouldBe(86_400);
+        raised.Reason.ShouldContain("forwards the paste markers");
+
+        await using var older = BuildProfile("inbox", reported: null, windowsBuild: PtyBackendPolicy.InboxForwardsPasteMarkersBuild - 1);
+        var shipped = await older.Value.RefreshAsync(CancellationToken.None);
+        shipped.IsPastePath.ShouldBeFalse();
+        shipped.BriefInlineMaxBytes.ShouldBe(900);
+    }
+
+    /// <summary>
+    /// The raise needs the runner to carry the same paste: a runner that says its inbox ptys forward
+    /// the markers confirms it, an inbox runner that cannot say (an older binary) downgrades it.
+    /// </summary>
+    [Test]
+    public async Task A_raised_inbox_profile_needs_a_runner_that_forwards_the_markers()
+    {
+        RequireWindowsInboxProfile();
+        const int build = PtyBackendPolicy.InboxForwardsPasteMarkersBuild;
+        await using var confirmed = BuildProfile("inbox", PtyBackend.InboxConhost, build, runnerForwards: true);
+        (await confirmed.Value.RefreshAsync(CancellationToken.None)).BriefInlineMaxBytes.ShouldBe(43_200);
+
+        await using var modernRunner = BuildProfile("inbox", PtyBackend.ModernConPty, build);
+        (await modernRunner.Value.RefreshAsync(CancellationToken.None)).BriefInlineMaxBytes.ShouldBe(43_200);
+
+        await using var oldRunner = BuildProfile("inbox", PtyBackend.InboxConhost, build);
+        var downgraded = await oldRunner.Value.RefreshAsync(CancellationToken.None);
+        downgraded.BriefInlineMaxBytes.ShouldBe(900);
+        downgraded.IsPastePath.ShouldBeFalse();
+        downgraded.Reason.ShouldContain("session runner");
+    }
+
+    [Test]
+    [Arguments(PtyBackend.ModernConPty, 19041, true)]
+    [Arguments(PtyBackend.ModernConPty, null, true)]
+    [Arguments(PtyBackend.InboxConhost, 26299, false)]
+    [Arguments(PtyBackend.InboxConhost, 26300, true)]
+    [Arguments(PtyBackend.InboxConhost, null, false)]
+    [Arguments(PtyBackend.UnixPty, 26300, false)]
+    public void Paste_markers_are_forwarded_by_the_modern_pair_and_by_inbox_from_26300(PtyBackend backend, int? build, bool expected) =>
+        PtyBackendPolicy.ForwardsPasteMarkers(backend, build).ShouldBe(expected);
+
+    /// <summary>
     /// CARD-1938. Inbox conhost is a Windows backend. Off Windows,
     /// <see cref="PtyBackendPolicy"/> returns <see cref="PtyBackend.UnixPty"/> before any
     /// Windows selector, so these InboxConhost assertions are the Windows profile.
@@ -337,10 +392,11 @@ public class PtyDeliveryCeilingsTests
     }
 
     /// <summary>A profile whose runner answers <paramref name="reported"/> (null = cannot say).</summary>
-    private static Owned BuildProfile(string backendOverride, PtyBackend? reported)
+    private static Owned BuildProfile(string backendOverride, PtyBackend? reported, int windowsBuild = 19041,
+        bool? runnerForwards = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<ISessionRunnerClient>(new StubRunnerClient(reported));
+        services.AddSingleton<ISessionRunnerClient>(new StubRunnerClient(reported, runnerForwards));
         var provider = services.BuildServiceProvider();
 
         return new Owned(provider, new PtyDeliveryProfile(
@@ -348,7 +404,8 @@ public class PtyDeliveryCeilingsTests
             NullLogger<PtyDeliveryProfile>.Instance,
             Options.Create(new DelegationSettings()),
             TimeProvider.System,
-            backendOverride));
+            backendOverride,
+            windowsBuild: windowsBuild));
     }
 
     private sealed record Owned(ServiceProvider Provider, PtyDeliveryProfile Value) : IAsyncDisposable
@@ -357,11 +414,11 @@ public class PtyDeliveryCeilingsTests
     }
 
     /// <summary>Answers the capability probe and nothing else — the profile calls nothing else.</summary>
-    private sealed class StubRunnerClient(PtyBackend? reported) : ISessionRunnerClient
+    private sealed class StubRunnerClient(PtyBackend? reported, bool? forwards = null) : ISessionRunnerClient
     {
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult(reported is { } b
-                ? new RunnerCapabilitiesDto(b.ToString(), "stub", "stub", false)
+                ? new RunnerCapabilitiesDto(b.ToString(), "stub", "stub", false, PtyForwardsPasteMarkers: forwards)
                 : null);
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>

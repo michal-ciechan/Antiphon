@@ -96,8 +96,10 @@ namespace Antiphon.LiveLane
         /// and the desktop origin proof run in process now, C1609Coordinator and C1609HostProof), and its policy hash was resealed.
         /// CARD-0462 moved it from 7276a6e6 to e0c39917 for the two platform-scoped Herdr scheduling exclusion records.
         /// CARD-2137 records native Windows case-alias and unavailable-volume witnesses in the execution policy.
+        /// 2026-11-30 moved it from 83d6234a to 394f4fe8: the PtyDeliveryCeilingsTests Linux row names the two
+        /// inbox-conhost-on-26300 profile methods, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "83d6234ae995e7aeee9023c92c646a01509c3d4b0ce441240ef64685724b1d50";
+        public const string Pinned = "394f4fe8060342bf6c36321d627e22a5fc1d1d6d13874c2a08f4c611f366bcae";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

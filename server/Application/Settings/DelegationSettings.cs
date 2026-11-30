@@ -164,6 +164,10 @@ public sealed class DelegationSettings
     /// boundary. On a pty served by the shipped modern pseudoconsole the boundary is somewhere else
     /// entirely — see <see cref="ModernPtyBriefInlineMaxBytes"/> — and which one applies is decided
     /// per delivery by <c>PtyDeliveryProfile</c>.</para>
+    ///
+    /// <para>From Windows build 26300 the inbox conhost forwards the markers too, and the profile
+    /// gives it the modern set instead (<see cref="InboxForwardingMarkersCeilings"/>, measured
+    /// 2026-11-30). This number stays for older builds and for any caller with no profile.</para>
     /// </summary>
     public int BriefInlineMaxBytes { get; set; } = 900;
 
@@ -327,6 +331,19 @@ public sealed class DelegationSettings
             DeliveryBackend.InboxConhost, BriefInlineMaxBytes, ReplyInlineMaxChars,
             PtySingleChunkBytes, reason),
     };
+
+    /// <summary>
+    /// The inbox conhost on Windows build <see cref="PtyBackendPolicy.InboxForwardsPasteMarkersBuild"/>+,
+    /// which forwards the paste markers to a VT-input TUI: the modern paste-path numbers, labelled
+    /// as the inbox backend. Measured 2026-11-30 on build 26300 through the production object on
+    /// the inbox backend: real Claude kept 1 350, 16 200, 43 200 and 86 400 bytes whole, 2/2 each
+    /// (<c>PtyPasteMarkerExperiments.Real_claude_inbox_envelope_on_current_windows</c>).
+    /// </summary>
+    public PtyDeliveryCeilings InboxForwardingMarkersCeilings(string reason) => new(
+        DeliveryBackend.InboxConhost, ModernPtyBriefInlineMaxBytes, ModernPtyReplyInlineMaxChars,
+        ModernPtySingleWriteMaxBytes,
+        reason + $"; inbox conhost on Windows {PtyBackendPolicy.InboxForwardsPasteMarkersBuild}+ forwards the paste markers",
+        ForwardsPasteMarkers: true);
 
     private static string UnixReason(string reason)
     {

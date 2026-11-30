@@ -36,7 +36,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
 
             git.Calls.ShouldBe(1);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -83,7 +83,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
             }
             throws.ShouldBe(0);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -103,7 +103,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
             clock.Advance(GitRepositoryProbeCache.Lifetime);
             (await git.DiscoverGitRootAsync(child, CancellationToken.None)).ShouldBe(directory.FullName, StringCompareShould.IgnoreCase);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -121,7 +121,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
                 .ShouldBe(directory.FullName, StringCompareShould.IgnoreCase);
             (await git.DiscoverGitRepositoryAsync(child, CancellationToken.None)).ShouldBeTrue();
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -271,7 +271,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
             (await git.DiscoverGitRepositoryAsync(checkout, CancellationToken.None)).ShouldBeTrue();
             (await git.DiscoverGitRootAsync(checkout, CancellationToken.None)).ShouldBe(checkout, StringCompareShould.IgnoreCase);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]
@@ -305,7 +305,7 @@ public sealed class GitWorkspaceRepositoryProbeTests
             foreach (var path in new[] { directory.FullName, Path.Combine(directory.FullName, "missing") })
                 await poller.DetectExternalChangesForWorkflowAsync(null!, null!, Guid.NewGuid(), "main", path, CancellationToken.None);
         }
-        finally { directory.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
 
     [Test]

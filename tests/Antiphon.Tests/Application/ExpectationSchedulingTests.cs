@@ -141,7 +141,7 @@ public sealed class ExpectationSchedulingTests
         await using var provider = new ServiceCollection().BuildServiceProvider();
         var settings = new DelegationSettings { PtySingleChunkBytes = 80 };
         var pty = new PtyDeliveryProfile(provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), clock, "inbox");
+            NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), clock, "inbox", windowsBuild: 19041);
         var profile = new SessionDeliveryProfile(pty, Options.Create(settings),
             new RefusingSessionRunnerClient(), clock, NullLogger<SessionDeliveryProfile>.Instance);
         await using (var db = world.Db())

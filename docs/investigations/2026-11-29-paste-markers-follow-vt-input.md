@@ -87,8 +87,8 @@ clipping happens in the TUI's own handling of bursts, not in the console.
    raw mode, and skip with that reason otherwise. Or put node 24.2+ on PATH for the suite.
 2. Restate the bracketed-paste contract tests as "markers iff client VT input, on both
    backends", and drop the inbox-strips assertion.
-3. Re-measure the inbox inline brief ceiling on current Windows. Transport half done 2026-11-30,
-   see below; the TUI half is still open.
+3. Re-measure the inbox inline brief ceiling on current Windows. Done 2026-11-30, see the two
+   sections below.
 4. Optionally, when PtyAgentRunner delivers a brief, check the child's input mode for 0x0200 and
    record it in the delivery log, so a TUI that lost VT input shows up as a fact rather than as
    clipping.
@@ -113,7 +113,7 @@ node 24.22.3 `stdin-probe.js` (raw mode, VT input on, `ESC[?2004h`), production 
 Every delivery arrived as 1 024-byte events over two event-loop turns on both backends. On this
 build the two backends hand a VT-input TUI byte-for-byte the same paste.
 
-**What is still open.** `BriefInlineMaxBytes` (900), `PtySingleChunkBytes` (1 024) and the inbox
+**What was still open after this half** (closed by the next section). `BriefInlineMaxBytes` (900), `PtySingleChunkBytes` (1 024) and the inbox
 reply ceiling were set from what real Claude's TUI kept, and the modern numbers (43 200 / 86 400)
 from real Claude on the modern backend. Raising the inbox set to the modern one needs one run of
 `PtyPasteMarkerExperiments.Real_claude_delivery_envelope` on this build: its
@@ -122,3 +122,31 @@ row there, ideally repeated at 3 200 lines, is the evidence a raise needs.
 That is a live-Claude experiment, so it was not run here, and the inbox ceilings are unchanged. They
 only apply where a Windows host falls back from the shipped pair, so the cost of leaving them is
 that such a host spills briefs to a file instead of typing them.
+
+## Inbox ceiling re-measurement, TUI half (2026-11-30)
+
+`PtyPasteMarkerExperiments.Real_claude_inbox_envelope_on_current_windows` (explicit, headed): real
+Claude Code 2.1.332 on Windows build 26300, driven through the production `PtyAgentRunner`, one
+write per body, a fresh Claude process per trial, pasted into the composer and never submitted (no
+model turns). The oracle is the composer's own line count.
+
+| Case | Lines | Bytes | Kept | Verdict |
+|---|---|---|---|---|
+| modern control | 1 600 | 43 200 | 1 600 | WHOLE |
+| inbox | 50 | 1 350 | 50 (2/2) | WHOLE |
+| inbox | 600 | 16 200 | 600 (2/2) | WHOLE |
+| inbox | 1 600 | 43 200 | 1 600 (2/2) | WHOLE |
+| inbox | 3 200 | 86 400 | 3 200 (2/2) | WHOLE |
+
+The inbox conhost on this build matches the modern envelope at every size. So `PtyDeliveryProfile`
+now gives a local inbox backend on build 26300+ the modern numbers
+(`DelegationSettings.InboxForwardingMarkersCeilings`: brief 43 200 B, reply 14 400 chars, single
+write 86 400 B). It is still labelled `InboxConhost` and `IsPastePath` is true.
+
+- The raise is corroborated like the modern one. The runner's capabilities gained
+  `PtyForwardsPasteMarkers`, and a runner on the inbox conhost that does not report true (an
+  older runner binary, or an older Windows build) keeps the conservative set.
+- Unchanged: callers with no profile, phone-home runner-bound sessions (CARD-0490 keeps them on
+  the inbox arm regardless of the reported backend), and builds below 26300.
+- The trial now confirms Claude's "Allow external CLAUDE.md file imports?" prompt with the
+  highlighted "No": the trial runs under the repo's `bin`, whose CLAUDE.md imports `AGENTS.md`.

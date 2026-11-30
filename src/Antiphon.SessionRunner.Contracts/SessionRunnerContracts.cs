@@ -1111,7 +1111,10 @@ public sealed record RunnerCapabilitiesDto(
     string? CodexCliLauncherFingerprint = null,
     bool? PtyBackendDeprecated = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    Guid? WorkspaceStoreId = null);
+    Guid? WorkspaceStoreId = null,
+    // Whether this runner's ptys hand a VT-input TUI the bracketed-paste markers (the modern pair,
+    // or the inbox conhost on Windows 26300+). Null = older runner = no evidence.
+    bool? PtyForwardsPasteMarkers = null);
 
 /// <summary>Build identity of the running session-runner process (CARD-0112).</summary>
 public sealed record RunnerBuildDto(

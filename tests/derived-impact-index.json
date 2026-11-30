@@ -17880,6 +17880,7 @@
         "PtyBackendEnvGuardTests",
         "PtyBackendPolicyTests",
         "PtyBackendSeamTests",
+        "PtyDeliveryCeilingsTests",
         "RunnerCustodyTests",
         "TestDbFixtureLazyInitializationTests"
       ]

@@ -458,7 +458,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
         + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)"
-        + "|(AgentTaskReplyIntegrationTests*)|(AgentTaskWorktreeLockOutcomeTests*)"
+        + "|(AgentTaskReplyIntegrationTests*)"
         + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)|(C0747QueueRowExpiryTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         + "|(CheckNoteDeliveryHandoffTests*)"
@@ -467,7 +467,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(LandEvidenceWarningDeliveryTests*)|(LandReceiptScanCacheTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
-        + "|(ReceiptScanDestinationIntegrationTests*)"
+        + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
         + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
         + "|(WorktreeLandingCleanupRetryTests*)/*";
 

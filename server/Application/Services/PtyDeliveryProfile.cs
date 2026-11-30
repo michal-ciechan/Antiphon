@@ -49,6 +49,7 @@ public sealed class PtyDeliveryProfile
     private readonly ILogger<PtyDeliveryProfile> _logger;
     private readonly TimeProvider _time;
     private readonly PtyBackendDecision _local;
+    private readonly bool _localForwardsMarkers;
     private readonly object _gate = new();
 
     private PtyDeliveryCeilings _ceilings;
@@ -61,14 +62,18 @@ public sealed class PtyDeliveryProfile
         ILogger<PtyDeliveryProfile> logger,
         IOptions<DelegationSettings>? settings = null,
         TimeProvider? timeProvider = null,
-        string? backendOverride = null)
+        string? backendOverride = null,
+        int? windowsBuild = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
         _settings = settings?.Value ?? new DelegationSettings();
         _time = timeProvider ?? TimeProvider.System;
         _local = PtyBackendPolicy.Resolve(backendOverride);
-        _ceilings = _settings.CeilingsFor(_local.Backend, _local.Reason);
+        _localForwardsMarkers = windowsBuild is { } build
+            ? PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend, build)
+            : PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend);
+        _ceilings = CeilingsFor(_local.Backend, _localForwardsMarkers, _local.Reason);
 
         // Said once, at startup, because a "modern" request that fell back is invisible from
         // everywhere else and silently re-arms the 1 KB clipping the old ceilings exist for.
@@ -103,9 +108,9 @@ public sealed class PtyDeliveryProfile
 
     private void EnsureFresh()
     {
-        // Only the modern arm needs corroboration: if this process is on the inbox conhost the
-        // ceilings are already the conservative ones and the runner cannot raise them.
-        if (_local.Backend != PtyBackend.ModernConPty)
+        // Only a paste-path verdict needs corroboration: without the markers locally the ceilings
+        // are already the conservative ones and the runner cannot raise them.
+        if (!_localForwardsMarkers)
             return;
 
         lock (_gate)
@@ -124,10 +129,11 @@ public sealed class PtyDeliveryProfile
         // Nothing to corroborate: the conservative set is already in force and no runner answer can
         // raise it — the server types into its own in-proc ptys too, and the ceilings are one set
         // for the deployment. Also keeps every test host and every runner-less server off the wire.
-        if (_local.Backend != PtyBackend.ModernConPty)
+        if (!_localForwardsMarkers)
             return;
 
         PtyBackend backend;
+        var forwards = _localForwardsMarkers;
         string reason;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(ProbeTimeout);
@@ -143,14 +149,17 @@ public sealed class PtyDeliveryProfile
                 backend = _local.Backend;
                 reason = _local.Reason + "; runner did not report its backend";
             }
-            else if (IsBackend(capabilities.PtyBackend, PtyBackend.ModernConPty))
+            else if (IsBackend(capabilities.PtyBackend, PtyBackend.ModernConPty)
+                || capabilities.PtyForwardsPasteMarkers == true)
             {
+                // A runner on the inbox conhost of a marker-forwarding build carries the same paste.
                 backend = _local.Backend;
                 reason = _local.Reason + "; runner agrees";
             }
             else
             {
                 backend = PtyBackend.InboxConhost;
+                forwards = false;
                 reason =
                     $"this process resolved {_local.Backend} but the session runner is serving ptys with "
                     + $"{capabilities.PtyBackend} ({capabilities.PtyBackendReason}) — the ceilings follow the "
@@ -166,7 +175,7 @@ public sealed class PtyDeliveryProfile
             _logger.LogDebug(ex, "PTY backend probe against the session runner failed");
         }
 
-        var resolved = _settings.CeilingsFor(backend, reason);
+        var resolved = CeilingsFor(backend, forwards, reason);
         lock (_gate)
         {
             _ceilings = resolved;
@@ -178,11 +187,16 @@ public sealed class PtyDeliveryProfile
         if (_lastLogged == reason)
             return;
         _lastLogged = reason;
-        if (backend != _local.Backend)
+        if (backend != _local.Backend || forwards != _localForwardsMarkers)
             _logger.LogWarning("PTY delivery ceilings downgraded: {Ceilings}", resolved);
         else
             _logger.LogInformation("PTY delivery ceilings confirmed: {Ceilings}", resolved);
     }
+
+    private PtyDeliveryCeilings CeilingsFor(PtyBackend backend, bool forwardsMarkers, string reason) =>
+        backend == PtyBackend.InboxConhost && forwardsMarkers
+            ? _settings.InboxForwardingMarkersCeilings(reason)
+            : _settings.CeilingsFor(backend, reason);
 
     private static bool IsBackend(string reported, PtyBackend expected) =>
         string.Equals(reported, expected.ToString(), StringComparison.OrdinalIgnoreCase);

@@ -201,7 +201,8 @@ public class SessionDeliveryProfileTests
             NullLogger<PtyDeliveryProfile>.Instance,
             Options.Create(new DelegationSettings()),
             TimeProvider.System,
-            backendOverride: backendOverride);
+            backendOverride: backendOverride,
+            windowsBuild: 19041);
         var profile = new SessionDeliveryProfile(
             pty,
             Options.Create(new DelegationSettings()),

@@ -123,7 +123,8 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
             CodexCliVersionCheckedAtUtc: cli?.CodexCliVersionCheckedAtUtc,
             CodexCliVersionError: cli?.CodexCliVersionError,
             CodexCliLauncherFingerprint: cli?.CodexCliLauncherFingerprint,
-            PtyBackendDeprecated: decision.Deprecated);
+            PtyBackendDeprecated: decision.Deprecated,
+            PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend));
     }
 
     public string? VerificationCustodyBackend =>
