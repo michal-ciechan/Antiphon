@@ -334,3 +334,36 @@ test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async (
     .not.toHaveProperty('inputs'))
   expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('inputs')
 })
+
+test('C2109_S2_edits_numeric_work_timeout_and_preserves_legacy_wait_value', async () => {
+  const submitted = vi.fn<(candidate: WorkflowGraphDto) => void>()
+  server.use(http.post('/api/review-workflows/validate', async ({ request }) => {
+    submitted(await request.json() as WorkflowGraphDto)
+    return HttpResponse.json<WorkflowValidationDto>({ valid: true, diagnostics: [] })
+  }))
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Select verify' }))
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+
+  const timeout = screen.queryByRole('textbox', { name: 'Timeout (seconds)' })
+  expect(timeout).toBeInTheDocument()
+  await user.type(timeout!, '45')
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'verify')?.params.timeout)
+    .toBe(45))
+
+  await user.clear(timeout!)
+  await user.click(screen.getByRole('button', { name: 'Select publish' }))
+  expect(screen.queryByRole('textbox', { name: 'Timeout (seconds)' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Select await-fixes' }))
+  expect(screen.getByText(/Legacy wait timeout \(14d\) is informational/)).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: 'Timeout (seconds)' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await waitFor(() => {
+    const nodes = submitted.mock.lastCall?.[0].nodes
+    expect(nodes?.find((node) => node.id === 'verify')?.params).not.toHaveProperty('timeout')
+    expect(nodes?.find((node) => node.id === 'await-fixes')?.params.timeout).toBe('14d')
+  })
+})
