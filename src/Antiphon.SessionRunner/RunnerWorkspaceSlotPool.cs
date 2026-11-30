@@ -213,6 +213,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             try
             {
                 var state = _ledger.Read();
+                if (request.BoundAttempt is not null && state.Slots.Count(slot =>
+                    slot.TaskId is not null && WorkspaceSlotStates.IsActive(slot.State)) >= Capacity)
+                    throw Refuse(WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.TaskCapacity));
                 var created = false;
                 var picked = state.Slots.Where(slot => slot.State == WorkspaceSlotStates.Free)
                     .OrderBy(slot => slot.Number).FirstOrDefault();

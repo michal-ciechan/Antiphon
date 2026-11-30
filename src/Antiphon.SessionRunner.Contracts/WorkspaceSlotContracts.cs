@@ -9,6 +9,7 @@ public static class WorkspaceSlotCodes
     public const string Unavailable = "workspace_slot_unavailable";
     public const string OverflowCap = "overflow_cap";
     public const string DiskBudget = "disk_budget";
+    public const string TaskCapacity = "task_capacity";
 
     /// <summary>More quarantined directories are open than the runner admits; dispatch holds.</summary>
     public const string PoolDegraded = "workspace_slot_pool_degraded";
@@ -68,7 +69,8 @@ public static class WorkspaceSlotCodes
             return message.Contains(PoolDegraded, StringComparison.Ordinal) && (bound = PoolDegraded).Length > 0;
         var rest = message[(index + Unavailable.Length + 1)..];
         bound = rest.StartsWith(OverflowCap, StringComparison.Ordinal) ? OverflowCap
-            : rest.StartsWith(DiskBudget, StringComparison.Ordinal) ? DiskBudget : "";
+            : rest.StartsWith(DiskBudget, StringComparison.Ordinal) ? DiskBudget
+            : rest.StartsWith(TaskCapacity, StringComparison.Ordinal) ? TaskCapacity : "";
         return bound.Length > 0;
     }
 }
