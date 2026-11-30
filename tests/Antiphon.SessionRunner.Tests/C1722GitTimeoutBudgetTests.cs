@@ -91,6 +91,11 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Invalid_git_path_bytes_do_not_select_the_tracked_replacement_name), 0.315)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Published_checkout_preserves_an_ignored_nested_repository), 0.359)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository), 0.332)]
+    // CARD-2126 final repair: five mixed-UID Linux samples per case at b1de9977d821e896ce011f57b99123a8e73d9e60.
+    // Final-runner-timing2-20261130-074346-129b, server2 load 9.76/20.93/28.04.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag), 1.490)]
+    [Arguments(typeof(C0824WorkspaceSlotNativeRehomeTests), nameof(C0824WorkspaceSlotNativeRehomeTests.C2126_Release_preserves_unreadable_ignored_file), 0.524)]
+    [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2126_Quarantine_restart_only_removes_the_original_registration), 4.226)]
     [Arguments(typeof(C1677RetentionDispatchTests), nameof(C1677RetentionDispatchTests.Recent_use_by_this_runner_keeps_the_tree), 1.543)]
     [Arguments(typeof(C1677RetentionEngineTests), nameof(C1677RetentionEngineTests.Clean_pushed_old_mirror_is_removed_without_force_or_prune), 0.514)]
     [Arguments(typeof(C1677RetentionEngineTests), nameof(C1677RetentionEngineTests.Confinement_refuses_outside_scope), 0.265)]
