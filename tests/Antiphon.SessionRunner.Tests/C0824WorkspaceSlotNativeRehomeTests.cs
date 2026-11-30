@@ -15,6 +15,36 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotNativeRehomeTests
 {
     [Test]
+    [NativeLinuxOnly("CARD-2126 requires Linux mode-bit denial for a non-root runner")]
+    public async Task C2126_Release_preserves_unreadable_ignored_file(CancellationToken ct)
+    {
+        TempSweepNative.EffectiveUid().ShouldNotBe(0u);
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var unreadable = Path.Combine(lease.Path, "unreadable.log");
+        const string content = "only copy";
+        File.WriteAllText(unreadable, content);
+        File.SetUnixFileMode(unreadable, UnixFileMode.None);
+        try
+        {
+            Should.Throw<UnauthorizedAccessException>(() => File.ReadAllText(unreadable));
+            Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! unreadable.log\0");
+
+            var outcome = await Release(pool, lease, TaskA);
+
+            File.Exists(unreadable).ShouldBeTrue("release must preserve a file the runner cannot read");
+            outcome.Outcome.ShouldBe("quarantined");
+        }
+        finally
+        {
+            if (File.Exists(unreadable))
+                File.SetUnixFileMode(unreadable, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        File.ReadAllText(unreadable).ShouldBe(content);
+    }
+
+    [Test]
     [NativeLinuxOnly("CARD-0824 Linux-only by construction: Unix 0555 directory mode")]
     public async Task C0824_Real0555DirectoryRehomes(CancellationToken ct)
     {

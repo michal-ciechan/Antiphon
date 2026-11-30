@@ -18,6 +18,37 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotResetTests
 {
     [Test]
+    public async Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var external = Path.Combine(scratch.Root, "external.git");
+        Git(scratch.Root, "init", "--bare", "-q", external);
+        const string content = "unpublished fixture object";
+        Plant(scratch.Root, "blob", content);
+        var objectId = Git(external, "hash-object", "-w", Path.Combine(scratch.Root, "blob")).Trim();
+        File.Delete(Path.Combine(scratch.Root, "blob"));
+        const string tag = "refs/tags/only-object";
+        Git(external, "update-ref", tag, objectId);
+        var alternate = Path.Combine(lease.Path, "nested", "objects");
+        var objectDirectory = objectId[..2];
+        Directory.CreateDirectory(alternate);
+        Directory.Move(Path.Combine(external, "objects", objectDirectory), Path.Combine(alternate, objectDirectory));
+        File.WriteAllText(Path.Combine(external, "objects", "info", "alternates"), alternate + "\n");
+        Git(external, "cat-file", "-p", tag).ShouldBe(content);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var after = GitExit(external, "cat-file", "-p", tag);
+        after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
+        after.Stdout.ShouldBe(content);
+        outcome.Outcome.ShouldBe("quarantined");
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    [Test]
     public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
     {
         using var scratch = Create();
