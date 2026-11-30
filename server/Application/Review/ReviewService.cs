@@ -1228,7 +1228,7 @@ public sealed class ReviewService(
     }
 
     public static ReviewSubjectDto ToDto(ReviewSubject s) => new(
-        s.Id, s.Host, s.Repo, s.PrNumber, s.Title, s.Url, s.AuthorLogin, s.AuthorDisplayName, s.AuthorResolvedBy,
+        s.Id, s.Host, s.Repo, s.ProviderRepositoryKey, s.PrNumber, s.Title, s.Url, s.AuthorLogin, s.AuthorDisplayName, s.AuthorResolvedBy,
         s.OpenedByLogin.Length > 0 ? s.OpenedByLogin : s.AuthorLogin,
         s.BaseRef, s.HeadRef, s.BaseSha, s.HeadSha,
         s.OwnerTeams.Select(t => new ReviewOwnerDto("Team", t)).Concat(s.OwnerUsers.Select(u => new ReviewOwnerDto("User", u))).ToList());

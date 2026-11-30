@@ -50,6 +50,7 @@ type ReviewIntakeTitleSource = 'PullRequest' | 'Ai' | 'HeadCommit' | 'None'
 ```ts
 interface ReviewSubjectDto {
   id: string; host: ReviewHost; repo: string /* owner/name */; prNumber: number | null
+  repositoryKey: string | null /* immutable repository identity issuer|id captured at intake (ReviewSubjects.ProviderRepositoryKey); the key a Repository-scoped workflow save takes (GH-62 S2); null for local and legacy subjects captured without one */
   title: string; url: string | null; authorLogin: string; authorDisplayName: string | null
   authorResolvedBy: string | null /* e.g. 'Co-authored-by' when the PR author was a service account */
   openedByLogin: string /* the account that opened the PR; differs from authorLogin when the author was resolved */
