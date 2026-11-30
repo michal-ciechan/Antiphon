@@ -23,6 +23,7 @@ import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
 import { WorkflowRevisions } from './WorkflowRevisions'
+import { draftDirty } from './workflowDraft'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
 
 const nodeTypes: NodeTypes = { step: StepNodeView, section: SectionNodeView }
@@ -70,25 +71,8 @@ function WorkflowLegend({ hint }: { hint: string }) {
 const FULLSCREEN_PARAM = 'graph'
 const DRAFT_VALIDATION_DELAY_MS = 350
 
-function sameNodeConfiguration(node: WorkflowNodeDto, base: WorkflowNodeDto): boolean {
-  return node.description === base.description
-    && Object.keys(node.params).length === Object.keys(base.params).length
-    && Object.entries(node.params).every(([key, value]) =>
-      Object.hasOwn(base.params, key) && JSON.stringify(value) === JSON.stringify(base.params[key]),
-    )
-}
-
-/** The nodes in `order`'s order, reusing an `order` node whose configuration is unchanged; null when the steps differ. */
-function alignNodes(nodes: WorkflowNodeDto[], order: WorkflowNodeDto[]): WorkflowNodeDto[] | null {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  if (byId.size !== order.length || order.some((node) => byId.get(node.id)?.kind !== node.kind)) return null
-  return order.map((node) => {
-    const other = byId.get(node.id)!
-    return sameNodeConfiguration(other, node) ? node : other
-  })
-}
-
-const OTHER_STEPS = 'This revision has different steps from this workflow; it cannot be used here until topology editing.'
+/** A diagnostic edge's key: an edge of the validated graph is matched to the shown graph by endpoints and label. */
+const edgeKey = (edge: Pick<WorkflowEdgeDto, 'from' | 'to' | 'label'>) => `${edge.from}\n${edge.to}\n${edge.label ?? ''}`
 
 /**
  * The run overlaid on its workflow graph: status colours, fan-out items by `itemKey`, the edges the
@@ -108,13 +92,13 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const setDraft = useReviewUiStore((s) => s.setWorkflowDraft)
   const [comparingDraft, setComparingDraft] = useState(false)
   const [revisionsOpen, setRevisionsOpen] = useState(false)
-  /** a saved revision compared with the draft, aligned to the draft's node order */
+  /** a saved revision compared with the draft, by step id (GH-62 S3) */
   const [revisionCompare, setRevisionCompare] = useState<WorkflowGraphDto | null>(null)
   const validate = useValidateWorkflow()
   const { mutate: validateGraph } = validate
   const candidate = draft?.graph ?? graph
   const edited = draft !== undefined && draft.graph !== draft.base
-  const dirty = draft?.graph.nodes.some((node, index) => node !== draft.base.nodes[index]) ?? false
+  const dirty = useMemo(() => draftDirty(draft), [draft])
   const validationTimer = useRef<number | null>(null)
   const currentValidation = validate.variables === candidate
   const validationResult = currentValidation ? validate.data : undefined
@@ -153,13 +137,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
 
   function changeDraftNode(updated: WorkflowNodeDto) {
     if (!draft) return
-    // Each edit has a distinct graph object, even when it restores the original field values.
-    // Validation results belong to that object. Retain the original node when it matches.
-    const nodes = draft.graph.nodes.map((node, index) => {
-      if (node.id !== updated.id) return node
-      const base = draft.base.nodes[index]
-      return sameNodeConfiguration(updated, base) ? base : updated
-    })
+    // Each edit has a distinct graph object; validation results belong to that object.
+    const nodes = draft.graph.nodes.map((node) => (node.id === updated.id ? updated : node))
     setDraft(draftKey, { ...draft, graph: { ...draft.graph, nodes } })
   }
 
@@ -172,20 +151,16 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   }
 
   function openRevisionAsDraft(revision: WorkflowGraphDto): string | null {
-    const nodes = alignNodes(revision.nodes, graph.nodes)
-    if (!nodes) return OTHER_STEPS
     if (dirty && !window.confirm('Replace your workflow draft with this revision?')) return null
     setRevisionCompare(null)
     validate.reset()
-    setDraft(draftKey, { base: graph, graph: { ...revision, nodes } })
+    setDraft(draftKey, { base: graph, graph: revision })
     return null
   }
 
   function compareRevision(revision: WorkflowGraphDto): string | null {
-    const nodes = alignNodes(revision.nodes, candidate.nodes)
-    if (!nodes) return OTHER_STEPS
     setComparingDraft(false)
-    setRevisionCompare({ ...revision, nodes })
+    setRevisionCompare(revision)
     return null
   }
 
@@ -197,7 +172,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const knownNodes = useMemo(() => new Set(graph.nodes.map((node) => node.id)), [graph.nodes])
   const { nodeDiagnostics, edgeDiagnostics } = useMemo(() => {
     const nodeDiagnostics = new Map<string, WorkflowDiagnosticDto[]>()
-    const edgeDiagnostics = new Map<WorkflowEdgeDto, WorkflowDiagnosticDto[]>()
+    const edgeDiagnostics = new Map<string, WorkflowDiagnosticDto[]>()
     for (const diagnostic of validationResult?.diagnostics ?? []) {
       for (const id of new Set(diagnostic.nodeIds)) {
         const items = nodeDiagnostics.get(id) ?? []
@@ -206,18 +181,20 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       }
       const edge = diagnostic.edge
       if (edge) {
-        const matches = graph.edges.filter((candidate, index) =>
-          candidate.from === edge.from && candidate.to === edge.to && (edge.index === undefined || edge.index === index),
-        )
-        for (const match of matches) {
-          const items = edgeDiagnostics.get(match) ?? []
+        // the validated graph is the candidate (D-16): its indexed edge, else every edge with those endpoints
+        const indexed = edge.index === undefined ? undefined : candidate.edges[edge.index]
+        const matches = indexed && indexed.from === edge.from && indexed.to === edge.to
+          ? [indexed]
+          : candidate.edges.filter((other) => other.from === edge.from && other.to === edge.to)
+        for (const key of new Set(matches.map(edgeKey))) {
+          const items = edgeDiagnostics.get(key) ?? []
           items.push(diagnostic)
-          edgeDiagnostics.set(match, items)
+          edgeDiagnostics.set(key, items)
         }
       }
     }
     return { nodeDiagnostics, edgeDiagnostics }
-  }, [graph.edges, validationResult])
+  }, [candidate.edges, validationResult])
   const wide = useMediaQuery('(min-width: 1100px)', true)
   const [params, setParams] = useSearchParams()
   const fullscreen = params.get(FULLSCREEN_PARAM) === 'fullscreen'
@@ -377,7 +354,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     const out: Edge[] = []
     for (const e of layout.edges) {
       const taken = e.members.some((m) => edgeTakenIn(run, execs, m))
-      const diagnostics = diagnosticCounts([...new Set(e.members.flatMap((edge) => edgeDiagnostics.get(edge) ?? []))])
+      const diagnostics = diagnosticCounts([...new Set(e.members.flatMap((edge) => edgeDiagnostics.get(edgeKey(edge)) ?? []))])
       const color = diagnostics.label ? (diagnostics.errors ? '#ff8787' : '#ffd43b') : edgeColor(e, graph, taken)
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       const backLabel = e.isBackEdge
