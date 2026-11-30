@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
@@ -56,6 +57,10 @@ public sealed class ReviewCliFailureWorkflowTests
         services.AddSingleton<CodeHostRouter>();
         services.AddScoped<ReviewFindingSync>();
         services.AddSingleton<ReviewWorkflowExecutor>();
+        // The walk loads the pinned graph through the workflow service, and each pass reconciles
+        // superseded reviewer tasks before syncing; this workflow delegates nothing.
+        services.AddSingleton<ReviewWorkflowService>();
+        services.AddSingleton<IReviewTaskGateway, NoDelegationGateway>();
         services.AddSingleton<ReviewExecutorSignal>();
         services.AddSingleton(Options.Create(new ReviewExecutorSettings()));
         services.AddSingleton(Options.Create(new ReviewSettings()));
@@ -189,6 +194,15 @@ public sealed class ReviewCliFailureWorkflowTests
         });
         await db.SaveChangesAsync(ct);
         return id;
+    }
+
+    private sealed class NoDelegationGateway : IReviewTaskGateway
+    {
+        private static Exception Unexpected() => new InvalidOperationException("this workflow delegates no reviewer task");
+        public Task EnsureHeadAsync(string repoPath, ReviewHost host, int? prNumber, string headSha, CancellationToken ct) => throw Unexpected();
+        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, Guid? projectId, string callerDirectory, CancellationToken ct) => throw Unexpected();
+        public Task<ReviewTaskState?> ReadAsync(Guid taskId, CancellationToken ct) => throw Unexpected();
+        public Task CancelAsync(Guid taskId, string reason, CancellationToken ct) => throw Unexpected();
     }
 
     private static WorkflowNode FailureNode(string id, ReviewNodeKind kind, string run, bool continued) =>

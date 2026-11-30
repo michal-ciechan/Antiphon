@@ -87,7 +87,38 @@ clipping happens in the TUI's own handling of bursts, not in the console.
    raw mode, and skip with that reason otherwise. Or put node 24.2+ on PATH for the suite.
 2. Restate the bracketed-paste contract tests as "markers iff client VT input, on both
    backends", and drop the inbox-strips assertion.
-3. Re-measure the inbox inline brief ceiling on current Windows.
+3. Re-measure the inbox inline brief ceiling on current Windows. Transport half done 2026-11-30,
+   see below; the TUI half is still open.
 4. Optionally, when PtyAgentRunner delivers a brief, check the child's input mode for 0x0200 and
    record it in the delivery log, so a TUI that lost VT input shows up as a fact rather than as
    clipping.
+
+Follow-ups 1 and 2 landed in `9b9d99ed96`: marker tests refuse a node older than 24.2 / 22.17, and
+the inbox-strips assertion skips on build 26300+, with a new test pinning that the markers arrive.
+
+## Inbox ceiling re-measurement, transport half (2026-11-30)
+
+`PtyBracketedPasteContractTests.Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows`:
+node 24.22.3 `stdin-probe.js` (raw mode, VT input on, `ESC[?2004h`), production write path
+(`C1022InputMode.Encode`, one write, separate CR), Windows build 26300, conhost 10.0.26100.10068.
+
+| Body bytes | Inbox conhost | Modern (shipped ConPTY 1.24) |
+|---|---|---|
+| 1 350 | whole, 50/50 lines, 200~/201~, 3 events | identical |
+| 4 096 | whole, 151/151, marked, 5 events | identical |
+| 16 384 | whole, 606/606, marked, 17 events | identical |
+| 43 200 | whole, 1 600/1 600, marked, 43 events | identical |
+| 86 400 | whole, 3 200/3 200, marked, 85 events | identical |
+
+Every delivery arrived as 1 024-byte events over two event-loop turns on both backends. On this
+build the two backends hand a VT-input TUI byte-for-byte the same paste.
+
+**What is still open.** `BriefInlineMaxBytes` (900), `PtySingleChunkBytes` (1 024) and the inbox
+reply ceiling were set from what real Claude's TUI kept, and the modern numbers (43 200 / 86 400)
+from real Claude on the modern backend. Raising the inbox set to the modern one needs one run of
+`PtyPasteMarkerExperiments.Real_claude_delivery_envelope` on this build: its
+`production-inbox-control` row is the inbox delivery at 1 600 lines (43 200 bytes), and a clean
+row there, ideally repeated at 3 200 lines, is the evidence a raise needs.
+That is a live-Claude experiment, so it was not run here, and the inbox ceilings are unchanged. They
+only apply where a Windows host falls back from the shipped pair, so the cost of leaving them is
+that such a host spills briefs to a file instead of typing them.

@@ -118,6 +118,40 @@ public class PtyBracketedPasteContractTests
     }
 
     /// <summary>
+    /// The transport half of re-measuring the inbox ceilings on build 26300+: bodies from just past
+    /// one read chunk up to the modern single-write envelope, through the production write path, on
+    /// both backends. Each must arrive whole and inside its markers, so the inbox conhost now hands
+    /// a VT-input TUI the same paste the modern backend does. What the receiving TUI then keeps was
+    /// measured against real Claude only on the modern backend (<see cref="PtyPasteMarkerExperiments"/>);
+    /// the inbox ceilings in DelegationSettings stay until that run is repeated on the inbox backend.
+    /// </summary>
+    [Test]
+    [Arguments("inbox")]
+    [Arguments("modern")]
+    public async Task Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows(string backend)
+    {
+        SkipIfUnavailable();
+        if (Environment.OSVersion.Version.Build < FakeClaudeContractTests.InboxConhostChangedBuild)
+            throw new SkipTestException("older inbox conhost strips the markers; the test above pins that");
+        if (backend == "modern" && !ConPtyRedistributable.TryLocate(out _, out var why))
+            throw new SkipTestException("no shipped modern pair: " + why);
+
+        await using var probe = await NodeStdinProbe.StartAsync(chunkLog: false, decset2004: true, backend: backend);
+        probe.Runner.Backend!.Backend.ShouldBe(backend == "inbox" ? PtyBackend.InboxConhost : PtyBackend.ModernConPty);
+
+        foreach (var size in new[] { 1_350, 4_096, 16_384, 43_200, 86_400 })
+        {
+            var lines = size / 27; // MarkedBodyOfBytes writes 27-byte lines
+            var result = await probe.DeliverAsync(NodeStdinProbe.MarkedBodyOfBytes(size), timeout: TimeSpan.FromSeconds(60));
+            Console.WriteLine($"ENVELOPE backend={backend} size={size} chunks={result.Chunks} turns={result.Turns} {result}");
+            result.MissingCount.ShouldBe(0, $"{size} bytes on {backend}: {result}");
+            result.LinesSeen.ShouldBe(lines, $"{size} bytes on {backend}: the tail must arrive too. {result}");
+            result.HasPasteStart.ShouldBeTrue($"{size} bytes on {backend}: ESC[200~ must open the paste. Head: {result.HeadHex}");
+            result.HasPasteEnd.ShouldBeTrue($"{size} bytes on {backend}: ESC[201~ must close it");
+        }
+    }
+
+    /// <summary>
     /// The same write through a modern pseudoconsole: the markers arrive, unchanged, wrapping the
     /// body. This is the whole difference between our delivery and a terminal's paste, and it is
     /// one binary away — not a property of ConPTY, Windows, or the body.
