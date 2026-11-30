@@ -395,6 +395,9 @@ namespace Antiphon.Nightly
 
         /// <summary>The first owed classes.</summary>
         public IReadOnlyList<string> First { get; init; } = Array.Empty<string>();
+
+        /// <summary>Every owed class (owedClasses); null when the index predates the list.</summary>
+        public IReadOnlyList<string> OwedClasses { get; init; }
     }
 
     /// <summary>The derived index cannot be used.</summary>
@@ -457,11 +460,13 @@ namespace Antiphon.Nightly
                     if (string.IsNullOrWhiteSpace(path)) continue;
                     var reason = ImpactedJson.Prop(row, "reason");
                     var owed = ImpactedJson.Prop(row, "owed");
+                    var owedClasses = ImpactedJson.Prop(row, "owedClasses");
                     index.Capped[path] = new ImpactedCappedPath
                     {
                         Reason = reason == null ? "" : ImpactedJson.PsText(reason.Value) ?? "",
                         Owed = owed == null || owed.Value.ValueKind == JsonValueKind.Null ? 0 : ImpactedJson.PsInt(owed.Value),
                         First = ImpactedJson.AsList(ImpactedJson.Prop(row, "first")),
+                        OwedClasses = owedClasses == null || owedClasses.Value.ValueKind == JsonValueKind.Null ? null : ImpactedJson.AsList(owedClasses),
                     };
                 }
                 foreach (var name in ImpactedJson.AsList(ImpactedJson.Prop(doc, "windowsOnly"))) index.WindowsOnly.Add(name);
