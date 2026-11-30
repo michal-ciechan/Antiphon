@@ -9,6 +9,7 @@ Persistence -> Core
 Core ->
 
 [rules]
+server/Application/Services/{GitRepositoryProbeCache,GitWorkspaceService.Discovery}.cs Git
 server/Program.cs, server/Api/**, server/Composition/**, server/Infrastructure/{Realtime,Security,Messaging,Logging}/**, server/Infrastructure/Agents/HangfireConfiguration.cs, server/Infrastructure/Agents/*Job.cs, server/Infrastructure/Agents/WindowsZombieProcessCensus.cs, server/Infrastructure/Agents/ZombieCensus*.cs Host
 server/Domain/**, server/Application/{Interfaces,Dtos,Exceptions,Settings,Core}/** Core
 server/Infrastructure/Data/**, server/Migrations/**, server/Infrastructure/Resilience/{DatabaseResilienceExecutor,NpgsqlTransientFailureClassifier}.cs Persistence

@@ -13,12 +13,10 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
-/// Thin async wrapper over the git CLI for an agent's workspace — status, HEAD content, and
-/// unified diffs. Shells out (no LibGit2) so behaviour matches whatever git the machine has;
-/// every call is best-effort: a non-repo workspace or a git failure degrades to "no git info",
-/// never an error surfaced to the files UI.
+/// Workspace Git reads and writes. Eligible reads can be answered in process; Git handles
+/// discovery and any unanswered command. The files UI can degrade to "no git info".
 /// </summary>
-public class GitWorkspaceService : IGitWorkspace
+public partial class GitWorkspaceService : IGitWorkspace
 {
     // The direct-construction test seam needs a process-wide default, while DI supplies the
     // configured singleton gate in production.
@@ -34,13 +32,15 @@ public class GitWorkspaceService : IGitWorkspace
         GitProcessGate? gate = null,
         IOptions<GitSettings>? settings = null,
         ICardFileBoardLookup? cardFiles = null,
-        CardFilePreCommitSweep? preCommit = null)
+        CardFilePreCommitSweep? preCommit = null,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _gate = gate ?? SharedGate;
         _settings = settings?.Value ?? new GitSettings();
         _cardFiles = cardFiles;
         _preCommit = preCommit;
+        _discoveryProbes = new(timeProvider ?? TimeProvider.System);
     }
 
     /// <summary>Exact read-only remote advertisement; never imports objects or writes a pin.</summary>
@@ -768,6 +768,12 @@ public class GitWorkspaceService : IGitWorkspace
     {
         var (code, stdout, _) = await RunAsync(
             workingDirectory, ct, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir");
+        return await ReadWorkspaceInfoAsync(workingDirectory, code, stdout, ct);
+    }
+
+    private async Task<WorkspaceGitInfoDto> ReadWorkspaceInfoAsync(
+        string workingDirectory, int code, string stdout, CancellationToken ct)
+    {
         string[] lines = code == 0
             ? stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : [];
@@ -1235,12 +1241,13 @@ public class GitWorkspaceService : IGitWorkspace
         RunCoreAsync(workingDirectory, input, ct, args);
 
     private async Task<(int Code, string Stdout, string Stderr)> RunCoreAsync(
-        string workingDirectory, string? stdin, CancellationToken ct, params string[] args)
+        string workingDirectory, string? stdin, CancellationToken ct, string[] args,
+        bool useInProcess = true, bool forceEnglish = false)
     {
         using var span = ServerGitProcess.Span("workspace", args);
         // Reads git answers without a word on stderr are answered in process when libgit2's answer is git's own
         // (InProcessGitReads, same rules as the land's runner; ANTIPHON_GIT_INPROCESS=off turns it off).
-        if (stdin is null && InProcessReadsEligible()
+        if (stdin is null && useInProcess && InProcessReadsEligible()
             && Antiphon.GitInProcess.InProcessGitReads.TryAnswerSilently(workingDirectory, args, _childEnvironment) is { } answered)
         {
             ct.ThrowIfCancellationRequested();
@@ -1269,7 +1276,7 @@ public class GitWorkspaceService : IGitWorkspace
             psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
             ServerGitProcess.DisableAutoMaintenance(psi);
             // Only this prerequisite needs a diagnostic for Git's explicit negative result.
-            if (args is ["rev-parse", "--is-inside-work-tree"])
+            if (forceEnglish || args is ["rev-parse", "--is-inside-work-tree"])
                 psi.Environment["LC_ALL"] = "C";
 
             using var lease = await _gate.EnterAsync(ct);
