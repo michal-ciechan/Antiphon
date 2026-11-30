@@ -2,7 +2,7 @@ import { Badge, Box, Button, Code, Group, Paper, Stack, Table, Text } from '@man
 import { useState, type ReactNode, type Ref } from 'react'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
-import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, WorkflowDiagnosticDto,WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { DecisionScoresDto, DiagnosticSeverity, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -178,12 +178,87 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
   )
 }
 
-function ExecutionOutput({ execution, current, runId }: { execution: NodeExecutionDto; current: boolean; runId?: string }) {
+/** The producer ids a Prompt node declares in its pinned `inputs` parameter: the blocks it was given. */
+function promptInputs(def: WorkflowNodeDto): string[] {
+  const inputs = def.params.inputs
+  return Array.isArray(inputs) ? inputs.filter((id): id is string => typeof id === 'string') : []
+}
+
+/**
+ * A Prompt execution, read-only (GH-63): the named input blocks it was given, the parsed output values and
+ * every chain call's metadata. Only these are stored; the prompt and the model's raw response are not.
+ */
+function PromptFields({ prompt, inputs, continued }: { prompt: NodePromptDto; inputs: string[]; continued: boolean }) {
+  return (
+    <Stack gap={4} role="group" aria-label="Prompt execution">
+      {inputs.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Input blocks</Text>
+          <Text component="ul" aria-label="Input blocks" my={0} pl="md" size="xs" ff="monospace" style={WRAP_OUTPUT}>
+            {inputs.map((id, index) => <li key={index}>input.{id}</li>)}
+          </Text>
+        </Box>
+      )}
+      {prompt.failureReason && (
+        <Text size="xs" c="danger.4" style={WRAP_OUTPUT} data-field="failure-reason">Failed: {prompt.failureReason}</Text>
+      )}
+      {continued && <Text size="xs" fw={600} data-field="fallback">Continued: legacy body used.</Text>}
+      {prompt.fields && prompt.fields.length > 0 && (
+        <Box>
+          <Text size="xs" c="dimmed">Parsed output</Text>
+          <Table aria-label="Parsed output" fz="xs" verticalSpacing={1} withRowBorders={false} style={{ tableLayout: 'fixed' }}>
+            <Table.Tbody>
+              {prompt.fields.map((field) => (
+                <Table.Tr key={field.key}>
+                  <Table.Td w={110} ff="monospace" c="dimmed">{field.key}</Table.Td>
+                  <Table.Td style={WRAP_OUTPUT}>{field.value}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Box>
+      )}
+      {prompt.attempts.length > 0 && (
+        <Box style={{ overflowX: 'auto' }}>
+          <Text size="xs" c="dimmed">Calls</Text>
+          <Table aria-label="Prompt calls" fz="xs" verticalSpacing={1} style={{ whiteSpace: 'nowrap' }}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Provider</Table.Th>
+                <Table.Th>Model</Table.Th>
+                <Table.Th>Outcome</Table.Th>
+                <Table.Th ta="right">Tokens</Table.Th>
+                <Table.Th ta="right">Cost</Table.Th>
+                <Table.Th ta="right">Latency</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {prompt.attempts.map((call, index) => (
+                <Table.Tr key={index}>
+                  <Table.Td>{call.provider}</Table.Td>
+                  <Table.Td ff="monospace">{call.model ?? '—'}</Table.Td>
+                  <Table.Td>{call.outcome}</Table.Td>
+                  <Table.Td ta="right" ff="monospace">{fmtTokens(call.inputTokens)}/{fmtTokens(call.outputTokens)}</Table.Td>
+                  <Table.Td ta="right" ff="monospace" title={call.costBasis}>${call.costUsd.toFixed(4)}</Table.Td>
+                  <Table.Td ta="right" ff="monospace">{(call.latencyMs / 1000).toFixed(1)}s</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Box>
+      )}
+      <Text size="xs" c="dimmed" fs="italic">No raw prompt or response is stored.</Text>
+    </Stack>
+  )
+}
+
+function ExecutionOutput({ execution, current, runId, inputs }: { execution: NodeExecutionDto; current: boolean; runId?: string; inputs: string[] }) {
   const body = summaryWithoutLegacyWarnings(execution)
   const warnings = execution.warnings ?? []
   const decision = decisionFields(execution.decision)
+  const prompt = execution.prompt ?? null
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -195,6 +270,11 @@ function ExecutionOutput({ execution, current, runId }: { execution: NodeExecuti
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
       {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
+      {prompt && (
+        <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}>
+          <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />
+        </Box>
+      )}
       {hasBody && (runId && execution.summaryTruncated
         ? <ServerSummaryOutput runId={runId} execution={execution} preview={summaryPreview(body)} />
         : <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />)}
@@ -245,6 +325,7 @@ export function NodeSidePanel({
   const params = Object.entries(def.params)
   const showItem = execs.some((e) => e.itemKey)
   const showOutcome = execs.some((e) => e.outcome)
+  const inputs = def.kind === 'Prompt' ? promptInputs(def) : []
   const rows = [...execs].sort((a, b) => a.iteration - b.iteration || (a.itemKey ?? '').localeCompare(b.itemKey ?? ''))
   return (
     <Stack gap="sm" miw={0} style={{ overflowWrap: 'anywhere' }}>
@@ -353,8 +434,8 @@ export function NodeSidePanel({
               </Table>
             </Box>
             <Stack gap={6} mt={6}>
-              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision)).map((e) => (
-                <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} />
+              {rows.filter((e) => e.summary || e.warnings?.length || decisionFields(e.decision) || e.prompt).map((e) => (
+                <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} inputs={inputs} />
               ))}
             </Stack>
             {runId && <ExecutionRawArtifacts runId={runId} executions={rows} />}
