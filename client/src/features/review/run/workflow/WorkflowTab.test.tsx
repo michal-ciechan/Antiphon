@@ -716,3 +716,87 @@ test('GH62_S3_moves_a_step_to_another_section', async () => {
     expect(sections?.find((section) => section.id === 'branch')?.nodeIds).toEqual(['base-moved', 'base-drift', 'update-branch', 'await-merge', 'bot-approve'])
   })
 })
+
+/** The selected step's outgoing route `n` (1-based) in the draft inspector (GH-62 S3 D-10). */
+const route = (n: number) => within(screen.getByRole('group', { name: 'Route ' + n }))
+const options = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => option.getAttribute('value'))
+const routesFrom = (candidate: WorkflowGraphDto | undefined, id: string) => candidate?.edges
+  .filter((edge) => edge.from === id)
+  .map((edge) => ({ to: edge.to, label: edge.label, maxIterations: edge.maxIterations, overflow: edge.overflow ?? null }))
+
+test('GH62_S3_adds_relabels_rewires_and_removes_a_route_from_the_inspector', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'needs-human-approval')
+  await settleQueries(queryClient)
+
+  expect(route(1).getByRole('combobox', { name: 'Target' })).toHaveValue('bot-approve')
+  expect(route(2).getByRole('combobox', { name: 'Target' })).toHaveValue('human-approve')
+  expect(options(route(1).getByRole('combobox', { name: 'Label' }))).toEqual(['', 'yes', 'no'])
+  expect(options(route(1).getByRole('combobox', { name: 'Target' }))).not.toContain('reviewer')
+
+  await user.selectOptions(route(1).getByRole('combobox', { name: 'Target' }), 'human-review')
+  await waitFor(() => expect(routesFrom(submitted.mock.lastCall?.[0], 'needs-human-approval')).toEqual([
+    { to: 'human-review', label: 'no', maxIterations: null, overflow: null },
+    { to: 'human-approve', label: 'yes', maxIterations: null, overflow: null },
+  ]))
+  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+
+  await user.selectOptions(route(1).getByRole('combobox', { name: 'Label' }), '')
+  const add = within(screen.getByRole('group', { name: 'Add route' }))
+  expect(add.getByRole('button', { name: 'Add route' })).toBeDisabled()
+  await user.selectOptions(add.getByRole('combobox', { name: 'Target' }), 'bot-approve')
+  await user.selectOptions(add.getByRole('combobox', { name: 'Label' }), 'no')
+  await user.click(add.getByRole('button', { name: 'Add route' }))
+  await user.click(route(1).getByRole('button', { name: 'Remove route' }))
+
+  expect(route(2).getByRole('combobox', { name: 'Target' })).toHaveValue('bot-approve')
+  await waitFor(() => expect(routesFrom(submitted.mock.lastCall?.[0], 'needs-human-approval')).toEqual([
+    { to: 'human-approve', label: 'yes', maxIterations: null, overflow: null },
+    { to: 'bot-approve', label: 'no', maxIterations: null, overflow: null },
+  ]))
+  await waitFor(() => expect(screen.getByText('valid')).toBeVisible())
+})
+
+test('GH62_S3_limits_a_back_edge_with_an_overflow_gate_and_clearing_the_gate_shows_missing_overflow', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'record-drift')
+  await settleQueries(queryClient)
+
+  expect(route(1).getByRole('combobox', { name: 'Target' })).toHaveValue('await-fixes')
+  expect(route(1).queryByRole('combobox', { name: 'Overflow gate' })).not.toBeInTheDocument()
+  await user.type(route(1).getByRole('textbox', { name: 'Iteration limit' }), '3')
+  const gate = route(1).getByRole('combobox', { name: 'Overflow gate' })
+  expect(options(gate)).toEqual(['', 'human-approve', 'human-review'])
+  await user.selectOptions(gate, 'human-review')
+  await waitFor(() => expect(routesFrom(submitted.mock.lastCall?.[0], 'record-drift')).toEqual([
+    { to: 'await-fixes', label: null, maxIterations: 3, overflow: 'human-review' },
+  ]))
+  await waitFor(() => expect(screen.getByText('valid')).toBeVisible())
+
+  await user.selectOptions(route(1).getByRole('combobox', { name: 'Overflow gate' }), '')
+  await waitFor(() => expect(screen.getByText('missing-overflow')).toBeVisible())
+  expect(routesFrom(submitted.mock.lastCall?.[0], 'record-drift')).toEqual([{ to: 'await-fixes', label: null, maxIterations: 3, overflow: null }])
+  // the diagnostic marks the limited edge on the draft canvas
+  expect(screen.getByText('↺ 3 · 1 error')).toBeInTheDocument()
+})
+
+test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
+  const submitted = validateWithMirror()
+  const { queryClient } = renderWorkflow(first)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await editStep(user, 'base-drift')
+  await settleQueries(queryClient)
+
+  expect(route(1).getByRole('combobox', { name: 'Label' })).toHaveValue('unaffected')
+  await user.click(route(1).getByRole('button', { name: 'Remove route' }))
+  await waitFor(() => expect(screen.getByText('missing-successor')).toBeVisible())
+  expect(screen.getByText(/Node 'base-drift' needs a route for 'unaffected'\./)).toBeVisible()
+  expect(routesFrom(submitted.mock.lastCall?.[0], 'base-drift')).toEqual([{ to: 'intake', label: 'affected', maxIterations: 10, overflow: 'human-review' }])
+})
