@@ -37998,14 +37998,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests.Scripts/Scripts/DelegateCommandRun.cs",
-      "classes": [
-        "DelegateCommandTests",
-        "DelegateScriptInterruptSwitchTests",
-        "DelegateScriptRunnerSwitchTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests.Scripts/Scripts/RetireRunnerVolumesCaptures.cs",
       "classes": [
         "RetireRunnerVolumesCaptureTests"
@@ -41168,6 +41160,14 @@
       "path": "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
       "classes": [
         "RunnerLinuxCompilerPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/DelegateCommandRun.cs",
+      "classes": [
+        "DelegateCommandTests",
+        "DelegateScriptInterruptSwitchTests",
+        "DelegateScriptRunnerSwitchTests"
       ]
     },
     {

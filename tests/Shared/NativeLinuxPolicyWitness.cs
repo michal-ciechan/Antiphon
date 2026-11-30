@@ -64,7 +64,10 @@ public static class NativeLinuxPolicyWitness
     // CARD-0462 adds two opposite-platform exclusion records for the Herdr scheduling witnesses.
     // CARD-2137 adds Linux exclusions for the case-alias refresh and unready-volume witnesses.
     // Both remain required on Windows. The other 103 legacy records keep their order and content.
-    public const string LegacyExclusionDigest = "b9b5a7ac61ee910f424df3fc8dc7ebd1fb89d92b3680c1a6594a8b77e3a5997e";
+    // CARD-1729 P1 moves the Checkpoints-folder records from suite antiphon to suite checkpoints (the classes now compile
+    // into Antiphon.Tests.Checkpoints), and 192cd1042 adds the two inbox-conhost methods to the Linux PtyDeliveryCeilingsTests
+    // record. Record count, order and every other field are unchanged (rc run 7f01f9b0 repair).
+    public const string LegacyExclusionDigest = "27c3257bc9f558f887e4538ef1fd1f2bcef8ee0ff7353d1aa4cd0460694c3579";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

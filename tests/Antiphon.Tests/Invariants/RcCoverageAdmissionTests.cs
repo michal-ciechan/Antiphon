@@ -35,15 +35,15 @@ public sealed class RcCoverageAdmissionTests
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1681_Eio_while_root_alive_stays_drain_failure", "CARD-1614"),
         ("agents-pty", "Card1685LinuxCustodyRunnerTests", "C1685_Direct_throwing_termination_still_backs_off", "CARD-1685"),
         ("agents-pty", "LinuxCgroupContainmentTests", "C1614_Helper_written_tree_is_read_by_production_reader", "CARD-1614"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "swapped_parent_symlink_cannot_redirect_temp_root_sweep", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "fifo_and_socket_inside_the_root_are_removed", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "symlink_inside_the_root_is_unlinked_without_following", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "backslash_name_inside_the_root_is_reclaimed_with_the_root", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "hard_link_outside_the_root_is_not_truncated", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "mounted_child_keeps_the_root_and_its_marker", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "a_leaf_that_vanishes_mid_delete_still_reclaims_the_root", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "directory_symlink_to_an_unreadable_child_does_not_abort_other_roots", "CARD-1596"),
-        ("antiphon", "TempRootSweepAnchoredDeleteTests", "directory_symlink_does_not_read_or_modify_the_outside_tree", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "swapped_parent_symlink_cannot_redirect_temp_root_sweep", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "fifo_and_socket_inside_the_root_are_removed", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "symlink_inside_the_root_is_unlinked_without_following", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "backslash_name_inside_the_root_is_reclaimed_with_the_root", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "hard_link_outside_the_root_is_not_truncated", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "mounted_child_keeps_the_root_and_its_marker", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "a_leaf_that_vanishes_mid_delete_still_reclaims_the_root", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "directory_symlink_to_an_unreadable_child_does_not_abort_other_roots", "CARD-1596"),
+        ("checkpoints", "TempRootSweepAnchoredDeleteTests", "directory_symlink_does_not_read_or_modify_the_outside_tree", "CARD-1596"),
         ("antiphon", "LandingGitTests", "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder", "CARD-0448"),
         ("antiphon", "LandingGitTests", "C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget", "CARD-0448"),
         ("antiphon", "LandingGitTests", "C1076_UpdateRefsStdinBreakClearsTheJournal", "CARD-0448"),
@@ -60,7 +60,7 @@ public sealed class RcCoverageAdmissionTests
         ("antiphon", "LandingGitTests", "C1714_Status_that_cannot_open_a_directory_is_untrusted", "CARD-0448"),
         ("antiphon", "OwnedProcessTreeTests", "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild", "CARD-0448"),
         ("antiphon", "OwnedProcessTreeTests", "C448_ProductionKillPassesTheServerPid", "CARD-0448"),
-        ("antiphon", "CheckpointReceiptStallBudgetTests", "healthy_receipts_complete_with_every_pool_worker_occupied", "CARD-1601"),
+        ("checkpoints", "CheckpointReceiptStallBudgetTests", "healthy_receipts_complete_with_every_pool_worker_occupied", "CARD-1601"),
         ("antiphon", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
         ("antiphon", "C0824DesktopLegacyReleasePolicyTests", "Status_that_cannot_read_a_posix_directory_holds_it", "CARD-0824"),
     ];
@@ -103,7 +103,9 @@ public sealed class RcCoverageAdmissionTests
             var source = File.ReadAllText(Path.Combine(Repo, path));
             var cls = Path.GetFileNameWithoutExtension(path);
             var suite = path.StartsWith("tests/Antiphon.PtyHost.Tests/", StringComparison.OrdinalIgnoreCase) ? "pty-host"
-                : path.StartsWith("tests/Antiphon.Agents.Pty.Tests/", StringComparison.OrdinalIgnoreCase) ? "agents-pty" : "antiphon";
+                : path.StartsWith("tests/Antiphon.Agents.Pty.Tests/", StringComparison.OrdinalIgnoreCase) ? "agents-pty"
+                // CARD-1729 P1: the Checkpoints folder compiles into Antiphon.Tests.Checkpoints, the checkpoints suite.
+                : path.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase) ? "checkpoints" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));
         }
         var manualWrong = ManualWorkflowScopeErrors(policy.Object);

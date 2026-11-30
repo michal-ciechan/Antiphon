@@ -21,6 +21,7 @@ strict: true
 # slice P0-F1
 
 # slice later-phase
+server/Infrastructure/Review/ClaudeCliModels.cs -> ClaudeCliCostBasis @ server/Application/Review/ClaudeCliCostBasis.cs
 server/Infrastructure/Review/ClaudeCliProcess.cs -> DiagnosticsRedactor @ server/Application/Services/DiagnosticsRedactor.cs
 server/Infrastructure/Review/GitHubCodeHost.cs -> GitHubSignInUser @ server/Application/Review/ReviewSignIn.cs
 server/Infrastructure/Review/GitHubCodeHost.cs -> ReviewRepositoryPermission @ server/Application/Review/ReviewSignIn.cs

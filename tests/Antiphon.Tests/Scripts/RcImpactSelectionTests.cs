@@ -13,6 +13,7 @@ namespace Antiphon.Tests.Scripts;
 /// schedules the prior failures, then only the chunks of the selected classes (an incomplete selection: every suite whole),
 /// and an Impact cut runs that selection qualification-only, never reaching the publisher.
 /// </summary>
+[Category("Unit")]
 public sealed class RcImpactSelectionTests
 {
     private const int WindowsCommandLineLimit = 32767;

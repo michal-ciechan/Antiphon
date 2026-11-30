@@ -91,11 +91,13 @@ public sealed class LiveLaneFingerprintTests
             // the CLI stay out of the hash) and nothing under scripts/ is a runtime root. The sibling test trees (SessionRunner,
             // PtyHost and, since the PTY canaries moved, the PTY tests) are declared roots so their namespaces are hashed. Two
             // fixture strings outside the inventory read as namespace declarations and stay unknown on purpose: the reasons are
-            // exactly those two, so a new unknown input fails here until the declaration covers it.
+            // exactly those, so a new unknown input fails here until the declaration covers it. CARD-2137 added the third, the
+            // GitRepositoryProbeBoundaryTests source fixture (rc run 7f01f9b0 repair).
             var tooling = paths.Where(path => path.StartsWith("scripts/lib/Antiphon.Nightly/", StringComparison.Ordinal)
                 || path.StartsWith("scripts/lib/Antiphon.Scripts/", StringComparison.Ordinal)).ToList();
             var fixtureStrings = new[]
             {
+                "namespace-outside-inputs:tests/Antiphon.Tests/Invariants/GitRepositoryProbeBoundaryTests.cs",
                 "namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs",
                 "namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs",
             };

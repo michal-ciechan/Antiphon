@@ -1334,6 +1334,20 @@
       "project": "Antiphon.Agents.Pty.Tests",
       "namespace": "Antiphon.Agents.Pty.Tests",
       "class": "PtyPasteMarkerExperiments",
+      "method": "Real_claude_inbox_envelope_on_current_windows",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "Only these methods launch real Claude; other methods retain Windows/Node/native prerequisites."
+    },
+    {
+      "project": "Antiphon.Agents.Pty.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "PtyPasteMarkerExperiments",
       "method": "Write_shape_across_window_sizes",
       "arguments": [],
       "shapes": [
@@ -2098,19 +2112,6 @@
     },
     {
       "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Invariants",
-      "class": "ProviderEndpointDocumentationTests",
-      "method": "C0167_agent_kinds_doc_points_the_production_redirect_at_the_setting",
-      "arguments": [],
-      "shapes": [
-        "RealCliStub"
-      ],
-      "disposition": "diagnostic",
-      "owner": "CARD-1545",
-      "reason": "live-claude diagnostic gate"
-    },
-    {
-      "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Application",
       "class": "SlashCommandMenuReconciliationTests",
       "method": "Catalog_matches_live_claude_slash_menu",
@@ -2121,6 +2122,19 @@
       "disposition": "policy-excluded",
       "owner": "CARD-0599",
       "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
+    },
+    {
+      "project": "Antiphon.Tests",
+      "namespace": "Antiphon.Tests.Invariants",
+      "class": "ProviderEndpointDocumentationTests",
+      "method": "C0167_agent_kinds_doc_points_the_production_redirect_at_the_setting",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
     },
     {
       "project": "Antiphon.Tests",
