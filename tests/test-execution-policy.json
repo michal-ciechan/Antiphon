@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "abed1d707d3f3af43655ad32b3f70ab02502b02d2c3405a864defd0e7ac041fa",
+  "policyHash": "8e30d7e78449cb29089e9f567897b4685d310455995578228bebe07688735d20",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -676,6 +676,16 @@
         },
         {
           "suite": "antiphon",
+          "class": "GitWorkspaceRepositoryProbeTests",
+          "methods": [
+            "C2137_Refresh_through_a_Windows_case_alias_clears_the_original_key"
+          ],
+          "platform": "linux",
+          "reason": "The alias refresh requires a case-insensitive Windows directory. The case-distinct directory witness remains required on Windows and Linux.",
+          "owner": "CARD-2137"
+        },
+        {
+          "suite": "antiphon",
           "class": "CapabilityScriptTests",
           "methods": [
             "issue_does_not_print_the_token_and_dpapi_round_trips"
@@ -683,6 +693,16 @@
           "platform": "linux",
           "reason": "Windows DPAPI round trip: the capability command writes and the test reads a ProtectedData CurrentUser blob, which only Windows supports. The method remains required on Windows; error_paths_never_contain_the_token stays required on both platforms.",
           "owner": "CARD-1811"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup"
+          ],
+          "platform": "linux",
+          "reason": "Runs the Windows attribute fallback and asserts that an unready volume refuses cleanup. The method remains required on Windows.",
+          "owner": "CARD-2137"
         },
         {
           "suite": "antiphon",

@@ -250,6 +250,43 @@ internal static class WorktreeNoFollowDelete
         return new EntryStamp(windowsKind, windowsLength, DateTime.FromFileTimeUtc(write).Ticks);
     }
 
+    // Test seam for the Win32 result. An unset seam calls the operating system.
+    internal static readonly AsyncLocal<Func<string, int?>?> WindowsAttributeError = new();
+
+    /// <summary>Read entry attributes without throwing for a missing file or parent directory.</summary>
+    internal static FileAttributes? ReadPathAttributes(string path)
+    {
+        var info = new FileInfo(path);
+        var attributes = info.Attributes;
+        if (attributes != (FileAttributes)(-1)) return attributes;
+        if (!OperatingSystem.IsWindows()) return null;
+
+        // FileInfo also returns -1 for an unready volume on Windows. Confirm the error with
+        // the native read so custody and path validation continue to fail closed in that case.
+        var fullPath = Path.TrimEndingDirectorySeparator(info.FullName);
+        var nativePath = WorktreePathLimit.ExtendedWindowsPath(fullPath);
+        const uint failCriticalErrors = 1;
+        if (SetThreadErrorMode(GetThreadErrorMode() | failCriticalErrors, out var previousMode))
+        {
+            try
+            {
+                var error = WindowsAttributeError.Value?.Invoke(nativePath);
+                if (error is null)
+                {
+                    if (GetFileAttributesExW(nativePath, 0, out var data)) return (FileAttributes)data.FileAttributes;
+                    error = Marshal.GetLastPInvokeError();
+                }
+                if (error is 2 or 3) return null;
+                throw Failure("stat", path, error);
+            }
+            finally { SetThreadErrorMode(previousMode, out _); }
+        }
+
+        try { return File.GetAttributes(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
     /// <summary>
     /// SHA-256 of a regular file opened without following a link. Null when absent; empty when the
     /// entry exists and is not a regular file.
@@ -731,6 +768,13 @@ internal static class WorktreeNoFollowDelete
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileAttributesExW(string name, int infoLevel, out Win32FileAttributeData data);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetThreadErrorMode();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetThreadErrorMode(uint mode, out uint previousMode);
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(int dirfd, string path, int flags, uint mask, out LinuxStatx stat);

@@ -29,7 +29,7 @@ public sealed class WorktreePathLimit(int? limit)
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tree));
         var asideRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(aside));
         if (asideRoot.Length >= max) return asideRoot;
-        var start = ExtendedForEnumeration(root);
+        var start = ExtendedWindowsPath(root);
         var pending = new Stack<string>();
         pending.Push(start);
         while (pending.Count != 0)
@@ -46,7 +46,7 @@ public sealed class WorktreePathLimit(int? limit)
         return null;
     }
 
-    private static string ExtendedForEnumeration(string path)
+    internal static string ExtendedWindowsPath(string path)
     {
         if (!OperatingSystem.IsWindows() || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
         return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;

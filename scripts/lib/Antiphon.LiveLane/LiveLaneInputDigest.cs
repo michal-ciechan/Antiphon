@@ -95,8 +95,9 @@ namespace Antiphon.LiveLane
         /// tests/test-execution-policy.json lost the two Windows rows of VolumeRetirementHostProofTests (the retirement coordinator
         /// and the desktop origin proof run in process now, C1609Coordinator and C1609HostProof), and its policy hash was resealed.
         /// CARD-0462 moved it from 7276a6e6 to e0c39917 for the two platform-scoped Herdr scheduling exclusion records.
+        /// CARD-2137 records native Windows case-alias and unavailable-volume witnesses in the execution policy.
         /// </summary>
-        public const string Pinned = "759c90c63e77413d834b175b487d577baa92786a1b877f9486b5d989a745f046";
+        public const string Pinned = "83d6234ae995e7aeee9023c92c646a01509c3d4b0ce441240ef64685724b1d50";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

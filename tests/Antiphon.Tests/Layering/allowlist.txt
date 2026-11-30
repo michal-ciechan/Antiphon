@@ -76,6 +76,7 @@ server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderD
 server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs -> ProviderDialogObservationService @ server/Application/Services/ProviderDialogObservationService.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
 server/Infrastructure/Git/CardFileRepository.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
+server/Infrastructure/ExternalChanges/ChangeDetectionService.cs -> GitRepositoryProbeCache @ server/Application/Services/GitRepositoryProbeCache.cs
 server/Infrastructure/Git/FileSystemEvidenceRetention.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
 server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
 server/Infrastructure/Git/LandingGit.cs -> LandFailureDiagnostic @ server/Application/Services/LandFailureDiagnostic.cs

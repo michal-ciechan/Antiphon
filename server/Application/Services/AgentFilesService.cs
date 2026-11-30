@@ -56,7 +56,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         if (string.IsNullOrWhiteSpace(workingDirectory) || !Directory.Exists(workingDirectory))
             return new WorkspaceProgressArm(false, null, null, sharedCheckout);
 
-        if (!await _git.IsRepositoryAsync(workingDirectory, ct))
+        if (!await _git.DiscoverGitRepositoryAsync(workingDirectory, ct))
             return new WorkspaceProgressArm(false, null, null, sharedCheckout);
 
         DateTime? lastFile = null;
@@ -169,7 +169,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
 
-        var isRepo = await _git.IsRepositoryAsync(root, ct);
+        var isRepo = await _git.DiscoverGitRepositoryAsync(root, ct);
         var baseline = await ResolveBaselineAsync(agentId, root, isRepo, since, ct);
         var gitChanges =
             !isRepo ? []
@@ -256,7 +256,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         var root = Path.GetFullPath(agent.WorkingDirectory);
 
         var commits = await _git.GetRecentCommitsAsync(root, Math.Clamp(limit, 1, 200), ct);
-        var isRepo = commits.Count > 0 || await _git.IsRepositoryAsync(root, ct);
+        var isRepo = commits.Count > 0 || await _git.DiscoverGitRepositoryAsync(root, ct);
         var baseline = await ResolveBaselineAsync(agentId, root, isRepo, "checkpoint", ct);
         return new WorkspaceCommitsDto(commits
             .Select(c => new WorkspaceCommitDto(
@@ -278,7 +278,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         var root = Path.GetFullPath(agent.WorkingDirectory);
 
         List<string> paths;
-        if (await _git.IsRepositoryAsync(root, ct))
+        if (await _git.DiscoverGitRepositoryAsync(root, ct))
         {
             paths = (await _git.ListFilesAsync(root, ct)).ToList();
         }
@@ -309,8 +309,8 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<IgnorePreviewDto?> PreviewIgnoreAsync(
         Guid agentId, IgnorePreviewRequest request, CancellationToken ct)
     {
-        var root = await ResolveRepoWorkspaceAsync(agentId, ct);
-        if (root is null)
+        var root = await ResolveWorkspacePathAsync(agentId, ct);
+        if (root is null || !await _git.DiscoverGitRepositoryAsync(root, ct))
             return null;
 
         var sets = await _git.PreviewIgnoreAsync(root, request.Pattern, ct);
@@ -330,8 +330,8 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<AddIgnoreResultDto?> AddIgnoreAsync(
         Guid agentId, AddIgnoreRequest request, CancellationToken ct)
     {
-        var root = await ResolveRepoWorkspaceAsync(agentId, ct);
-        if (root is null)
+        var root = await ResolveWorkspacePathAsync(agentId, ct);
+        if (root is null || !await _git.IsRepositoryAsync(root, ct))
             return null;
 
         var pattern = request.Pattern.Trim();
@@ -352,15 +352,12 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         return new AddIgnoreResultDto(pattern, gitignore, sets.Disappears.Count);
     }
 
-    /// <summary>The agent's workspace, but only when it is a git repository (gitignore needs one).</summary>
-    private async Task<string?> ResolveRepoWorkspaceAsync(Guid agentId, CancellationToken ct)
+    private async Task<string?> ResolveWorkspacePathAsync(Guid agentId, CancellationToken ct)
     {
         var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
-        if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
-            return null;
-
-        var root = Path.GetFullPath(agent.WorkingDirectory);
-        return await _git.IsRepositoryAsync(root, ct) ? root : null;
+        return agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory)
+            ? null
+            : Path.GetFullPath(agent.WorkingDirectory);
     }
 
     private static void WalkTree(string root, string dir, List<string> paths)
@@ -408,7 +405,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
             // file as of the resolved baseline commit rather than literal HEAD.
             if (external)
                 return new AgentFileContentDto(path, "head", null, false, true);
-            var isRepo = await _git.IsRepositoryAsync(root, ct);
+            var isRepo = await _git.DiscoverGitRepositoryAsync(root, ct);
             var baseline = await ResolveBaselineAsync(agentId, root, isRepo, since, ct);
             var text = baseline.CommitSha is null
                 ? await _git.GetHeadContentAsync(root, Normalize(path), ct)
@@ -436,7 +433,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory) || Path.IsPathRooted(path))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
-        var baseline = await ResolveBaselineAsync(agentId, root, await _git.IsRepositoryAsync(root, ct), since, ct);
+        var baseline = await ResolveBaselineAsync(agentId, root, await _git.DiscoverGitRepositoryAsync(root, ct), since, ct);
         return await _git.GetDiffAsync(root, Normalize(path), ct, baseline.CommitSha ?? "HEAD");
     }
 
