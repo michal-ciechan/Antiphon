@@ -84,8 +84,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     public WorkspaceSlotLedgerState Ledger() => _ledger.Read();
 
-    internal void Open(Func<Guid> store, string mode) =>
-        _ledger.Open(_service.AllowedRoot, _service.PrimaryRepository, store, mode);
+    internal void Open(Func<Guid> store, string mode)
+    {
+        if (mode == "direct")
+            _ledger.OpenDirect(_service.AllowedRoot, _service.PrimaryRepository, store);
+    }
 
     internal bool HasValidStore()
     {
@@ -172,8 +175,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.State = WorkspaceSlotStates.Leased;
                 if (request.BoundAttempt is { } admittedAttempt)
                 {
-                    state.IssuedPreparations.Add(request.PreparationId);
-                    state.HighestAdmittedAttempt[request.TaskId] = admittedAttempt;
+                    (state.IssuedPreparations ??= []).Add(request.PreparationId);
+                    (state.HighestAdmittedAttempt ??= [])[request.TaskId] = admittedAttempt;
                 }
                 record.LeasedAt = _clock.GetUtcNow();
                 record.LastResetKind = cold ? "cold" : "warm";
@@ -204,8 +207,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private static void RequireNewAttempt(WorkspaceSlotLedgerState state, WorkspaceSlotLeaseRequest request)
     {
-        if (request.BoundAttempt is { } attempt && (attempt <= state.HighestAdmittedAttempt.GetValueOrDefault(request.TaskId)
-            || state.IssuedPreparations.Contains(request.PreparationId)
+        if (request.BoundAttempt is { } attempt && (attempt <= (state.HighestAdmittedAttempt?.GetValueOrDefault(request.TaskId) ?? 0)
+            || state.IssuedPreparations?.Contains(request.PreparationId) == true
             || state.Slots.Any(slot => slot.TaskId == request.TaskId && !IsReleased(slot))))
             throw Refuse("slot_preparation_mismatch");
     }

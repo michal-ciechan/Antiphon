@@ -389,8 +389,6 @@ public sealed class C0824WorkspaceSlotCustodyTests
             reply.StatusCode.ShouldBe(HttpStatusCode.OK);
         }
 
-        using var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
-        (reopened.Capabilities().Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
     }
 
     [Test]

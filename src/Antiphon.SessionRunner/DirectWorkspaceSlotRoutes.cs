@@ -15,10 +15,7 @@ internal sealed class DirectWorkspaceSlotSettings
 internal sealed class DirectWorkspaceSlotHost : IDisposable
 {
     private readonly string _root = "";
-    private readonly string? _rootIdentity;
-    private readonly string? _repositoryIdentity;
     private readonly Guid _storeId;
-    private readonly FileStream? _ownership;
     private readonly RunnerWorkspaceSlotPool? _pool;
     internal RunnerWorkspaceSlotExecutor? Executor { get; }
 
@@ -43,15 +40,8 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             if (_storeId == Guid.Empty)
                 return;
 
-            var lockPath = Path.Combine(_root, "direct-owner.lock");
-            if (!SafeEntry(lockPath, optional: true, directory: false))
-                return;
             var repository = Path.Combine(_root, "repos", "antiphon");
-            _rootIdentity = RunnerWorkspaceNoFollowDelete.Identity(_root);
-            _repositoryIdentity = RunnerWorkspaceNoFollowDelete.Identity(Path.Combine(repository, ".git"));
             var workspace = new RunnerWorkspaceService(repository, _root, timeout: TimeSpan.FromSeconds(60)) { Activity = activity };
-            if (File.Exists(lockPath))
-                _ownership = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var pool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
             pool.Open(ReadStore, "direct");
             _pool = workspace.SlotPool = pool;
@@ -61,11 +51,10 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
         {
             // An unavailable slot root must not affect the ordinary session runner.
-            _ownership?.Dispose();
         }
     }
 
-    internal Guid StoreId => _pool?.HasValidStore() == true ? ReadStore() : Guid.Empty;
+    internal Guid StoreId => _pool?.HasValidStore() == true ? _storeId : Guid.Empty;
 
     private Guid ReadStore()
     {
@@ -89,9 +78,6 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             foreach (var child in new[] { "workspace-slots/ledger.json", "workspace-slots/ledger.json.tmp" })
                 if (!SafeEntry(Path.Combine(_root, child), optional: true, directory: false))
                     return Guid.Empty;
-            if ((_rootIdentity is not null && _rootIdentity != RunnerWorkspaceNoFollowDelete.Identity(_root))
-                || (_repositoryIdentity is not null && _repositoryIdentity != RunnerWorkspaceNoFollowDelete.Identity(git)))
-                return Guid.Empty;
             var store = RunnerWorkspaceNoFollowDelete.ReadStoreGuid(Path.Combine(_root, "workspace-store-id"));
             return _storeId == Guid.Empty || _storeId == store ? store : Guid.Empty;
         }
@@ -113,11 +99,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
         catch (DirectoryNotFoundException) when (optional) { return true; }
     }
 
-    public void Dispose()
-    {
-        _pool?.Dispose();
-        _ownership?.Dispose();
-    }
+    public void Dispose() => _pool?.Dispose();
 }
 
 internal static class DirectWorkspaceSlotRoutes
