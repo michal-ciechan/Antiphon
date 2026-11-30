@@ -3799,8 +3799,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (string.IsNullOrWhiteSpace(body))
             return false;
 
-        body = ChannelPreamble.WithSessionTag(body, sessionId);
-
         var launch = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId, ct);
         if (resumeMode is not null && launch.AgentKind == AgentKind.ClaudeCode
             && launch.CardId is null && launch.WorktreeId is null && launch.StandingAgentId is { } standingOwner
@@ -3808,13 +3806,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 && a.PersistentSessionId == sessionId.ToString("D") && !a.IsPoolDelegate, ct))
         {
             var key = StandingResumeNote.Key(launch.StartedAt);
+            // The full UserPrompt must contain this obligation's nonce as well as the
+            // restart instructions. The persisted body is immutable across enqueue
+            // acknowledgement loss and recovery, including rows written by older servers.
+            var receiptBody = ChannelPreamble.WithSessionTag($"[resume-receipt:{Guid.NewGuid():N}] {body}", sessionId);
             // Both attempts address the SAME durable obligation, including a failed acknowledgement
             // after insert. No immediate send, unkeyed fallback, or inline verification on boot.
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 try
                 {
-                    await _messageQueue.EnqueueAsync(sessionId, body, MessageSendMode.WhenIdle, ct,
+                    await _messageQueue.EnqueueAsync(sessionId, receiptBody, MessageSendMode.WhenIdle, ct,
                         origin: QueuedMessageOrigin.System, deliverIfIdle: false, runtimeActionKey: key);
                     return true;
                 }
@@ -3827,6 +3829,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return true; // A real input obligation; never add an unrelated boot probe.
         }
 
+        body = ChannelPreamble.WithSessionTag(body, sessionId);
         var yieldToChannel = await _db.SessionQueuedMessages.AnyAsync(
             m => m.AgentSessionId == sessionId
                 && m.Origin == QueuedMessageOrigin.Channel

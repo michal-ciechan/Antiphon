@@ -893,6 +893,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         RecordIncidentWithExitAsync(agentId, sessionId, kind, severity, message, exitCode, failureReason,
             raiseAlert, exitSignal: null, ct: ct);
 
+    // A resume refusal incident shares the queue-note ID. The note belongs to exactly one
+    // launch key, and the incident key enforces one durable hold per note.
+    internal Task RecordResumeReceiptRefusalAsync(
+        Guid agentId, Guid sessionId, Guid noteId, string message, CancellationToken ct) =>
+        RecordIncidentWithExitAsync(agentId, sessionId, AgentIncidentKind.DeliveryTransportFailed,
+            AlertSeverity.Error, message, failureReason: StandingResumeNote.RefusalReason, incidentId: noteId, ct: ct);
+
     private async Task RecordIncidentWithExitAsync(
         Guid? agentId,
         Guid? sessionId,
@@ -903,11 +910,12 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         string? failureReason = null,
         bool raiseAlert = true,
         int? exitSignal = null,
+        Guid? incidentId = null,
         CancellationToken ct = default)
     {
         _db.AgentIncidents.Add(new AgentIncident
         {
-            Id = Guid.NewGuid(),
+            Id = incidentId ?? Guid.NewGuid(),
             AgentId = agentId,
             SessionId = sessionId,
             Kind = kind,
@@ -979,6 +987,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         prunable = prunable.Where(i => i.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
             || i.FailureReason == null
             || !i.FailureReason.StartsWith(RunnerSlotService.PendingIntentPrefix));
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
+        prunable = prunable.Where(i => i.FailureReason != StandingResumeNote.RefusalReason
+            || !resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id));
         var cutoff = UtcNow().AddDays(-_settings.IncidentRetentionDays);
         var removed = await prunable.Where(i => i.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
 

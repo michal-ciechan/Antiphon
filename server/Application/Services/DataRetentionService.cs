@@ -419,6 +419,7 @@ public sealed class DataRetentionService
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
         var outboundSources = ChannelOutboundEvidence.ProtectedSources(_db);
         var supervision = TaskSupervisionNoticeService.Unresolved(_db);
+        var resumeNotes = StandingResumeNote.CurrentUnresolved(_db);
         await CompletionNoteStamp.RecoverReceiptsAsync(_db, _db.SessionQueuedMessages.Where(m => m.CreatedAt < cutoff), ct);
         await CompletionNoteStamp.RepairFromAsync(
             _db,
@@ -430,6 +431,7 @@ public sealed class DataRetentionService
             .Where(m => (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
                 && m.CreatedAt < cutoff
                 && !supervision.Any(n => n.Id == m.SourceTaskSupervisionNoticeId || n.QueueMessageId == m.Id)
+                && !resumeNotes.Any(n => n.Id == m.Id)
                 && !_db.SessionRuntimeActions.Any(a => a.AgentSessionId == m.AgentSessionId)
                 && m.MaintenanceResult != RemoteControlArmResult.ArmUnconfirmed
                 && !m.MaintenanceSlotActive

@@ -58,6 +58,8 @@ When `Enabled` is true, each named read client's `HttpClient.Timeout` is infinit
 
 Circuit-open and limiter rejection surface as `HttpRequestException` for HTTP, so Application and Domain do not reference Polly. A pipeline timeout becomes `TaskCanceledException` when the caller token is not canceled. A database circuit-open throws `ResilienceAdmissionException` (`circuit-open`). A database deadline throws `TimeoutException`. Neither returns an empty successful result. An ambient `Transaction.Current`, an unknown database operation, or a delegate that leaves a transaction or unsaved changes is rejected. The ambient and unknown cases are rejected before the delegate runs.
 
+The runner transcript read must cover headers and body with one attempt deadline and one logical deadline. An allowed socket failure while reading the body retries the GET from the beginning with a fresh response. A premature transport EOF without an allowed socket cause fails as a transport error and malformed or incomplete JSON fails as a JSON error. Neither is eligible for a retry. Only a fully consumed, decoded body can supply transcript evidence.
+
 ## Telemetry
 
 Meter `Antiphon.Resilience`, registered with `.WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())`. Counters: `retry.attempts`, `operations.completed`, `circuit.transitions`, `circuit.rejections`, `budget.exhausted`. Histograms: `retry.delay` and `operation.duration` (seconds). Tags are the bounded family, dependency, and reason (64 characters). Logs and tags do not carry exception messages, SQL, bodies, URLs, tokens, or connection strings. One Warning per retry (1-based retry number) and one Warning for the terminal exhausted, canceled, or failed outcome. Circuit transitions are Information.

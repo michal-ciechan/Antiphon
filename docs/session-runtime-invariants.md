@@ -208,13 +208,13 @@ changes remain separately ordered after their prerequisites.
 ## Deferred transcript effects (CARD-1259)
 
 CARD-1574 receipt-readiness observation is separate from catch-up's "new rows"
-result. It requires a complete runner snapshot for the requested accepted launch,
+result. It requires coverage through the reported stream end for the accepted launch,
 the same physical standing owner and current agent pointer, unchanged route/store,
 and committed persistence under the session write lease. The commit transaction
 rechecks launch ownership under the session row lock. Ready returns the stored
 transcript baseline, including zero for empty history; duplicate replay can be
 Ready without adding rows. Behind and unsupported/unknown snapshots can still
-ingest positive receipt evidence but cannot qualify absence. The observation's
+ingest positive receipt evidence. Only a complete current binding qualifies absence. The observation's
 five-second cancellation budget returns Unknown; caller cancellation propagates.
 This observation grants no input, failure, kill or seat-release authority. A standing Claude resume note is one immutable keyed System queue row for its
 normalized launch generation, committed before input without waiting for replay.
@@ -222,8 +222,14 @@ While that obligation is unresolved, queue flush, Now, SendNow and interrupted
 recovery pull and persist readiness and reconcile the original attempt before
 Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
-and grace, Behind/Unknown defers the negative verdict with the original attempt
-coordinates and no refund, retype, Enter recovery, incident or recovery kill.
+and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
+coordinates. Every receipt poll, including confirmation and grace, records a deduplicated
+Attention incident on the first hard page refusal while holding input and recovery.
+Attention, queue arbitration and retention use the exact active launch key and queue note ID
+to associate the outstanding note with its incident. A complete matching
+UserPrompt, cancellation of the Pending note, or the audited abandonment of the unconfirmed Sent
+attempt resolves the hold. Restored reader readiness alone leaves the hold in place.
+New launch notes carry a nonce in the queued body. Existing notes preserve their exact stored body.
 Ready absence retains the existing Working/AlwaysOn/generation recovery brakes.
 Observation timeout is a temporary deferral, never launch cancellation or seat
 release. A resumed-note launch contains its final queue flush failures. Receipt
@@ -231,6 +237,25 @@ matching carries the keyed row contract explicitly; repeating a settled note's t
 in an ordinary send does not activate it. Interrupted resume-note discovery has
 no age expiry and includes capped attempts for receipt reconciliation only. Local
 command opening Esc and watchdog direct sends obey the same pre-input fence. Both matching product components require activation qualification.
+
+Receipt reads opt in to runner transcript paging with `page=1` on HTTP and phone-home
+and reuse `since` and the opaque runner stream ID. Each bounded page contains up to
+512 complete rows within a 4 MiB JSON budget. The page gives its starting cursor and the
+observed stream end. A stale cursor restarts at page zero. The server advances its
+process-local cursor only after a gap-free page is committed under the current owner,
+launch, route and state-store fence. A server restart or state reload replays bounded
+pages. A failed page write discards the receipt cursor and restarts catch-up at page zero.
+A complete replay must cover the failed read's parsed file position before it can qualify
+absence. An unverified write or a complete snapshot that cannot cover that position holds
+the note for a matching committed UserPrompt or an audited decision. UUID-less rows use the
+same sequence deduplication as ordinary transcript ingestion. Each observation reads up to
+eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
+the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
+refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
+their full or delta response shape. A legacy unpaged receipt read preserves a retained write fault
+through an all-duplicate replay. The receipt payload cap is 4 MiB for active HTTP and phone-home reads.
+A phone-home close in flight for a receipt read reports the same refusal. Upgrade the runner first so cold and invalid cursors
+can use bounded paging as soon as the new server starts.
 
 Transcript ingestion commits each stored row and its `SessionRuntimeAction` in the
 same transaction under the session write lease. UI publication, queue confirmation,

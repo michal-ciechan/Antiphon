@@ -71,9 +71,19 @@ public sealed class AdmittedReadHandler : DelegatingHandler
                 {
                     using var attempt = await CloneAsync(state, ctx.CancellationToken).ConfigureAwait(false);
                     var response = await base.SendAsync(attempt, ctx.CancellationToken).ConfigureAwait(false);
-                    if (response.Content is not null)
-                        await response.Content.LoadIntoBufferAsync(ctx.CancellationToken).ConfigureAwait(false);
-                    return response;
+                    try
+                    {
+                        if (state.Options.TryGetValue(AdmittedResponseStream.Consumer, out var consume))
+                            await consume(response, ctx.CancellationToken).ConfigureAwait(false);
+                        else if (response.Content is not null)
+                            await response.Content.LoadIntoBufferAsync(ctx.CancellationToken).ConfigureAwait(false);
+                        return response;
+                    }
+                    catch
+                    {
+                        response.Dispose();
+                        throw;
+                    }
                 },
                 context,
                 request).ConfigureAwait(false);

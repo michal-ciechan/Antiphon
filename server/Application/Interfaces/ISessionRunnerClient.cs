@@ -126,6 +126,9 @@ public interface ISessionRunnerClient
     Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct);
     Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct);
 
+    Task<SessionRunnerTranscriptDto> GetReceiptTranscriptAsync(
+        Guid sessionId, long since, string? stream, CancellationToken ct) => GetTranscriptAsync(sessionId, ct);
+
     /// <summary>
     /// CARD-1153 D-1: prepare absence evidence for a freshly allocated cold-dispatch id. One bounded
     /// attempt; an unsupported or failed prepare never gates the launch. Default: unsupported.

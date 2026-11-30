@@ -43,6 +43,20 @@ public class TranscriptSinceClientTests
     }
 
     [Test]
+    public async Task Receipt_client_accepts_a_small_legacy_delta_on_the_requested_stream()
+    {
+        var handler = new ScriptedHandler();
+        handler.Enqueue(Body(Rows(3, 3), 3, "t1"));
+
+        var page = await Client(handler).GetReceiptTranscriptAsync(SessionId, 2, "t1", default);
+
+        handler.Queries.ShouldBe(["?since=2&stream=t1&page=1"]);
+        page.PageStart.ShouldBe(2L);
+        page.Stream.ShouldBe("t1");
+        page.Entries.Select(e => e.Sequence).ShouldBe([3L]);
+    }
+
+    [Test]
     public async Task Http_empty_delta_at_the_cursor_returns_the_held_rows()
     {
         var handler = new ScriptedHandler();

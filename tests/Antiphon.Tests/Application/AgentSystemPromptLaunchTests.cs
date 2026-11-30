@@ -78,7 +78,7 @@ public class AgentSystemPromptLaunchTests
         var resumed = await StartAsync(h, fresh: false);
         resumed.PersistentSessionId.ShouldBe(started.PersistentSessionId);
         Factory(h).Created[^1].StartedArgs.ShouldContain("--resume");
-        Factory(h).Created[^1].SubmittedBodies.ShouldBe([ChannelPreamble.WithSessionTag(ChannelPreamble.RestartResumeBody, live)]);
+        AssertBoundRestartNote(Factory(h).Created[^1].SubmittedBodies.ShouldHaveSingleItem(), live);
         await AssertPhoneLaunchAsync(h, resumed, own);
     }
 
@@ -174,9 +174,7 @@ public class AgentSystemPromptLaunchTests
         adapter.StartedArgs.ShouldContain("--resume");
         adapter.StartedArgs.ShouldContain("--append-system-prompt");
         adapter.StartedArgs.ShouldContain("--settings");
-        adapter.SubmittedBodies.ShouldBe(
-            [ChannelPreamble.WithSessionTag(ChannelPreamble.RestartResumeBody, h.SessionId)],
-            "a successful resume gets the restart note, NOT the bootstrap");
+        AssertBoundRestartNote(adapter.SubmittedBodies.ShouldHaveSingleItem(), h.SessionId);
     }
 
     [Test]
@@ -400,12 +398,13 @@ public class AgentSystemPromptLaunchTests
         adapter.SubmittedBodies.ShouldBe([markedChannelBody],
             "the launch note must not type until the owed channel turn ends");
 
+        string pendingNoteBody;
         await using (var db = CreateContext())
         {
             var note = await db.SessionQueuedMessages.SingleAsync(m =>
                 m.AgentSessionId == h.SessionId && m.Origin == QueuedMessageOrigin.System);
-            note.Body.ShouldBe(
-                ChannelPreamble.WithSessionTag(ChannelPreamble.RestartResumeBody, h.SessionId));
+            AssertBoundRestartNote(note.Body, h.SessionId);
+            pendingNoteBody = note.Body;
             note.Status.ShouldBe(QueuedMessageStatus.Pending);
         }
 
@@ -413,8 +412,7 @@ public class AgentSystemPromptLaunchTests
             () => h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn"));
         await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
 
-        adapter.SubmittedBodies.ShouldBe(
-            [markedChannelBody, ChannelPreamble.WithSessionTag(ChannelPreamble.RestartResumeBody, h.SessionId)]);
+        adapter.SubmittedBodies.ShouldBe([markedChannelBody, pendingNoteBody]);
         await using (var db = CreateContext())
         {
             var note = await db.SessionQueuedMessages.SingleAsync(m =>
@@ -747,18 +745,30 @@ public class AgentSystemPromptLaunchTests
 
     // ---------- harness ----------
 
+    private static void AssertBoundRestartNote(string body, Guid sessionId)
+    {
+        var prefix = ChannelPreamble.SessionTag(sessionId) + " [resume-receipt:";
+        body.ShouldStartWith(prefix);
+        var markerEnd = body.IndexOf(']', prefix.Length);
+        markerEnd.ShouldBe(prefix.Length + 32);
+        Guid.TryParseExact(body.AsSpan(prefix.Length, 32), "N", out var nonce).ShouldBeTrue();
+        nonce.ShouldNotBe(Guid.Empty);
+        body[(markerEnd + 1)..].ShouldBe(" " + ChannelPreamble.RestartResumeBody);
+    }
+
     private static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
 
     internal static RegisteringAdapterFactory Factory(BridgeQueueHarness h) =>
         (RegisteringAdapterFactory)h.Provider.GetRequiredService<IAgentProtocolAdapterFactory>();
 
-    internal static async Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn)
+    internal static async Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, BridgeQueueHarness.HarnessOptions? options = null)
     {
-        var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        var h = await ClaudeDialogFixture.CreateBridgeAsync((options ?? new()) with
         {
             AlwaysOn = alwaysOn,
             ConfigureServices = services =>
             {
+                options?.ConfigureServices?.Invoke(services);
                 // ClaudeCode-kind definition (cmd.exe stays the spawn-check target) so the
                 // preamble/notes gate opens; a factory that hands out self-registering fakes so
                 // the real launch chain runs end-to-end without processes.
@@ -793,7 +803,7 @@ public class AgentSystemPromptLaunchTests
 
     internal static async Task SetPreambleAsync(BridgeQueueHarness h, string template)
     {
-        await using var db = CreateContext();
+        await using var db = h.CreateObserverContext();
         await db.Agents.Where(a => a.Id == h.AgentId)
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.SystemPromptAppend, template));
     }

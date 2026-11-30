@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using TUnit.Core;
 
@@ -15,6 +16,153 @@ public partial class StandingResumeReceiptReadinessTests
 {
     private const string NoteBody = "Restart obligation for this launch: resume the standing work and retain its delivery identity.";
     private static string NoteKey(DateTime generation) => $"standing-resume-note:{SessionGeneration.Normalize(generation).Ticks}";
+
+    [Test]
+    public async Task Real_resume_receipts_one_attempt_across_paged_replay_after_an_enqueue_ack_is_lost()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var enqueue = new ResumeEnqueueAckCut();
+        await using var h = await AgentSystemPromptLaunchTests.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureDbContext = options => options.AddInterceptors(enqueue),
+            ConfigureDeliveryVerification = v =>
+            {
+                v.TranscriptConfirmTimeoutSeconds = 1;
+                v.PostFailureConfirmGraceSeconds = 0;
+            }
+        });
+        await AgentSystemPromptLaunchTests.SetPreambleAsync(h, "Standing agent {agentName}");
+        var taskId = Guid.NewGuid();
+        await using (var db = h.CreateObserverContext())
+        {
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+            db.AgentTasks.Add(new AgentTask { Id = taskId, RootTaskId = taskId, AgentSessionId = h.SessionId,
+                Status = AgentTaskStatus.Succeeded, Title = "Standing recipient's earlier work", CreatedAt = h.Now });
+            await db.SaveChangesAsync();
+        }
+        await h.Runtime.DisposeSessionAsync(h.SessionId);
+        var stream = "before-runner-restart";
+        var entries = new List<SessionRunnerTranscriptEvent>();
+        var requests = new List<(long Since, string? Stream)>();
+        var ready = false;
+        var entered = Signal();
+        var release = Signal();
+        var hold = false;
+        h.Runner.ReceiptTranscriptPull = async (id, since, requestedStream, ct) =>
+        {
+            requests.Add((since, requestedStream));
+            await using var db = h.CreateObserverContext();
+            var generation = await db.AgentSessions.Where(s => s.Id == id).Select(s => s.StartedAt).SingleAsync(ct);
+            var start = requestedStream == stream ? since : 0;
+            var snapshot = new SessionRunnerTranscriptDto(id, entries.Skip((int)start).Take(1).ToArray(),
+                entries.Count, AcceptedStartedAt: generation, Stream: stream, PageStart: start,
+                Readiness: ready ? new("Ready", "binding", 100, 100) : new("Behind", "binding", 50, 100));
+            if (hold && start == 2)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            return snapshot;
+        };
+
+        (await AgentSystemPromptLaunchTests.StartAsync(h, false)).PersistentSessionId.ShouldBe(h.SessionId.ToString("D"));
+        var adapter = AgentSystemPromptLaunchTests.Factory(h).Created.ShouldHaveSingleItem();
+        adapter.Inputs.ShouldBeEmpty("the launch completes while the receipt stream is behind");
+        enqueue.Hits.ShouldBe(1);
+        var note = await RowAsync(h, enqueue.RowId);
+        note.DeliveryAttempts.ShouldBe(0);
+        await using (var db = h.CreateObserverContext())
+            (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == h.SessionId
+                && m.RuntimeActionKey == note.RuntimeActionKey)).ShouldBe(1);
+        var generation = await OwnAsync(h);
+        var oldBody = ChannelPreamble.WithSessionTag(ChannelPreamble.RestartResumeBody, h.SessionId);
+        void Add(string kind, string uuid, string body, DateTime timestamp) =>
+            entries.Add(new(h.SessionId, entries.Count + 1, kind, uuid, null, new DateTimeOffset(timestamp),
+                "user", body, null, null, null, null, null));
+        adapter.OnSubmitted = submitted =>
+        {
+            ready = false;
+            Add(TranscriptKinds.QueuedUserPrompt, "native-queued", submitted, generation);
+            Add(TranscriptKinds.UserPrompt, "previously-unseen-old-prompt", oldBody, generation.AddMinutes(-1));
+            return Task.CompletedTask;
+        };
+        ready = true;
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        adapter.SubmittedBodies.ShouldBe([note.Body]);
+        note = await RowAsync(h, note.Id);
+        note.DeliveryAttempts.ShouldBe(1);
+        await using (var db = h.CreateObserverContext())
+        {
+            var old = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId
+                && t.Uuid == "previously-unseen-old-prompt");
+            old.Sequence.ShouldBeGreaterThan(note.LastDeliveryBaselineSequence!.Value);
+        }
+        (note.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)
+            .ShouldBeFalse("the older identical restart instructions have no identity for this attempt");
+
+        var beforeRestart = stream;
+        stream = "after-runner-restart";
+        Add(TranscriptKinds.UserPrompt, "complete-current-prompt", note.Body, generation);
+        ready = true;
+        requests.Clear();
+        hold = true;
+        var stale = h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await using var db = h.CreateObserverContext();
+            var otherSession = Guid.NewGuid().ToString("D");
+            await db.Agents.Where(a => a.Id == h.AgentId).ExecuteUpdateAsync(u =>
+                u.SetProperty(a => a.PersistentSessionId, otherSession));
+        }
+        finally { hold = false; release.TrySetResult(); }
+        (await stale).Reason.ShouldBe("ownership_changed");
+        await using (var db = h.CreateObserverContext())
+        {
+            (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId
+                && t.Uuid == "complete-current-prompt")).ShouldBeFalse();
+            await db.Agents.Where(a => a.Id == h.AgentId).ExecuteUpdateAsync(u =>
+                u.SetProperty(a => a.PersistentSessionId, h.SessionId.ToString("D")));
+        }
+
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        requests.ShouldContain((2L, beforeRestart), "the restarted runner receives the previous committed cursor");
+        requests.ShouldContain((1L, stream), "the queued row is replayed on page zero");
+        requests.Count(r => r == (2L, stream)).ShouldBe(2,
+            "the complete prompt's page is retried after the stale ownership response");
+        note = await RowAsync(h, note.Id);
+        note.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        note.DeliveryAttempts.ShouldBe(1);
+        adapter.SubmittedBodies.ShouldBe([note.Body]);
+        await using var verify = h.CreateObserverContext();
+        (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt && t.Text == note.Body)
+            .Select(t => t.Uuid).ToListAsync()).ShouldBe(["complete-current-prompt"]);
+        (await verify.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId
+            && t.Uuid == "native-queued")).ShouldBe(1);
+        (await verify.AgentTasks.SingleAsync(t => t.Id == taskId)).AgentSessionId.ShouldBe(h.SessionId);
+    }
+
+    private sealed class ResumeEnqueueAckCut : SaveChangesInterceptor
+    {
+        public int Hits { get; private set; }
+        public Guid RowId { get; private set; }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken ct = default)
+        {
+            if (Hits == 0 && eventData.Context!.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Select(e => e.Entity).FirstOrDefault(StandingResumeNote.IsNote) is { } note)
+            {
+                Hits++;
+                RowId = note.Id;
+                throw new InvalidOperationException("fixture lost the enqueue acknowledgement after commit");
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
 
     [Test]
     public async Task C1574_Resume_note_waits_then_receipts_once()

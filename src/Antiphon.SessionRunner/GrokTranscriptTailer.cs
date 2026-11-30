@@ -166,10 +166,19 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
 
     public RunnerTranscriptDto Snapshot() => SnapshotAfter(0);
 
-    public RunnerTranscriptDto SnapshotAfter(long since)
+    public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
+
+    public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
+        ReadSnapshot(since, paged: true, format: format);
+
+    private RunnerTranscriptDto ReadSnapshot(long since, bool paged, TranscriptPageFormat format = default)
     {
         lock (_gate)
-            return new RunnerTranscriptDto(_sessionId, TranscriptEntries.After(_entries, since), _seq, _completion.IsComplete);
+        {
+            var metadata = new RunnerTranscriptDto(_sessionId, [], _seq, _completion.IsComplete);
+            return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
+                : metadata with { Entries = TranscriptEntries.After(_entries, since) };
+        }
     }
 
     internal TerminalSeatReleaseObservation TerminalObservation { get; } = new();

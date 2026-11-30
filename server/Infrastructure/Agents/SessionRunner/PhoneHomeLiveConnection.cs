@@ -415,10 +415,17 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     public Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload, CancellationToken ct)
         => RequestAsync(operation, payload, beforeWrite: null, ct);
 
+    internal Task<PhoneHomeFrame> RequestReceiptTranscriptAsync(object payload, CancellationToken ct) =>
+        RequestAsync(PhoneHomeOperation.Transcript, payload, beforeWrite: null, receiptTranscript: true, ct);
+
     /// <param name="beforeWrite">CARD-0824 S4a round 3 Review B-2: read once the send gate is held, last before the
     /// frame is written. A non-null answer writes nothing and throws <see cref="PhoneHomeRequestRefusedException"/>.</param>
-    public async Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload,
-        Func<CancellationToken, ValueTask<string?>>? beforeWrite, CancellationToken ct)
+    public Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload,
+        Func<CancellationToken, ValueTask<string?>>? beforeWrite, CancellationToken ct) =>
+        RequestAsync(operation, payload, beforeWrite, receiptTranscript: false, ct);
+
+    private async Task<PhoneHomeFrame> RequestAsync(PhoneHomeOperation operation, object? payload,
+        Func<CancellationToken, ValueTask<string?>>? beforeWrite, bool receiptTranscript, CancellationToken ct)
     {
         // CARD-0679 D-5: a request on a connection that already closed is a typed transport loss,
         // not a raw WebSocketException from the send. Every throw before the frame is written is
@@ -434,7 +441,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
         var id = Guid.NewGuid();
         var waiter = new Waiter(operation,
-            new TaskCompletionSource<PhoneHomeFrame>(TaskCreationOptions.RunContinuationsAsynchronously));
+            new TaskCompletionSource<PhoneHomeFrame>(TaskCreationOptions.RunContinuationsAsynchronously), receiptTranscript);
         _waiters[id] = waiter;
         // A dispose that ran between the check above and the registration never saw this waiter.
         if (Volatile.Read(ref _closedReason) is { } raced && _waiters.TryRemove(id, out _))
@@ -551,9 +558,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
     private async Task ReceiveLoopCoreAsync(CancellationToken ct, ILogger? logger)
     {
+        Func<PhoneHomeFrame, bool> isReceiptResult = IsReceiptResult;
         while (!ct.IsCancellationRequested && _socket.State == WebSocketState.Open)
         {
-            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, ct);
+            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, isReceiptResult, ct);
             if (frame is null)
                 break;
             if (frame.Epoch != Epoch)
@@ -920,5 +928,9 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         new(PhoneHomeProblemTypes.ConnectionClosedInFlight,
             $"Phone-home connection to {RunnerId} (epoch {Epoch}) closed while {operation} was in flight: {reason}");
 
-    private sealed record Waiter(PhoneHomeOperation Operation, TaskCompletionSource<PhoneHomeFrame> Reply);
+    private bool IsReceiptResult(PhoneHomeFrame header) =>
+        header.Epoch == Epoch && _waiters.TryGetValue(header.RequestId, out var waiter) && waiter.ReceiptTranscript;
+
+    private sealed record Waiter(PhoneHomeOperation Operation,
+        TaskCompletionSource<PhoneHomeFrame> Reply, bool ReceiptTranscript);
 }

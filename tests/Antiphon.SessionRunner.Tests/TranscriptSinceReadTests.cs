@@ -89,6 +89,71 @@ public class TranscriptSinceReadTests
     }
 
     [Test]
+    public async Task Paged_transcript_bounds_reads_and_keeps_legacy_responses_whole()
+    {
+        const int count = 1_025;
+        await using var world = World.Arm(rows: count);
+        await using var host = await Host.StartAsync(world.Runtime);
+
+        var first = await host.Transcript(world.Id, "?page=1");
+        first.Entries.Count.ShouldBe(512);
+        first.LastSequence.ShouldBe(count);
+        first.PageStart.ShouldBe(0L);
+        var second = await host.Transcript(world.Id, TranscriptSince.Query(512, first.Stream!) + "&page=1");
+        second.PageStart.ShouldBe(512L);
+        second.Entries.Select(e => e.Sequence).ShouldBe(Enumerable.Range(513, 512).Select(i => (long)i));
+        var final = await host.Transcript(world.Id, TranscriptSince.Query(1024, first.Stream!) + "&page=1");
+        final.Entries.Select(e => e.Sequence).ShouldBe([1025L]);
+
+        var replaced = await host.Transcript(world.Id, TranscriptSince.Query(512, "other") + "&page=1");
+        replaced.PageStart.ShouldBe(0L);
+        replaced.Entries.Select(e => e.Sequence).ShouldBe(first.Entries.Select(e => e.Sequence));
+        var legacy = await host.Transcript(world.Id);
+        legacy.Entries.Count.ShouldBe(count);
+        legacy.PageStart.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Ambiguous_ascii_row_fits_the_actual_json_page_budget()
+    {
+        var text = new string('x', 700_000);
+        await using var world = World.Arm(rows: 0);
+        world.Tailer.Add(1, text);
+        await using var host = await Host.StartAsync(world.Runtime);
+
+        var page = await host.Transcript(world.Id, "?page=1");
+        page.PageRefusal.ShouldBeNull();
+        page.Entries.ShouldHaveSingleItem().Text.ShouldBe(text);
+        page.LastSequence.ShouldBe(1);
+
+        var dispatcher = new PhoneHomeCommandDispatcher(
+            new PhoneHomeRuntimeAdapter(world.Runtime, RunnerBuildIdentity.Resolve()),
+            new PhoneHomeSettings { Enabled = true, AllowedCwd = world.Root,
+                CapacityStatePath = Path.Combine(world.Root, "capacity") });
+        var reply = await dispatcher.DispatchAsync(Frame(world.Id, new { sessionId = world.Id, page = 1 }), default);
+        var phonePage = RunnerReadJson.ReadElement(reply.Payload, RunnerReadJson.PhoneTranscript)!;
+        phonePage.PageRefusal.ShouldBeNull();
+        phonePage.Entries.ShouldHaveSingleItem().Text.ShouldBe(text);
+    }
+
+    [Test]
+    public async Task Oversized_row_is_refused_without_truncating_or_jumping_the_page()
+    {
+        await using var world = World.Arm(rows: 1);
+        world.Tailer.Add(1, new string('\u0001', TranscriptPage.MaxBytes / 6 + 1));
+        await using var host = await Host.StartAsync(world.Runtime);
+
+        var first = await host.Transcript(world.Id, "?page=1");
+        first.Entries.Select(e => e.Sequence).ShouldBe([1L]);
+        first.LastSequence.ShouldBe(2);
+        var refused = await host.Transcript(world.Id, TranscriptPage.Query(1, first.Stream!));
+        refused.Entries.ShouldBeEmpty();
+        refused.LastSequence.ShouldBe(2);
+        refused.PageStart.ShouldBe(1L);
+        refused.PageRefusal.ShouldBe(TranscriptPage.TooLarge);
+    }
+
+    [Test]
     public async Task Phone_home_transcript_since_returns_only_the_later_rows()
     {
         await using var world = World.Arm(rows: 3);
@@ -192,12 +257,15 @@ public class TranscriptSinceReadTests
             new(sessionId, sequence, TranscriptKinds.AssistantText, "u" + sequence, null,
                 DateTimeOffset.UnixEpoch.AddSeconds(sequence), "assistant", "row " + sequence, null, null, null, null, null);
 
-        public void Add(int count)
+        public void Add(int count, string? text = null)
         {
             lock (_gate)
             {
                 for (var i = 0; i < count; i++)
-                    _entries.Add(Row(id, _entries.Count + 1));
+                {
+                    var row = Row(id, _entries.Count + 1);
+                    _entries.Add(text is null ? row : row with { Text = text });
+                }
             }
         }
 
@@ -205,6 +273,12 @@ public class TranscriptSinceReadTests
         {
             lock (_gate)
                 return new RunnerTranscriptDto(id, _entries.ToArray(), _entries.Count);
+        }
+
+        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format)
+        {
+            lock (_gate)
+                return TranscriptEntries.Page(new(id, [], _entries.Count), _entries, since, format);
         }
 
         public string? BoundTranscriptPath => "/owned/conversation.jsonl";
