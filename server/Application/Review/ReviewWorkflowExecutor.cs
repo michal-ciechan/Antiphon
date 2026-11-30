@@ -545,7 +545,7 @@ public sealed class ReviewWorkflowExecutor(
         (ReviewNodeKind.FanOut or ReviewNodeKind.Agent, _) => ReviewStage.Review,
         (_, "CollateFindings") => ReviewStage.Collate,
         (_, "VerifyFindings") => ReviewStage.Verify,
-        (_, "Publish" or "RouteAfterRound") => ReviewStage.Publish,
+        (ReviewNodeKind.Prompt, _) or (_, "Publish" or "RouteAfterRound") => ReviewStage.Publish,
         (_, "NeedsHumanApproval" or "BotApprove") => ReviewStage.Approval,
         (ReviewNodeKind.Gate, _) => ReviewStage.HumanGate,
         (_, "RecordBaseDrift") => ReviewStage.AwaitingFixes,
