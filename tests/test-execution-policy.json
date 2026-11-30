@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f42f7eceab9ed8e004acf7608e489d0ea419b55061ccefe55370e3db23dc79ee",
+  "policyHash": "8fc7ed467403a9d1104a936d74b49e540e3df744b0b47986e47924e9c30c9bc2",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -2273,7 +2273,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "b3a673f986ebf141669c390114861e123852cbc0a4b8f0adb810e066d5e64f9b",
+    "hash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
     "path": "tests/test-selection-policy.json"
   }
 }
