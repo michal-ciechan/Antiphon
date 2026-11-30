@@ -14,6 +14,7 @@ import { shaRange, triggerLabel } from '../../reviewFormat'
 import { useReviewWorkflow, useReviewWorkflowPolicy, useValidateWorkflow } from '../../useReview'
 import { useReviewUiStore } from '../../useReviewUiStore'
 import { graphExecution } from './executionOutput'
+import { WorkflowDraftEditor } from './WorkflowDraftEditor'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
@@ -77,6 +78,7 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
   const [picked, setPicked] = useState<number | null>(null)
   const iteration = picked ?? latest
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const stored = useReviewUiStore((s) => s.sectionCollapse[graph.name])
   const setCollapsed = useReviewUiStore((s) => s.setSectionCollapsed)
   const setAllCollapsed = useReviewUiStore((s) => s.setAllSectionsCollapsed)
@@ -420,6 +422,11 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
               Validate
             </Button>
           </Tooltip>
+          {!fullscreen && graph.nodes.length > 0 && (
+            <Button size="compact-xs" variant="default" onClick={() => setEditing(true)}>
+              Edit workflow
+            </Button>
+          )}
           <Text size="xs" ff="monospace" c="dimmed" title={graph.hash}>
             {graph.name} · {graph.hash.replace(/^sha256:/, '').slice(0, 12)}
           </Text>
@@ -546,6 +553,14 @@ function WorkflowGraph({ run, graph, now }: { run: ReviewRunDetailDto; graph: Wo
           </Box>
         </Box>
       </Modal>
+      {editing && (
+        <WorkflowDraftEditor
+          graph={graph}
+          initialNodeId={selectedDef?.id ?? graph.nodes[0].id}
+          policy={policyMatchesGraph ? policy.data?.nodes : undefined}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </Stack>
   )
 }

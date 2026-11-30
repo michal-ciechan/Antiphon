@@ -731,6 +731,11 @@ Select a node to see its authored parameters and effective policy under current 
 The inspector identifies an instance failure override, a repository gate rule, a value authored in
 the workflow revision, or a step default.
 
+Choose **Edit workflow** in the Workflow tab to try changes in a local draft of the pinned graph.
+Choose a node and edit its description or supported work settings. Diagnostics refresh after edits,
+and **Validate draft** checks immediately. The editor asks before discarding changed fields when you
+close it. The draft lasts for the current page, and applying changes still requires editing the YAML.
+
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;
 - `gate` waits for a person;

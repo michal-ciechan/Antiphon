@@ -331,6 +331,10 @@ followed by the step default. A configured repository rule can switch off an opt
 The chain comes from the revision or the registered handler's default. The response carries policy
 values and their sources only. Validation and policy reads perform no writes or provider requests.
 
+The Workflow tab sends local node drafts to `POST /api/review-workflows/validate` using the same
+`WorkflowGraphDto` as the pinned graph. Validation returns diagnostics without storing the draft or
+changing the run's revision.
+
 ## SignalR
 
 `ReviewRunChanged { runId }` → invalidates `['reviewRuns']`, `['reviewRun', runId]`,
