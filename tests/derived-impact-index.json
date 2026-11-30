@@ -21700,6 +21700,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewPromptNodeTests",
+        "ReviewWorkflowRoutingTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
@@ -21710,9 +21711,16 @@
       ]
     },
     {
+      "path": "server/Application/Review/Workflows/ReviewWorkflowRouting.cs",
+      "classes": [
+        "ReviewWorkflowRoutingTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Workflows/ReviewWorkflowSteps.cs",
       "classes": [
         "ReviewPromptNodeTests",
+        "ReviewWorkflowApiTests",
         "ReviewWorkflowValidatorTests"
       ]
     },
