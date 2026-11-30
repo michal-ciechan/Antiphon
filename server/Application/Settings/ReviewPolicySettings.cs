@@ -213,6 +213,12 @@ public sealed class ReviewSimpleChangeRule
     public List<string> AllowedKeys { get; set; } = [];
 
     public string? ValuePattern { get; set; }
+
+    /// <summary>
+    /// GitHub #99: what a value that fails <see cref="ValuePattern"/> does when every changed key is allowed. <c>review</c>
+    /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
+    /// </summary>
+    public string OnPatternMismatch { get; set; } = "review";
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>

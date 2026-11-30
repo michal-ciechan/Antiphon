@@ -798,6 +798,12 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `ValuePattern`, when set, is a regular expression that every new value must match. Use it to
   keep pre-release tags, such as branch builds, `-rc`, `-beta` or SHA tags, on the normal path. A
   removed key never matches it.
+- `OnPatternMismatch` (GitHub #99) decides what a refused value does when every changed key is
+  allowed. `review` (the default) leaves it to the normal review. `human` still runs the normal review
+  for findings, and also makes a person approve the PR. The reason reads, for example,
+  `simple-change release-image-bump: value '11.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
+  whatever the model scores or the selected checks say. A key outside the rule is the normal path
+  either way.
 - One file must be explained by one rule. Different files may match different rules.
 - The step answers `simple` or `normal`. Its summary names the rules that matched or, for
   `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or

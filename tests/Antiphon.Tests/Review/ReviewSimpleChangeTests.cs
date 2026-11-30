@@ -60,6 +60,29 @@ public class ReviewSimpleChangeTests
     }
 
     [Test]
+    public void A_refused_value_under_allowed_keys_is_a_mismatch_and_only_a_human_rule_requires_a_person()
+    {
+        // GitHub #99.
+        var human = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            OnPatternMismatch = "human",
+        };
+        var preRelease = Values.Replace("7.1.275", "7.1.287-feature-x");
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", preRelease)], [human]);
+        verdict.Simple.ShouldBeFalse();
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.RuleId, mismatch.Key, mismatch.Value, mismatch.RequiresHuman).ShouldBe(("release-image-bump", "image.tag", "7.1.287-feature-x", true));
+
+        Evaluate([Modified("tenants/a/values.yaml", preRelease)], [ImageBump]).Mismatches.ShouldHaveSingleItem().RequiresHuman
+            .ShouldBeFalse("review is the default");
+        Evaluate([Modified("tenants/a/values.yaml", Values.Replace("registry/app", "registry/other"))], [human]).Mismatches
+            .ShouldBeEmpty("a key outside the rule is the normal path, not the rule's decision");
+        Evaluate([Modified("tenants/a/values.yaml", Values.Replace("7.1.275", "7.1.287"))], [human]).Simple.ShouldBeTrue();
+    }
+
+    [Test]
     public void A_resources_and_replicas_change_matches_the_second_rule()
     {
         var after = Values.Replace("cpu: 100m", "cpu: 250m").Replace("replicas: 2", "replicas: 3");

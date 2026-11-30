@@ -9,7 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Antiphon.Server.Application.Review.Execution;
 
 /// <summary>The simple-change step's output: which rules matched, or what broke them, and the policy source.</summary>
-public sealed record SimpleChangeOutput(bool Simple, string PolicySource, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken);
+public sealed record SimpleChangeOutput(bool Simple, string PolicySource, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken,
+    IReadOnlyList<SimpleChangeMismatch>? Mismatches = null);
 
 /// <summary>The intake section's code and decision nodes: intake, delta and categorise (design 4.1 to 4.3).</summary>
 public static class ReviewIntakeSteps
@@ -177,7 +178,9 @@ public static class ReviewIntakeSteps
             new SimpleChangeOutput(true, source, verdict.RuleIds, verdict.Files, null));
 
         NodeResult Normal(string summary, SimpleChangeVerdict v) =>
-            NodeResult.Ok("normal", $"{summary} (policy: {source})", new SimpleChangeOutput(false, source, v.RuleIds, v.Files, v.Broken));
+            NodeResult.Ok("normal",
+            $"{summary} (policy: {source})" + string.Concat(v.Mismatches.Where(m => m.RequiresHuman).Select(m => $"\nA person must approve: {m.Reason}")),
+            new SimpleChangeOutput(false, source, v.RuleIds, v.Files, v.Broken, v.Mismatches));
     }
 
     public static string StillPresentName(string key) => $"still_present_{key.ToLowerInvariant()}";

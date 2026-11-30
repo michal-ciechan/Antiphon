@@ -13,7 +13,20 @@ public sealed record SimpleChangeFile(string Path, string RuleId, IReadOnlyList<
 /// The simple-change verdict for a PR: <see cref="Simple"/> when every changed file is explained by one
 /// rule; otherwise <see cref="Broken"/> names the first file, key or value no rule allows.
 /// </summary>
-public sealed record SimpleChangeVerdict(bool Simple, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken);
+public sealed record SimpleChangeVerdict(bool Simple, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken)
+{
+    /// <summary>
+    /// GitHub #99: files whose changed keys a rule allows but whose new value fails its <c>ValuePattern</c>. With the rule's
+    /// <c>OnPatternMismatch: human</c>, each one is a fixed reason a person must approve.
+    /// </summary>
+    public IReadOnlyList<SimpleChangeMismatch> Mismatches { get; init; } = [];
+}
+
+/// <summary>A value a simple-change rule's pattern refused (GitHub #99), and whether that rule then requires a human.</summary>
+public sealed record SimpleChangeMismatch(string RuleId, string Path, string Key, string Value, string Pattern, bool RequiresHuman)
+{
+    public string Reason => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} does not match {Pattern}";
+}
 
 /// <summary>
 /// Deterministic simple-change rules (GitHub #86): a PR whose every changed line is a YAML value under
@@ -33,13 +46,16 @@ public static class ReviewSimpleChange
             return new(false, [], [], "the PR changes no files");
 
         var matched = new List<SimpleChangeFile>();
+        var mismatches = new List<SimpleChangeMismatch>();
+        string? firstBroken = null;
         foreach (var file in files)
         {
             var reasons = new List<string>();
+            var fileMismatches = new List<SimpleChangeMismatch>();
             SimpleChangeFile? hit = null;
             foreach (var rule in rules)
             {
-                var broken = Explain(file, rule, out var keys);
+                var broken = Explain(file, rule, out var keys, out var mismatch);
                 if (broken is null)
                 {
                     hit = new(file.Path, rule.Id, keys);
@@ -47,14 +63,24 @@ public static class ReviewSimpleChange
                 }
 
                 reasons.Add($"{rule.Id}: {broken}");
+                if (mismatch is not null)
+                    fileMismatches.Add(mismatch);
             }
 
-            if (hit is null)
-                return new(false, [], matched, $"{file.Path}: " + string.Join("; ", reasons));
-            matched.Add(hit);
+            if (hit is not null)
+            {
+                matched.Add(hit);
+                continue;
+            }
+
+            // Every file is read, so each pattern mismatch is recorded, not only the first file's.
+            firstBroken ??= $"{file.Path}: " + string.Join("; ", reasons);
+            mismatches.AddRange(fileMismatches);
         }
 
-        return new(true, matched.Select(f => f.RuleId).Distinct(StringComparer.Ordinal).ToList(), matched, null);
+        return firstBroken is null
+            ? new(true, matched.Select(f => f.RuleId).Distinct(StringComparer.Ordinal).ToList(), matched, null)
+            : new(false, [], matched, firstBroken) { Mismatches = mismatches };
     }
 
     /// <summary>Whether any rule's files take <paramref name="path"/>: a file outside them is never read.</summary>
@@ -70,9 +96,10 @@ public static class ReviewSimpleChange
     }
 
     /// <summary>Null when <paramref name="rule"/> explains the whole change to <paramref name="file"/>; else why not.</summary>
-    private static string? Explain(FileChange file, ReviewSimpleChangeRule rule, out IReadOnlyList<string> keys)
+    private static string? Explain(FileChange file, ReviewSimpleChangeRule rule, out IReadOnlyList<string> keys, out SimpleChangeMismatch? mismatch)
     {
         keys = [];
+        mismatch = null;
         if (!FileMatches(rule, file.Path))
             return "the file is outside the rule's files";
         if (!file.Modified || file.Before is null || file.After is null)
@@ -100,15 +127,24 @@ public static class ReviewSimpleChange
             var path = (before.GetValueOrDefault(composite) ?? after[composite]).Path;
             if (!rule.AllowedKeys.Any(k => KeyMatches(k, path)))
                 return $"key {path} is not an allowed key";
-            if (pattern is not null)
+            paths.Add(path);
+        }
+
+        // Every changed key is allowed: only now is a refused value the rule's own decision (GitHub #99).
+        if (pattern is not null)
+        {
+            foreach (var composite in changed)
             {
+                var path = (before.GetValueOrDefault(composite) ?? after[composite]).Path;
                 if (!after.TryGetValue(composite, out var value) || value.Value is null)
                     return $"key {path} was removed";
                 if (!pattern.IsMatch(value.Value))
+                {
+                    mismatch = new SimpleChangeMismatch(rule.Id, file.Path, path, value.Value, rule.ValuePattern!,
+                        string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase));
                     return $"key {path} value '{value.Value}' does not match {rule.ValuePattern}";
+                }
             }
-
-            paths.Add(path);
         }
 
         keys = paths;
