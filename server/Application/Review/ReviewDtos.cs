@@ -243,7 +243,8 @@ public sealed record GatePassRequest(string? Reason);
 public sealed record QueueItemDto(ReviewGateDto Gate, ReviewRunSummaryDto Run, int AgeWorkingMinutes, int SlaWorkingMinutes, string SlaState);
 
 /// <summary><c>GET /api/review-me</c>.</summary>
-public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams);
+/// <param name="MaySaveInstanceWorkflow">GH-62 D-5: the viewer may save instance-wide workflow revisions.</param>
+public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams, bool MaySaveInstanceWorkflow = true);
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);
 
@@ -419,8 +420,14 @@ public sealed record WorkflowDiagnosticDto(string Code, string Severity, string 
 public sealed record WorkflowValidationDto(bool Valid, IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
 
 /// <summary>GH-62 S2: save a validated graph as a new revision at the instance or one repository identity.</summary>
+/// <param name="BaseRevisionId">
+/// The newest saved revision at the scope when the author started editing (GH-62 save concurrency):
+/// <see cref="Guid.Empty"/> when the scope had none; absent skips the check. A save whose base is no longer the
+/// newest is refused 409 <c>workflow_save_conflict</c> unless <paramref name="Force"/>.
+/// </param>
 public sealed record SaveWorkflowRevisionRequest(
-    ReviewWorkflowScope Scope, string? RepositoryKey, string? Name, string? Note, JsonElement Graph);
+    ReviewWorkflowScope Scope, string? RepositoryKey, string? Name, string? Note, JsonElement Graph,
+    Guid? BaseRevisionId = null, bool Force = false);
 
 /// <summary>A stored revision's metadata; the graph is <c>GET /api/review-workflows/revisions/{id}</c>.</summary>
 public sealed record WorkflowRevisionSummaryDto(

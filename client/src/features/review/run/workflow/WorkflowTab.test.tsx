@@ -133,6 +133,7 @@ beforeEach(() => {
     http.get('/api/review-runs/:id/workflow-policy', ({ params }) =>
       HttpResponse.json(policy(params.id === first.id ? first : second, false))),
     http.get('/api/review-workflows/steps', () => HttpResponse.json(STEP_CATALOGUE)),
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: null, teams: [], maySaveInstanceWorkflow: true })),
   )
 })
 
@@ -454,6 +455,53 @@ test('C2109_S2_save_revision', async () => {
   const status = screen.getByRole('status')
   expect(status).toHaveTextContent('Saved revision ' + savedId)
   expect(status).toHaveTextContent('New runs use it; existing runs keep their pinned revision.')
+})
+
+test('GH62_D5_instance_scope_is_disabled_for_a_viewer_off_the_allow_list', async () => {
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'mallory', displayName: null, teams: [], maySaveInstanceWorkflow: false })),
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [], total: 0 })),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await settleQueries(queryClient)
+
+  expect(screen.getByRole('radio', { name: 'All repositories' })).toBeDisabled()
+  expect(screen.getByRole('radio', { name: 'This repository' })).toBeEnabled()
+  expect(screen.getByText(/operator allow-list \(Review:WorkflowEditors\)/)).toBeVisible()
+})
+
+test('GH62_save_sends_its_base_and_a_conflict_offers_save_anyway', async () => {
+  const newest = summary('7a1d0f6e-0000-4000-8000-000000000009', 'Someone else', '2026-11-30T09:00:00Z')
+  const posted: Record<string, unknown>[] = []
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [newest], total: 1 })),
+    http.post('/api/review-workflows/revisions', async ({ request }) => {
+      const body = await request.json() as Record<string, unknown>
+      posted.push(body)
+      return body.force
+        ? HttpResponse.json(summary(savedId, 'Stricter drift', '2026-11-30T10:00:00Z'), { status: 201 })
+        : HttpResponse.json({ title: 'The workflow at this scope changed since you started editing.', status: 409, code: 'workflow_save_conflict' }, { status: 409 })
+    }),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  await settleQueries(queryClient)
+
+  expect(posted[0]).toMatchObject({ scope: 'Repository', baseRevisionId: newest.id })
+  expect(posted[0].force).toBeUndefined()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+  await settleQueries(queryClient)
+
+  expect(posted[1]).toMatchObject({ baseRevisionId: newest.id, force: true })
+  expect(screen.getByRole('status')).toHaveTextContent('Saved revision ' + savedId)
 })
 
 test('C2109_S2_save_refused_shows_diagnostics', async () => {

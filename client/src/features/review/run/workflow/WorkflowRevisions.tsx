@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { ApiError, getApiErrorMessage } from '../../../../api/client'
 import {
+  EMPTY_REVISION_ID,
   reviewEngineKeys,
   WORKFLOW_REVISION_NAME_MAX,
   WORKFLOW_REVISION_NOTE_MAX,
@@ -14,7 +15,7 @@ import {
 } from '../../../../api/reviewEngine'
 import { SectionLabel } from '../../components/SectionLabel'
 import { reviewApi } from '../../reviewApi'
-import { useSaveWorkflowRevision, useWorkflowRevisions, WORKFLOW_REVISION_PAGE_SIZE } from '../../useReview'
+import { useReviewMe, useSaveWorkflowRevision, useWorkflowRevisions, WORKFLOW_REVISION_PAGE_SIZE } from '../../useReview'
 import { ValidationPanel } from './NodeSidePanel'
 
 function refusalOf(error: unknown): WorkflowSaveRefusalDto | null {
@@ -22,6 +23,8 @@ function refusalOf(error: unknown): WorkflowSaveRefusalDto | null {
   const body = error.body as Partial<WorkflowSaveRefusalDto> | null
   return body?.error === 'workflow_invalid' && body.validation ? (body as WorkflowSaveRefusalDto) : null
 }
+
+const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
 function saveErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 404)
@@ -47,6 +50,8 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
   onOpen: (graph: WorkflowGraphDto) => string | null
   onCompare: (graph: WorkflowGraphDto) => string | null
 }) {
+  // GH-62 D-5: the server says whether this viewer may save for every repository.
+  const instanceAllowed = useReviewMe().data?.maySaveInstanceWorkflow !== false
   const [scope, setScope] = useState<WorkflowScope>(repositoryKey ? 'Repository' : 'Instance')
   const [page, setPage] = useState(1)
   const [name, setName] = useState('')
@@ -54,23 +59,33 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
   const [loading, setLoading] = useState<string | null>(null)
   const [itemError, setItemError] = useState<string | null>(null)
   const key = scope === 'Repository' ? repositoryKey : null
-  const revisions = useWorkflowRevisions(scope, key, page, scope === 'Instance' || key !== null)
+  const listed = scope === 'Instance' || key !== null
+  const revisions = useWorkflowRevisions(scope, key, page, listed)
+  // The save's concurrency base: the scope's newest revision when this draft was first seen there.
+  const newest = useWorkflowRevisions(scope, key, 1, listed)
+  const [base, setBase] = useState<string | undefined>()
+  if (draft && base === undefined && newest.data && !newest.isPlaceholderData)
+    setBase(newest.data.items[0]?.id ?? EMPTY_REVISION_ID)
   const save = useSaveWorkflowRevision()
   const queryClient = useQueryClient()
   const refusal = refusalOf(save.error)
   const pages = Math.max(1, Math.ceil((revisions.data?.total ?? 0) / WORKFLOW_REVISION_PAGE_SIZE))
-  const canSave = !!draft && !!name.trim() && !!note.trim() && (scope === 'Instance' || key !== null)
+  const canSave = !!draft && !!name.trim() && !!note.trim() && (scope === 'Instance' ? instanceAllowed : key !== null)
 
   function changeScope(value: string) {
     setScope(value as WorkflowScope)
     setPage(1)
+    setBase(undefined)
     save.reset()
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
+  function submit(event: FormEvent | null, force = false) {
+    event?.preventDefault()
     if (!draft || !canSave) return
-    save.mutate({ scope, ...(key ? { repositoryKey: key } : {}), name: name.trim(), note: note.trim(), graph: draft })
+    save.mutate(
+      { scope, ...(key ? { repositoryKey: key } : {}), name: name.trim(), note: note.trim(), graph: draft, ...(base ? { baseRevisionId: base } : {}), ...(force ? { force } : {}) },
+      { onSuccess: (saved) => setBase(saved.id) },
+    )
   }
 
   async function use(summary: WorkflowRevisionSummaryDto, action: (graph: WorkflowGraphDto) => string | null) {
@@ -98,9 +113,12 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
         onChange={changeScope}
         data={[
           { value: 'Repository', label: 'This repository', disabled: !repositoryKey },
-          { value: 'Instance', label: 'All repositories' },
+          { value: 'Instance', label: 'All repositories', disabled: !instanceAllowed },
         ]}
       />
+      {!instanceAllowed && (
+        <Text size="xs" c="dimmed">Only logins on the operator allow-list (Review:WorkflowEditors) save for all repositories.</Text>
+      )}
       {!repositoryKey && (
         <Text size="xs" c="dimmed">This run does not carry its repository identity, so only the all-repositories workflow is available.</Text>
       )}
@@ -123,6 +141,9 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
           {save.error && !refusal && (
             <Alert color="danger" variant="light" p={6}>
               <Text size="xs">{saveErrorMessage(save.error)}</Text>
+              {isConflict(save.error) && (
+                <Button size="compact-xs" variant="default" mt={4} onClick={() => submit(null, true)}>Save anyway</Button>
+              )}
             </Alert>
           )}
         </Stack>

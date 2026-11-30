@@ -1257,11 +1257,11 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 | POST | `/api/review-gates/{id}/assign` | Optional body `{ login? }`. Omit login to pick an eligible user code owner. | Updated `ReviewGateDto` |
 | POST | `/api/review-gates/{id}/pass` | `{ reason }` | Updated `ReviewGateDto` after returning the gate to the queue |
 | POST | `/api/review-gates/{id}/decision` | `{ decision, steerPrompt? }`. Use one of the gate's `allowedDecisions`. | Updated `ReviewRunDetailDto` |
-| GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams }`) |
+| GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams, maySaveInstanceWorkflow }`) |
 | GET | `/api/review-workflows/default` | | Default `WorkflowGraphDto` |
 | GET | `/api/review-workflows/steps` | | `WorkflowStepCatalogueDto` (`{ steps, gateDecisions, waitEvents }`): the registered steps for the workflow editor |
 | GET | `/api/review-workflows/revisions/{id}` | Workflow revision GUID | Saved `WorkflowGraphDto` |
-| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` (`{ scope, repositoryKey?, name, note, graph }`) | 201 `WorkflowRevisionSummaryDto`; 422 `{ error: 'workflow_invalid', validation }` when the graph is refused (nothing stored) |
+| POST | `/api/review-workflows/revisions` | `SaveWorkflowRevisionRequest` (`{ scope, repositoryKey?, name, note, graph, baseRevisionId?, force? }`) | 201 `WorkflowRevisionSummaryDto`; 422 `{ error: 'workflow_invalid', validation }` when the graph is refused (nothing stored); 403 `review_workflow_editor_not_allowed` for an `Instance` save by a login off a non-empty `Review:WorkflowEditors`; 409 `workflow_save_conflict` when `baseRevisionId` is no longer the scope's newest and `force` is not set |
 | GET | `/api/review-workflows/revisions` | Query `scope` (`Instance` or `Repository`), `repositoryKey`, `page`, `pageSize` | `{ items: WorkflowRevisionSummaryDto[], total }`, newest first |
 | POST | `/api/review-workflows/validate` | `WorkflowGraphDto` | `WorkflowValidationDto` (`{ valid, diagnostics }`) |
 | GET | `/api/review-polling` | | `ReviewPollingDto` with settings, running state and last pass |

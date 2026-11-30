@@ -351,6 +351,13 @@ public sealed class ReviewSettings
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 
+    /// <summary>
+    /// GH-62 D-5: logins allowed to save instance-wide workflow revisions (<c>POST /api/review-workflows/revisions</c>
+    /// with scope <c>Instance</c>), case-insensitive. Empty (default): any viewer with instance-wide access may.
+    /// Repository saves keep the per-repository grant rule.
+    /// </summary>
+    public List<string> WorkflowEditors { get; set; } = [];
+
     /// <summary>Sign-in (<c>Review:Auth</c>); off by default.</summary>
     public ReviewAuthSettings Auth { get; set; } = new();
 }

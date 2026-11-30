@@ -56,7 +56,10 @@ public sealed class ReviewService(
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public ReviewViewerDto GetViewer() => viewer.ToDto();
+    public ReviewViewerDto GetViewer() => viewer.ToDto() with
+    {
+        MaySaveInstanceWorkflow = reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer),
+    };
 
     // ---- Runs ----
 
