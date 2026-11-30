@@ -144,6 +144,15 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public ReviewApprovalSettings? Approval { get; set; }
 
+    /// <summary>
+    /// GitHub #89: collate merges findings from different checks in the same file within this many lines whose titles
+    /// overlap (see <see cref="CrossCheckDedupeTitleOverlap"/>), keeping the stronger and noting the others. -1 turns it off.
+    /// </summary>
+    public int CrossCheckDedupeLines { get; set; } = 3;
+
+    /// <summary>GitHub #89: the share of the shorter title's words (stop words aside) two findings must share to merge.</summary>
+    public double CrossCheckDedupeTitleOverlap { get; set; } = 0.5;
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -167,6 +176,7 @@ public sealed class ReviewPolicySettings
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
+        policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -235,6 +245,8 @@ public sealed class ReviewRepoPolicySettings
     public bool? SummaryOnlyDetails { get; set; }
 
     public ReviewApprovalSettings? Approval { get; set; }
+
+    public int? CrossCheckDedupeLines { get; set; }
 }
 
 /// <summary>

@@ -254,7 +254,13 @@ public static class ReviewReviewSteps
             }
         }
 
-        var candidates = kept.Values.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+        // GitHub #89: the same defect found by two checks a few lines apart is posted once, noting both checks.
+        var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap);
+        foreach (var fold in folds)
+            dropped.Add(new DroppedFinding(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
+                fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line));
+        var candidates = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList()));
