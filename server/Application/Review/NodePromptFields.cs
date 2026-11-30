@@ -36,7 +36,8 @@ public static class NodePromptFields
         if (output is null)
             return reason is null ? null : new NodePromptDto(null, [], reason);
 
-        var fields = output.Values?.Select(pair => new PromptFieldDto(pair.Key, pair.Value)).ToList();
+        // jsonb keeps no key order, so the fields read back in ordinal key order.
+        var fields = output.Values?.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new PromptFieldDto(pair.Key, pair.Value)).ToList();
         var attempts = (output.Attempts ?? []).Where(attempt => attempt is not null)
             .Select(a => new PromptAttemptDto(a.Provider, a.Outcome, a.Model, a.InputTokens, a.OutputTokens, a.CostUsd, a.CostBasis, a.LatencyMs))
             .ToList();
