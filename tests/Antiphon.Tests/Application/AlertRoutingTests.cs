@@ -34,10 +34,10 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("AlertRouting")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class AlertRoutingTests
 {
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2126_Persisted_critical_alert_reaches_the_recipient_after_restart(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -54,6 +54,7 @@ public class AlertRoutingTests
         await verify.SaveChangesAsync(ct);
 
         await using var broker = new RedpandaBuilder(SharedRedpandaBroker.Image).Build();
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "disk-alert-broker"))
         using (var startBudget = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             startBudget.CancelAfter(TimeSpan.FromSeconds(120));
@@ -73,7 +74,7 @@ public class AlertRoutingTests
         await using var recipient = new FakeSlackServer();
         await recipient.StartAsync();
         using var http = new HttpClient();
-        var adapter = new SlackChannelAdapter(http, new SlackSettings
+        await using var adapter = new SlackChannelAdapter(http, new SlackSettings
         {
             ApiBaseUrl = recipient.ApiBaseUrl, BotToken = recipient.BotToken, AppToken = recipient.AppToken,
         }, NullLogger<SlackChannelAdapter>.Instance);
@@ -105,7 +106,8 @@ public class AlertRoutingTests
             await using var delivery = restarted.CreateAsyncScope();
             var flush = delivery.ServiceProvider.GetRequiredService<AlertDigestFlusher>();
             (await flush.FlushDueAsync(ct)).ShouldBe(1, "the restarted flusher must pick up the persisted alert");
-            await UnifiedOutboundTransport.WaitForAsync(() => recipient.SentMessages.Count > 0);
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "disk-alert-recipient"))
+                await UnifiedOutboundTransport.WaitForAsync(() => recipient.SentMessages.Count > 0);
             var received = recipient.SentMessages.ShouldHaveSingleItem();
             received.Channel.ShouldBe(destination);
             received.Text!.ShouldContain(detail);
