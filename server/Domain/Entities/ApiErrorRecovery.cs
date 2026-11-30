@@ -75,4 +75,10 @@ public static class ApiErrorRecoveryReasons
     /// blocked) the task, so a scheduled same-session resume must not fire.
     /// </summary>
     public const string Rerouted = "Rerouted";
+
+    /// <summary>
+    /// The owning task had already used its <c>CyberPolicyResumeCap</c> resumes after
+    /// <c>cyber_policy</c> kills; this kill fails the task (<c>cyber_policy_loop</c>) instead.
+    /// </summary>
+    public const string CyberPolicyLoop = "CyberPolicyLoop";
 }

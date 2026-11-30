@@ -54,8 +54,10 @@ public partial class AgentTaskReplyIntegrationTests
         failed.Status.ShouldBe(AgentTaskStatus.Failed);
         failed.FailureReason.ShouldNotBeNull();
         failed.FailureReason.ShouldStartWith("cyber_policy_loop:");
+        failed.FailureCode.ShouldBe(AgentTaskFailureCode.CyberPolicyLoop);
         failed.Result.ShouldBeNull();
         var last = await LatestRecoveryAsync(verify, sessionId);
+        last.ResolvedReason.ShouldBe(ApiErrorRecoveryReasons.CyberPolicyLoop);
         last.ResolvedAt.ShouldNotBeNull("the third kill must not schedule a resume");
         last.NextAttemptAt.ShouldBeNull("the third kill must not schedule a resume");
         (await verify.ApiErrorRecoveries.CountAsync(
