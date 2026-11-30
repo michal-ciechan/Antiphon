@@ -34,7 +34,12 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             cwd.Add(request.WorkingDirectory);
             var ledger = BuildConfinement.CaptureLedger(request.WorkingDirectory, BuildArgs).Value!;
             var settlement = BuildConfinement.AdmitLedger(ledger).Settlement;
-            return Task.FromResult(new DriverResult(settlement.Kind is null ? 0 : 2, "", settlement.Detail));
+            return Task.FromResult(new DriverResult(settlement.Kind is null ? 0 : 2, "", settlement.Detail)
+            {
+                // The SDK preflight wrote the profile in the owned output.
+                // Model a completed build so the real ledger can adopt it.
+                Exited = DateTimeOffset.UtcNow,
+            });
         });
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
