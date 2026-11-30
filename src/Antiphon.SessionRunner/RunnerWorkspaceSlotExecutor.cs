@@ -75,6 +75,8 @@ internal sealed class RunnerWorkspaceSlotExecutor(
             RequireStore(expected);
             return Pool().ColdResetAsync(request, ct, requireCoordinates: true);
         }
+        if (Pool().HasColdResetIntent(request.RequestId))
+            return Pool().ColdResetAsync(request, ct);
         return UsePoolAsync((pool, token) => pool.ColdResetAsync(request, token), ct);
     }
 
@@ -102,7 +104,8 @@ internal sealed class RunnerWorkspaceSlotExecutor(
     {
         var pool = Pool();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(DirectWorkspaceSlotWire.MutationTimeout);
+        if (runnerId == RunnerPlatformWire.DesktopId)
+            budget.CancelAfter(DirectWorkspaceSlotWire.MutationTimeout);
         var token = budget.Token;
         var now = time.GetUtcNow();
         try
