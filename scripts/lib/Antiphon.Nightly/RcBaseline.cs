@@ -43,7 +43,6 @@ namespace Antiphon.Nightly
         private static Exception Refuse(string what) => new RcAdmissionRefusal(what);
         private static readonly Regex FullSha = new Regex(@"\A[0-9a-f]{40}\z", RegexOptions.CultureInvariant);
         private static readonly Regex ReleaseRef = new Regex(@"\Arefs/heads/release/\d+\.\d+\.\d+\z", RegexOptions.CultureInvariant);
-        private static readonly Regex RcLine = new Regex(@"\Arc/\d{4}-\d{2}-\d{2}\z", RegexOptions.CultureInvariant);
         private static readonly string[] FailureOutcomes = { "Failed", "Interrupted", "NotRun", "Unproven" };
 
         private static string Commit(RcInputInventory.GitReader git, string refName) => git.Run(new[] { 0, 1, 128 }, "rev-parse", "--verify", refName + "^{commit}").Text.Trim();
@@ -96,7 +95,7 @@ namespace Antiphon.Nightly
             try
             {
                 if (candidateSha == null || !FullSha.IsMatch(candidateSha) || Commit(git, candidateSha) != candidateSha) throw Refuse("baseline-candidate-invalid");
-                if ((currentContext.Platform != "windows" && currentContext.Platform != "linux") || currentContext.RcLine == null || !RcLine.IsMatch(currentContext.RcLine))
+                if ((currentContext.Platform != "windows" && currentContext.Platform != "linux") || currentContext.RcLine == null || !ReleaseGateCredit.RcLine(currentContext.RcLine))
                     throw Refuse("baseline-context-invalid");
                 pointers ??= Array.Empty<RcBaselinePointer>();
                 var seen = new Dictionary<string, RcBaselinePointer>(StringComparer.Ordinal);

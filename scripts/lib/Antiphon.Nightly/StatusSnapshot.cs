@@ -137,6 +137,10 @@ namespace Antiphon.Nightly
         /// <summary>Each request's and each git read's deadline.</summary>
         public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(20);
 
+        /// <summary>ls-remote lists refs by name (rc/2026-12-07.10 before .2); rows go oldest first by ReleaseGateCredit.RcRefOrder.</summary>
+        private static JsonArray OrderedRcRefs(JsonArray rows) =>
+            new JsonArray(rows.OrderBy(row => row?["ref"]?.GetValue<string>(), ReleaseGateCredit.RcRefOrder).Select(row => row?.DeepClone()).ToArray());
+
         private static readonly Regex RefLine = new Regex(@"^([0-9a-f]{40}(?:[0-9a-f]{24})?)\s+(refs/heads/(?:master|rc/.+))$", RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -226,6 +230,7 @@ namespace Antiphon.Nightly
                 if (match.Groups[2].Value == "refs/heads/master") tip = match.Groups[1].Value;
                 else rcRefs.Add(new JsonObject { ["sha"] = match.Groups[1].Value, ["ref"] = match.Groups[2].Value });
             }
+            rcRefs = OrderedRcRefs(rcRefs);
             if (tip == null) problems.Add("Remote master tip unknown.");
             var history = Git("Cached origin/master history", "log", "-8", "--format=%H%x09%s", "origin/master");
 
@@ -388,6 +393,7 @@ namespace Antiphon.Nightly
                 if (match.Groups[2].Value == "refs/heads/master") tip = match.Groups[1].Value;
                 else rcRefs.Add(new JsonObject { ["sha"] = match.Groups[1].Value, ["ref"] = match.Groups[2].Value });
             }
+            rcRefs = OrderedRcRefs(rcRefs);
             if (tip == null) problems.Add("Remote master tip unknown.");
             var history = historyJob(problems);
             var rc = rcJob(problems);

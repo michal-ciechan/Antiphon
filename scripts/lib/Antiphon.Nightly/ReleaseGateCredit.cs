@@ -1,6 +1,6 @@
 // The release gate's credit decision (moved from release-gate.ps1). D-2: a run earns master-scheduled or rc-release
 // credit from its own identity and real green flags, never a guessed kind. D-3: an RC earns credit only against the
-// SHA its candidate was pinned to, and a candidate ref is a legacy release/rc-<stamp> or a long-lived rc/YYYY-MM-DD.
+// SHA its candidate was pinned to, and a candidate ref is a legacy release/rc-<stamp> or a long-lived rc/YYYY-MM-DD[.N].
 // The run core (NightlyRun.cs) and the release cut (ReleaseCut.cs) call it in-process, over plain values (Candidate, Verdict,
 // CreditStore, CandidatePaths). Unit 15 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md removed the
 // PowerShell-shaped twins (CandidateRef, GreenFlags, CreditVerdict, StatePaths): their last callers, scripts/release-cut.ps1's
@@ -52,10 +52,40 @@ namespace Antiphon.Nightly
 
         // PowerShell -match: case-insensitive.
         private static readonly Regex CandidateRefPattern = new Regex(@"^release/rc-(?<stamp>\d{8}T\d{6}Z)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex LongLivedRefPattern = new Regex(@"^rc/(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex LongLivedRefPattern = new Regex(@"^rc/(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})(?:\.(?<n>[1-9][0-9]*))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // PowerShell -cmatch: case-sensitive.
         private static readonly Regex FullShaPattern = new Regex("^[0-9a-f]{40}$", RegexOptions.CultureInvariant);
+        private static readonly Regex RcLinePattern = new Regex(@"\Arc/\d{4}-\d{2}-\d{2}(?:\.[1-9][0-9]*)?\z", RegexOptions.CultureInvariant);
+
+        /// <summary>An rc line branch name (no refs/heads/), case-sensitive: rc/YYYY-MM-DD or rc/YYYY-MM-DD.N (N positive, no leading zero).</summary>
+        public static bool RcLine(string value) => value != null && RcLinePattern.IsMatch(value);
+
+        /// <summary>
+        /// rc refs oldest first (refs/heads/ ignored): by the YYYY-MM-DD series label, then N numerically, a day-only ref counting
+        /// as N=0, so rc/2026-12-07 &lt; rc/2026-12-07.2 &lt; rc/2026-12-07.10. A ref of any other shape sorts before every rc
+        /// ref, ordinal among its kind.
+        /// </summary>
+        public static readonly IComparer<string> RcRefOrder = Comparer<string>.Create(CompareRcRefs);
+
+        private static int CompareRcRefs(string left, string right)
+        {
+            var l = RcOrderKey(left);
+            var r = RcOrderKey(right);
+            if (l.Series == null || r.Series == null)
+                return l.Series == null && r.Series == null ? string.CompareOrdinal(left, right) : l.Series == null ? -1 : 1;
+            var order = string.CompareOrdinal(l.Series, r.Series);
+            if (order == 0) order = l.Counter.Length.CompareTo(r.Counter.Length);
+            return order != 0 ? order : string.CompareOrdinal(l.Counter, r.Counter);
+        }
+
+        private static (string Series, string Counter) RcOrderKey(string reference)
+        {
+            var name = reference != null && reference.StartsWith("refs/heads/", StringComparison.Ordinal) ? reference.Substring("refs/heads/".Length) : reference;
+            var m = name == null ? Match.Empty : LongLivedRefPattern.Match(name);
+            if (!m.Success) return (null, "");
+            return (m.Groups["y"].Value + "-" + m.Groups["m"].Value + "-" + m.Groups["d"].Value, m.Groups["n"].Value);
+        }
 
 
         // Join-Path: on Windows '/' becomes '\'; at most one separator is dropped from each side of the join.
@@ -78,7 +108,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Test-ReleaseGateCandidateRef (D-3): a legacy release/rc-yyyyMMddTHHmmssZ stamp, or a long-lived rc/YYYY-MM-DD
-        /// (refs/heads/ stripped). The long-lived candidate id is rc-YYYY-MM-DD- plus the first 12 hex digits of a full
+        /// or rc/YYYY-MM-DD.N (N a positive integer without leading zeros; the date is a series label, never checked against
+        /// the clock; refs/heads/ stripped). The long-lived candidate id is rc-YYYY-MM-DD[.N]- plus the first 12 hex digits of a full
         /// sha (empty without one). Refused: Ok false with Reason (empty-ref, ref-timestamp, ref-date, ref-shape), Stamp and
         /// Kind where known, no CandidateId or Ref.
         /// </summary>
@@ -125,10 +156,11 @@ namespace Antiphon.Nightly
                 var dateText = dayMatch.Groups["y"].Value + "-" + dayMatch.Groups["m"].Value + "-" + dayMatch.Groups["d"].Value;
                 if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, styles, out var cut))
                     return new ParsedCandidateRef { Reason = "ref-date", Kind = "long-lived" };
-                var candidateId = FullSha(sha) ? "rc-" + dateText + "-" + sha.Substring(0, 12) : "";
+                var series = dateText + (dayMatch.Groups["n"].Success ? "." + dayMatch.Groups["n"].Value : "");
+                var candidateId = FullSha(sha) ? "rc-" + series + "-" + sha.Substring(0, 12) : "";
                 return new ParsedCandidateRef
                 {
-                    Ok = true, Kind = "long-lived", CandidateId = candidateId, Ref = "rc/" + dateText, CutUtc = cut.ToUniversalTime()
+                    Ok = true, Kind = "long-lived", CandidateId = candidateId, Ref = "rc/" + series, CutUtc = cut.ToUniversalTime()
                 };
             }
             return new ParsedCandidateRef { Reason = "ref-shape" };
