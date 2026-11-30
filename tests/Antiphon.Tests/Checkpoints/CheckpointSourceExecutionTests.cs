@@ -965,8 +965,10 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         driver.When(CheckpointFixtures.IsBuild, (_, _) =>
         {
             Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, "sample.dll"), "built");
-            return Task.FromResult(new DriverResult(0, "", ""));
+            var built = Path.Combine(output, "sample.dll");
+            File.WriteAllText(built, "built");
+            // The receipt seal adopts build output only inside an observed build exit (CARD-1242).
+            return Task.FromResult(new DriverResult(0, "", "") { Exited = CheckpointFixtures.AfterFileClock(built) });
         });
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {

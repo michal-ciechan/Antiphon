@@ -253,9 +253,12 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         var attempts = 0;
         string? completedLine = null;
         string? phaseAtCleanup = null;
+        var rowPublished = false;
         io.BeforeFileExists = path =>
         {
-            if (!corrective || path != Path.Combine(repo, "sample", "bin-c1370-fixture",
+            // The ledger is also read when the build output is sealed for the row's receipt;
+            // inject the failure only into the cleanup after the green row is published.
+            if (!corrective || !rowPublished || path != Path.Combine(repo, "sample", "bin-c1370-fixture",
                     ".checkpoint-output-ledger.json")) return;
             phaseAtCleanup = new RunStateStore(context).TryRead(Path.Combine(run, "state.json"))!.Phase;
             throw new IOException("injected output cleanup failure");
@@ -265,6 +268,7 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
             if (destination != Path.Combine(run, "state.json")) return;
             var state = JsonSerializer.Deserialize<RunState>(File.ReadAllText(temporary), RunStateStore.Json)!;
             var completed = state.Rows.FirstOrDefault(row => row.Id == "CP-first" && row.State == "green");
+            rowPublished |= completed is not null;
             if (completed is null || final && state.Phase != "done") return;
             completedLine ??= completed.Line;
             // Let the first successful Finish publish on the defective path, then deny
