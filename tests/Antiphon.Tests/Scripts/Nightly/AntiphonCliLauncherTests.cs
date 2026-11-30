@@ -424,7 +424,7 @@ public sealed class AntiphonCliLauncherTests
         // The parameter block, the 5.1 header and the help text stay as Windmill and the operators know them.
         var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1"));
         text.ShouldStartWith("#requires -Version 5.1");
-        text.ShouldContain("    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',\n");
+        text.ShouldContain("    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',\n");
         text.ShouldContain("    [string]$CheckoutRoot = 'C:\\Antiphon\\nightly\\checkout',\n");
         text.ShouldContain("origin/master");
         File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "nightly-run.ps1")).All(b => b < 128).ShouldBeTrue("ASCII only");
@@ -538,6 +538,7 @@ public sealed class AntiphonCliLauncherTests
         ("-QualificationPath", @"C:\fixture root\claim.json"), ("-TimingRoot", @"C:\fixture root\timing"), ("-TrainManifestPath", @"C:\fixture root\train.json"),
         ("-ReleaseIntentPath", @"C:\fixture root\intent.json"), ("-SelectionAttemptPath", @"C:\fixture root\attempt.json"), ("-SelectionAttemptDigest", new string('c', 64)),
         ("-SelectionPath", @"C:\fixture root\selection.json"), ("-SelectionDigest", new string('d', 64)), ("-Attempt", "3"), ("-SkipPublish", null), ("-WhatIf", null),
+        ("-ImpactSelectionPath", @"C:\fixture root\impact.json"),
     ];
 
     private static readonly Dictionary<string, string> CutEcho = new() { ["CLI_ECHO_COMMAND"] = "release-cut" };
@@ -574,7 +575,7 @@ public sealed class AntiphonCliLauncherTests
         // The 5.1 header, the parameter block as Windmill knows it, and no library but the CLI launcher.
         var text = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "release-cut.ps1"));
         text.ShouldStartWith("#requires -Version 5.1");
-        text.ShouldContain("    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',\n");
+        text.ShouldContain("    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',\n");
         text.ShouldContain("    [string]$ReleaseRoot = 'C:\\Antiphon\\releases',\n");
         text.ShouldContain("    [string]$SeamsPath = '',\n");
         text.Split('\n').Where(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*\.\s")).ToArray()

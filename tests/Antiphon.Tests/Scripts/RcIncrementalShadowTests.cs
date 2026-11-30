@@ -249,14 +249,14 @@ public sealed class RcIncrementalShadowTests
 
     private void AssertOffSwitch()
     {
-        const string modeLine = "    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',";
+        const string modeLine = "    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',";
         foreach (var name in new[] { "release-cut.ps1", "nightly-run.ps1" })
         {
             var lines = File.ReadAllLines(Path.Combine(RcInputFixtureRepository.SourceRoot, "scripts", name));
             Note(lines.Any(line => line == modeLine), "mode list " + name);
         }
         // W2-nightly S17: the nightly-tests command's mode list (scripts/nightly-tests.ps1 is deleted): the same three, Full by default.
-        Note(NightlyTestsOptions.SelectionModes.SequenceEqual(["Full", "Shadow", "ChangeAware"]) && new NightlyTestsOptions().SelectionMode == "Full", "mode list nightly-tests"); 
+        Note(NightlyTestsOptions.SelectionModes.SequenceEqual(["Full", "Shadow", "ChangeAware", "Impact"]) && new NightlyTestsOptions().SelectionMode == "Full", "mode list nightly-tests"); 
         var sha = new string('a', 40);
         Dictionary<string, object?> State(string scope) => new(StringComparer.Ordinal)
         {

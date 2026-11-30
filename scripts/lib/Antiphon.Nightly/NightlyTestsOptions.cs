@@ -29,7 +29,7 @@ namespace Antiphon.Nightly
         public static readonly string[] Switches = { "--accept-cross-candidate-seed", "--allow-shared-tree", "--what-if" };
 
         /// <summary>The selection modes -SelectionMode accepts ([ValidateSet], case-insensitive), in their declared spelling.</summary>
-        public static readonly string[] SelectionModes = { "Full", "Shadow", "ChangeAware" };
+        public static readonly string[] SelectionModes = { "Full", "Shadow", "ChangeAware", RcImpactSelection.Mode };
 
         /// <summary>The checkout to run in. Blank: the checkout this code was built from (NightlyTests.DefaultRepoRoot).</summary>
         public string RepoRoot { get; set; } = "";
@@ -79,7 +79,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// The arguments after the command name: --kebab value flags and bare switches (NightlyArgs), an absent flag taking
         /// the default. --suites is split at commas with empty entries kept (an explicit empty or comma-only selection is
-        /// refused by the run, as -Suites '' is). --selection-mode takes Full, Shadow or ChangeAware (any case, kept in
+        /// refused by the run, as -Suites '' is). --selection-mode takes Full, Shadow, ChangeAware or Impact (any case, kept in
         /// that spelling) and --attempt an integer; anything else, and any NightlyArgs error, is NightlyUsageException.
         /// </summary>
         public static NightlyTestsOptions Parse(IReadOnlyList<string> arguments)

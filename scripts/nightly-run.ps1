@@ -107,7 +107,7 @@ param(
     [string]$Ref = 'master',
     [string]$RemoteUrl = 'https://github.com/michal-ciechan/Antiphon',
     [string]$StateRoot = 'C:\Antiphon\nightly',
-    [ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full',
+    [ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full',
     [string]$Repository = 'michal-ciechan/Antiphon',
     [string]$BaselineSha = '',
     [string]$BaselineReceiptPath = '',

@@ -1,6 +1,6 @@
 // CARD-1311: antiphon-scripts release-cut --ref <rc/YYYY-MM-DD> [--release-root <dir>] [--coordination-root <dir>]
 // [--remote-url <url>] [--repository <owner/name>] [--run-id <id>] [--schedule-slot <slot>] [--job-id <id>]
-// [--selection-mode <Full|Shadow|ChangeAware>] [--baseline-sha <sha>] ... [--attempt <n>] [--skip-publish] [--what-if]
+// [--selection-mode <Full|Shadow|ChangeAware|Impact>] [--baseline-sha <sha>] ... [--attempt <n>] [--skip-publish] [--what-if]
 // [--result-file <json>]. The RC lane (Antiphon.Nightly.ReleaseCut.Run on the production host): journal the candidate, run
 // the rc profile on it in this process (NightlyRun.Run, as the nightly-run command does), publish only on RC
 // complete-green. It replaced the body of scripts/release-cut.ps1 (unit 15 of 2026-11-22-remaining-ps1-to-csharp.md); that

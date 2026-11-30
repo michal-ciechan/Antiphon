@@ -185,6 +185,8 @@ namespace Antiphon.Nightly
                     if (head.ExitCode != 0 || !string.Equals((head.Output ?? "").Trim(), sha, StringComparison.Ordinal)) throw new NightlyRefusal("selection-hop-head");
                 }
                 else if (!string.Equals(options.SelectionMode, "Full", StringComparison.Ordinal)) throw new NightlyRefusal("selection-attempt-required");
+                // Task 17f33138: the Impact executor is not wired; never run Full under an Impact label.
+                if (RcImpactSelection.Is(options.SelectionMode)) throw new NightlyRefusal(RcImpactSelection.ExecutorUnavailable);
                 incremental = RcIncrementalCut.BindTests(options, repoRoot, sha, profile, platform, host.UtcNow);
             }
             catch (Exception ex) { return new NightlyTestsResult { ExitCode = 3, Refusal = ex.Message, LaunchCount = 0 }; }

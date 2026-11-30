@@ -44,10 +44,10 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "release-cut --ref <rc/YYYY-MM-DD> [--release-root <dir>] [--coordination-root <dir>] [--remote-url <url>]"
-            + " [--repository <owner/name>] [--run-id <id>] [--schedule-slot <slot>] [--job-id <id>] [--selection-mode <Full|Shadow|ChangeAware>]"
+            + " [--repository <owner/name>] [--run-id <id>] [--schedule-slot <slot>] [--job-id <id>] [--selection-mode <Full|Shadow|ChangeAware|Impact>]"
             + " [--baseline-sha <sha>] [--baseline-receipt-path <file>] [--qualification-path <file>] [--timing-root <dir>] [--train-manifest-path <file>]"
             + " [--release-intent-path <file>] [--selection-attempt-path <file>] [--selection-attempt-digest <sha256>] [--selection-path <file>]"
-            + " [--selection-digest <sha256>] [--attempt <n>] [--skip-publish] [--what-if] [--result-file <json>]";
+            + " [--selection-digest <sha256>] [--attempt <n>] [--skip-publish] [--what-if] [--result-file <json>] [--impact-selection-path <file>]";
 
         /// <summary>The shared native-run lock's root (release-cut.ps1's -CoordinationRoot default).</summary>
         public const string DefaultCoordinationRoot = ReleaseGatePublication.DefaultCoordinationRoot;
@@ -86,7 +86,7 @@ namespace Antiphon.Nightly
         /// <summary>rc/YYYY-MM-DD (refs/heads/ accepted); anything else refuses.</summary>
         public string Ref { get; set; } = "";
 
-        /// <summary>Full, Shadow or ChangeAware (intent only: every admitted attempt executes Full).</summary>
+        /// <summary>Full, Shadow or ChangeAware (intent only: every admitted attempt executes Full), or Impact (qualification-only, RcImpactSelection).</summary>
         public string SelectionMode { get; set; } = "Full";
 
         public string BaselineSha { get; set; } = "";
@@ -128,7 +128,7 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The arguments after the command name (NightlyArgs: --kebab value flags and bare switches; an absent flag is its
-        /// default). --selection-mode takes Full, Shadow or ChangeAware (any case, kept in that spelling); --attempt an
+        /// default). --selection-mode takes Full, Shadow, ChangeAware or Impact (any case, kept in that spelling); --attempt an
         /// integer. scriptsRoot is the checkout's scripts directory; variables reads ANTIPHON_API and
         /// ANTIPHON_RELEASE_GATE_TEST_MODE for the caller. NightlyUsageException for a malformed line.
         /// </summary>
@@ -293,6 +293,31 @@ namespace Antiphon.Nightly
                 return result;
             }
 
+            // Task 17f33138: an Impact cut validates its selection before anything is journalled. It is qualification-only
+            // (coverageScope Impact, no release-gate credit). Until the executor dispatches the selected rows it refuses
+            // impact-executor-unavailable rather than run Full under an Impact label.
+            if (RcImpactSelection.Is(options.SelectionMode))
+            {
+                result.RequestedMode = RcImpactSelection.Mode;
+                result.CoverageScope = RcImpactSelection.CoverageScope;
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(options.ImpactSelectionPath)) throw new NightlyRefusal(RcImpactSelection.SelectionRequired);
+                    var selector = (host.ImpactSelector ?? (path => new RcImpactSelectionFile(path)))(options.ImpactSelectionPath);
+                    var plan = RcImpactSelection.Plan(selector);
+                    Say("impact selection: " + plan.Classes.Length.ToString(CultureInfo.InvariantCulture) + " classes in "
+                        + (plan.Rows.Count + plan.WindowsRows.Count).ToString(CultureInfo.InvariantCulture) + " filters (qualification-only; no release-gate credit).");
+                    throw new NightlyRefusal(RcImpactSelection.ExecutorUnavailable);
+                }
+                catch (Exception e) when (!(e is OutOfMemoryException))
+                {
+                    result.Refusal = e.Message;
+                    result.ExitCode = 3;
+                    Say("impact cut refused (" + result.Refusal + ").");
+                    return result;
+                }
+            }
+
             var cut = ReleaseCandidate.Run(new ReleaseCandidateOptions
             {
                 ReleaseRoot = releaseRoot, CheckoutRoot = checkout, RemoteUrl = options.RemoteUrl ?? "", Ref = options.Ref, ScheduleSlot = options.ScheduleSlot ?? "",
@@ -433,6 +458,13 @@ namespace Antiphon.Nightly
             {
                 // D-6: an Incremental request (admitted or fallen back to Full) never reaches the publisher.
                 Say("incremental request is qualification-only; publishing nothing (coverageScope " + result.CoverageScope + ").");
+                result.ExitCode = 0;
+                return result;
+            }
+            if (RcImpactSelection.Is(options.SelectionMode))
+            {
+                // An Impact run never reaches the publisher: a tag needs an exact-SHA Full run.
+                Say("impact request is qualification-only; publishing nothing (coverageScope " + RcImpactSelection.CoverageScope + ").");
                 result.ExitCode = 0;
                 return result;
             }

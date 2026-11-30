@@ -609,6 +609,8 @@ namespace Antiphon.Nightly
                 exitCode = reportExit != 0 ? reportExit : testExit;
 
                 state["phase"] = "final";
+                // An Impact run is qualification-only whatever its summary says: coverageScope Impact, no gate credit.
+                RcImpactSelection.Mark(state, options.SelectionMode);
                 state["testExit"] = testExit;
                 state["reportExit"] = reportExit;
                 state["exitCode"] = exitCode;

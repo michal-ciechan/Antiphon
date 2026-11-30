@@ -115,7 +115,38 @@ namespace Antiphon.Nightly
         /// </summary>
         public static IReadOnlyList<RcImpactRow> Batch(IEnumerable<RcImpactRow> rows, int limit = FilterLimit)
         {
-            return (rows ?? Enumerable.Empty<RcImpactRow>()).ToList(); // RED STUB
+            var batched = new List<RcImpactRow>();
+            foreach (var row in rows ?? Enumerable.Empty<RcImpactRow>())
+            {
+                var filter = row?.Filter ?? "";
+                var match = RowShape.Match(filter);
+                if (!match.Success) throw new NightlyRefusal(SelectionInvalid);
+                var prefix = match.Groups["prefix"].Value;
+                var suffix = match.Groups["suffix"].Value;
+                // A class group ends /*; a method group names its class and has no suffix.
+                if ((prefix == "/*/*/") != (suffix == "/*")) throw new NightlyRefusal(SelectionInvalid);
+                if (filter.Length <= limit)
+                {
+                    batched.Add(new RcImpactRow { Project = row.Project ?? "", Filter = filter });
+                    continue;
+                }
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var current = new StringBuilder();
+                foreach (var operand in match.Groups["ops"].Value.Split('|'))
+                {
+                    if (!seen.Add(operand)) continue;
+                    if (prefix.Length + operand.Length + suffix.Length > limit) throw new NightlyRefusal(OperandTooLong);
+                    if (current.Length > 0 && prefix.Length + current.Length + 1 + operand.Length + suffix.Length > limit)
+                    {
+                        batched.Add(new RcImpactRow { Project = row.Project ?? "", Filter = prefix + current + suffix });
+                        current.Clear();
+                    }
+                    if (current.Length > 0) current.Append('|');
+                    current.Append(operand);
+                }
+                if (current.Length > 0) batched.Add(new RcImpactRow { Project = row.Project ?? "", Filter = prefix + current + suffix });
+            }
+            return batched;
         }
 
         /// <summary>
@@ -124,7 +155,10 @@ namespace Antiphon.Nightly
         /// </summary>
         public static void Mark(IDictionary state, string selectionMode)
         {
-            // RED STUB
+            if (state == null || !Is(selectionMode)) return;
+            state["selectionMode"] = Mode;
+            state["coverageScope"] = CoverageScope;
+            state["gateCredit"] = false;
         }
 
         private static List<RcImpactRow> Rows(JsonNode node)

@@ -81,7 +81,7 @@ public sealed class ChangeAwareReleaseTests
                 Path.GetDirectoryName(launcherPath)!, _ => null);
             var cut = ReleaseCut.Run(options, world.Host());
             var run = world.Runs.Count == 1 ? world.Runs[0] : null;
-            rows.Check(launcher.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware')][string]$SelectionMode = 'Full'", StringComparison.Ordinal)
+            rows.Check(launcher.Contains("[ValidateSet('Full', 'Shadow', 'ChangeAware', 'Impact')][string]$SelectionMode = 'Full'", StringComparison.Ordinal)
                 && launcher.Contains("'--selection-mode', $SelectionMode", StringComparison.Ordinal) && options.SelectionMode == "Full"
                 && cut.ExitCode == 0 && cut.Tested
                 && run is { SelectionMode: "Full", RequestedSelectionMode: "", IncrementalApprovalDigest: "" }
