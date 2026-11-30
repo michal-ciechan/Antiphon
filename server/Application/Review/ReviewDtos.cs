@@ -244,7 +244,13 @@ public sealed record QueueItemDto(ReviewGateDto Gate, ReviewRunSummaryDto Run, i
 
 /// <summary><c>GET /api/review-me</c>.</summary>
 /// <param name="MaySaveInstanceWorkflow">GH-62 D-5: the viewer may save instance-wide workflow revisions.</param>
-public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams, bool MaySaveInstanceWorkflow = true);
+public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnlyList<string> Teams, bool MaySaveInstanceWorkflow = true)
+{
+    /// <summary>GitHub #97: the identity before mapping, and the step that produced <see cref="Login"/>.</summary>
+    public string? Identity { get; init; }
+
+    public string? LoginSource { get; init; }
+}
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);
 

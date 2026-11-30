@@ -21576,6 +21576,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewIdentityMapper.cs",
+      "classes": [
+        "ReviewIdentityMapperTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewIntake.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
@@ -21662,6 +21668,7 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "ReviewEndToEndApiTests",
+        "ReviewIdentityMapperTests",
         "ReviewLiveGitHubTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunIntakeApiTests",
@@ -28337,6 +28344,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
+        "ReviewIdentityMapperTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
@@ -28349,6 +28357,12 @@
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewIdentitySettings.cs",
+      "classes": [
+        "ReviewIdentityMapperTests"
       ]
     },
     {

@@ -625,6 +625,23 @@ In both modes:
 - **PR comment commands** act as the GitHub user who wrote the comment.
 - **The poller** acts as `antiphon`, and everything is posted on GitHub as the App's bot.
 
+**Mapping an identity to a GitHub login (GitHub #97).** Behind a proxy or with a default viewer, the
+viewer is known by an identity-provider name such as `first.last`. That rarely equals the GitHub
+login, so the author check, the Mine queue and owners would not match. `Review:Identity` maps the
+name. The steps run in order, and the first answer wins:
+1. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
+2. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
+   bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
+   A failure, or a timeout after `ResolverTimeoutSeconds` (2), is logged and the next step runs.
+3. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
+   then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
+4. Otherwise the identity is used unchanged.
+
+Answers are cached for `CacheMinutes` (10). `GET /api/review-me` shows the `identity`, the mapped
+`login` and its `loginSource` (`override`, `resolver`, `rule`, `identity`, or `code-host sign-in` when
+GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
+each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.
+
 ### 7.2 Who may decide a gate
 
 Anyone may decide a gate, except the PR's author, compared case-insensitively. A repo listed in

@@ -384,6 +384,9 @@ export interface ReviewViewerDto {
   teams: string[]
   /** GH-62 D-5: false when `Review:WorkflowEditors` (or a repository-only sign-in) keeps this viewer off instance-wide saves */
   maySaveInstanceWorkflow?: boolean
+  /** GitHub #97: the identity before mapping to the code-host login, and the step that produced it */
+  identity?: string | null
+  loginSource?: 'code-host sign-in' | 'override' | 'resolver' | 'rule' | 'identity' | (string & {}) | null
 }
 
 export interface ModelUsageDto {
