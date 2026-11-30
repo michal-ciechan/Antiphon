@@ -1,3 +1,4 @@
+using Antiphon.Checkpoints;
 using Antiphon.Server.Application.Review.Workflows;
 using Shouldly;
 using TUnit.Core;
@@ -132,6 +133,53 @@ public partial class ReviewWorkflowValidatorTests
         AssertField(ReviewWorkflowValidator.Validate(noSummary), "unknown-prompt-output", "inputs", "bare ID without a summary field");
         AssertField(ReviewWorkflowValidator.Validate(WithParams(graph, "summaryTemplate", "{{defaultBody}}\n\n{{composedText}}")),
             "invalid-summary-template", "summaryTemplate", "unbound composedText slot");
+    }
+
+    [Test]
+    public void C2110_worked_example_validates_with_and_without_the_prompt_node()
+    {
+        // The operator guide's worked example (getting-started.md, "Writing a PR overview with a Prompt node").
+        var path = Path.Combine(RepoPaths.FindRoot(AppContext.BaseDirectory),
+            "docs", "features", "012-review-engine", "examples", "pr-review-with-overview.yaml");
+        var example = ReviewWorkflowYaml.Parse(File.ReadAllText(path));
+        var withPrompt = ReviewWorkflowValidator.Validate(example);
+        withPrompt.Diagnostics.ShouldBeEmpty(string.Join("; ", withPrompt.Diagnostics.Select(d => d.Message)));
+        var compose = example.Node("compose-summary").ShouldNotBeNull();
+        compose.Kind.ShouldBe(Antiphon.Server.Domain.Enums.ReviewNodeKind.Prompt);
+        compose.StringParam("chain").ShouldBe("completions-cheap");
+        compose.StringParam("onFailure").ShouldBe("continue");
+        compose.ListParam("inputs").ShouldContain("verify");
+        example.Node("publish")!.ListParam("inputs").ShouldContain("compose-summary");
+        example.Node("publish")!.StringParam("summaryTemplate")!.ShouldContain("{{composedText}}");
+
+        // Remove the Prompt node, its edges, its Publish input and its slot: the legacy graph remains.
+        var publish = example.Node("publish")!;
+        var legacyPublish = publish with
+        {
+            Params = new Dictionary<string, object?>(publish.Params)
+            {
+                ["inputs"] = publish.ListParam("inputs").Where(id => id != "compose-summary").Cast<object?>().ToList(),
+                ["summaryTemplate"] = string.Join("\n", publish.StringParam("summaryTemplate")!.Split('\n')
+                    .Where(line => line.Trim() != "{{composedText}}")),
+            },
+        };
+        var legacy = example with
+        {
+            Nodes = example.Nodes.Where(n => n.Id != "compose-summary").Select(n => n.Id == "publish" ? legacyPublish : n).ToList(),
+            Edges = example.Edges.Where(e => e.To != "compose-summary")
+                .Select(e => e.From == "compose-summary" ? e with { From = "verify" } : e).ToList(),
+            Sections = example.Sections.Select(s => s with { NodeIds = s.NodeIds.Where(id => id != "compose-summary").ToList() }).ToList(),
+        };
+        var withoutPrompt = ReviewWorkflowValidator.Validate(legacy);
+        withoutPrompt.Diagnostics.ShouldBeEmpty(string.Join("; ", withoutPrompt.Diagnostics.Select(d => d.Message)));
+
+        // Apart from Publish's declared inputs and template, the stripped example is the embedded default.
+        var embedded = ReviewWorkflowYaml.LoadDefault();
+        legacy.Nodes.Select(n => (n.Id, n.Kind, n.Run)).ShouldBe(embedded.Nodes.Select(n => (n.Id, n.Kind, n.Run)));
+        legacy.Edges.Select(e => (e.From, e.To, e.Label, e.MaxIterations, e.Overflow))
+            .ShouldBe(embedded.Edges.Select(e => (e.From, e.To, e.Label, e.MaxIterations, e.Overflow)), ignoreOrder: true);
+        legacy.Sections.Select(s => (s.Id, string.Join(",", s.NodeIds)))
+            .ShouldBe(embedded.Sections.Select(s => (s.Id, string.Join(",", s.NodeIds))));
     }
 
     private static WorkflowDefinition WithCompose(WorkflowDefinition graph, Dictionary<string, object?> schema)
