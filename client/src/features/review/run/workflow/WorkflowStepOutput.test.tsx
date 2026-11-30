@@ -2,8 +2,9 @@ import { MantineProvider } from '@mantine/core'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NodeExecutionDto, NodeStatus, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import { fakeReviewApi, forceReviewApiMode } from '../../reviewApi'
 import { graphExecution } from './executionOutput'
 import { NodeSidePanel } from './NodeSidePanel'
 import { StepNodeView } from './WorkflowNodes'
@@ -99,6 +100,11 @@ function legacyWarnings(summary: string) {
 }
 
 describe('Workflow execution output', () => {
+  const restore: Array<() => void> = []
+  afterEach(() => {
+    for (const undo of restore.splice(0)) undo()
+  })
+
   it('preserves line breaks and indentation in a wrapping monospace block', () => {
     const summary = 'Changed files\n\n  M src/one.ts (+29 -0)\n  A src/two.ts (+8 -0)'
     const { container } = renderPanel(execution({ summary }))
@@ -166,6 +172,57 @@ describe('Workflow execution output', () => {
     expect(pre()?.querySelector('b')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Show preview' }))
     expect(pre()?.textContent?.startsWith(prefix)).toBe(true)
+  })
+
+  it('pages a truncated summary from the server on demand', async () => {
+    const body = 'first page'.padEnd(4096, 'a') + 'b'.repeat(4096) + 'c'.repeat(1800) + 'body end'
+    const warning = 'status antiphon/review not posted: ' + 'w'.repeat(3000)
+    const full = `${body}\n${warning}`
+    const original = fakeReviewApi.getExecutionSummaryPage
+    const page = vi.fn(async (_runId: string, _executionId: string, offset = 0) => {
+      const nextOffset = offset + 4096 < full.length ? offset + 4096 : null
+      return { text: full.slice(offset, offset + 4096), nextOffset }
+    })
+    forceReviewApiMode('fake')
+    fakeReviewApi.getExecutionSummaryPage = page
+    restore.push(() => {
+      fakeReviewApi.getExecutionSummaryPage = original
+      forceReviewApiMode(null)
+    })
+    const { container } = renderInTheme(
+      <NodeSidePanel
+        def={def}
+        execs={[execution({ summary: body.slice(0, 1024), summaryTruncated: true, summaryLength: body.length, warnings: [warning] })]}
+        iteration={1}
+        now={0}
+        runId="run-1"
+        policyPending={false}
+        policyUnavailable={false}
+      />,
+    )
+    const pre = () => container.querySelector('pre')
+
+    expect(screen.queryByRole('button', { name: 'Show full output' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show full output' }))
+    expect(await screen.findByText('Page 1')).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'execution-1', 0)
+    expect(pre()?.textContent).toBe(body.slice(0, 4096))
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(await screen.findByText('Page 2')).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'execution-1', 4096)
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(await screen.findByText('Page 3')).toBeInTheDocument()
+    expect(page).toHaveBeenLastCalledWith('run-1', 'execution-1', 8192)
+    expect(pre()?.textContent).toBe(body.slice(8192))
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    expect(page).not.toHaveBeenCalledWith('run-1', 'execution-1', 12288)
+    expect(within(screen.getByRole('list', { name: 'Warnings' })).getAllByRole('listitem')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }))
+    expect(await screen.findByText('Page 2')).toBeInTheDocument()
+    expect(pre()?.textContent).toBe(body.slice(4096, 8192))
+    await userEvent.click(screen.getByRole('button', { name: 'First page' }))
+    expect(await screen.findByText('Page 1')).toBeInTheDocument()
+    expect(pre()?.textContent).toBe(body.slice(0, 4096))
   })
 
   it('keeps wide execution rows in a keyboard-focusable horizontal scroll region', async () => {
