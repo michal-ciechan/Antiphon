@@ -254,6 +254,9 @@ public sealed class RowVerbTests : CheckpointTestBase
 
     // ---- CARD-0671: MSBuild properties reach the build and the dotnet run ----
 
+    // The inner-loop default every ordinary row carries (AnalyzerPolicy).
+    private const string NoAnalyzers = "RunAnalyzers=false";
+
     private static string ExpectedBuild(Fixture fixture, params string[] properties) =>
         string.Join(" ", new[] { "build", "tests/Antiphon.Tests", "--property:OutputPath=" + fixture.Output }
             .Concat(properties.Select(property => "--property:" + property))
@@ -270,20 +273,20 @@ public sealed class RowVerbTests : CheckpointTestBase
         var fixture = New();
         var row = await Row(fixture, "--no-slot", "--msbuild-property", "UseAppHost=false");
         row.Exit.ShouldBe(0, row.Text);
-        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, "UseAppHost=false") + " --nologo");
-        row.Runs.Single().ShouldStartWith(ExpectedRun(fixture, "UseAppHost=false") + " --report-trx --report-trx-filename run.trx --results-directory ");
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, "UseAppHost=false", NoAnalyzers) + " --nologo");
+        row.Runs.Single().ShouldStartWith(ExpectedRun(fixture, "UseAppHost=false", NoAnalyzers) + " --report-trx --report-trx-filename run.trx --results-directory ");
         row.Lines.Count(line => line == "MSBUILD PROPERTY UseAppHost=false").ShouldBe(1);
 
         var reused = await Row(fixture, "--no-slot", "--no-build", "--msbuild-property", "UseAppHost=false");
         reused.Exit.ShouldBe(0, reused.Text);
         reused.Builds.ShouldBeEmpty();
-        reused.Runs.Single().ShouldStartWith(ExpectedRun(fixture, "UseAppHost=false") + " ");
+        reused.Runs.Single().ShouldStartWith(ExpectedRun(fixture, "UseAppHost=false", NoAnalyzers) + " ");
 
         var comma = New();
         var both = await Row(comma, "--no-slot", "--msbuild-property", "UseAppHost=false, C671Probe=yes");
         both.Exit.ShouldBe(0, both.Text);
-        both.Builds.Single().ShouldBe(ExpectedBuild(comma, "UseAppHost=false", "C671Probe=yes") + " --nologo");
-        both.Runs.Single().ShouldStartWith(ExpectedRun(comma, "UseAppHost=false", "C671Probe=yes") + " ");
+        both.Builds.Single().ShouldBe(ExpectedBuild(comma, "UseAppHost=false", "C671Probe=yes", NoAnalyzers) + " --nologo");
+        both.Runs.Single().ShouldStartWith(ExpectedRun(comma, "UseAppHost=false", "C671Probe=yes", NoAnalyzers) + " ");
     }
 
     [Test]
@@ -293,20 +296,20 @@ public sealed class RowVerbTests : CheckpointTestBase
         linux.Windows = false;
         var row = await Row(linux, "--no-slot");
         row.Exit.ShouldBe(0, row.Text);
-        row.Builds.Single().ShouldBe(ExpectedBuild(linux, "UseAppHost=false") + " --nologo");
-        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, "UseAppHost=false") + " ");
+        row.Builds.Single().ShouldBe(ExpectedBuild(linux, NoAnalyzers, "UseAppHost=false") + " --nologo");
+        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, NoAnalyzers, "UseAppHost=false") + " ");
 
         var explicitHost = New();
         explicitHost.Windows = false;
         var named = await Row(explicitHost, "--no-slot", "--msbuild-property", "UseAppHost=true");
         named.Exit.ShouldBe(0, named.Text);
         named.Driver.Calls.ShouldNotContain(call => call.Arguments.Contains("--property:UseAppHost=false"));
-        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, "UseAppHost=true") + " --nologo");
+        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, "UseAppHost=true", NoAnalyzers) + " --nologo");
 
         var other = New();
         other.Windows = false;
         var probe = await Row(other, "--no-slot", "--msbuild-property", "C671Probe=yes");
-        probe.Builds.Single().ShouldBe(ExpectedBuild(other, "C671Probe=yes", "UseAppHost=false") + " --nologo");
+        probe.Builds.Single().ShouldBe(ExpectedBuild(other, "C671Probe=yes", NoAnalyzers, "UseAppHost=false") + " --nologo");
     }
 
     [Test]
@@ -314,10 +317,10 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         var fixture = New();
         var row = await Row(fixture, "--no-slot");
-        row.Builds.Single().ShouldBe(ExpectedBuild(fixture) + " --nologo");
-        row.Runs.Single().ShouldStartWith(ExpectedRun(fixture) + " --report-trx ");
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " --nologo");
+        row.Runs.Single().ShouldStartWith(ExpectedRun(fixture, NoAnalyzers) + " --report-trx ");
         row.Lines.Where(line => line.StartsWith("MSBUILD PROPERTY ", StringComparison.Ordinal))
-            .ShouldBe(new[] { "MSBUILD PROPERTY ArtifactsPath=" + fixture.Artifacts, "MSBUILD PROPERTY UseArtifactsOutput=true" });
+            .ShouldBe(new[] { "MSBUILD PROPERTY " + NoAnalyzers, "MSBUILD PROPERTY ArtifactsPath=" + fixture.Artifacts, "MSBUILD PROPERTY UseArtifactsOutput=true" });
     }
 
     [Test]
@@ -372,7 +375,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         fixture.Broker.Enqueue("granted");
         var row = await Row(fixture);
         row.Exit.ShouldBe(0, row.Text);
-        row.Builds.Single().ShouldBe(ExpectedBuild(fixture) + " -maxcpucount:3 --nologo");
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " -maxcpucount:3 --nologo");
         row.Runs.Single().ShouldNotContain("maxcpucount");
         row.Lines.Count(line => Regex.IsMatch(line, "^BUILD SLOT granted lease=" + Lease + @" label=.+ waited=\d+s maxcpucount=3$")).ShouldBe(1, row.Text);
         row.Order.ShouldBe("GET,POST,build,run,DELETE");
@@ -419,7 +422,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         var row = await Row(fixture);
         row.Exit.ShouldBe(0, row.Text);
         row.Lines.ShouldContain(line => line.StartsWith("BUILD SLOT ", StringComparison.Ordinal) && line.EndsWith(" fallback=unleased", StringComparison.Ordinal));
-        row.Builds.Single().ShouldBe(ExpectedBuild(fixture) + " -maxcpucount:4 --nologo");
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " -maxcpucount:4 --nologo");
         row.Line.ShouldContain(" slot=unleased waited=");
         fixture.Timeline.ShouldNotContain("DELETE");
 
@@ -428,7 +431,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         old.Broker.Enqueue("notfound");
         var gone = await Row(old);
         gone.Exit.ShouldBe(0, gone.Text);
-        gone.Builds.Single().ShouldBe(ExpectedBuild(old) + " -maxcpucount:4 --nologo");
+        gone.Builds.Single().ShouldBe(ExpectedBuild(old, NoAnalyzers) + " -maxcpucount:4 --nologo");
         gone.Line.ShouldContain(" slot=unavailable waited=0s");
 
         // The exit code follows the run.
@@ -460,7 +463,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         var row = await Row(fixture, "--no-slot");
         row.Lines[0].ShouldBe("BUILD SLOT skipped by -NoSlot");
         fixture.Timeline.ShouldBe(new[] { "build", "run" });
-        row.Builds.Single().ShouldBe(ExpectedBuild(fixture) + " --nologo");
+        row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " --nologo");
         row.Line.ShouldContain(" slot=skipped waited=0s dirty=");
     }
 

@@ -48,6 +48,8 @@ public static class ReportMerger
             Commit = latest.Commit,
             Branch = latest.Branch,
             Worktree = latest.Worktree,
+            // Any analyzer-free attempt makes the merged receipt analyzer-free.
+            Analyzers = ordered.Any(run => run.Analyzers == AnalyzerPolicy.Off) ? AnalyzerPolicy.Off : latest.Analyzers,
             Host = latest.Host,
             StartedAt = ordered[0].StartedAt,
             EndedAt = latest.EndedAt,

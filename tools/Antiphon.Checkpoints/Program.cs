@@ -592,6 +592,10 @@ public static class Program
                 row.Repeat = repeatOverride.Value;
         }
         ManifestValidator.Validate(manifest, repo);
+        // Inner-loop runs build without Roslyn analyzers (AnalyzerPolicy); the property lands in manifest.resolved.yaml, so
+        // the detached executor, a --no-build replay and the receipt's analyzers field all see it.
+        var analyzers = AnalyzerPolicy.Apply(manifest, options.Has(AnalyzerPolicy.Flag), rows);
+        Console.Error.WriteLine(AnalyzerPolicy.Line(analyzers ? AnalyzerPolicy.On : AnalyzerPolicy.Off));
         var totalTimeoutMinutes = BoundedMinutes(options, "total-timeout");
         if (totalTimeoutMinutes is int asked)
         {
