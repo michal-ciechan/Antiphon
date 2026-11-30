@@ -484,7 +484,7 @@ public partial class ReviewEndToEndApiTests
         foreach (var (comment, key) in review.Comments.OrderBy(c => c.Line).Zip(["F1", "F2"]))
         {
             comment.Body.ShouldEndWith(Environment.NewLine + FixtureFindingLink(fixture.RunId, key) + Environment.NewLine, key);
-            comment.Body.ShouldNotContain(FixtureRunLink(fixture.RunId), Case.Sensitive, key);
+            comment.Body.ShouldNotContain(FixtureRunLink(fixture.RunId), key);
         }
     }
 
