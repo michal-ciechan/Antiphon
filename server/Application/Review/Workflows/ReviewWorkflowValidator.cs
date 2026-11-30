@@ -279,10 +279,13 @@ public static class ReviewWorkflowValidator
             diagnostics.Add(Error(Codes.UnsupportedInput, $"Node '{node.Id}' does not support declared inputs.", [node.Id]));
             return;
         }
+        // A Prompt renders an unusable producer row (failed-continued, no output) as an [Unavailable] block,
+        // so its producers need only run on every path; a continued failure does not split the route.
+        Func<WorkflowNode, bool>? producerContinues = node.Kind == ReviewNodeKind.Prompt ? _ => false : continuesOnFailure;
         foreach (var id in inputs.Cast<string>().Distinct(StringComparer.Ordinal))
         {
             var producer = graph.Node(id);
-            if (producer is null || !ProducerAvailable(graph, producer, node, continuesOnFailure))
+            if (producer is null || !ProducerAvailable(graph, producer, node, producerContinues))
                 diagnostics.Add(Error(Codes.UnavailableInput, $"Input '{id}' is not available on every path to '{node.Id}'.", [node.Id]));
         }
     }
