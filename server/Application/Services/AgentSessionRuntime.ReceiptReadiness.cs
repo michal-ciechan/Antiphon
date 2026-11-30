@@ -154,14 +154,16 @@ public sealed partial class AgentSessionRuntime
                     {
                         // A cancellation can obscure a completed commit. Reconcile before releasing
                         // the lease; the caller still gets Unknown (or its own cancellation), not Ready.
-                        RememberFailedReceiptRead(sessionId, before, progress);
+                        if (snapshot.PageStart is not null)
+                            RememberFailedReceiptRead(sessionId, before, progress);
                         await lease.ReconcileAsync(false, CancellationToken.None);
                         throw;
                     }
                     if (persisted.NeedsReload || persisted.HasUnverifiedRows)
                     {
                         lease.ReceiptCursor = null;
-                        RememberFailedReceiptRead(sessionId, before, persisted.HasUnverifiedRows ? null : progress);
+                        if (snapshot.PageStart is not null)
+                            RememberFailedReceiptRead(sessionId, before, persisted.HasUnverifiedRows ? null : progress);
                     }
                     await PublishCommittedAsync(lease, persisted);
                     token.ThrowIfCancellationRequested();
@@ -186,7 +188,8 @@ public sealed partial class AgentSessionRuntime
                         return Result(ReceiptReadinessStatus.Unknown, "reader_unknown");
                     if (_failedReceiptReads.TryGetValue(sessionId, out var recovery))
                     {
-                        if (recovery.ParsedThrough is not long required || progress.ParsedThrough < required)
+                        if (snapshot.PageStart is null
+                            || recovery.ParsedThrough is not long required || progress.ParsedThrough < required)
                             return Result(ReceiptReadinessStatus.Unknown, "persist_uncertain", attention: true);
                         ClearReceiptFailure(sessionId, recovery);
                     }

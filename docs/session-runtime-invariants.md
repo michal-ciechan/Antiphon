@@ -244,7 +244,7 @@ and reuse `since` and the opaque runner stream ID. Each bounded page contains up
 observed stream end. A stale cursor restarts at page zero. The server advances its
 process-local cursor only after a gap-free page is committed under the current owner,
 launch, route and state-store fence. A server restart or state reload replays bounded
-pages. A failed write discards the receipt cursor and restarts catch-up at page zero.
+pages. A failed page write discards the receipt cursor and restarts catch-up at page zero.
 A complete replay must cover the failed read's parsed file position before it can qualify
 absence. An unverified write or a complete snapshot that cannot cover that position holds
 the note for a matching committed UserPrompt or an audited decision. UUID-less rows use the
@@ -252,7 +252,8 @@ same sequence deduplication as ordinary transcript ingestion. Each observation r
 eight pages within the five-second budget. The runner measures rows whose encoded size is ambiguous with
 the transport's JSON encoder. An oversized row is refused intact. Per launch, stream and cursor,
 refused reads back off by 5, 10, 20, 40, 80, 160 and then 300 seconds. Legacy transcript requests retain
-their full or delta response shape. The receipt payload cap is 4 MiB for active HTTP and phone-home reads.
+their full or delta response shape. A legacy unpaged receipt read preserves a retained write fault
+through an all-duplicate replay. The receipt payload cap is 4 MiB for active HTTP and phone-home reads.
 A phone-home close in flight for a receipt read reports the same refusal. Upgrade the runner first so cold and invalid cursors
 can use bounded paging as soon as the new server starts.
 
