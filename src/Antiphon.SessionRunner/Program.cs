@@ -59,6 +59,7 @@ if (builder.Configuration.GetValue<bool>("SessionRunner:BuildSlotsOnly"))
 }
 
 builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
+builder.AddDirectWorkspaceSlots();
 builder.Services.Configure<PhoneHomeSettings>(builder.Configuration.GetSection("PhoneHome"));
 builder.Services.PostConfigure<PhoneHomeSettings>(settings =>
 {
@@ -254,6 +255,7 @@ app.MapRunnerA2A();
 // than captured at startup so a runner restarted with a different flag reports the truth.
 app.MapRunnerCapabilitiesRoute(runnerBuild);
 app.MapTerminalSeatReleaseRoutes();
+app.MapDirectWorkspaceSlots();
 
 app.MapGet("/sessions", (SessionRunnerRuntime runtime) => Results.Ok(runtime.List()));
 // CARD-0589: build/test driver leases for scripts/run-checkpoint.ps1, scripts/build-slot.ps1 and the land verifier.
@@ -515,7 +517,8 @@ internal static class TerminalSeatReleaseRoutes
             if (runtime.AbsenceEvidenceReady
                 && context.RequestServices.GetService<AbsenceEvidenceKeyProvider>()?.Key is not null)
                 features = [.. features, RunnerAbsenceEvidence.Feature];
-            return Results.Ok(runtime.DescribeCapabilities(runnerBuild, sessionBackends, features));
+            return Results.Ok(DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(
+                context, runtime.DescribeCapabilities(runnerBuild, sessionBackends, features)));
         });
     }
 

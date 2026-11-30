@@ -9,6 +9,7 @@ public static class WorkspaceSlotCodes
     public const string Unavailable = "workspace_slot_unavailable";
     public const string OverflowCap = "overflow_cap";
     public const string DiskBudget = "disk_budget";
+    public const string TaskCapacity = "task_capacity";
 
     /// <summary>More quarantined directories are open than the runner admits; dispatch holds.</summary>
     public const string PoolDegraded = "workspace_slot_pool_degraded";
@@ -83,7 +84,10 @@ public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, strin
 
 /// <summary>CARD-0824 S1 D-C. Slots is a list of slot ids, or null with <c>All</c> true.</summary>
 public sealed record PhoneHomeWorkspaceSlotColdResetRequest(
-    Guid RequestId, IReadOnlyList<string>? Slots, bool All, string Requester, string Reason);
+    Guid RequestId, IReadOnlyList<string>? Slots, bool All, string Requester, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkspaceSlotColdResetTarget>? Targets = null);
+
+public sealed record WorkspaceSlotColdResetTarget(string SlotId, int Generation, Guid PreparationId);
 
 public sealed record PhoneHomeWorkspaceSlotColdResetOutcome(string SlotId, string Outcome);
 
@@ -91,9 +95,22 @@ public sealed record PhoneHomeWorkspaceSlotColdResetResponse(
     Guid RequestId, IReadOnlyList<PhoneHomeWorkspaceSlotColdResetOutcome> Slots);
 
 /// <summary>CARD-0824 S1 D-D. Disposition is Pushed, AcceptLoss or Removed.</summary>
-public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseRequest(string DirId, string Disposition, string Reason);
+public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseRequest(string DirId, string Disposition, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DirectoryGeneration = null);
 
 public sealed record PhoneHomeWorkspaceSlotQuarantineReleaseResponse(string DirId, string Outcome, string? Detail = null);
+
+public static class DirectWorkspaceSlotWire
+{
+    public const string Route = "workspaces/slots";
+    public static readonly TimeSpan MutationTimeout = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(90);
+}
+
+public sealed record DirectWorkspaceSlotRequest<T>(Guid StoreId, T Request) where T : class;
+
+public sealed record DirectWorkspaceSlotPublish(
+    Guid StoreId, string SlotId, int Generation, Guid TaskId, PhoneHomeWorkspacePublishRequest Request);
 
 /// <summary>
 /// CARD-0824 S1 §3.4. The pure reset decision table shared by every host. A warm reset keeps exactly

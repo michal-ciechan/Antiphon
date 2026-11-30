@@ -135,6 +135,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly ILogger _logger;
     private readonly PhoneHomeLaunchGenerationStore _launchGenerations;
     private RunnerWorkspaceService? _workspace;
+    private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
 
@@ -158,6 +159,7 @@ public sealed class PhoneHomeCommandDispatcher
         _launchGenerations = new PhoneHomeLaunchGenerationStore(settings.LaunchGenerationsPath);
         _workspaceActivity = new RunnerWorkspaceActivity(_time);
         _repositoryActivity = activity;
+        _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
 
     /// <summary>
@@ -210,31 +212,6 @@ public sealed class PhoneHomeCommandDispatcher
 
     /// <summary>CARD-1818. The workspace <see cref="Workspace"/> builds, including its repository activity.</summary>
     internal RunnerWorkspaceService WorkspaceForTest() => Workspace();
-
-    private RunnerWorkspaceSlotPool SlotPool() =>
-        Workspace().SlotPool ?? throw new PhoneHomeAdmissionException(
-            PhoneHomeProblemTypes.UnsupportedTarget, WorkspaceSlotCodes.Disabled, 409);
-
-    private DateTimeOffset? _slotsMaintainedAt;
-
-    /// <summary>
-    /// CARD-0824 S1 pool upkeep, run under the mutation lock before a slot operation: crash recovery
-    /// once per process, then maintenance (including deferred releases and quarantine rechecks) at
-    /// most every 15 minutes.
-    /// </summary>
-    private async Task<RunnerWorkspaceSlotPool> MaintainedSlotPoolAsync(CancellationToken ct)
-    {
-        var pool = SlotPool();
-        var now = _time.GetUtcNow();
-        if (_slotsMaintainedAt is null)
-            await pool.StartAsync(ct);
-        else if (now - _slotsMaintainedAt >= TimeSpan.FromMinutes(15))
-            await pool.MaintainAsync(ct);
-        else
-            return pool;
-        _slotsMaintainedAt = now;
-        return pool;
-    }
 
     // CARD-1032: an unbound mirror still uses this historical fallback, including the
     // custody ledger guid when StoreIdPath cannot be parsed. A bound mirror never does.
@@ -476,7 +453,7 @@ public sealed class PhoneHomeCommandDispatcher
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
                     if (body.Slot == true && workspace.SlotPool is not null)
-                        await MaintainedSlotPoolAsync(ct);
+                        await _slots.MaintainAsync(ct);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
                     if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
@@ -486,19 +463,19 @@ public sealed class PhoneHomeCommandDispatcher
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot release body is required.");
-                    return Result(request, await (await MaintainedSlotPoolAsync(ct)).ReleaseAsync(body, ct));
+                    return Result(request, await _slots.ReleaseAsync(body, ct));
                 }),
                 PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot cold-reset body is required.");
-                    return Result(request, await (await MaintainedSlotPoolAsync(ct)).ColdResetAsync(body, ct));
+                    return Result(request, await _slots.ColdResetAsync(body, ct));
                 }),
                 PhoneHomeOperation.WorkspaceSlotQuarantineRelease => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot quarantine release body is required.");
-                    return Result(request, await (await MaintainedSlotPoolAsync(ct)).ReleaseQuarantineAsync(body, ct));
+                    return Result(request, await _slots.ReleaseQuarantineAsync(body, ct));
                 }),
                 PhoneHomeOperation.WorkspaceRemove => await MutateAsync(request, async () =>
                 {
@@ -520,7 +497,7 @@ public sealed class PhoneHomeCommandDispatcher
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace publish body is required.");
-                    return Result(request, await Workspace().PublishAsync(body, ct));
+                    return Result(request, await _slots.PublishAsync(body, ct));
                 }),
                 // CARD-0604 D-19 (Cut B). Custody and the verification snapshot for a Mutation
                 // bound to this runner. Each is a typed body; nothing here takes a shell string.
@@ -1334,7 +1311,7 @@ public sealed class PhoneHomeCommandDispatcher
         new(PhoneHomeFrameKind.Error, request.Epoch, request.RequestId, request.Operation,
             ErrorCode: code, ErrorDetail: detail, StatusCode: status);
 
-    private readonly SemaphoreSlim MutationLock = new(1, 1);
+    private SemaphoreSlim MutationLock => _slots.MutationLock;
     private (Guid SessionId, Task Finished)? _pendingPlacement;
 }
 

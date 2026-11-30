@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
@@ -28,6 +30,10 @@ public sealed class WorkspaceSlotRecord
     public int LeaseGeneration { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? PreparationId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LastPreparationId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BoundAttempt { get; set; }
     public string? Branch { get; set; }
     public string? Sha { get; set; }
     public bool Cold { get; set; }
@@ -54,6 +60,8 @@ public sealed class WorkspaceSlotColdResetRecord
     public string Requester { get; set; } = "";
     public string Reason { get; set; } = "";
     public DateTimeOffset At { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BoundToLease { get; set; }
 }
 
 public sealed class QuarantinedDirectoryRecord
@@ -62,6 +70,8 @@ public sealed class QuarantinedDirectoryRecord
     public string Path { get; set; } = "";
     public string SlotId { get; set; } = "";
     public int DirectoryGeneration { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DirectoryIdentity { get; set; }
     public string Class { get; set; } = "";
     public string Reason { get; set; } = "";
     public string Error { get; set; } = "";
@@ -93,33 +103,123 @@ public sealed class WorkspaceSlotAttention
 
 public sealed class WorkspaceSlotLedgerState
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotLedgerOwner? Owner { get; set; }
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
+    // Direct preparations already issued, including those whose slot was later freed or re-used.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<Guid>? IssuedPreparations { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid, int>? HighestAdmittedAttempt { get; set; }
     public List<QuarantinedDirectoryRecord> QuarantinedDirectories { get; set; } = [];
     public List<WorkspaceSlotAttention> Attention { get; set; } = [];
     public DateTimeOffset? LastScheduledBoundary { get; set; }
     public int ScheduledMarks { get; set; }
     public List<string> ColdResetRequests { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid, DirectColdResetReceipt>? DirectColdResetReceipts { get; set; }
 
     public WorkspaceSlotRecord? Slot(string id) => Slots.FirstOrDefault(slot => slot.Id == id);
 }
+
+public sealed record DirectColdResetReceipt(
+    IReadOnlyList<WorkspaceSlotColdResetTarget> Targets, Dictionary<string, string> Completed);
 
 /// <summary>
 /// CARD-0824 S1. The durable slot ledger beside the binding store (<c>&lt;allowed&gt;/workspace-slots/</c>).
 /// Every state transition is written before the git work it announces, as the binding store does,
 /// so a crash leaves an intent that recovery evaluates. Writes are atomic replace.
 /// </summary>
-public sealed class RunnerWorkspaceSlotLedger(string stateRoot)
+public sealed record WorkspaceSlotLedgerOwner(Guid StoreId, string Mode, string RootIdentity, string RepositoryIdentity);
+
+public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public string StateRoot { get; } = stateRoot;
 
     public string LedgerPath => StateRoot + "/ledger.json";
+    private Func<WorkspaceSlotLedgerOwner>? _ownerSource;
+    private WorkspaceSlotLedgerOwner? _owner;
+    private FileStream? _ownership;
+    internal bool IsDirect => _owner is not null;
+
+    internal void OpenDirect(string root, string repository, Func<Guid> storeId)
+    {
+        WorkspaceSlotLedgerOwner CurrentOwner()
+        {
+            var id = storeId();
+            if (id == Guid.Empty)
+                throw new InvalidDataException("Workspace slot store identity is unavailable.");
+            var git = Path.Combine(repository, ".git");
+            RequirePlainEntry(git, directory: true);
+            return new(id, "direct", RunnerWorkspaceNoFollowDelete.Identity(root, directStore: true),
+                RunnerWorkspaceNoFollowDelete.Identity(git, directStore: true));
+        }
+
+        WorkspaceSlotLedgerState ReadCandidate(WorkspaceSlotLedgerOwner expected)
+        {
+            RequirePlainEntry(StateRoot, directory: true);
+            RequirePlainEntry(LedgerPath, directory: false);
+            var state = LoadDirect() ?? new();
+            if (state.Owner is not null)
+                RequireHeader(state, expected);
+            else if (state.Slots.Count != 0 || state.QuarantinedDirectories.Count != 0)
+                throw new InvalidDataException("Workspace slot ledger has prior custody without a store owner.");
+            return state;
+        }
+
+        var expected = CurrentOwner();
+        // Refusing known legacy custody leaves even the lock path untouched.
+        ReadCandidate(expected);
+        var lockPath = Path.Combine(root, "workspace-slot-owner.lock");
+        RequirePlainEntry(lockPath, directory: false);
+        var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            if (CurrentOwner() != expected)
+                throw new InvalidDataException("Workspace slot store changed while opening.");
+            var state = ReadCandidate(expected);
+            _owner = expected;
+            _ownerSource = CurrentOwner;
+            if (state.Owner is null)
+            {
+                state.Owner = expected;
+                Write(state);
+            }
+            _ownership = ownership;
+        }
+        catch
+        {
+            ownership.Dispose();
+            throw;
+        }
+    }
 
     public WorkspaceSlotLedgerState Read()
     {
-        if (!File.Exists(LedgerPath))
-            return new WorkspaceSlotLedgerState();
+        RequireOwner();
+        var state = IsDirect
+            ? LoadDirect() ?? throw new InvalidDataException("Workspace slot ledger is missing.")
+            : File.Exists(LedgerPath) ? Load() : new();
+        RequireHeader(state, _owner);
+        return state;
+    }
+
+    private WorkspaceSlotLedgerState? LoadDirect()
+    {
+        try
+        {
+            var state = Load();
+            return state.Slots is not null && state.QuarantinedDirectories is not null
+                ? state : throw new InvalidDataException("Workspace slot ledger custody is unreadable.");
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private WorkspaceSlotLedgerState Load()
+    {
         var text = File.ReadAllText(LedgerPath);
         return JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
                ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
@@ -127,9 +227,85 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot)
 
     public void Write(WorkspaceSlotLedgerState state)
     {
+        RequireOwner();
+        RequireHeader(state, _owner);
         Directory.CreateDirectory(StateRoot);
+        if (IsDirect)
+        {
+            WriteDirect(state);
+            return;
+        }
         var temporary = LedgerPath + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(state, Json));
         File.Move(temporary, LedgerPath, overwrite: true);
     }
+
+    private void WriteDirect(WorkspaceSlotLedgerState state)
+    {
+        var temporary = LedgerPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+            {
+                JsonSerializer.Serialize(stream, state, Json);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, LedgerPath, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private void RequireOwner()
+    {
+        if (_ownerSource is null)
+            return;
+        if (_ownerSource() != _owner)
+            throw new InvalidDataException("Workspace slot store owner changed.");
+        RequirePlainEntry(StateRoot, directory: true);
+        RequirePlainEntry(LedgerPath, directory: false);
+    }
+
+    private static void RequireHeader(WorkspaceSlotLedgerState state, WorkspaceSlotLedgerOwner? expected)
+    {
+        if (expected is not null && state.Owner != expected)
+            throw new InvalidDataException("Workspace slot ledger belongs to another store, mode or repository.");
+    }
+
+    private static void RequirePlainEntry(string path, bool directory)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0
+                || attributes.HasFlag(FileAttributes.Directory) != directory)
+                throw new InvalidDataException("Workspace slot store path has unsafe type.");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+    }
+
+    internal static bool Overlaps(string first, string? second)
+    {
+        if (string.IsNullOrWhiteSpace(second))
+            return false;
+        var left = RunnerWorkspaceService.TryResolveFinal(first);
+        var right = RunnerWorkspaceService.TryResolveFinal(second);
+        return left is null || right is null || Contains(left, right) || Contains(right, left);
+    }
+
+    private static bool Contains(string root, string child)
+    {
+        if (RunnerWorkspaceService.PathsEqual(root, child) || RunnerWorkspaceService.IsInside(child, root))
+            return true;
+        if (!Directory.Exists(root))
+            return false;
+        var id = RunnerWorkspaceNoFollowDelete.Identity(root, directStore: true);
+        for (DirectoryInfo? current = new(child); current is not null; current = current.Parent)
+            if (current.Exists && RunnerWorkspaceNoFollowDelete.Identity(current.FullName, directStore: true) == id)
+                return true;
+        return false;
+    }
+
+    public void Dispose() => _ownership?.Dispose();
 }

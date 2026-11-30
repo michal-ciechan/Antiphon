@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -15,8 +16,56 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class SessionRunnerHttpClient : ISessionRunnerClient
+public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorkspaceSlotClient
 {
+    public const string WorkspaceSlotClientName = "session-runner-workspace-slots";
+
+    public async Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(
+        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
+    {
+        var lease = await SendWorkspaceSlotAsync<PhoneHomeWorkspaceMirrorResponse>("lease", request, ct);
+        if (!WorkspaceSlotCodes.IsSlotPath(lease.Path) || string.IsNullOrWhiteSpace(lease.SlotId) || lease.Generation is null or <= 0)
+            throw new JsonException("Invalid workspace slot lease receipt.");
+        return lease;
+    }
+
+    public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspacePublishResponse>("publish", request, ct);
+
+    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotReleaseResponse>("release", request, ct);
+
+    public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotColdResetResponse>("cold-reset", request, ct, operatorToken);
+
+    public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseWorkspaceSlotQuarantineAsync(
+        DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
+        SendWorkspaceSlotAsync<PhoneHomeWorkspaceSlotQuarantineReleaseResponse>("quarantine-release", request, ct, operatorToken);
+
+    private async Task<T> SendWorkspaceSlotAsync<T>(string operation, object request, CancellationToken ct, string? operatorToken = null)
+    {
+        var address = _httpClient.BaseAddress!;
+        if (!address.IsLoopback)
+            throw new InvalidOperationException("Direct workspace operations require the loopback runner.");
+        using var client = _httpClientFactory.CreateClient(WorkspaceSlotClientName);
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(address, DirectWorkspaceSlotWire.Route + "/" + operation))
+            { Content = JsonContent.Create(request, options: JsonOptions) };
+        if (RunnerHttpCredentials.Read(_settings.WorkspaceSlotSecretPath) is { } secret)
+            message.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+        if (operatorToken is not null)
+            message.Headers.Add(RunnerHttpCredentials.OperatorHeader, operatorToken);
+        using var response = await client.SendAsync(message, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new RunnerProblemException(401, "Direct workspace slot authentication failed.", "workspace_slot_unauthorized");
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw new RunnerProblemException(403, "An operator credential is required.", "workspace_slot_operator_required");
+        await ThrowForRunnerProblemAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
+            ?? throw new JsonException("Missing workspace slot receipt.");
+    }
+
     public async Task<WorkspaceRepositoryIdentityResult> ReadWorkspaceRepositoryIdentityAsync(WorkspaceRepositoryIdentityRequest request, CancellationToken ct)
     {
         if (request.Version != 1 || !WorkspaceRepositoryIdentityRequest.Supported(await GetCapabilitiesAsync(ct)))
