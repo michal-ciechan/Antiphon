@@ -1105,6 +1105,22 @@ POST   /api/schedules/{id}/fire-now          bypasses grace, does not advance re
 
 `CreateScheduleRequest` / `ScheduleDto` live in `server/Application/Dtos/ScheduleDtos.cs`. `kind: Prompt` enqueues WhenIdle onto a standing agent. `kind: Card` moves a card (`Start=None` bookkeeping, `Release` lifts the auto-dispatch hold, `Spawn` launches now). `Release`/`Spawn` without `acceptSpend: true` is 422 `spend_unacknowledged` with the preview embedded. Repeat is `Once` / `Interval` / `Daily` — no cron. Enums are names. Long prompt text belongs in `--prompt-file` on the command, never inline. Card create: `scripts/antiphon schedule new --card … --to … --start … --accept-spend`. `cardId` on create/preview/list is identifier-or-guid (`CARD-nnnn`, `card-51`, `#51`, `51`, or the guid), resolved by `CardService.ResolveCardIdAsync`.
 
+`kind: Delegate` (GitHub #98) creates an agent task each fire. `delegate` is the task request, exactly as
+`POST /api/agent-tasks` takes it: goal, title, role, agentKind, model, workspace, runnerId, scope,
+worktreeBaseRequestedRef, and the rest. Create needs `acceptSpend: true`; without it the answer is 422
+`spend_unacknowledged` and the preview says `spend: immediate task`. A fire is a manual (operator) creation, so
+every pipeline, stage and host cap, quota and model hold applies. A 403, 409 or 422 is a `Refused` fire, which
+raises `ScheduleMisfired`. It is never retried or rerouted, and the next occurrence tries again. A created task is
+`Delegated`, with the task id in the fire's `createdTaskId`. With `skipIfPreviousOpen`, a fire is
+`SkippedPreviousOpen` while the previous fire's task is still open. `PATCH` takes `delegate` and
+`skipIfPreviousOpen`. On the command line:
+`scripts/antiphon schedule new --delegate --role Review [--kind K] [--model M] [--worktree] [--runner r]
+[--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
+`scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a
+Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a keep-six orchestrator previews
+`spend: possible`, because its prompt may make the orchestrator delegate. There is no schedules page for Delegate
+schedules in the UI yet.
+
 ### Runner profiles and credentials
 
 `AgentTuiEndpoints.cs`, `ApiKeyEndpoints.cs` — see

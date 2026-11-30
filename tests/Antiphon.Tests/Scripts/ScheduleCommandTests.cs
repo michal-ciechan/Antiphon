@@ -222,6 +222,59 @@ public sealed class ScheduleCommandTests
         (options.Agent, options.Api, options.Repeat, options.Start).ShouldBe(("mine", "http://api.example", "Once", "None"), "--agent outranks ANTIPHON_AGENT_ID");
     }
 
+    [Test]
+    public void A_delegate_schedule_sends_the_task_request_and_needs_accept_spend()
+    {
+        // GitHub #98.
+        var http = new RecordingOperatorHttp(call => call.Path == "/api/schedules/preview"
+            ? new(200, """{"nextOccurrences":[],"target":{},"effect":"will create a Review task","spend":"immediate task","warnings":[]}""")
+            : new(200, RowJson));
+        var refused = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--kind", "Codex", "--worktree",
+            "--runner", "server2", "--base-ref", "origin/master", "--scope", "server", "--prompt", "Review last week's merges.",
+            "--skip-if-previous-open", "--repeat", "Interval", "--every-minutes", "10080");
+        refused.Exit.ShouldBe(1);
+        refused.Error.ShouldContain("spend=immediate task");
+        using (var preview = JsonDocument.Parse(http.Calls[0].Body!))
+        {
+            var body = preview.RootElement;
+            body.GetProperty("kind").GetString().ShouldBe("Delegate");
+            body.GetProperty("skipIfPreviousOpen").GetBoolean().ShouldBeTrue();
+            var task = body.GetProperty("delegate");
+            task.GetProperty("goal").GetString().ShouldBe("Review last week's merges.");
+            task.GetProperty("title").GetString().ShouldBe("Weekly review");
+            task.GetProperty("role").GetString().ShouldBe("Review");
+            task.GetProperty("agentKind").GetString().ShouldBe("Codex");
+            task.GetProperty("workspace").GetString().ShouldBe("Worktree");
+            task.GetProperty("runnerId").GetString().ShouldBe("server2");
+            task.GetProperty("worktreeBaseRequestedRef").GetString().ShouldBe("origin/master");
+            task.GetProperty("scope").GetString().ShouldBe("server");
+        }
+
+        Run(http, null, "new", "--name", "x", "--delegate", "--prompt", "p", "--repeat", "Interval", "--every-minutes", "60").Error
+            .ShouldContain("requires --role");
+        var accepted = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--prompt", "p", "--accept-spend",
+            "--repeat", "Interval", "--every-minutes", "60");
+        accepted.Exit.ShouldBe(0, accepted.All);
+        using var created = JsonDocument.Parse(http.Calls[^1].Body!);
+        created.RootElement.GetProperty("acceptSpend").GetBoolean().ShouldBeTrue();
+    }
+
+    [Test]
+    public void Edit_patches_only_the_given_fields_with_the_current_token()
+    {
+        var http = Api();
+        var edited = Run(http, null, "edit", "sched-1", "--name", "Renamed", "--every-minutes", "30");
+        edited.Exit.ShouldBe(0, edited.All);
+        http.Calls.Select(c => c.Method).ShouldBe(["GET", "PATCH"]);
+        using var patch = JsonDocument.Parse(http.Calls[^1].Body!);
+        patch.RootElement.GetProperty("name").GetString().ShouldBe("Renamed");
+        patch.RootElement.GetProperty("everyMinutes").GetInt32().ShouldBe(30);
+        patch.RootElement.TryGetProperty("concurrencyToken", out _).ShouldBeTrue();
+        patch.RootElement.TryGetProperty("repeat", out _).ShouldBeFalse("--repeat was not given");
+
+        Run(Api(), null, "edit", "sched-1").Error.ShouldContain("edit changes nothing");
+    }
+
     // The schedule API as the server answers it: the preview, a schedule row for the create, get and patch, 204 otherwise.
     private static RecordingOperatorHttp Api() => new(call => call.Path switch
     {

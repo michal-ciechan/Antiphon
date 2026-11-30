@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -238,7 +239,7 @@ public sealed class QualificationRestartTests
 
         public void Dispose()
         {
-            try { Directory.Delete(Root, true); }
+            try { ReadOnlyDirectory.Delete(Root); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }

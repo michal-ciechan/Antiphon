@@ -2188,9 +2188,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Ceiling.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
         "AgentTaskCheckScheduleTests",
         "CapacityRecoveryRefusalTests",
@@ -2257,6 +2257,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerTaskSettlementTests",
+        "ScheduleCardActionTests",
         "SettlementSyncRecoveryTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformPersistenceTests",
@@ -2269,9 +2270,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Model.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "MatrixDefaultComplexityCreateTests",
         "ModelAvailabilityManualTests",
@@ -2336,6 +2337,7 @@
         "RunnerCatalogueTests",
         "RunnerDefaultsWireTests",
         "RunnerTaskSettlementTests",
+        "ScheduleCardActionTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformPersistenceTests",
         "TaskPlatformWireTests",
@@ -2347,9 +2349,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
         "RolePolicyInvalidValuesCreateTests",
         "WorktreeDefaultContinuationTests",
@@ -2429,6 +2431,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerCatalogueTests",
         "RunnerTaskSettlementTests",
+        "ScheduleCardActionTests",
         "SettlementSyncRecoveryTests",
         "TaskCeilingCreateBindingTests",
         "TaskPlatformPersistenceTests",
@@ -2703,18 +2706,18 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 185,
+      "classes": 186,
       "reason": "cap",
-      "owed": 160,
+      "owed": 161,
       "first": [
+        "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
         "StandingSessionSelectionTests",
         "BlockedTaskParkDeliveryTests",
         "BlockedTaskParkReplyAdmissionTests",
         "CardFilePrivacyGitTests",
         "ClaudeDialogDeliveryTests",
-        "InterimVerificationLandGuardTests",
-        "PhoneHomeImmediateSendTests"
+        "InterimVerificationLandGuardTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -2876,6 +2879,7 @@
         "WorkflowEngineTests",
         "WorkspaceHookRunnerTests",
         "WorktreeLandingCleanupRetryTests",
+        "WorktreeManagerGitIntegrationTests",
         "WorktreeResiduePublicationLaneTests"
       ]
     },
@@ -16875,9 +16879,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
@@ -16909,6 +16913,7 @@
         "PhoneHomeMirrorJoinTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
+        "QualificationRestartTests",
         "RcHistoricalEvidenceTests",
         "RemoteScriptContractTests",
         "RepositoryChildRecoveryCommandTests",
@@ -20718,10 +20723,10 @@
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationCustodyTests",
+        "ScheduleCardActionTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "TaskCeilingControlTests",
         "TaskWorktreeRetirementTests",
-        "WorktreeManagerGitIntegrationTests",
         "WorktreeRetirementRaceTests"
       ]
     },

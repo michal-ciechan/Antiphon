@@ -48,6 +48,93 @@ public class ScheduleCardActionTests
         fire.Outcome.ShouldBe(ScheduleFireOutcome.Moved);
     }
 
+    private static CreateScheduleRequest DelegateSchedule(bool acceptSpend, bool skipIfPreviousOpen = false) => new(
+        Name: "weekly review",
+        Kind: ScheduleKind.Delegate,
+        Repeat: ScheduleRepeat.Interval,
+        EveryMinutes: 10_080,
+        AnchorAt: DateTime.UtcNow.AddDays(1),
+        CreatedBy: "operator",
+        AcceptSpend: acceptSpend,
+        Delegate: new CreateAgentTaskRequest("Review last week's merged changes.", Title: "Weekly review", Role: AgentTaskRole.Review),
+        SkipIfPreviousOpen: skipIfPreviousOpen);
+
+    [Test]
+    public async Task delegate_schedule_needs_accept_spend_and_previews_an_immediate_task()
+    {
+        // GitHub #98.
+        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
+        var ex = await Should.ThrowAsync<SpendUnacknowledgedException>(() =>
+            world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: false), CancellationToken.None));
+        ex.Preview.Spend.ShouldBe("immediate task");
+        ex.Preview.Effect.ShouldContain("will create a Review task");
+
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+        created.SpendAcceptedAt.ShouldNotBeNull();
+        created.Delegate.ShouldNotBeNull().Goal.ShouldBe("Review last week's merged changes.");
+        created.Delegate.Role.ShouldBe(AgentTaskRole.Review);
+    }
+
+    [Test]
+    public async Task delegate_fire_creates_the_task_records_its_id_and_skips_while_it_is_open()
+    {
+        var delegates = new FakeScheduledDelegates();
+        await using var world = await World.CreateAsync(delegates: delegates);
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true, skipIfPreviousOpen: true), CancellationToken.None);
+
+        await world.FireNowAndRunAsync(created.Id);
+        var first = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        first.Outcome.ShouldBe(ScheduleFireOutcome.Delegated);
+        first.CreatedTaskId.ShouldBe(delegates.Created.ShouldHaveSingleItem().Id);
+        delegates.Created[0].Request.Role.ShouldBe(AgentTaskRole.Review);
+
+        await world.FireNowAndRunAsync(created.Id);
+        var second = (await world.FiresAsync(created.Id))[^1];
+        second.Outcome.ShouldBe(ScheduleFireOutcome.SkippedPreviousOpen);
+        second.Detail!.ShouldContain(first.CreatedTaskId!.Value.ToString("D"));
+        delegates.Created.Count.ShouldBe(1, "the previous fire's task is still open");
+
+        delegates.OpenTasks.Clear();
+        await world.FireNowAndRunAsync(created.Id);
+        (await world.FiresAsync(created.Id))[^1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated);
+        delegates.Created.Count.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task delegate_fire_records_a_concurrency_refusal_and_never_reroutes()
+    {
+        var delegates = new FakeScheduledDelegates { Refusal = new ConflictException("Review is at its stage cap.", "concurrency_limit") };
+        await using var world = await World.CreateAsync(delegates: delegates);
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+
+        await world.FireNowAndRunAsync(created.Id);
+
+        var fire = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused);
+        fire.Detail.ShouldBe("concurrency_limit: Review is at its stage cap.");
+        fire.CreatedTaskId.ShouldBeNull();
+        delegates.Created.ShouldBeEmpty();
+    }
+
+    private sealed class FakeScheduledDelegates : IScheduledDelegates
+    {
+        public List<(Guid Id, CreateAgentTaskRequest Request)> Created { get; } = [];
+        public HashSet<Guid> OpenTasks { get; } = [];
+        public Exception? Refusal { get; init; }
+
+        public Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
+        {
+            if (Refusal is not null)
+                throw Refusal;
+            var id = Guid.NewGuid();
+            Created.Add((id, request));
+            OpenTasks.Add(id);
+            return Task.FromResult(id);
+        }
+
+        public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) => Task.FromResult(OpenTasks.Contains(taskId));
+    }
+
     [Test]
     public async Task start_release_clears_the_hold_and_the_orchestrator_candidate_query_sees_the_card()
     {
@@ -256,7 +343,7 @@ public class ScheduleCardActionTests
         public ScheduleService Schedules { get; }
         public ScheduleFireQueue Queue { get; }
 
-        public static async Task<World> CreateAsync(IScheduledCardActions? cardActions = null)
+        public static async Task<World> CreateAsync(IScheduledCardActions? cardActions = null, IScheduledDelegates? delegates = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-sched-card-{Guid.NewGuid():N}");
@@ -333,6 +420,8 @@ public class ScheduleCardActionTests
             else
                 services.AddScoped<IScheduledCardActions>(sp => sp.GetRequiredService<CardService>());
             services.AddScoped<CardWorkTransitionService>();
+            if (delegates is not null)
+                services.AddSingleton(delegates);
             services.AddSingleton<ScheduleFireQueue>();
             services.AddScoped<ScheduleService>();
             services.AddLogging();
@@ -340,6 +429,17 @@ public class ScheduleCardActionTests
             var provider = services.BuildServiceProvider();
             var boardId = await SeedBoardAsync(provider, tempRoot);
             return new World(schema, provider, tempRoot, boardId);
+        }
+
+        /// <summary>A manual fire, run at once (GitHub #98 tests fire one schedule several times).</summary>
+        public async Task FireNowAndRunAsync(Guid scheduleId)
+        {
+            await Schedules.FireNowAsync(scheduleId, CancellationToken.None);
+            while (Queue.TryDequeue(out var claim))
+            {
+                if (claim.ScheduleId == scheduleId)
+                    await Schedules.FireAsync(claim, CancellationToken.None);
+            }
         }
 
         public async Task ClaimAndFireAsync(Guid scheduleId)

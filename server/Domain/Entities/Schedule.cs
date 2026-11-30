@@ -50,6 +50,13 @@ public class Schedule
     public DateTime? SpendAcceptedAt { get; set; }
     public string? SpendAcceptedBy { get; set; }
 
+    // Delegate kind (GitHub #98).
+    /// <summary>The <c>CreateAgentTaskRequest</c> each fire sends, as JSON: role, kind, model, worktree, runner, scope, goal.</summary>
+    public string? DelegateRequestJson { get; set; }
+
+    /// <summary>Skip a fire while the previous fire's task is still open.</summary>
+    public bool SkipIfPreviousOpen { get; set; }
+
     // ---- Recurrence payload ----
     /// <summary>Once: the UTC instant.</summary>
     public DateTime? FireAt { get; set; }

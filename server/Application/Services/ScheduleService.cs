@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -38,6 +39,7 @@ public sealed class ScheduleService
     private readonly ScheduleSettings _settings;
     private readonly DigestSettings _digest;
     private readonly ILogger<ScheduleService> _logger;
+    private readonly IScheduledDelegates? _delegates;
 
     public ScheduleService(
         AppDbContext db,
@@ -51,8 +53,10 @@ public sealed class ScheduleService
         IOptions<ScheduleSettings> settings,
         IOptions<DigestSettings> digest,
         ILogger<ScheduleService> logger,
-        CardService? cardService = null)
+        CardService? cardService = null,
+        IScheduledDelegates? delegates = null)
     {
+        _delegates = delegates;
         _db = db;
         _queue = queue;
         _messages = messages;
@@ -227,6 +231,12 @@ public sealed class ScheduleService
         if (schedule.Kind == ScheduleKind.Card)
         {
             await FireCardAsync(schedule, claim, now, ct);
+            return;
+        }
+
+        if (schedule.Kind == ScheduleKind.Delegate)
+        {
+            await FireDelegateAsync(schedule, claim, ct);
             return;
         }
 
@@ -449,6 +459,63 @@ public sealed class ScheduleService
         }
     }
 
+    /// <summary>
+    /// GitHub #98: create the schedule's agent task, as <c>POST /api/agent-tasks</c> would. Pipeline caps, quota and model holds
+    /// apply; a 409 is a Refused fire (the next occurrence tries again), never rerouted. With SkipIfPreviousOpen, a fire whose
+    /// previous fire's task is still open is skipped.
+    /// </summary>
+    private async Task FireDelegateAsync(Schedule schedule, FireClaim claim, CancellationToken ct)
+    {
+        if (_delegates is null || DelegateRequestOf(schedule) is not { } request)
+        {
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Failed,
+                "the schedule has no delegate task request", null, null, ct);
+            return;
+        }
+
+        if (schedule.SkipIfPreviousOpen)
+        {
+            var previous = await _db.ScheduleFires.AsNoTracking()
+                .Where(f => f.ScheduleId == schedule.Id && f.FireNumber < claim.FireNumber && f.CreatedTaskId != null)
+                .OrderByDescending(f => f.FireNumber)
+                .Select(f => new { f.FireNumber, f.CreatedTaskId })
+                .FirstOrDefaultAsync(ct);
+            if (previous?.CreatedTaskId is Guid open && await _delegates.IsOpenAsync(open, ct))
+            {
+                await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
+                    $"task {open:D} from fire #{previous.FireNumber} is still open", null, null, ct);
+                return;
+            }
+        }
+
+        try
+        {
+            var taskId = await _delegates.CreateAsync(request, ct);
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
+                $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId);
+        }
+        catch (HttpException ex) when (ex.StatusCode is 409 or 422 or 403)
+        {
+            // Caps, quota, model holds and validation are refusals: recorded, never retried here, never rerouted.
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
+                $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct);
+        }
+    }
+
+    internal static CreateAgentTaskRequest? DelegateRequestOf(Schedule schedule)
+    {
+        if (string.IsNullOrWhiteSpace(schedule.DelegateRequestJson))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<CreateAgentTaskRequest>(schedule.DelegateRequestJson, ScheduledDelegates.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static string? TargetGoneReason(Card card)
     {
         if (card.ArchivedAt is not null)
@@ -513,7 +580,8 @@ public sealed class ScheduleService
         string? detail,
         Guid? queuedMessageId,
         Guid? spawnedSessionId,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? createdTaskId = null)
     {
         var now = UtcNow();
         var fire = await _db.ScheduleFires
@@ -525,6 +593,7 @@ public sealed class ScheduleService
             fire.CompletedAt = now;
             fire.QueuedMessageId = queuedMessageId;
             fire.SpawnedSessionId = spawnedSessionId;
+            fire.CreatedTaskId = createdTaskId;
         }
 
         var schedule = await _db.Schedules.FirstOrDefaultAsync(s => s.Id == scheduleId, ct);
@@ -701,6 +770,13 @@ public sealed class ScheduleService
             row.MissedGraceMinutes = grace < 0 ? throw new ValidationException(
                 nameof(PatchScheduleRequest.MissedGraceMinutes), "MissedGraceMinutes cannot be negative.") : grace;
 
+        if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
+        {
+            if (row.Kind != ScheduleKind.Delegate)
+                throw new ValidationException(nameof(PatchScheduleRequest.Delegate), "Only a Delegate schedule has a delegate task request.");
+            ApplyDelegateFields(row, request.Delegate ?? DelegateRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
+        }
+
         var enabling = request.Enabled == true && !row.Enabled;
         if (request.Enabled is { } enabled)
             row.Enabled = enabled;
@@ -748,6 +824,15 @@ public sealed class ScheduleService
             case ScheduleKind.Card:
                 await ApplyCardFieldsAsync(row, request, persist, ct);
                 break;
+            case ScheduleKind.Delegate:
+                ApplyDelegateFields(row, request.Delegate, request.SkipIfPreviousOpen);
+                if (request.AcceptSpend)
+                {
+                    row.SpendAcceptedAt = now;
+                    row.SpendAcceptedBy = TrimTo(request.CreatedBy, MaxCreatedByLength) ?? "operator";
+                }
+
+                break;
             default:
                 throw new ValidationException(
                     nameof(CreateScheduleRequest.Kind),
@@ -791,7 +876,20 @@ public sealed class ScheduleService
             throw new SpendUnacknowledgedException(await BuildPreviewAsync(row, ct));
         }
 
+        // GitHub #98: every Delegate fire starts a paid task.
+        if (persist && row.Kind == ScheduleKind.Delegate && !request.AcceptSpend)
+            throw new SpendUnacknowledgedException(await BuildPreviewAsync(row, ct));
+
         return row;
+    }
+
+    /// <summary>A Delegate schedule's task request: a goal is required; the rest is checked by task creation at fire time.</summary>
+    private static void ApplyDelegateFields(Schedule row, CreateAgentTaskRequest? request, bool skipIfPreviousOpen)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Goal))
+            throw new ValidationException(nameof(CreateScheduleRequest.Delegate), "A Delegate schedule needs delegate.goal (the task prompt).");
+        row.DelegateRequestJson = JsonSerializer.Serialize(request, ScheduledDelegates.Json);
+        row.SkipIfPreviousOpen = skipIfPreviousOpen;
     }
 
     private async Task ApplyPromptFieldsAsync(
@@ -938,9 +1036,28 @@ public sealed class ScheduleService
             (effect, spend, willStart, willMove, environment) =
                 await DescribeCardPreviewAsync(schedule, card, warnings, ct);
         }
+        else if (schedule.Kind == ScheduleKind.Delegate)
+        {
+            // GitHub #98: each fire creates a paid task now.
+            spend = "immediate task";
+            var request = DelegateRequestOf(schedule);
+            var what = request?.Title is { Length: > 0 } title ? title : Excerpt(request?.Goal);
+            effect = request is null
+                ? "no delegate task request"
+                : $"will create a {request.Role} task ({request.AgentKind?.ToString() ?? "role default"} kind) each fire: {what}; spend: immediate task";
+            warnings.Add("Pipeline, stage and host caps, quotas and model holds apply at fire time; a refusal is recorded as Refused and the next occurrence tries again.");
+            if (schedule.SkipIfPreviousOpen)
+                warnings.Add("A fire is skipped while the previous fire's task is still open.");
+        }
         else
         {
             spend = "none";
+            // GitHub #98: a prompt to a standing orchestrator can start paid delegates of its own.
+            if (agent is not null && await _db.KeepSixOrchestrators.AsNoTracking().AnyAsync(o => o.AgentId == agent.Id, ct))
+            {
+                spend = "possible";
+                warnings.Add($"{agent.Name} is an orchestrator: the prompt may make it delegate paid tasks. A Delegate schedule previews that spend.");
+            }
             if (agent is null)
             {
                 warnings.Add("No agent is attached.");
@@ -1130,7 +1247,11 @@ public sealed class ScheduleService
             s.DaysOfWeek,
             fires?.Select(f => new ScheduleFireDto(
                 f.Id, f.FireNumber, f.DueAt, f.ClaimedAt, f.CompletedAt,
-                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual)).ToList());
+                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual) { CreatedTaskId = f.CreatedTaskId }).ToList())
+        {
+            Delegate = DelegateRequestOf(s),
+            SkipIfPreviousOpen = s.SkipIfPreviousOpen,
+        };
 
     private string RequireName(string? name)
     {
@@ -1208,6 +1329,14 @@ public sealed class ScheduleService
             DateTimeKind.Local => value.ToUniversalTime(),
             _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
         };
+
+    private static string Excerpt(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return "(no goal)";
+        var one = text.Trim().ReplaceLineEndings(" ");
+        return one.Length > 80 ? one[..80] + "..." : one;
+    }
 
     private static string? TrimTo(string? value, int max)
     {
