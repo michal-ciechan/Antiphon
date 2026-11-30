@@ -72,7 +72,7 @@ public partial class ReviewEndToEndApiTests
         await using var reader = factory.Services.CreateAsyncScope();
         var store = reader.ServiceProvider.GetRequiredService<AppDbContext>();
         var nodes = await store.ReviewNodeExecutions.AsNoTracking().Where(n => n.RunId == runId).ToListAsync();
-        var compose = nodes.ShouldHaveSingleItem(n => n.NodeId == ComposeId);
+        var compose = nodes.Where(n => n.NodeId == ComposeId).ShouldHaveSingleItem();
         compose.Status.ShouldBe(ReviewNodeStatus.Skipped, compose.Summary);
         compose.Summary.ShouldBe("superseded by iteration 2");
         compose.OutputJson.ShouldBeNull("the stale answer is not stored");
