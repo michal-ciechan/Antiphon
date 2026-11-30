@@ -34,6 +34,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     private static readonly string FixedHeadSha = new('c', 40);
 
     private const string Repo = "acme/widgets";
+    private static readonly CodeHostRepositoryIdentity DefaultIdentity = new(new Uri("https://github.example/api/v3/"), 301);
     private const string MixedGroup = "concurrency+correctness+tests";
     private const string LeaseAnchor = "finally { _lock.Release(); }";
 
@@ -193,6 +194,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         second.Labels.Add("antiphon:skip");
         var firstIdentity = new CodeHostRepositoryIdentity(new Uri("https://first.example/api/v3/"), 51);
         var secondIdentity = new CodeHostRepositoryIdentity(new Uri("https://second.example/api/v3/"), 51);
+        var originalIdentity = factory.Host.RepositoryIdentity;
         factory.Host.RepositoryIdentity = target => target.Repo == firstRepo ? firstIdentity : secondIdentity;
         factory.Host.ContainsPullRequest = (target, number) => number == (target.Repo == firstRepo ? firstNumber : secondNumber);
         factory.Decisions.Categorise(externalContract: 0.2);
@@ -241,7 +243,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         finally
         {
             settings.Repos = original;
-            factory.Host.RepositoryIdentity = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
             factory.Host.ContainsPullRequest = null;
         }
 
@@ -284,6 +286,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         var firstClaimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var newAliasEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalIdentity = factory.Host.RepositoryIdentity;
         settings.Repos = [oldAlias, newAlias];
         factory.Host.RepositoryIdentity = _ => identity;
         factory.Host.ContainsPullRequest = (_, candidate) => candidate == number;
@@ -343,7 +346,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
             finally
             {
                 settings.Repos = original;
-                factory.Host.RepositoryIdentity = null;
+                factory.Host.RepositoryIdentity = originalIdentity;
                 factory.Host.ContainsPullRequest = null;
                 factory.Host.BeforeListOpen = null;
                 factory.Host.BeforeReaction = null;
@@ -395,7 +398,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     /// <summary>The real host with the code host, decision model, reviewers and verifier scripted, and polling configured but its timer off.</summary>
     public sealed class Factory : AntiphonWebAppFactory
     {
-        public ScriptedCodeHost Host { get; } = new();
+        public ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => DefaultIdentity };
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();
