@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using TUnit.Core;
@@ -88,7 +89,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
             StoreIdPath = storePath, Capacity = 2, WorkspaceSlots = Settings(),
             CapacityStatePath = Path.Combine(scratch.Root, "capacity"),
         };
-        var dispatcher = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), settings);
+        // CARD-2140: the custody wire is under test, not the host proc table (CARD-2126 fails closed on it).
+        var dispatcher = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), settings) { SlotProcessesForTest = scratch.Processes };
         var ledger = Path.Combine(scratch.Work, "workspace-slots", "ledger.json");
         (dispatcher.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
         Path.Exists(repository).ShouldBeFalse("phone-home discovery leaves cloning to the first request");
@@ -104,7 +106,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         Directory.Exists(Path.Combine(repository, ".git")).ShouldBeTrue();
         var bytes = File.ReadAllText(ledger);
         JsonNode.Parse(bytes)!.AsObject().ContainsKey("owner").ShouldBeFalse();
-        var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), settings);
+        var reopened = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), settings) { SlotProcessesForTest = scratch.Processes };
         (reopened.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
         reopened.WorkspaceForTest().SlotPool!.Ledger().Slot(lease.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Leased);
         File.ReadAllText(ledger).ShouldBe(bytes);
@@ -341,7 +343,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         string? legacyLedger = null;
         if (scenario == "phone-home")
         {
-            var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+            var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings) { SlotProcessesForTest = scratch.Processes };
             (phone.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
             await phone.WorkspaceForTest().SlotPool!.LeaseAsync(scratch.RequestA(), ct);
             var legacy = JsonNode.Parse(File.ReadAllText(ledgerPath))!.AsObject();
@@ -369,6 +371,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
             ["PhoneHome:AllowedCwd"] = phoneRoot,
             ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
         });
+        builder.Services.AddSingleton<IWorkspaceSlotProcessProbe>(scratch.Processes);
         builder.AddDirectWorkspaceSlots();
         await using (var app = builder.Build())
         {
@@ -511,6 +514,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
                 ["DirectWorkspaceSlots:Pool:ColdResetSchedule"] = "Off",
             });
+            builder.Services.AddSingleton<IWorkspaceSlotProcessProbe>(scratch.Processes);
             builder.AddDirectWorkspaceSlots();
             var app = builder.Build();
             app.MapDirectWorkspaceSlots();
