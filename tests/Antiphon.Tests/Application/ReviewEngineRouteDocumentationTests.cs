@@ -79,6 +79,27 @@ public sealed class ReviewEngineRouteDocumentationTests(ReviewEngineRouteDocumen
     }
 
     [Test]
+    public void Unregistered_route_after_a_pipe_less_body_row_is_reported()
+    {
+        var registered = new HashSet<string>(StringComparer.Ordinal) { "GET /api/review-me" };
+        string[] rows =
+        [
+            .. RouteTable("| GET | `/api/review-me` | Viewer |"),
+            "",
+            "### Additional routes",
+            "",
+            "| Method | Route | Description |",
+            "| --- | --- | --- |",
+            "ordinary body line without pipes",
+            "| POST | /api/review-me | Probe |",
+        ];
+
+        var failure = Should.Throw<ShouldAssertException>(() => AssertDocumentedRoutes("fixture", rows, registered, registered));
+        failure.Message.ShouldContain("Unregistered in fixture");
+        failure.Message.ShouldContain("POST /api/review-me");
+    }
+
+    [Test]
     public void Only_rendered_table_rows_are_validated()
     {
         const string viewer = "| GET | `/api/review-me` | Viewer |";
