@@ -124,6 +124,13 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public List<ReviewShippedSource>? ShippedSources { get; set; }
 
+    /// <summary>
+    /// GitHub #93: how a finding anchored outside the diff is posted. <c>off</c> (the default, the legacy placement): in the
+    /// summary; <c>same-file</c>: a thread on an innocent diff line of its own file when the file is in the diff; <c>any-file</c>:
+    /// also on another changed file.
+    /// </summary>
+    public string ProxyAnchor { get; set; } = "off";
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -144,6 +151,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
+        policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -206,6 +214,8 @@ public sealed class ReviewRepoPolicySettings
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
     public List<ReviewShippedSource>? ShippedSources { get; set; }
+
+    public string? ProxyAnchor { get; set; }
 }
 
 /// <summary>

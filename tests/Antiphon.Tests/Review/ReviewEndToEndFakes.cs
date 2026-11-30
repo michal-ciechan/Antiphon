@@ -99,8 +99,13 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(new CodeHostBranchState(pr.BaseTip, pr.MergeBase, pr.BaseTip == pr.MergeBase ? 0 : 1, 1));
     }
 
+    /// <summary>With <see cref="CodeHostCapabilities.CanReadFiles"/> on, the scripted files under the folder; otherwise refused.</summary>
     public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
-        throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+        Capabilities.CanReadFiles
+            ? Task.FromResult<IReadOnlyList<string>>(FileContents.Keys
+                .Where(k => k.Sha == sha && k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal))
+                .Select(k => k.Path).ToList())
+            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
     /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
     public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();

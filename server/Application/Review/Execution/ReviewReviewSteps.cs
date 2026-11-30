@@ -52,7 +52,11 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified);
 
 public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<string> SummaryOnly, IReadOnlyList<string> BelowBar, string? ReviewId,
-    string? ReviewUrl);
+    string? ReviewUrl)
+{
+    /// <summary>GitHub #93: findings posted as threads on a proxy diff line: key, real location, host line and the rule that chose it.</summary>
+    public IReadOnlyList<string> Proxied { get; init; } = [];
+}
 
 /// <summary>The review section (design 4.7 to 4.9): the reviewer fan-out, collate, verify and publish.</summary>
 public static class ReviewReviewSteps
@@ -454,6 +458,29 @@ public static class ReviewReviewSteps
         string? reviewId = null;
         string? reviewUrl = null;
         var canPost = walk.Host.Capabilities.CanPostReviews && run.Subject.PrNumber is not null;
+
+        // GitHub #93: a finding anchored outside the diff gets a thread on an innocent diff line, with a note saying so,
+        // instead of a summary-only mention. Nits keep the summary (round 1 posts nits there anyway).
+        var proxyHosts = new Dictionary<ReviewFinding, ReviewProxyHost>();
+        var proxyMode = policy.ForRepo(run.Subject.Repo).Policy.ProxyAnchor;
+        if (canPost && summaryOnly.Count > 0 && !string.Equals(proxyMode?.Trim(), ReviewProxyAnchor.Off, StringComparison.OrdinalIgnoreCase))
+        {
+            var diff = await walk.DiffAsync(walk.WholeRange, ct);
+            var taken = inline.Select(i => (i.Finding.FilePath, i.Candidate.Line)).ToHashSet();
+            foreach (var finding in summaryOnly.ToList())
+            {
+                var candidate = created.First(c => c.Finding == finding).Candidate;
+                if (candidate.InDiff || finding.Severity == ReviewSeverity.Nit)
+                    continue;
+                if (ReviewProxyAnchor.Pick(diff, finding.FilePath, proxyMode ?? ReviewProxyAnchor.SameFile, taken) is not { } host)
+                    continue;
+                taken.Add((host.Path, host.Line));
+                proxyHosts[finding] = host;
+                summaryOnly.Remove(finding);
+                inline.Add((finding, candidate));
+            }
+        }
+
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0))
         {
             var runLink = walk.PublicRunLink;
@@ -461,14 +488,20 @@ public static class ReviewReviewSteps
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
-            var comments = inline.Select(i => new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, runLink))).ToList();
+            var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
+            var headSha = walk.Iteration.HeadSha ?? walk.HeadSha;
+            var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
+                ? new CodeHostReviewComment(host.Path, host.Line,
+                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, runLink))
+                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, runLink))).ToList();
             var posted = await walk.Host.PostReviewAsync(walk.Binding.Target, new CodeHostReview(walk.Iteration.HeadSha ?? walk.HeadSha, body, comments), ct);
             reviewId = posted.ReviewId;
             reviewUrl = posted.Url;
             var remaining = posted.Comments.ToList();
             foreach (var (finding, candidate) in inline)
             {
-                var comment = remaining.FirstOrDefault(c => c.Path == finding.FilePath && c.Line == candidate.Line);
+                var (path, line) = proxyHosts.TryGetValue(finding, out var proxyHost) ? (proxyHost.Path, proxyHost.Line) : (finding.FilePath, candidate.Line);
+                var comment = remaining.FirstOrDefault(c => c.Path == path && c.Line == line);
                 if (comment is not null)
                 {
                     remaining.Remove(comment);
@@ -498,8 +531,11 @@ public static class ReviewReviewSteps
 
         var where = canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
         var summary = $"{created.Count} findings: {inline.Count} inline, {summaryOnly.Count} in the summary, {belowBar.Count} below round {run.Round}'s bar; {where}";
+        var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
+        if (proxied.Count > 0)
+            summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
-            belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl));
+            belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl) { Proxied = proxied });
     }
 
     public static string HoldsName(string cid) => $"holds_{cid.ToLowerInvariant()}";
