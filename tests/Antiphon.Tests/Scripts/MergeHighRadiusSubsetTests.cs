@@ -215,7 +215,7 @@ public sealed class MergeHighRadiusSubsetTests
 
     // The fixed Antiphon.Tests class rows executed on server2 Linux (CARD-1801 D-1 counting runs,
     // one leased run each): 44 in 2m02s, 34 in 1m18s and 104 in 4m06s, the 182 of the unsplit row.
-    private const int MeasuredTestsMin = 44 - 3 - 10; // Three model cases and ten Checkpoints cases run in their own rows.
+    private const int MeasuredTestsMin = 44 - 3 - 10; // Three model cases left the subset (CARD-2082); ten Checkpoints cases run in their own row.
     private const int MeasuredLand1Min = 34;
     private const int MeasuredLand2Min = 104;
 
@@ -229,7 +229,6 @@ public sealed class MergeHighRadiusSubsetTests
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
-        "AppDbContextModelTests",
         "CheckpointReceiptSafetyTests",
         "ContractSnapshotTests",
         "HostCleanupCheckpointReceiptTests",

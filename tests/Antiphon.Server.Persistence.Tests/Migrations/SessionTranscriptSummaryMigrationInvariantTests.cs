@@ -1,21 +1,17 @@
-using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
-using Npgsql;
 using Shouldly;
 using TUnit.Core;
-using Antiphon.Tests.Application;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Migrations;
 
+// CARD-2082 follow-up: a migration and model check, not a repository invariant. Its outcome depends only on
+// server/Migrations, server/Infrastructure/Data and server/Domain, so the persistence-model-checks row of
+// tests/impacted-classes.json selects it when those paths change instead of the Merge running it on every diff.
 [Category("Integration")]
-[Category("Slow")]
-[Category("RepositoryInvariant")]
 [NotInParallel]
 public sealed class SessionTranscriptSummaryMigrationInvariantTests
 {

@@ -5,12 +5,13 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Shouldly;
 using TUnit.Core;
-using Antiphon.Tests.Infrastructure;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Migrations;
 
+// CARD-2082 follow-up: a migration and model check, not a repository invariant. Its outcome depends only on
+// server/Migrations, server/Infrastructure/Data and server/Domain, so the persistence-model-checks row of
+// tests/impacted-classes.json selects it when those paths change instead of the Merge running it on every diff.
 [Category("Unit")]
-[Category("RepositoryInvariant")]
 public sealed class AppDbContextModelTests
 {
     [Test]

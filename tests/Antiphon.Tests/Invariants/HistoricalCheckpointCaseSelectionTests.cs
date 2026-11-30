@@ -32,9 +32,15 @@ internal static class CompiledCheckoutCases
         Discover(typeof(HistoricalCheckpointCaseSelectionTests).Assembly.Location));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpoints = new(() =>
         Discover(CheckpointCensusAssembly.StagedPath, isolate: true));
+    // CARD-2082 follow-up: the Persistence migration checks, staged beside this host.
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentPersistence = new(() =>
+        Discover(StagedPath("ref-persistence-census", "Antiphon.Server.Persistence.Tests"), isolate: true));
 
     internal static IReadOnlyList<LiveLaneNode> Main => CurrentMain.Value;
     internal static IReadOnlyList<LiveLaneNode> Checkpoints => CurrentCheckpoints.Value;
+    internal static IReadOnlyList<LiveLaneNode> Persistence => CurrentPersistence.Value;
+
+    private static string StagedPath(string folder, string project) => Path.Combine(AppContext.BaseDirectory, folder, project + ".dll");
 
     private static IReadOnlyList<LiveLaneNode> Discover(string assemblyPath, bool isolate = false)
     {

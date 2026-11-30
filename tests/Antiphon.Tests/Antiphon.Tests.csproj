@@ -313,5 +313,9 @@
     <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
     <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="**/*" />
+    <!-- CARD-2082 follow-up: the roster audit lists the Persistence migration checks from a staged copy, as it lists the
+         Checkpoints split. -->
+    <ProjectReference Include="../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" Folder="ref-persistence-census" Glob="**/*" />
   </ItemGroup>
 </Project>

@@ -75,6 +75,27 @@ internal static class RepositoryInvariantRosterAudit
                     if (checkCases && original.Any())
                         errors.Add(name + ": retired case still compiles");
                     break;
+                case "reclassified":
+                    // CARD-2082 follow-up: the extracted case left the invariant lane. It is an ordinary, path-scoped
+                    // case of another test project (the Persistence migration and model checks), outside .Invariants.
+                    var destination = entry.TryGetProperty("project", out var destinationValue) ? destinationValue.GetString() : null;
+                    var destinationOwner = entry.TryGetProperty("owner", out var ownerValue) ? ownerValue.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(destination) || string.IsNullOrWhiteSpace(destinationOwner)
+                        || !entry.TryGetProperty("reason", out var why) || string.IsNullOrWhiteSpace(why.GetString()))
+                    {
+                        errors.Add(name + ": reclassified disposition needs a project, an owner and a reason");
+                        break;
+                    }
+                    var target = destination + "/" + destinationOwner;
+                    var ordinary = byOwner[target].ToArray();
+                    if (checkCases && (ordinary.Length == 0
+                        || ordinary.Any(test => Classified(test) || test.Namespace.EndsWith(".Invariants", StringComparison.Ordinal))))
+                        errors.Add($"{name}: no compiled ordinary cases at {target}");
+                    if (checkCases && disposition == "MOVE" && original.Any())
+                        errors.Add(name + ": moved case still compiles in its original owner");
+                    if (checkCases && disposition == "SPLIT" && (!original.Any() || original.Any(Classified)))
+                        errors.Add(name + ": compiled SPLIT needs the retained case");
+                    break;
                 default:
                     errors.Add(name + ": unknown application status");
                     break;

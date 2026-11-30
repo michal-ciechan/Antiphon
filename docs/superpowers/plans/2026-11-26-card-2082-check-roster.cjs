@@ -132,14 +132,16 @@ function checkImplementation(roster, caseFile, masterFile, limitsFile) {
   assert(statuses && typeof statuses === 'object', 'Missing application statuses');
   assert.deepEqual(Object.keys(statuses).sort(), [...obligations.keys()].sort(), 'Every MOVE and SPLIT needs a status');
   const isInvariant = test => test.ns.endsWith('.Invariants') && test.cats.includes('RepositoryInvariant');
-  let applied = 0, deferred = 0, retired = 0;
+  let applied = 0, deferred = 0, retired = 0, reclassified = 0;
   for (const [key, { project, disposition }] of obligations) {
     const entry = statuses[key];
     assert(projects.has(project), 'Missing compiled project ' + project);
     const original = keyed.get(key) ?? [];
     if (entry.status === 'applied') {
       const destination = project + '/' + entry.owner;
-      const observed = keyed.get(destination) ?? [];
+      // CARD-2082 follow-up: the server-free invariants of Antiphon.Tests compile in Antiphon.Tests.Invariants.
+      const observed = [...(keyed.get(destination) ?? []),
+        ...(project === 'Antiphon.Tests' ? keyed.get('Antiphon.Tests.Invariants/' + entry.owner) ?? [] : [])];
       assert(observed.length > 0 && observed.every(isInvariant), key + ' has no classified compiled invariant owner');
       assert(Array.isArray(entry.uids) && entry.uids.length > 0, key + ' requires the expanded invariant UIDs');
       assert.deepEqual(observed.map(test => test.uid).sort(), entry.uids.slice().sort(), key + ' expanded arguments');
@@ -180,6 +182,15 @@ function checkImplementation(roster, caseFile, masterFile, limitsFile) {
       assert(observed.every(test => !test.cats.includes('RepositoryInvariant') && !test.ns.endsWith('.Invariants')),
         key + ' is deferred but compiles as an invariant');
       deferred++;
+    } else if (entry.status === 'reclassified') {
+      // CARD-2082 follow-up: an ordinary, path-scoped case of another project (the Persistence migration checks).
+      assert(entry.project?.trim() && entry.owner?.trim() && entry.reason?.trim(), key + ' needs a project, owner and reason');
+      const moved = keyed.get(entry.project + '/' + entry.owner) ?? [];
+      assert(moved.length > 0 && moved.every(test => !test.cats.includes('RepositoryInvariant') && !test.ns.endsWith('.Invariants')),
+        key + ' has no ordinary compiled owner in ' + entry.project);
+      if (disposition === 'MOVE') assert.equal(original.length, 0, key + ' still compiles in its original owner');
+      else assert(original.length > 0, key + ' lost its retained SPLIT cases');
+      reclassified++;
     } else {
       assert(entry.status === 'retired' && entry.reason?.trim(), key + ' needs an explicit retirement reason');
       assert.equal(original.length, 0, key + ' is retired but still compiles');
@@ -200,7 +211,7 @@ function checkImplementation(roster, caseFile, masterFile, limitsFile) {
         row.key + '/' + method + ' is absent or entered the invariant lane');
     }
   }
-  console.log('compiled roster applied=' + applied + ' deferred=' + deferred + ' retired=' + retired + ' liveClaudeFixtures=' + liveRoster.length);
+  console.log('compiled roster applied=' + applied + ' deferred=' + deferred + ' retired=' + retired + ' reclassified=' + reclassified + ' liveClaudeFixtures=' + liveRoster.length);
 }
 
 function main(baseFile, integratedFile, mixedFile, caseFile, masterFile, limitsFile) {

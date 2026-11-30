@@ -1,31 +1,15 @@
-using System.Text.Json;
-using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Application.Services;
-using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
-using Antiphon.SessionRunner.Contracts;
-using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using Shouldly;
 using TUnit.Core;
-using Antiphon.TestSupport;
-using Antiphon.Tests.Application;
 
-namespace Antiphon.Tests.Invariants;
+namespace Antiphon.Tests.Migrations;
 
+// CARD-2082 follow-up: a migration and model check, not a repository invariant. Its outcome depends only on
+// server/Migrations, server/Infrastructure/Data and server/Domain, so the persistence-model-checks row of
+// tests/impacted-classes.json selects it when those paths change instead of the Merge running it on every diff.
 [Category("Integration")]
-[Category("RepositoryInvariant")]
-[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class Card1619ExitPersistenceInvariantTests
 {
     [Test]
