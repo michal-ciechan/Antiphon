@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TbArrowsMaximize, TbArrowsMinimize, TbChevronDown, TbChevronRight, TbInfoCircle, TbMaximize, TbMinimize, TbShieldCheck } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../../api/client'
-import type { NodeKind, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
+import type { NodeExecutionDto, NodeKind, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { SectionLabel } from '../../components/SectionLabel'
 import { NODE_STATUS_META } from '../../reviewMeta'
@@ -23,7 +23,8 @@ import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
 import { WorkflowRevisions } from './WorkflowRevisions'
-import { draftDirty } from './workflowDraft'
+import { draftDirty, topologyKey, withBackEdges } from './workflowDraft'
+import { WorkflowTopologyControls } from './WorkflowTopologyControls'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
 
 const nodeTypes: NodeTypes = { step: StepNodeView, section: SectionNodeView }
@@ -99,6 +100,12 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const candidate = draft?.graph ?? graph
   const edited = draft !== undefined && draft.graph !== draft.base
   const dirty = useMemo(() => draftDirty(draft), [draft])
+  // D-12: the canvas shows the draft graph or the pinned run; the draft by default once its topology differs
+  const [viewChoice, setViewChoice] = useState<'draft' | 'pinned' | null>(null)
+  const topologyChanged = useMemo(() => !!draft && topologyKey(draft.base) !== topologyKey(draft.graph), [draft])
+  const view = draft ? (viewChoice ?? (topologyChanged ? 'draft' : 'pinned')) : 'pinned'
+  const draftView = view === 'draft'
+  const shownGraph = useMemo(() => (draftView ? withBackEdges(candidate) : graph), [draftView, candidate, graph])
   const validationTimer = useRef<number | null>(null)
   const currentValidation = validate.variables === candidate
   const validationResult = currentValidation ? validate.data : undefined
@@ -142,10 +149,21 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     setDraft(draftKey, { ...draft, graph: { ...draft.graph, nodes } })
   }
 
+  /** A topology edit: show the draft canvas, with the step to select (and its section) open. */
+  function changeDraftTopology(next: WorkflowGraphDto, select: string | null) {
+    if (!draft) return
+    setDraft(draftKey, { ...draft, graph: next })
+    setViewChoice('draft')
+    setSelectedId(select)
+    const home = select === null ? undefined : next.sections.find((section) => section.nodeIds.includes(select))
+    if (home && (stored?.[home.id] ?? home.collapsed)) setCollapsed(graph.name, home.id, false)
+  }
+
   function discardDraft() {
     if (dirty && !window.confirm('Discard your workflow draft?')) return
     setComparingDraft(false)
     setRevisionCompare(null)
+    setViewChoice(null)
     setDraft(draftKey)
     validate.reset()
   }
@@ -154,6 +172,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     if (dirty && !window.confirm('Replace your workflow draft with this revision?')) return null
     setRevisionCompare(null)
     validate.reset()
+    setViewChoice(null)
     setDraft(draftKey, { base: graph, graph: revision })
     return null
   }
@@ -169,7 +188,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const [fullscreenFlow, setFullscreenFlow] = useState<ReactFlowInstance | null>(null)
   const inspectorHeading = useRef<HTMLHeadingElement>(null)
   const [diagnosticFocus, setDiagnosticFocus] = useState<{ target: string; endpoints: string[] } | null>(null)
-  const knownNodes = useMemo(() => new Set(graph.nodes.map((node) => node.id)), [graph.nodes])
+  const knownNodes = useMemo(() => new Set(candidate.nodes.map((node) => node.id)), [candidate.nodes])
   const { nodeDiagnostics, edgeDiagnostics } = useMemo(() => {
     const nodeDiagnostics = new Map<string, WorkflowDiagnosticDto[]>()
     const edgeDiagnostics = new Map<string, WorkflowDiagnosticDto[]>()
@@ -220,24 +239,24 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   // the workflow's default (`collapsed`) until the viewer toggles a section
   const collapsed = useMemo(() => {
     const set = new Set<string>()
-    for (const s of graph.sections) if (stored?.[s.id] ?? s.collapsed) set.add(s.id)
+    for (const s of shownGraph.sections) if (stored?.[s.id] ?? s.collapsed) set.add(s.id)
     return set
-  }, [graph.sections, stored])
+  }, [shownGraph.sections, stored])
   const collapseKey = [...collapsed].sort().join(',')
-  const execs = useMemo(() => execsIn(run, iteration), [run, iteration])
+  const execs = useMemo(() => (draftView ? new Map<string, NodeExecutionDto[]>() : execsIn(run, iteration)), [draftView, run, iteration])
 
   // Fan-out steps (executions with an itemKey) can be shown as one node per agent.
   const [expandedSteps, setExpandedSteps] = useState<ReadonlySet<string>>(() => new Set())
   const agentsByStep = useMemo(() => {
     const m = new Map<string, string[]>()
-    for (const n of run.nodes) {
+    for (const n of draftView ? [] : run.nodes) {
       if (!n.itemKey) continue
       const items = m.get(n.nodeId) ?? []
       if (!items.includes(n.itemKey)) items.push(n.itemKey)
       m.set(n.nodeId, items)
     }
     return m
-  }, [run.nodes])
+  }, [draftView, run.nodes])
   const expandedItems = useMemo(() => {
     const m = new Map<string, string[]>()
     for (const id of expandedSteps) {
@@ -258,11 +277,14 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     })
   const fanSteps = [...agentsByStep.keys()]
 
-  const layout = useMemo(() => layoutWorkflow(graph, collapsed, expandedItems), [graph, collapsed, expandedItems])
+  const layout = useMemo(() => layoutWorkflow(shownGraph, collapsed, expandedItems), [shownGraph, collapsed, expandedItems])
 
   function focusDiagnostic(diagnostic: WorkflowDiagnosticDto, target: string) {
     const endpoints = [...new Set([target, ...(diagnostic.edge ? [diagnostic.edge.from, diagnostic.edge.to] : [])])]
-    for (const section of graph.sections) {
+    // a step that only the draft has is on the draft canvas
+    const focusGraph = shownGraph.nodes.some((node) => node.id === target) ? shownGraph : candidate
+    if (focusGraph !== shownGraph) setViewChoice('draft')
+    for (const section of focusGraph.sections) {
       if (collapsed.has(section.id) && section.nodeIds.some((id) => endpoints.includes(id)))
         setCollapsed(graph.name, section.id, false)
     }
@@ -326,7 +348,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           execs: mine.map(graphExecution),
           items: n.item ? [] : groupByItem(mine).filter((g) => g.itemKey !== null)
             .map(({ itemKey, execs, status }) => ({ itemKey, model: execs[0].model, status })),
-          iterationsRun: new Set(run.nodes.filter((x) => x.nodeId === n.stepId && (!n.item || x.itemKey === n.item)).map((x) => x.iteration)).size,
+          iterationsRun: draftView ? 0 : new Set(run.nodes.filter((x) => x.nodeId === n.stepId && (!n.item || x.itemKey === n.item)).map((x) => x.iteration)).size,
           dir: n.dir,
           selected: false,
           item: n.item,
@@ -339,7 +361,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       out.push(step)
     }
     return out
-  }, [layout, execs, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics])
+  }, [layout, execs, draftView, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics])
 
   const selectedNodes = useMemo(() => selectedId === null ? flowNodes : flowNodes.map((node) =>
     node.id === selectedId ? { ...node, data: { ...node.data, selected: true } } : node
@@ -353,12 +375,12 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
     }
     const out: Edge[] = []
     for (const e of layout.edges) {
-      const taken = e.members.some((m) => edgeTakenIn(run, execs, m))
+      const taken = !draftView && e.members.some((m) => edgeTakenIn(run, execs, m))
       const diagnostics = diagnosticCounts([...new Set(e.members.flatMap((edge) => edgeDiagnostics.get(edgeKey(edge)) ?? []))])
-      const color = diagnostics.label ? (diagnostics.errors ? '#ff8787' : '#ffd43b') : edgeColor(e, graph, taken)
+      const color = diagnostics.label ? (diagnostics.errors ? '#ff8787' : '#ffd43b') : edgeColor(e, shownGraph, taken)
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       const backLabel = e.isBackEdge
-        ? `↺ ${e.members.reduce((s, m) => s + backEdgeTaken(run, m), 0)}/${e.maxIterations ?? '∞'}${e.label ? ` ${e.label}` : ''}`
+        ? `↺ ${draftView ? '' : `${e.members.reduce((s, m) => s + backEdgeTaken(run, m), 0)}/`}${e.maxIterations ?? '∞'}${e.label ? ` ${e.label}` : ''}`
         : null
       const label = [backLabel ?? e.label, diagnostics.label].filter(Boolean).join(' · ')
       if (e.lane) {
@@ -394,23 +416,24 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       })
     }
     return out
-  }, [layout, execs, graph, run, edgeDiagnostics])
+  }, [layout, execs, draftView, shownGraph, run, edgeDiagnostics])
   const shown = iterationInfo(run, iteration)
 
   // a selected agent node shows its step's description with only that agent's executions
   const selection = selectedId ? parseNodeId(selectedId) : null
-  const selectedDef = selection ? graph.nodes.find((n) => n.id === selection.stepId) : undefined
+  const selectedDef = selection ? shownGraph.nodes.find((n) => n.id === selection.stepId) : undefined
+  const pinnedDef = selection ? graph.nodes.find((n) => n.id === selection.stepId) : undefined
   const policyMatchesGraph = policy.data?.runId === run.id && policy.data.revisionId === run.workflowRevisionId && policy.data.hash === graph.hash
   const selectedPolicy = policyMatchesGraph ? policy.data?.nodes.find((node) => node.nodeId === selectedDef?.id) : undefined
   const draftNode = draft?.graph.nodes.find((node) => node.id === selectedDef?.id)
   const selectedTitle = selection ? (selection.item ? `${selection.stepId} · ${selection.item}` : selection.stepId) : ''
-  const selectedExecs = run.nodes
+  const selectedExecs = (draftView ? [] : run.nodes)
     .filter((n) => selection && n.nodeId === selection.stepId && (!selection.item || n.itemKey === selection.item))
     .sort((a, b) => a.iteration - b.iteration || Date.parse(a.startedAt ?? '') - Date.parse(b.startedAt ?? ''))
 
   const inspector = (isFullscreen: boolean) => selectedDef && (
     <NodeSidePanel
-      def={selectedDef}
+      def={pinnedDef ?? selectedDef}
       runId={run.id}
       execs={selectedExecs}
       iteration={iteration}
@@ -419,13 +442,16 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       policyPending={policy.isPending}
       policyUnavailable={policy.isError || (!policy.isPending && !policyMatchesGraph)}
       draftFields={draftNode && (
-        <WorkflowNodeDraftFields
-          key={draftNode.id}
-          node={draftNode}
-          graph={candidate}
-          policy={selectedPolicy}
-          onChange={changeDraftNode}
-        />
+        <>
+          <WorkflowNodeDraftFields
+            key={draftNode.id}
+            node={draftNode}
+            graph={candidate}
+            policy={selectedPolicy}
+            onChange={changeDraftNode}
+          />
+          <WorkflowTopologyControls key={'topology:' + draftNode.id} graph={candidate} nodeId={draftNode.id} onChange={changeDraftTopology} />
+        </>
       )}
       headingRef={fullscreen === isFullscreen ? inspectorHeading : undefined}
     />
@@ -434,7 +460,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   // One canvas definition, rendered inline and (when open) in the fullscreen view.
   const canvas = (variant: 'inline' | 'fullscreen') => (
     <ReactFlow
-      key={`${variant}:${collapseKey}|${expandKey}`}
+      key={`${variant}:${view}:${collapseKey}|${expandKey}`}
       nodes={selectedNodes}
       edges={flowEdges}
       nodeTypes={nodeTypes}
@@ -503,7 +529,16 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           )}
         </Group>
         <Group gap={6} wrap="wrap">
-          {iterations.length > 1 && (
+          {draft && (
+            <SegmentedControl
+              size="xs"
+              aria-label="Canvas view"
+              value={view}
+              onChange={(value) => setViewChoice(value === 'draft' ? 'draft' : 'pinned')}
+              data={[{ value: 'draft', label: 'Draft' }, { value: 'pinned', label: 'Pinned run' }]}
+            />
+          )}
+          {!draftView && iterations.length > 1 && (
             <>
               <Text size="xs" c="dimmed">
                 Iteration
@@ -516,7 +551,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
               />
             </>
           )}
-          {shown && (
+          {!draftView && shown && (
             <Text size="xs" c="dimmed">
               R{shown.round} · {triggerLabel(shown.trigger)} ·{' '}
               <Text span size="xs" ff="monospace">
@@ -553,7 +588,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           </Text>
           {draft && (
             <Text size="xs" c="dimmed">
-              {dirty ? 'Unsaved draft in this browser tab' : 'Local draft preview'} · Graph shows pinned execution
+              {dirty ? 'Unsaved draft in this browser tab' : 'Local draft preview'} · {draftView ? 'Graph shows the draft' : 'Graph shows pinned execution'}
             </Text>
           )}
         </Group>

@@ -38,6 +38,15 @@ export function canonicalGraph(graph: WorkflowGraphDto): string {
   })
 }
 
+/** The graph's shape (steps, their order and sections, routes) without step configuration; a change shows the draft canvas (D-12). */
+export function topologyKey(graph: WorkflowGraphDto): string {
+  return JSON.stringify([
+    graph.sections.map((section) => [section.id, section.nodeIds]),
+    graph.nodes.map((node) => [node.id, node.kind, node.run]),
+    graph.edges.map((edge) => [edge.from, edge.to, edge.label, edge.maxIterations, edge.overflow ?? null]),
+  ])
+}
+
 export function draftDirty(draft: WorkflowDraft | undefined): boolean {
   return !!draft && draft.graph !== draft.base && canonicalGraph(draft.graph) !== canonicalGraph(draft.base)
 }

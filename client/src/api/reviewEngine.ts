@@ -476,6 +476,24 @@ export interface WorkflowRevisionSummaryDto {
   createdAt: string
 }
 
+/** One registered step of `GET /api/review-workflows/steps` (GH-62 S3 D-6). */
+export interface WorkflowStepDto {
+  run: string
+  kind: NodeKind
+  /** the contract outcomes a route may be labelled with */
+  outputs: string[]
+  chain: { family: string; default: string } | null
+  acceptsInputs: boolean
+  requiredSteps: string[]
+}
+
+/** The server's step registry: what the draft editor may add, plus the Gate decisions and Wait events. */
+export interface WorkflowStepCatalogueDto {
+  steps: WorkflowStepDto[]
+  gateDecisions: string[]
+  waitEvents: string[]
+}
+
 /** The 422 body of a refused save: the server-side validation; nothing was stored. */
 export interface WorkflowSaveRefusalDto {
   error: 'workflow_invalid'
@@ -715,6 +733,8 @@ export interface ReviewApi {
   getWorkflowRevision(revisionId: string): Promise<WorkflowGraphDto>
   getWorkflowPolicy(runId: string, revisionId: string | null): Promise<WorkflowPolicyDto>
   validateWorkflow(graph: WorkflowGraphDto): Promise<WorkflowValidationDto>
+  /** The registered steps a draft may add (GH-62 S3); a 404 from a server without the route disables Add step. */
+  getWorkflowSteps(): Promise<WorkflowStepCatalogueDto>
   /** 201 summary; 422 `WorkflowSaveRefusalDto` for an invalid graph; 403/404 outside the viewer's grants. */
   saveWorkflowRevision(request: SaveWorkflowRevisionRequest): Promise<WorkflowRevisionSummaryDto>
   /** Saved revisions of one scope, newest first (page size at most 100). */
@@ -771,6 +791,7 @@ export const httpReviewApi: ReviewApi = {
   getWorkflowPolicy: (runId, revisionId) =>
     apiGet('/review-runs/' + enc(runId) + '/workflow-policy' + (revisionId ? '?revisionId=' + enc(revisionId) : '')),
   validateWorkflow: (graph) => apiPost('/review-workflows/validate', graph),
+  getWorkflowSteps: () => apiGet('/review-workflows/steps'),
   saveWorkflowRevision: (request) => apiPost('/review-workflows/revisions', request),
   listWorkflowRevisions: (scope, repositoryKey, page, pageSize) =>
     apiGet('/review-workflows/revisions' + query({ scope, repositoryKey: repositoryKey ?? undefined, page: String(page), pageSize: String(pageSize) })),
@@ -834,6 +855,7 @@ export const reviewEngineKeys = {
   defaultWorkflow: ['reviewWorkflows', 'default'] as const,
   workflowRevision: (revisionId: string) => ['reviewWorkflows', 'revisions', revisionId] as const,
   workflowPolicy: (runId: string, revisionId: string | null) => ['reviewWorkflows', 'policy', runId, revisionId] as const,
+  workflowSteps: ['reviewWorkflows', 'steps'] as const,
   /** not in the SignalR list: a stored summary or raw part page, read when the viewer opens it */
   executionText: (runId: string, executionId: string, part: 'summary' | ExecutionArtifactPart, attempt: number | null) =>
     ['reviewExecutionText', runId, executionId, part, attempt] as const,

@@ -1,13 +1,14 @@
-import type { DiagnosticSeverity, NodeKind, WorkflowDiagnosticDto, WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowValidationDto } from '../../../api/reviewEngine'
+import type { DiagnosticSeverity, NodeKind, WorkflowDiagnosticDto, WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowStepCatalogueDto, WorkflowValidationDto } from '../../../api/reviewEngine'
 
 const STEPS: Record<string, NodeKind> = {
-  Intake: 'Code', Delta: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', GroupChecks: 'Code',
+  Intake: 'Code', Delta: 'Code', SimpleChange: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', GroupChecks: 'Code',
   BuildPacks: 'Code', CollateFindings: 'Join', VerifyFindings: 'Completion', Publish: 'Code', RouteAfterRound: 'Code',
   NeedsHumanApproval: 'Code', BotApprove: 'Code', RecordBaseDrift: 'Code', CheckBaseMoved: 'Code',
   BaseDriftCheck: 'Decision', UpdateBranch: 'Code', Merge: 'Code',
 }
 const STEP_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   Delta: ['incremental', 'full'],
+  SimpleChange: ['simple', 'normal'],
   Categorise: ['feature', 'bugfix', 'refactor', 'test', 'docs', 'infra', 'dependency'],
   RouteAfterRound: ['bot-round-limit', 'findings', 'clean'],
   NeedsHumanApproval: ['yes', 'no'],
@@ -16,6 +17,24 @@ const STEP_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   UpdateBranch: ['approved', 'open'],
 }
 const DECISION_STEPS = new Set(['Delta', 'Categorise', 'SelectChecks', 'BaseDriftCheck'])
+const REQUIRED_STEPS: Readonly<Record<string, readonly string[]>> = {
+  GroupChecks: ['SelectChecks'], BuildPacks: ['GroupChecks'], VerifyFindings: ['CollateFindings'], Publish: ['CollateFindings'],
+}
+
+/** The fake `GET /api/review-workflows/steps`, from the mirror's registry (GH-62 S3 D-6). */
+export const FAKE_STEP_CATALOGUE: WorkflowStepCatalogueDto = {
+  steps: Object.entries(STEPS).map(([run, kind]) => ({
+    run,
+    kind,
+    outputs: [...(STEP_OUTPUTS[run] ?? [])],
+    chain: run === 'VerifyFindings' ? { family: 'Completion', default: 'completions-cheap' }
+      : DECISION_STEPS.has(run) ? { family: 'Decision', default: 'decisions-default' } : null,
+    acceptsInputs: run === 'Publish',
+    requiredSteps: [...(REQUIRED_STEPS[run] ?? [])],
+  })),
+  gateDecisions: ['approve', 'another-round', 'close'],
+  waitEvents: ['push', 'merge', 'close', 'base-moved', 'recheck', 'update-requested'],
+}
 const CONTROL_KINDS = new Set<NodeKind>(['Gate', 'Wait', 'FanOut'])
 const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent'])
 
