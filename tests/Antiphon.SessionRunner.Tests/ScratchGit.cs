@@ -59,6 +59,84 @@ internal static class ScratchGit
         });
     }
 
+    /// <summary><c>git add &lt;path&gt;</c> then <c>git commit -m</c> on the current branch, as <paramref name="author"/>; returns the commit.</summary>
+    public static string CommitPath(string checkout, string path, string message, string author)
+    {
+        using var repo = new Repository(checkout);
+        Commands.Stage(repo, path);
+        return repo.Commit(message + "\n", Sig(author), Sig(author), new CommitOptions()).Sha;
+    }
+
+    /// <summary><c>git reset --hard &lt;sha&gt;</c>.</summary>
+    public static void ResetHard(string checkout, string sha)
+    {
+        using var repo = new Repository(checkout);
+        repo.Reset(ResetMode.Hard, (Commit)repo.Lookup(new ObjectId(sha)));
+    }
+
+    /// <summary><c>git checkout &lt;branch&gt;</c> of an existing local branch.</summary>
+    public static void CheckoutBranch(string checkout, string branch)
+    {
+        using var repo = new Repository(checkout);
+        Commands.Checkout(repo, repo.Branches[branch] ?? throw new IOException("no branch " + branch));
+    }
+
+    /// <summary><c>git checkout -- &lt;path&gt;</c> where the index equals HEAD: the committed bytes back in the worktree.</summary>
+    public static void RestorePath(string checkout, string path)
+    {
+        using var repo = new Repository(checkout);
+        repo.CheckoutPaths(repo.Head.Tip.Sha, [path], new CheckoutOptions { CheckoutModifiers = CheckoutModifiers.Force });
+    }
+
+    /// <summary><c>git rev-parse --abbrev-ref HEAD</c> on a branch.</summary>
+    public static string BranchName(string checkout)
+    {
+        using var repo = new Repository(checkout);
+        return repo.Head.FriendlyName;
+    }
+
+    public static string RemoteUrl(string checkout, string remote = "origin")
+    {
+        using var repo = new Repository(checkout);
+        return repo.Network.Remotes[remote]?.Url ?? throw new IOException("no remote " + remote);
+    }
+
+    /// <summary><c>git remote set-url &lt;remote&gt; &lt;url&gt;</c> in a main checkout (its config is the shared one).</summary>
+    public static void SetRemoteUrl(string mainCheckout, string url, string remote = "origin")
+    {
+        using var repo = new Repository(mainCheckout);
+        repo.Network.Remotes.Update(remote, r => r.Url = url);
+    }
+
+    public static void CreateBranch(string repository, string branch, string sha)
+    {
+        using var repo = new Repository(repository);
+        repo.Branches.Add(branch, sha);
+    }
+
+    public static string[] RefNames(string repository, string glob)
+    {
+        using var repo = new Repository(repository);
+        return repo.Refs.FromGlob(glob).Select(r => r.CanonicalName).ToArray();
+    }
+
+    /// <summary>
+    /// <c>git clone --bare &lt;source&gt; &lt;destination&gt;</c>: a bare repository holding source's branches as its own
+    /// refs/heads (and tags), HEAD on source's HEAD branch, and remote.origin.url naming source without a fetch
+    /// refspec. LibGit2Sharp's bare clone would keep the branches under refs/remotes/origin instead.
+    /// </summary>
+    public static void BareClone(string source, string destination)
+    {
+        Repository.Init(destination, isBare: true);
+        string head;
+        using (var src = new Repository(source)) head = src.Refs.Head.TargetIdentifier;
+        using var repo = new Repository(destination);
+        repo.Network.Remotes.Add("origin", source, "+refs/heads/*:refs/heads/*");
+        Commands.Fetch(repo, "origin", [], new FetchOptions { TagFetchMode = TagFetchMode.All }, null);
+        repo.Config.Unset("remote.origin.fetch", ConfigurationLevel.Local);
+        File.WriteAllText(Path.Combine(destination, "HEAD"), "ref: " + head + "\n");
+    }
+
     /// <summary><c>git commit --allow-empty -m</c> on the checkout's current branch.</summary>
     public static string CommitEmpty(string checkout, string message)
     {
@@ -94,13 +172,12 @@ internal static class ScratchGit
     }
 
     /// <summary>
-    /// A bare copy of <paramref name="origin"/> at <paramref name="replacement"/> (its branches land under
-    /// refs/remotes/origin, so it is a different endpoint, not a mirror) made origin's push URL in
-    /// <paramref name="mainCheckout"/>'s config, the one every linked worktree reads.
+    /// A bare clone of <paramref name="origin"/> at <paramref name="replacement"/> (<see cref="BareClone"/>) made
+    /// origin's push URL in <paramref name="mainCheckout"/>'s config, the one every linked worktree reads.
     /// </summary>
     public static void ReplacePushEndpoint(string origin, string mainCheckout, string replacement)
     {
-        Repository.Clone(origin, replacement, new CloneOptions { IsBare = true });
+        BareClone(origin, replacement);
         using var repo = new Repository(mainCheckout);
         repo.Network.Remotes.Update("origin", r => r.PushUrl = replacement);
     }
