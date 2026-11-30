@@ -52,6 +52,8 @@ namespace Antiphon.Scripts
             [Antiphon.Nightly.NightlySeedCommands.ExportStoppedRunSeed] = NightlySeedCommand.Run,
             // The seed merge takes the operator's argv: exit 0 merged, 2 refused, 3 merged under -Strict with an identity unplaced or open.
             [Antiphon.Nightly.NightlySeedCommands.MergeSeeds] = NightlySeedCommand.Run,
+            // The restart planner answers every input itself: exit 0 planned, 1 refused (one stderr line), 2 usage.
+            [Antiphon.Nightly.NightlySeedCommands.PlanRestart] = NightlySeedCommand.Run,
             // The toolchain floor warnings answer every input themselves: exit 0 whatever the warnings, 2 usage.
             [ToolchainFloorCommand.Name] = ToolchainFloorCommand.Run,
             // The timing report answers every input itself: exit 0 printed, 1 the selection cannot be read (one stderr line), 2 usage.

@@ -298,7 +298,7 @@ namespace Antiphon.Nightly
                 var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
                     .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
                 var all = Each(PsValue.Prop(suite, "chunks"));
-                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior);
+                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
                 if (chosen.Length == 0) continue;
                 var view = PsValue.Record(("id", id), ("chunks", chosen));
                 narrowed.Add(view);
