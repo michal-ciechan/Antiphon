@@ -14,12 +14,13 @@ const node = (
   params: Record<string, unknown> = {},
 ): WorkflowNodeDto => ({ id, kind, run, description, params })
 
-const edge = (from: string, to: string, label: string | null = null, back?: { max: number | null }): WorkflowEdgeDto => ({
+const edge = (from: string, to: string, label: string | null = null, back?: { max: number | null; overflow?: string }): WorkflowEdgeDto => ({
   from,
   to,
   label,
   maxIterations: back?.max ?? null,
   isBackEdge: !!back,
+  ...(back?.overflow ? { overflow: back.overflow } : {}),
 })
 
 export const DEFAULT_WORKFLOW: WorkflowGraphDto = {
@@ -118,9 +119,9 @@ export const DEFAULT_WORKFLOW: WorkflowGraphDto = {
     edge('base-drift', 'update-branch', 'unaffected'),
     edge('human-approve', 'intake', 'another-round', { max: null }),
     edge('human-review', 'intake', 'another-round', { max: null }),
-    edge('await-fixes', 'intake', 'push | recheck', { max: 20 }),
-    edge('await-merge', 'intake', 'push', { max: 20 }),
-    edge('base-drift', 'intake', 'affected', { max: 10 }),
+    edge('await-fixes', 'intake', 'push | recheck', { max: 20, overflow: 'human-review' }),
+    edge('await-merge', 'intake', 'push', { max: 20, overflow: 'human-review' }),
+    edge('base-drift', 'intake', 'affected', { max: 10, overflow: 'human-review' }),
   ],
 }
 

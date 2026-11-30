@@ -107,6 +107,11 @@ export function useReviewWorkflow(revisionId: string | null) {
   })
 }
 
+/** The server's step catalogue for the draft editor; fixed for the server's lifetime. */
+export function useWorkflowSteps() {
+  return useQuery({ queryKey: reviewEngineKeys.workflowSteps, queryFn: () => reviewApi().getWorkflowSteps(), staleTime: Infinity, retry: false })
+}
+
 export function useReviewWorkflowPolicy(runId: string, revisionId: string | null) {
   return useQuery({
     queryKey: reviewEngineKeys.workflowPolicy(runId, revisionId),

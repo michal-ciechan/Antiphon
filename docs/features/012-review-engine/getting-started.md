@@ -904,6 +904,27 @@ Drafts stay with their run and pinned revision as you navigate within the same b
 Choose **Discard draft** to clear the preview. The draft lives in memory for the current page
 session.
 
+#### Editing the workflow graph
+
+A draft can also change the graph. Choose **Draft** above the canvas to see the edited graph. It
+opens by itself once the steps or routes differ from the pinned run; **Pinned run** shows the run
+overlay again. For the selected step:
+
+- **Add step** adds a catalogue step, a gate or a wait to a section. A step's id is fixed once
+  added: to rename a step, add a new one, rewire its routes and delete the old one.
+- **Delete step** asks first, then removes the step with its routes and section entry. The entry
+  step (id `intake`, running `Intake`) cannot be deleted; a save refuses any other entry with
+  `workflow_entry_fixed`.
+- **Move up**, **Move down** and **Move to section** reorder steps.
+- **Routes** lists the step's outgoing routes. Change a route's target or label (one of the step's
+  outcomes, or unlabelled), set an **Iteration limit** with the **Overflow gate** that opens over
+  it, remove a route, or **Add route**. Validation flags an outcome with no route
+  (`missing-successor`), a label the step cannot take (`unknown-output`) and a limit without a gate
+  (`missing-overflow`).
+
+A saved revision applies to new runs at instance or repository scope. Runs already in flight keep
+the revision they started with.
+
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;
 - `gate` waits for a person;

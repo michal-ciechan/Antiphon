@@ -55,7 +55,7 @@ import {
   type RunMeta,
 } from './seed'
 import { DEFAULT_WORKFLOW } from './workflowSeed'
-import { fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
+import { FAKE_STEP_CATALOGUE, fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
 
 /**
  * The in-memory review API. It implements the contract's `ReviewApi` against seeded data and keeps
@@ -993,6 +993,8 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       }),
 
     validateWorkflow: (graph) => respond((): WorkflowValidationDto => validateWorkflowGraph(graph)),
+
+    getWorkflowSteps: () => respond(() => FAKE_STEP_CATALOGUE),
 
     saveWorkflowRevision: ({ scope, repositoryKey, name, note, graph }) =>
       respond((): WorkflowRevisionSummaryDto => {
