@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Decisions;
 
-/// <summary>The answer of the first entry that answered, and every call the chain made.</summary>
+/// <summary>The first admitted answer and every call the chain made.</summary>
 public sealed record CompletionChainResult(string Text, IReadOnlyList<DecisionCall> Calls, DecisionServedBy ServedBy)
 {
     public decimal CostUsd => Calls.Sum(c => c.CostUsd);
@@ -31,6 +31,10 @@ public sealed class CompletionChain(
     public Task<CompletionChainResult> CompleteAsync(string chain, CompletionRequest request, CancellationToken ct) =>
         CompleteAsync(chain, request, null, ct);
 
+    /// <summary>
+    /// Applies <paramref name="validateResponse"/> to each successful adapter response. Return false to
+    /// record a schema failure with the call's usage and cost and try the next entry.
+    /// </summary>
     public async Task<CompletionChainResult> CompleteAsync(
         string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct)
     {
@@ -52,11 +56,11 @@ public sealed class CompletionChain(
 
             var timeout = TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
             var started = Stopwatch.GetTimestamp();
+            CompletionResult result;
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 budget.CancelAfter(timeout);
-                CompletionResult result;
                 try
                 {
                     result = await model.CompleteAsync(request, new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
@@ -69,10 +73,6 @@ public sealed class CompletionChain(
                         PublicDiagnostic = message,
                     };
                 }
-
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, "ok", asked,
-                    result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started)));
-                return new CompletionChainResult(result.Text, calls, result.ServedBy);
             }
             catch (CompletionProviderException ex)
             {
@@ -85,7 +85,16 @@ public sealed class CompletionChain(
                 }
                 logger.LogWarning("Completion chain {Chain} entry {Entry} ({Provider}) skipped: {Kind} {Message}",
                     chain, index, entry.Provider, ex.Kind, ex.Message);
+                continue;
             }
+
+            var latency = Stopwatch.GetElapsedTime(started);
+            var accepted = validateResponse?.Invoke(result.Text) ?? true;
+            var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
+            calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
+                result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency));
+            if (accepted)
+                return new CompletionChainResult(result.Text, calls, result.ServedBy);
         }
 
         throw new DecisionChainException(

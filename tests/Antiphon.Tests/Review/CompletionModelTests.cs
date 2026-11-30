@@ -155,6 +155,44 @@ public class CompletionModelTests
     }
 
     [Test]
+    public async Task Exhausted_response_validation_keeps_every_paid_attempt_in_the_failure_ledger()
+    {
+        const string malformed = "unstructured model response";
+        var chain = TwoProviderChain(options => new CompletionResult(malformed, new DecisionUsage(24, 8), 0.002m, "actual",
+            new DecisionServedBy(options.ProviderId, "Http", "resolved")));
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            chain.CompleteAsync("completions-cheap", Request with { Expect = "text" }, _ => false, CancellationToken.None));
+
+        failure.Calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe([
+            ("primary", nameof(DecisionFailureKind.SchemaFailure), 0.002m),
+            ("fallback", nameof(DecisionFailureKind.SchemaFailure), 0.002m),
+        ]);
+        failure.Message.ShouldNotContain(malformed);
+    }
+
+    [Test]
+    public async Task A_rejected_provider_request_stops_the_chain_before_validation_or_fallback()
+    {
+        var attempts = new List<string>();
+        var chain = TwoProviderChain(options =>
+        {
+            attempts.Add(options.ProviderId);
+            throw new CompletionProviderException(DecisionFailureKind.Rejected, "request rejected", 400);
+        });
+
+        var validated = false;
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            chain.CompleteAsync("completions-cheap", Request, _ => validated = true, CancellationToken.None));
+
+        validated.ShouldBeFalse();
+        attempts.ShouldBe(["primary"]);
+        failure.Kind.ShouldBe(DecisionFailureKind.Rejected);
+        var call = failure.Calls.ShouldHaveSingleItem();
+        (call.Provider, call.Outcome, call.CostUsd).ShouldBe(("primary", nameof(DecisionFailureKind.Rejected), 0m));
+    }
+
+    [Test]
     public async Task The_default_chain_holds_only_the_http_providers_whose_url_key_and_model_are_set()
     {
         var none = new ReviewCompletionSettings();
