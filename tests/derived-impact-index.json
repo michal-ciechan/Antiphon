@@ -2588,18 +2588,18 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
+        "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "DevAspireTests",
         "DindRunnerContractTests",
-        "GitDiffSpikeTests",
-        "GitServiceTests"
+        "GitDiffSpikeTests"
       ]
     },
     {
@@ -30170,10 +30170,10 @@
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
-        "CardReviewServiceIntegrationTests",
         "CheckpointCleanSourceTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
+        "GitWorkspaceRepositoryProbeTests",
         "LandGraphAuditCleanupTests",
         "LandNonCodeSkipTests",
         "OutputCleanupTests",
