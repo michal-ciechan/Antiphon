@@ -77,7 +77,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
                     return Guid.Empty;
             if (!SafeEntry(Path.Combine(_root, "workspace-slots", "ledger.json"), optional: true, directory: false))
                 return Guid.Empty;
-            var store = RunnerWorkspaceNoFollowDelete.ReadStoreGuid(Path.Combine(_root, "workspace-store-id"));
+            var store = RunnerWorkspaceNoFollowDelete.ReadStoreGuid(Path.Combine(_root, "workspace-store-id"), directStore: true);
             return _storeId == Guid.Empty || _storeId == store ? store : Guid.Empty;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

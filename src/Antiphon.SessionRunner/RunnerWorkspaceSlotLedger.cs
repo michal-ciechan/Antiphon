@@ -153,8 +153,8 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
                 throw new InvalidDataException("Workspace slot store identity is unavailable.");
             var git = Path.Combine(repository, ".git");
             RequirePlainEntry(git, directory: true);
-            return new(id, "direct", RunnerWorkspaceNoFollowDelete.Identity(root),
-                RunnerWorkspaceNoFollowDelete.Identity(git));
+            return new(id, "direct", RunnerWorkspaceNoFollowDelete.Identity(root, directStore: true),
+                RunnerWorkspaceNoFollowDelete.Identity(git, directStore: true));
         }
 
         WorkspaceSlotLedgerState ReadCandidate(WorkspaceSlotLedgerOwner expected)
@@ -300,9 +300,9 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
             return true;
         if (!Directory.Exists(root))
             return false;
-        var id = RunnerWorkspaceNoFollowDelete.Identity(root);
+        var id = RunnerWorkspaceNoFollowDelete.Identity(root, directStore: true);
         for (DirectoryInfo? current = new(child); current is not null; current = current.Parent)
-            if (current.Exists && RunnerWorkspaceNoFollowDelete.Identity(current.FullName) == id)
+            if (current.Exists && RunnerWorkspaceNoFollowDelete.Identity(current.FullName, directStore: true) == id)
                 return true;
         return false;
     }

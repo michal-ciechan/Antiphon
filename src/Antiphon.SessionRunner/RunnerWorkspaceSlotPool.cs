@@ -1277,7 +1277,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private static string? ReadDirectoryIdentity(string path)
     {
-        try { return RunnerWorkspaceNoFollowDelete.Identity(path); }
+        try { return RunnerWorkspaceNoFollowDelete.Identity(path, directStore: true); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return null; }
     }
