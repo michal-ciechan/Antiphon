@@ -20,7 +20,11 @@ public sealed class TestLaneCategoryGuardTests
         var methodBoth = new List<string>();
         var testsRoot = Path.Combine(RepoRoot, "tests", typeof(TestLaneCategoryGuardTests).Assembly.GetName().Name!);
         Directory.Exists(testsRoot).ShouldBeTrue("lane-guard-root-exists");
-        var sourceFiles = Directory.EnumerateFiles(testsRoot, "*.cs", SearchOption.AllDirectories)
+        // CARD-1729 phase 4: the server-free scripts classes moved to their own project keep this census.
+        var scriptsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Scripts");
+        Directory.Exists(scriptsRoot).ShouldBeTrue("lane-guard-scripts-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot }
+            .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
 

@@ -1,0 +1,117 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 4: the server-free scripts tests. It holds the former Antiphon.Tests classes under
+    Scripts/** that compile without the server, Antiphon.Tests.Support or src/Antiphon.Server.*. Their
+    folders and namespaces are unchanged. Helpers that Antiphon.Tests still uses stay there and are
+    linked below. AssemblyHooks.cs owns this assembly's hooks (CARD-1729 decision 4).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj" />
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="../../src/Antiphon.NightlyWatchdog/Antiphon.NightlyWatchdog.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.LandGraphAudit.Core/Antiphon.LandGraphAudit.Core.csproj" />
+  </ItemGroup>
+  <!-- Helper programs staged beside the test assembly (see ../Shared/StagedHelpers.targets). -->
+  <ItemGroup>
+    <ProjectReference Include="../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" Folder="antiphon-scripts" Glob="**/*" />
+    <ProjectReference Include="../../scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../../scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj" Folder="derived-impact-index" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
+  </ItemGroup>
+  <Import Project="../Shared/StagedHelpers.targets" />
+  <!-- Helpers Antiphon.Tests still compiles; the classes that moved here use them too. -->
+  <ItemGroup>
+    <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneEvidence.cs" Link="Scripts/LiveLaneEvidence.cs" />
+    <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs" Link="Scripts/LiveLaneInputCensusReader.cs" />
+    <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />
+    <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="Scripts/ReleaseCompilerInputs.cs" />
+    <Compile Include="../Antiphon.Tests/Application/DelegateScriptRunner.cs" Link="Application/DelegateScriptRunner.cs" />
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/AppHostWorld.cs" Link="Scripts/AppHostWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/BoardCommandRun.cs" Link="Scripts/BoardCommandRun.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/C590BridgeWorld.cs" Link="Scripts/C590BridgeWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/C590Harness.cs" Link="Scripts/C590Harness.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/C849FrontDoorWorld.cs" Link="Scripts/C849FrontDoorWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/CardCommandRun.cs" Link="Scripts/CardCommandRun.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/DerivedImpactIndexBuilder.cs" Link="Scripts/DerivedImpactIndexBuilder.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/LinuxServerRestartWorld.cs" Link="Scripts/LinuxServerRestartWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/LiveLaneAttestationExport.cs" Link="Scripts/LiveLaneAttestationExport.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/LiveLaneS22Fixtures.cs" Link="Scripts/LiveLaneS22Fixtures.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstDispatchCases.cs" Link="Scripts/Nightly/FailedFirstDispatchCases.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstHistoryCases.cs" Link="Scripts/Nightly/FailedFirstHistoryCases.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeGit.cs" Link="Scripts/Nightly/FakeGit.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs" Link="Scripts/Nightly/FakeProcessTable.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeTestHost.cs" Link="Scripts/Nightly/FakeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs" Link="Scripts/Nightly/NightlyFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyLockFixture.cs" Link="Scripts/Nightly/NightlyLockFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyPlanCases.cs" Link="Scripts/Nightly/NightlyPlanCases.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunHops.cs" Link="Scripts/Nightly/NightlyRunHops.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunWorld.cs" Link="Scripts/Nightly/NightlyRunWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyTestsWorld.cs" Link="Scripts/Nightly/NightlyTestsWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs" Link="Scripts/Nightly/RecordingLauncher.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/OperatorToolWorld.cs" Link="Scripts/OperatorToolWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs" Link="Scripts/RcAdmissionEvidenceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RcInputFixtureRepository.cs" Link="Scripts/RcInputFixtureRepository.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RecordingOperatorHttp.cs" Link="Scripts/RecordingOperatorHttp.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactGraphBuilder.cs" Link="Scripts/ReleaseImpactGraphBuilder.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactProjectGraph.cs" Link="Scripts/ReleaseImpactProjectGraph.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeProofFixture.cs" Link="Scripts/ReleaseImpactTypeProofFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeResolver.cs" Link="Scripts/ReleaseImpactTypeResolver.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RetireRunnerVolumesWorld.cs" Link="Scripts/RetireRunnerVolumesWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RunnerRestartWorld.cs" Link="Scripts/RunnerRestartWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptedApi.cs" Link="Scripts/ScriptedApi.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Server2RollingWorld.cs" Link="Scripts/Server2RollingWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Server2ServerDeployWorld.cs" Link="Scripts/Server2ServerDeployWorld.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitIndexModes.cs" Link="TestHelpers/GitIndexModes.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RemoteScriptContractSupport.cs" Link="TestHelpers/RemoteScriptContractSupport.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs" Link="TestHelpers/ReportTempWorkspace.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ScratchGitRepo.cs" Link="TestHelpers/ScratchGitRepo.cs" />
+    <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
+    <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeArgvCapture.cs" Link="Shared/LiveClaude/LiveClaudeArgvCapture.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeExecutable.cs" Link="Shared/LiveClaude/LiveClaudeExecutable.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeExecutableAudit.cs" Link="Shared/LiveClaude/LiveClaudeExecutableAudit.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeLaunchContext.cs" Link="Shared/LiveClaude/LiveClaudeLaunchContext.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeProfile.cs" Link="Shared/LiveClaude/LiveClaudeProfile.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeProfileCases.cs" Link="Shared/LiveClaude/LiveClaudeProfileCases.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeProfilePaths.cs" Link="Shared/LiveClaude/LiveClaudeProfilePaths.cs" />
+    <Compile Include="../Shared/LiveClaude/LiveClaudeSettingsProjection.cs" Link="Shared/LiveClaude/LiveClaudeSettingsProjection.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+  </ItemGroup>
+</Project>

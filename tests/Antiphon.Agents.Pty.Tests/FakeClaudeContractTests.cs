@@ -44,9 +44,6 @@ public class FakeClaudeContractTests
     /// </summary>
     internal const int InboxConhostChangedBuild = 26300;
 
-    internal const string InboxConhostChangedReason =
-        "Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour.";
-
     /// <summary>
     /// For the tests that pin the older inbox conhost's chunked, narrowed typing path. Production runs the shipped
     /// modern backend (ADR 0002); these model the inbox fallback, which on newer builds behaves differently.
@@ -55,7 +52,7 @@ public class FakeClaudeContractTests
     {
         SkipIfUnavailable();
         if (Environment.OSVersion.Version.Build >= InboxConhostChangedBuild)
-            throw new SkipTestException(InboxConhostChangedReason);
+            throw new SkipTestException("Inbox conhost on Windows build 26300+ no longer chunks or narrows typed input; this pins the older inbox behaviour.");
     }
 
     /// <summary>

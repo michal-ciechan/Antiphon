@@ -206,6 +206,11 @@
       "git-operations",
       "tooling"
     ],
+    "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj": [
+      "git-operations",
+      "qualification",
+      "tooling"
+    ],
     "tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj": [
       "test-support"
     ],

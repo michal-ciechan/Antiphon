@@ -72,7 +72,7 @@ public sealed partial class ReleaseGatePlatformTests
         var expectedSuites = new List<string> { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "client", "scripts", "e2e", "markdown-pdf" };
         var suites = policy["suites"]!.AsObject();
         bool HasSuite(string id) => suites.Any(p => string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase) && p.Value != null);
-        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "server-core", "server-persistence" })
+        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "server-core", "server-persistence", "antiphon-scripts" })
             if (HasSuite(id)) expectedSuites.Add(id);
         var dispositionSuitesRequired = new[] { "observability", "checkpoints" }.Where(HasSuite).All(id =>
         {
