@@ -1,0 +1,98 @@
+import { Box, Button, Group, Paper, Stack, Text } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { reviewEngineKeys } from '../../../../api/reviewEngine'
+import type { ExecutionArtifactDto, NodeExecutionDto } from '../../../../api/reviewEngine'
+import { SectionLabel } from '../../components/SectionLabel'
+import { reviewApi } from '../../reviewApi'
+import { ServerPagedText } from './ServerPagedText'
+
+const REASONS: Record<string, string> = {
+  expired: 'expired: retention removed the reviewer task',
+  pending: 'pending: the reviewer has not answered yet',
+}
+
+const partLabel = ({ part, attempt }: ExecutionArtifactDto) => (attempt === null ? part : `${part}, attempt ${attempt}`)
+
+function NotRetained({ reason }: { reason: string | null }) {
+  return (
+    <Group gap={6} wrap="nowrap">
+      <Text size="xs" fw={600} c="dimmed">not retained</Text>
+      {reason && <Text size="xs" c="dimmed">{reason}</Text>}
+    </Group>
+  )
+}
+
+function PartList({ runId, executionId }: { runId: string; executionId: string }) {
+  const [open, setOpen] = useState<ExecutionArtifactDto | null>(null)
+  const query = useQuery({
+    queryKey: reviewEngineKeys.executionArtifacts(runId, executionId),
+    queryFn: () => reviewApi().listExecutionArtifacts(runId, executionId),
+  })
+  if (!query.data) return <Text size="xs" c={query.isError ? 'danger.4' : 'dimmed'}>{query.isError ? 'Could not load the raw parts.' : 'Loading…'}</Text>
+
+  const items = query.data.items
+  if (items.every((item) => !item.available && item.reason && !(item.reason in REASONS))) return <NotRetained reason={items[0].reason} />
+  return (
+    <Stack gap={4}>
+      {items.map((item) => {
+        const label = partLabel(item)
+        const isOpen = open?.part === item.part && open.attempt === item.attempt
+        return (
+          <Group key={label} gap={6} wrap="nowrap">
+            <Text size="xs" ff="monospace" miw={110}>{label}</Text>
+            {item.available ? (
+              <Button variant="subtle" size="compact-xs" aria-label={`${isOpen ? 'Close' : 'Open'} ${label}`} onClick={() => setOpen(isOpen ? null : item)}>
+                {isOpen ? 'Close' : 'Open'}
+              </Button>
+            ) : (
+              <Text size="xs" c="dimmed">{REASONS[item.reason ?? ''] ?? item.reason ?? 'not retained'}</Text>
+            )}
+          </Group>
+        )
+      })}
+      {open && (
+        <Paper role="region" aria-label={partLabel(open)} withBorder p="xs" style={{ background: 'var(--mantine-color-default)' }}>
+          <ServerPagedText
+            key={partLabel(open)}
+            queryKey={reviewEngineKeys.executionText(runId, executionId, open.part, open.attempt)}
+            load={(offset) => reviewApi().getExecutionArtifactPage(runId, executionId, open.part, open.attempt, offset)}
+          />
+        </Paper>
+      )}
+    </Stack>
+  )
+}
+
+function RawParts({ runId, execution }: { runId: string; execution: NodeExecutionDto }) {
+  const [shown, setShown] = useState(false)
+  const label = `it${execution.iteration}${execution.itemKey ? ` · ${execution.itemKey}` : ''}`
+  return (
+    <Box role="group" aria-label={`Raw parts of ${label}`}>
+      <Text size="xs" fw={600} mb={2}>{label}</Text>
+      {execution.kind !== 'Agent' ? (
+        <NotRetained reason={`A ${execution.kind} step keeps no raw input or output.`} />
+      ) : shown ? (
+        <PartList runId={runId} executionId={execution.id} />
+      ) : (
+        <Button variant="subtle" size="compact-xs" onClick={() => setShown(true)}>Show raw input and output</Button>
+      )}
+    </Box>
+  )
+}
+
+/**
+ * GH-61: the raw input and output kept for each execution. Only a reviewer (Agent) run through delegation keeps
+ * any: its context pack and, per attempt, its brief and answer, listed and read from the server on demand.
+ * Decision, Completion and Publish steps build their prompts in memory and keep none.
+ */
+export function ExecutionRawArtifacts({ runId, executions }: { runId: string; executions: NodeExecutionDto[] }) {
+  return (
+    <Box mt={6}>
+      <SectionLabel>Raw input and output</SectionLabel>
+      <Stack gap={6}>
+        {executions.map((execution) => <RawParts key={execution.id} runId={runId} execution={execution} />)}
+      </Stack>
+    </Box>
+  )
+}

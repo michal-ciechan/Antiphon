@@ -9,6 +9,7 @@ import { ModelBadge } from '../../components/ReviewBadges'
 import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
 import { fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
+import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
 import { ServerPagedText } from './ServerPagedText'
 import classes from './NodeSidePanel.module.css'
@@ -356,6 +357,7 @@ export function NodeSidePanel({
                 <ExecutionOutput key={e.id} execution={e} current={e.iteration === iteration} runId={runId} />
               ))}
             </Stack>
+            {runId && <ExecutionRawArtifacts runId={runId} executions={rows} />}
           </>
         )}
       </Box>
