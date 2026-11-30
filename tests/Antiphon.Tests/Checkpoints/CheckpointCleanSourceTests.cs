@@ -355,6 +355,94 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     public Task C2122_real_row_recovery_preserves_replacement_with_original_git_pointer() =>
         RecoverAfterOwnerDeath(replaceCheckout: true);
 
+    [Test]
+    [NativeLinuxOnly("The witness renames an open Linux registration directory")]
+    public async Task C2122_registration_replaced_after_verification_preserves_descendants()
+    {
+        var (repo, sha) = CreateRepository();
+        string? registration = null;
+        string? sentinel = null;
+        using var output = new CheckoutLog(_ => { });
+        try
+        {
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(
+                RowArguments(repo, sha, ".antiphon/swap-registration", "--clean-source"),
+                new CheckpointApp.Runtime
+                {
+                    Driver = FailingBuild(), Output = output,
+                    CleanRegistrationVerified = directory =>
+                    {
+                        registration = directory;
+                        Directory.Move(directory, directory + "-original");
+                        sentinel = Path.Combine(directory, "nested", "sentinel");
+                        Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+                        File.WriteAllText(sentinel, "replacement bytes");
+                    },
+                });
+
+            exit.ShouldBe(2, output.ToString());
+            output.ToString().ShouldContain("cleanup_refused");
+            File.Exists(sentinel.ShouldNotBeNull()).ShouldBeTrue("the replacement registration was never authorized for deletion");
+            File.ReadAllText(sentinel!).ShouldBe("replacement bytes");
+        }
+        finally
+        {
+            if (registration is not null && Directory.Exists(registration + "-original"))
+            {
+                ReadOnlyDirectory.Delete(registration);
+                Directory.Move(registration + "-original", registration);
+            }
+            RemoveRetiredFixtureParent(output.Checkout);
+        }
+    }
+
+    [Test]
+    [NativeLinuxOnly("Linux mount IDs expose same-device mount crossings")]
+    public async Task C2122_registration_refuses_same_device_mount_before_descent()
+    {
+        var (repo, sha) = CreateRepository();
+        string? sentinel = null;
+        using var output = new CheckoutLog(_ => { });
+        try
+        {
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(
+                RowArguments(repo, sha, ".antiphon/mounted-registration", "--clean-source"),
+                new CheckpointApp.Runtime
+                {
+                    Driver = FailingBuild(), Output = output,
+                    CleanRegistrationVerified = directory =>
+                    {
+                        sentinel = Path.Combine(directory, "mounted", "sentinel");
+                        Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+                        File.WriteAllText(sentinel, "mounted bytes");
+                    },
+                    CleanMountId = (path, id) => Path.GetFileName(path) == "mounted" ? id + 1 : id,
+                });
+
+            exit.ShouldBe(2, output.ToString());
+            output.ToString().ShouldContain("cleanup_refused");
+            output.ToString().ShouldContain("mount");
+            File.Exists(sentinel.ShouldNotBeNull()).ShouldBeTrue("cleanup must stop before reading the mounted directory");
+            File.ReadAllText(sentinel!).ShouldBe("mounted bytes");
+        }
+        finally { RemoveRetiredFixtureParent(output.Checkout); }
+    }
+
+    private static FakeDriver FailingBuild()
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(1, "", "")));
+        return driver;
+    }
+
+    private static void RemoveRetiredFixtureParent(string? checkout)
+    {
+        if (checkout is null) return;
+        var parent = Path.GetDirectoryName(checkout)!;
+        Path.GetFileName(parent).ShouldStartWith("antiphon-clean-source-");
+        if (Directory.Exists(parent)) ReadOnlyDirectory.Delete(parent);
+    }
+
     private async Task RecoverAfterOwnerDeath(bool replaceCheckout)
     {
         var (repo, _) = CreateRepository();

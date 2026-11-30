@@ -44,6 +44,8 @@ public static class CheckpointApp
         public TextWriter? Output { get; init; }
         public string? GitExecutable { get; init; }
         public Func<string, SourceObservation>? SourceCapture { get; init; }
+        internal Action<string>? CleanRegistrationVerified { get; init; }
+        internal Func<string, ulong, ulong>? CleanMountId { get; init; }
         // The row verb's results-directory stamp (yyyyMMdd-HHmmss-xxxx); tests pin it to reach an existing directory.
         public Func<string>? RowStamp { get; init; }
         internal Func<string>? RunStamp { get; init; }

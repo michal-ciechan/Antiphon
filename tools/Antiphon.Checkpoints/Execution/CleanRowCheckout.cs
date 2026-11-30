@@ -100,11 +100,13 @@ internal sealed class CleanRowCheckout
             ? null : "detached checkout registration could not be bound: " + Path);
     }
 
-    public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal, CheckpointCleanupContext outputContext) =>
-        RemoveCore(console, recovering: false, requireSeal, custodyRefusal, outputContext);
+    public string? Remove(TextWriter console, bool requireSeal, string? custodyRefusal, CheckpointCleanupContext outputContext,
+        Action<string>? registrationVerified, Func<string, ulong, ulong>? mountId) =>
+        RemoveCore(console, recovering: false, requireSeal, custodyRefusal, outputContext, registrationVerified, mountId);
 
     private string? RemoveCore(TextWriter console, bool recovering, bool requireSeal = false, string? custodyRefusal = null,
-        CheckpointCleanupContext? outputContext = null)
+        CheckpointCleanupContext? outputContext = null, Action<string>? registrationVerified = null,
+        Func<string, ulong, ulong>? mountId = null)
     {
         string Refused(string detail) => "refused: clean_source_cleanup_failed; " + Path + ": " + detail;
         var root = _owner.Root;
@@ -167,7 +169,7 @@ internal sealed class CleanRowCheckout
                 }
                 removeWatch.Stop();
                 var gitWatch = Stopwatch.StartNew();
-                Unregister(resuming: deleting);
+                Unregister(resuming: deleting, registrationVerified);
                 gitWatch.Stop();
                 if (replaced || Io.Stat(Path).Kind != "absent")
                     return Refused("cleanup_refused: replacement checkout preserved");
@@ -221,7 +223,7 @@ internal sealed class CleanRowCheckout
         _owner = bound;
     }
 
-    private void Unregister(bool resuming)
+    private void Unregister(bool resuming, Action<string>? registrationVerified)
     {
         if (_owner.CheckoutIdentity.SameAs(Identity(Path)))
             throw new IOException("original checkout is still at its registered path");
@@ -240,7 +242,7 @@ internal sealed class CleanRowCheckout
         if (!resuming || Io.Stat(pointer).Kind != "absent")
         {
             RequireBackPointer();
-            DeleteContents(directory, registration.Directory, skipEntry: GitdirName);
+            DeleteContents(directory, registration.Directory, skipEntry: GitdirName, verified: registrationVerified);
             RequireBackPointer();
             Io.DeleteAnchored(pointer, registration.Gitdir, directory: false);
         }
@@ -327,10 +329,12 @@ internal sealed class CleanRowCheckout
         return null;
     }
 
-    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected, string? skipEntry = null)
+    private (long Entries, long Bytes) DeleteContents(string directory, FilesystemIdentity expected, string? skipEntry = null,
+        Action<string>? verified = null)
     {
         if (!DirectoryMatches(_owner.Root, _owner.ParentIdentity) || !DirectoryMatches(directory, expected))
             throw new IOException("anchored-identity-changed: " + directory);
+        verified?.Invoke(directory);
         long entries = 0, bytes = 0;
         foreach (var entry in Io.ListAnchored(directory))
         {
