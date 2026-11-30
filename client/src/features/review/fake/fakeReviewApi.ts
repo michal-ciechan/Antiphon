@@ -1,5 +1,6 @@
 import { ApiError } from '../../../api/client'
 import type {
+  CloseReviewRunRequest,
   CreateReviewRunRequest,
   FindingAction,
   FindingEventDto,
@@ -117,10 +118,13 @@ const PROGRESS: { node: string; stage: ReviewStage }[] = [
   { node: 'packs', stage: 'Review' },
 ]
 
-function problem(status: 404 | 409 | 422, detail: string, errors?: Record<string, string[]>): ApiError {
+function problem(status: 404 | 409 | 422, detail: string, errors?: Record<string, string[]>, code?: string): ApiError {
   const title = status === 404 ? 'Not Found' : status === 409 ? 'Conflict' : 'Unprocessable Entity'
-  return new ApiError(status, title, { type: `https://httpstatuses.io/${status}`, title, status, detail, ...(errors ? { errors } : {}) })
+  return new ApiError(status, title, { type: `https://httpstatuses.io/${status}`, title, status, detail, ...(errors ? { errors } : {}), ...(code ? { code } : {}) })
 }
+
+/** The server's limit on a close reason. */
+const MAX_CLOSE_REASON = 2000
 
 const clone = <T>(value: T): T => structuredClone(value)
 
@@ -685,6 +689,33 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         run.stage = 'Intake'
         run.waitingOn = 'Bot'
         startIteration(run, 'recheck')
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
+    closeRun: (runId, request: CloseReviewRunRequest) =>
+      respond(() => {
+        const why = request.reason?.trim() || `closed by ${actor()}`
+        if (why.length > MAX_CLOSE_REASON)
+          throw problem(422, `A close reason is at most ${MAX_CLOSE_REASON} characters.`, { reason: [`A close reason is at most ${MAX_CLOSE_REASON} characters.`] })
+        const run = requireRun(runId)
+        if (run.status === 'Closed') return viewRun(run)
+        if (run.status === 'Merged') throw problem(409, `Review run ${runId} is Merged; a merged run stays merged.`, undefined, 'review_run_finished')
+        const at = isoNow()
+        for (const gate of run.gates.filter((g) => g.status !== 'Done')) {
+          gate.status = 'Done'
+          gate.decidedAt = at
+          gate.reasons = [...gate.reasons, `closed: ${why}`]
+        }
+        for (const n of run.nodes.filter((x) => x.status === 'Pending' || x.status === 'Running' || x.status === 'Waiting')) {
+          n.status = 'Skipped'
+          n.completedAt = at
+          n.summary = n.summary ? `${n.summary}\nclosed: ${why}` : `closed: ${why}`
+        }
+        run.status = 'Closed'
+        run.stage = 'Done'
+        run.waitingOn = null
         touch(run)
         emit(runId)
         return viewRun(run)

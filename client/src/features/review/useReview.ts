@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client'
 import {
   reviewEngineKeys,
   reviewRunChangedKeys,
+  type CloseReviewRunRequest,
   type CreateReviewRunRequest,
   type FindingResponseRequest,
   type GateDecisionRequest,
@@ -219,6 +220,19 @@ export function useRequestReviewRound(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: ReviewRoundRequest) => reviewApi().requestRound(runId, request),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
+ * Closes a run (`POST /api/review-runs/{id}/close`). No notification on failure: the close modal
+ * shows the refusal (409 merged, 404 gone) where it was asked.
+ */
+export function useCloseReviewRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: CloseReviewRunRequest) => reviewApi().closeRun(runId, request),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
     onSettled: () => invalidateRun(queryClient, runId),
   })

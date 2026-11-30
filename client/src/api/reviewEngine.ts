@@ -471,6 +471,11 @@ export interface ReviewRoundRequest {
   steerPrompt?: string
 }
 
+/** `POST /api/review-runs/{id}/close`: an optional reason (at most 2,000 characters), kept in the run's history. */
+export interface CloseReviewRunRequest {
+  reason?: string
+}
+
 export interface ReviewPollingRepoDto {
   repo: string
   host: ReviewHost
@@ -533,6 +538,12 @@ export interface ReviewApi {
    * another round instead), is finished, or is already reviewing.
    */
   requestRound(runId: string, request: ReviewRoundRequest): Promise<ReviewRunDetailDto>
+  /**
+   * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
+   * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
+   * closed run comes back unchanged.
+   */
+  closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
   /** Code host polling: the settings and the last pass. */
   getPolling(): Promise<ReviewPollingDto>
   /** Runs one polling pass now (even with the timer off) and returns the same DTO. */
@@ -579,6 +590,7 @@ export const httpReviewApi: ReviewApi = {
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
+  closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),
   respondToFinding: (findingId, request) => apiPost(`/review-findings/${enc(findingId)}/responses`, request),
