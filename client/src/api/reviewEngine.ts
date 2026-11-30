@@ -443,6 +443,8 @@ export interface WorkflowDiagnosticDto {
   message: string
   nodeIds: string[]
   edge: { from: string; to: string; index?: number } | null
+  /** The node parameter the diagnostic is about, when the validator names one (for example `prompt` or `timeout`). */
+  field?: string | null
 }
 
 export interface WorkflowValidationDto {

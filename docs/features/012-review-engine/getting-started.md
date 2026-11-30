@@ -1140,9 +1140,22 @@ edges:
   - intake -> delta -> ... -> collate -> verify -> compose-summary -> publish -> route
 ```
 
-To use it today, copy the node, the Publish parameters and the edge into `pr-review.yaml` and
-rebuild. The Workflow tab shows a Prompt node's fields read-only (its parameters and the input and
-context blocks it was given); it cannot edit them yet.
+To use it, either copy the node, the Publish parameters and the edge into `pr-review.yaml` and
+rebuild, or build it in the Workflow tab's editor (see [Editing the workflow graph](#editing-the-workflow-graph)):
+
+1. Choose **Edit workflow**, select **verify**, and under **Add step** choose **Prompt (a model writes
+   text)** with the step id `compose-summary`. A new Prompt starts with `onFailure: continue` and one
+   `summary` output field.
+2. In its inspector, fill **Prompt inputs** (step ids, in order), tick **Prompt context** keys, set
+   **Timeout (seconds)** if needed, adjust **Output fields**, and write the **Prompt**.
+3. Reroute `verify -> compose-summary -> publish` in the route fields.
+4. Select **publish**, turn on **Declare Publish inputs**, choose the Prompt under **Model-written
+   overview**, and write the **Summary template** with `{{composedText}}` where the overview goes.
+5. Choose **Validate**. An error that names a field (an undeclared `{{...}}` token, a bad timeout or
+   context key) shows on that control. Then save the revision as for any other edit.
+
+Editing and validating make no model call. A pinned run's Workflow tab shows a Prompt node's fields
+read-only (its parameters and the input and context blocks it was given).
 
 **Fields.** A Prompt node has no `run`. It accepts only these fields; anything else is a validation error.
 
@@ -1178,7 +1191,11 @@ after it. Any other answer is rejected and the chain moves to its next provider.
 
 **Failure and the legacy body.** The node fails when the chain is exhausted, a request is
 rejected, or the context fetch and the whole chain run past the node's `timeout` (default 120 seconds),
-never more than the executor lease less 10 seconds. A timeout fails as "gave no answer within Ns".
+never more than the executor lease less 10 seconds. A timeout fails as "gave no answer within Ns"
+and keeps the spend of the calls made before it; the cut call is listed as `Cancelled`. A server
+shutdown is not a failure: the node goes back to pending and runs again. A push that starts a new
+iteration while the Prompt runs discards its answer: the row shows skipped ("superseded by iteration
+N"), is not charged, and nothing is posted for the old head.
 With `onFailure: continue` it shows failed-continued and the run goes on; with `stop` the review
 fails. Publish uses only the latest Prompt row in the same iteration, and only if it succeeded.
 Otherwise it posts exactly today's body.

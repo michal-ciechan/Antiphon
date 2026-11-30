@@ -87,7 +87,7 @@ function AddStepForm({ graph, section, onAdd }: {
   const gateDecisions = decisions ?? data?.gateDecisions ?? []
   const idError = choice ? nodeIdError(graph, id) : null
   const full = graph.nodes.length >= MAX_NODES
-  const ready = !!data && !full && !idError && (choice === 'Gate' ? gateDecisions.length > 0 : choice === 'Wait' ? events.length > 0 : !!step)
+  const ready = !!data && !full && !idError && (choice === 'Gate' ? gateDecisions.length > 0 : choice === 'Wait' ? events.length > 0 : choice === 'Prompt' || !!step)
 
   function add() {
     const base = { id, description: null }
@@ -95,7 +95,10 @@ function AddStepForm({ graph, section, onAdd }: {
       ? { ...base, kind: 'Gate', run: null, params: { queue: 'owning-team', decisions: gateDecisions } }
       : choice === 'Wait'
         ? { ...base, kind: 'Wait', run: null, params: { on: events } }
-        : { ...base, kind: step!.kind, run: step!.run, params: {} }
+        : choice === 'Prompt'
+          // GH-63: a Prompt starts with the one summary field Publish reads; its text is written in the inspector.
+          ? { ...base, kind: 'Prompt', run: null, params: { onFailure: 'continue', outputSchema: { summary: 'string' }, prompt: '' } }
+          : { ...base, kind: step!.kind, run: step!.run, params: {} }
     onAdd(node, target || null)
     setChoice('')
     setTypedId(null)
@@ -125,6 +128,7 @@ function AddStepForm({ graph, section, onAdd }: {
             ...steps.map((candidate) => ({ value: candidate.run, label: `${candidate.run} (${candidate.kind})` })),
             { value: 'Gate', label: 'Gate (a human decides)' },
             { value: 'Wait', label: 'Wait (for code-host events)' },
+            { value: 'Prompt', label: 'Prompt (a model writes text)' },
           ]}
         />
         {choice === 'Gate' && (

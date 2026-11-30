@@ -36,8 +36,17 @@ export const FAKE_STEP_CATALOGUE: WorkflowStepCatalogueDto = {
   waitEvents: ['push', 'merge', 'close', 'base-moved', 'recheck', 'update-requested'],
 }
 const CONTROL_KINDS = new Set<NodeKind>(['Gate', 'Wait', 'FanOut'])
-const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent'])
+const KINDS = new Set<NodeKind>([...Object.values(STEPS), ...CONTROL_KINDS, 'Agent', 'Prompt'])
 const NODE_ID = /^[A-Za-z][A-Za-z0-9_-]*$/
+/** Publish may name one field of a Prompt's output as `<prompt id>.<field>` (GH-63). */
+const PUBLISH_INPUT = /^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)?$/
+/** GH-63: `ReviewWorkflowValidator.ValidatePromptNode` and the limits it reads. */
+const PROMPT_FIELDS = new Set(['inputs', 'chain', 'onFailure', 'fallback', 'outputSchema', 'prompt', 'context', 'timeout'])
+const PROMPT_CONTEXT = ['diff', 'findings']
+const PROMPT_MAX_CHARS = 8 * 1024
+const PROMPT_MAX_INPUTS = 8
+const PROMPT_MAX_TIMEOUT = 600
+const SCHEMA_FIELD = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** `ReviewWorkflowRouting.TerminalStatus`: these outcomes end the run and need no route. */
 const TERMINAL_OUTCOMES = new Set(['merge', 'close'])
 
@@ -52,14 +61,14 @@ const edgeLabels = (label: string | null) => label?.split('|').map((part) => par
 function requiredOutcomes(node: WorkflowNodeDto): (string | null)[] {
   if (node.kind === 'Gate') return gateOutcomes(node).filter((outcome) => outcome === 'approve')
   if (node.kind === 'Wait') return listParam(node.params.on)
-  if (node.kind === 'FanOut') return [null]
+  if (node.kind === 'FanOut' || node.kind === 'Prompt') return [null]
   if (!node.run || !Object.hasOwn(STEPS, node.run) || STEPS[node.run] !== node.kind) return []
   return STEP_OUTPUTS[node.run]?.length ? [...STEP_OUTPUTS[node.run]] : [null]
 }
 
 export function fakeWorkflowNodePolicy(node: WorkflowNodeDto): WorkflowNodePolicyDto {
-  const step = node.run && STEPS[node.run] === node.kind ? node.run : null
-  const chainDefault = step === 'VerifyFindings' ? 'completions-cheap' : step && DECISION_STEPS.has(step) ? 'decisions-default' : null
+  const step = node.kind === 'Prompt' ? 'Prompt' : node.run && STEPS[node.run] === node.kind ? node.run : null
+  const chainDefault = step === 'VerifyFindings' || step === 'Prompt' ? 'completions-cheap' : step && DECISION_STEPS.has(step) ? 'decisions-default' : null
   const authored = typeof node.params.chain === 'string' ? node.params.chain : null
   const chain = authored === '' && (step === 'Categorise' || step === 'SelectChecks') ? null : authored
   return {
@@ -82,8 +91,8 @@ export function fakeWorkflowNodePolicy(node: WorkflowNodeDto): WorkflowNodePolic
  */
 export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidationDto {
   const diagnostics: WorkflowDiagnosticDto[] = []
-  const add = (severity: DiagnosticSeverity, code: string, message: string, nodeIds: string[], edge: WorkflowDiagnosticDto['edge'] = null) =>
-    diagnostics.push({ severity, code, message, nodeIds, edge })
+  const add = (severity: DiagnosticSeverity, code: string, message: string, nodeIds: string[], edge: WorkflowDiagnosticDto['edge'] = null, field?: string) =>
+    diagnostics.push({ severity, code, message, nodeIds, edge, ...(field ? { field } : {}) })
   const ids = new Set<string>()
   const children = new Set(graph.nodes.flatMap((node) =>
     node.kind === 'FanOut' && typeof node.params.node === 'string' ? [node.params.node] : [],
@@ -95,8 +104,9 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
     if (ids.has(n.id)) add('Error', 'duplicate-node', `Node "${n.id}" is defined twice.`, [n.id])
     ids.add(n.id)
     if (!KINDS.has(n.kind)) add('Error', 'invalid-kind', 'Unknown kind for ' + n.id + '.', [n.id])
-    else if (CONTROL_KINDS.has(n.kind)) {
+    else if (CONTROL_KINDS.has(n.kind) || n.kind === 'Prompt') {
       if (n.run !== null) add('Error', 'kind-mismatch', 'This kind handles its own execution.', [n.id])
+      if (n.kind === 'Prompt') validatePrompt(graph, n, add)
     } else if (!(n.kind === 'Agent' && n.run === null && children.has(n.id))) {
       const kind = n.run && Object.hasOwn(STEPS, n.run) ? STEPS[n.run] : null
       if (!kind) add('Error', 'unknown-step', 'Unknown step for ' + n.id + '.', [n.id])
@@ -110,9 +120,10 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
       }
     }
     if ('inputs' in n.params) {
-      if (!Array.isArray(n.params.inputs) || n.params.inputs.some((id) => typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(id)))
+      const pattern = n.run === 'Publish' ? PUBLISH_INPUT : NODE_ID
+      if (!Array.isArray(n.params.inputs) || n.params.inputs.some((id) => typeof id !== 'string' || !pattern.test(id)))
         add('Error', 'invalid-input', 'Inputs must be an array of node IDs.', [n.id])
-      else if (n.run !== 'Publish') add('Error', 'unsupported-input', 'This step does not support declared inputs.', [n.id])
+      else if (n.run !== 'Publish' && n.kind !== 'Prompt') add('Error', 'unsupported-input', 'This step does not support declared inputs.', [n.id])
     }
     if (!children.has(n.id)) {
       const outgoing = graph.edges.filter((e) => e.from === n.id).map((e) => edgeLabels(e.label))
@@ -181,6 +192,40 @@ export function validateWorkflowGraph(graph: WorkflowGraphDto): WorkflowValidati
   }
 
   return { valid: diagnostics.every((d) => d.severity !== 'Error'), diagnostics }
+}
+
+type AddDiagnostic = (severity: DiagnosticSeverity, code: string, message: string, nodeIds: string[], edge?: WorkflowDiagnosticDto['edge'], field?: string) => void
+
+/** Port of `ReviewWorkflowValidator.ValidatePromptNode` (GH-63 S3): the same codes and fields; chain and producer availability stay server-only. */
+function validatePrompt(graph: WorkflowGraphDto, n: WorkflowNodeDto, add: AddDiagnostic) {
+  for (const field of Object.keys(n.params).filter((key) => !PROMPT_FIELDS.has(key)))
+    add('Error', 'invalid-parameter', `Prompt '${n.id}' does not support '${field}'.`, [n.id], null, field)
+  const timeout = n.params.timeout
+  if (timeout !== undefined && !(typeof timeout === 'number' && Number.isInteger(timeout) && timeout >= 1 && timeout <= PROMPT_MAX_TIMEOUT))
+    add('Error', 'invalid-parameter', `Prompt '${n.id}' needs a timeout of whole seconds from 1 to ${PROMPT_MAX_TIMEOUT}.`, [n.id], null, 'timeout')
+  const rawContext = n.params.context
+  const context = listParam(rawContext)
+  if ((rawContext !== undefined && (!Array.isArray(rawContext) || rawContext.some((key) => typeof key !== 'string')))
+    || context.some((key) => !PROMPT_CONTEXT.includes(key)) || new Set(context).size !== context.length)
+    add('Error', 'invalid-parameter', `Prompt '${n.id}' context must list distinct keys from: ${PROMPT_CONTEXT.join(', ')}.`, [n.id], null, 'context')
+  else if (context.includes('findings') && !(graph.nodes.some((node) => node.run === 'CollateFindings') && graph.nodes.some((node) => node.run === 'VerifyFindings')))
+    add('Error', 'invalid-parameter', `Prompt '${n.id}' context 'findings' needs collate and verify nodes in the workflow.`, [n.id], null, 'context')
+  const schema = n.params.outputSchema
+  const fields = schema && typeof schema === 'object' && !Array.isArray(schema) ? Object.entries(schema) : []
+  const prompt = n.params.prompt
+  if (fields.length < 1 || fields.length > 8 || fields.some(([name, type]) => !SCHEMA_FIELD.test(name) || type !== 'string')
+    || typeof prompt !== 'string' || !prompt.trim() || prompt.length > PROMPT_MAX_CHARS) {
+    add('Error', 'invalid-parameter', `Prompt '${n.id}' needs prompt text up to ${PROMPT_MAX_CHARS} characters and an outputSchema of 1 to 8 string fields.`, [n.id])
+    return
+  }
+  const inputs = listParam(n.params.inputs)
+  if (inputs.length > PROMPT_MAX_INPUTS) add('Error', 'invalid-input', `Prompt '${n.id}' declares more than ${PROMPT_MAX_INPUTS} inputs.`, [n.id], null, 'inputs')
+  if (inputs.includes(n.id)) add('Error', 'invalid-input', `Prompt '${n.id}' cannot read its own output.`, [n.id], null, 'inputs')
+  for (const [, token] of prompt.matchAll(/\{\{([^{}]*)\}\}/g)) {
+    const declared = (token.startsWith('input.') && inputs.includes(token.slice('input.'.length)))
+      || (token.startsWith('context.') && context.includes(token.slice('context.'.length)))
+    if (!declared) add('Error', 'invalid-parameter', `Prompt '${n.id}' references '{{${token}}}', which is not a declared input or context.`, [n.id], null, 'prompt')
+  }
 }
 
 /** Tarjan's algorithm. */

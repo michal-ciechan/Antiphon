@@ -449,6 +449,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
             node={draftNode}
             graph={candidate}
             policy={selectedPolicy}
+            diagnostics={validationResult?.diagnostics}
             onChange={changeDraftNode}
           />
           <WorkflowRouteFields key={'routes:' + draftNode.id} graph={candidate} nodeId={draftNode.id} onChange={(next) => changeDraftTopology(next, draftNode.id)} />
