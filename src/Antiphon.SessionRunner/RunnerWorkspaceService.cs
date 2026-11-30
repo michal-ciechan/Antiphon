@@ -1080,6 +1080,9 @@ public sealed partial class RunnerWorkspaceService
     /// <summary>How long a cancelled in-process fetch is waited for before the caller stops waiting.</summary>
     private static readonly TimeSpan CancelledFetchWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a caller past its budget waits for a write that has already committed to finish its last file writes.</summary>
+    private static readonly TimeSpan CommittedWriteWait = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// A single-branch fetch or single-ref push made by libgit2 on its own thread (<see cref="Antiphon.GitInProcess.InProcessGitReads.TryFetch"/>,
     /// <see cref="Antiphon.GitInProcess.InProcessGitReads.TryPush"/>; a push declines only before its destination is swapped),
@@ -1128,8 +1131,14 @@ public sealed partial class RunnerWorkspaceService
             // still wins); otherwise it is abandoned and makes no further visible change.
             if (!abandoned.TryAbandon())
             {
-                var late = await work;
-                if (!ct.IsCancellationRequested && late is { } done) return (done.ExitCode, done.Output, "");
+                // Its last steps are plain file writes; a disk that stops answering, or a failure after the commit
+                // (which undoes it), is answered as the timeout below rather than waited on or thrown through.
+                try
+                {
+                    var late = await work.WaitAsync(CommittedWriteWait, ct);
+                    if (late is { } done) return (done.ExitCode, done.Output, "");
+                }
+                catch (Exception) when (!ct.IsCancellationRequested) { /* undone, failed or still finishing */ }
             }
             _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
