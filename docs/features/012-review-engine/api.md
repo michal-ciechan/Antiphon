@@ -79,6 +79,8 @@ interface NodeExecutionDto {
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
   decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
+  summaryTruncated?: boolean /* GH-61 S-PAY: summary is a preview; page the rest from .../summary */
+  summaryLength?: number | null /* when truncated: body length in Unicode scalars, without the warning block */
 }
 
 interface NodeDecisionDto {
@@ -230,6 +232,15 @@ interface ReviewIntakeResolutionDto {
 shape from the stored output of a Decision execution: a `changeKind` with the six scores and
 categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
 mistyped output read `null`, so older executions render as before.
+
+`NodeExecutionDto.summaryTruncated` and `summaryLength` (GH-61 S-PAY) are additive and may be absent.
+When the summary body (the summary without the appended warning block) is over 4,096 UTF-8 bytes,
+`summary` carries only its first 1,024 characters, cut without splitting a surrogate pair or a CRLF
+pair, `summaryTruncated` is true and `summaryLength` is the body length in Unicode scalars, the
+offset unit of `GET /api/review-runs/{id}/executions/{executionId}/summary`. Clients page the rest
+from that route and stop at `summaryLength`. Shorter summaries and route failures (a failed
+execution ending in the `No edge leaves …` line) are sent whole with `summaryTruncated` false and
+`summaryLength` null.
 
 `NodeExecutionDto.warnings` is additive and may be absent or `null`. Executions created
 before the warnings migration keep their literal summaries. New executions with a refused

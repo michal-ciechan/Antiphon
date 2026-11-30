@@ -89,7 +89,9 @@ public sealed record NodeExecutionDto(
     DateTime? CompletedAt,
     string? Summary,
     string[]? Warnings = null,
-    NodeDecisionDto? Decision = null);
+    NodeDecisionDto? Decision = null,
+    bool SummaryTruncated = false,
+    int? SummaryLength = null);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
