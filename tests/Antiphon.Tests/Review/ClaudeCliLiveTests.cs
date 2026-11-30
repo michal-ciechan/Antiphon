@@ -51,7 +51,7 @@ public class ClaudeCliLiveTests
 
         result.ServedBy.Transport.ShouldBe("OneShot");
         result.ServedBy.ResolvedModel.ShouldContain("haiku");
-        result.CostBasis.ShouldBe("api-equivalent");
+        result.CostBasis.ShouldBe(Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(null));
         result.Usage.OutputTokens.ShouldBeGreaterThan(0);
         result.Answers.Values.ShouldAllBe(a => !a.Refused);
         result.Answers["changes_stored_data"].Value.ShouldBe("no");

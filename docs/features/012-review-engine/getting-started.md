@@ -336,6 +336,17 @@ Start and sign-in failures stop the chain and appear in the run's node summary. 
 and timeouts allow fallback. Give decisions a `TimeoutSeconds` of 120 to cover cold `claude -p`
 starts. Keep `ConfidenceThreshold` at 0 for its uncalibrated probabilities.
 
+**What a `claude-cli` call costs (GitHub #76).** The CLI reports the list price of its tokens. Whether
+that is billed depends on how the CLI signs in, and the server works it out from its own
+environment, which the CLI inherits. With `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or
+`ANTHROPIC_BASE_URL` set (an API key, or a metered gateway), the cost is shown as actual. Otherwise the
+CLI runs on a subscription sign-in, and the cost is shown as an estimate: seat API-equivalent, not
+billed. Two settings override this: `CostBasis` (`actual` or `api-equivalent`) and `PriceMultiplier`
+(scales the list price, for a gateway that bills at another rate). Set them on each `claude-cli`
+provider under `Review:Decisions:Providers` and `Review:Completions:Providers`, and on
+`Review:Agents:Cli` for the reviewers. Each step's calls show their basis in the node panel. Rows
+recorded before this change keep the basis they were stored with.
+
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of

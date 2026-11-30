@@ -91,6 +91,15 @@ public sealed class ReviewDecisionProvider
 
     public int TimeoutSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// <c>claude-cli</c> only (GitHub #76): <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides:
+    /// an Anthropic API key, auth token or base URL is metered (<c>actual</c>), else a subscription seat.
+    /// </summary>
+    public string? CostBasis { get; set; }
+
+    /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
+    public double? PriceMultiplier { get; set; }
+
     /// <summary>The proxy retries for us (<c>retry: proxy-managed</c>): no backoff retry on 429/529.</summary>
     public bool ProxyManagedRetry { get; set; }
 
@@ -235,6 +244,15 @@ public sealed class ReviewCompletionProvider
     public string? Model { get; set; }
 
     public int TimeoutSeconds { get; set; } = 120;
+
+    /// <summary>
+    /// <c>claude-cli</c> only (GitHub #76): <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides:
+    /// an Anthropic API key, auth token or base URL is metered (<c>actual</c>), else a subscription seat.
+    /// </summary>
+    public string? CostBasis { get; set; }
+
+    /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
+    public double? PriceMultiplier { get; set; }
 
     /// <summary>
     /// The API root. <c>openai-chat</c> needs it (the LiteLLM proxy, the same root as Jev);
