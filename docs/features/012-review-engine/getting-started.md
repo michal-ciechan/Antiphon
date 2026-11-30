@@ -186,7 +186,7 @@ user-secrets, and are JSON arrays in appsettings.
 
 | Key | Meaning |
 |---|---|
-| `PublicBaseUrl` (none) | The UI's address. Commit statuses link to `{PublicBaseUrl}/reviews/{runId}`; without it they carry no link. |
+| `PublicBaseUrl` (none) | The UI's address. Commit statuses, the review summary, inline comments and thread replies link to `{PublicBaseUrl}/reviews/{runId}` (one rule, `ReviewRunUrl`: trimmed, lower-case host, trailing slashes removed). Without it, or with a loopback, `localhost` or otherwise invalid address (such as `review-standalone`'s default `http://localhost:17263`), they carry no link. |
 | `DefaultViewerLogin` (`admin`) | The GitHub login that the UI and API act as while sign-in is off (section 7.1) |
 | `Viewers:<login>:DisplayName`, `Viewers:<login>:Teams:<n>` | A viewer's display name and teams |
 | `AllowViewerHeader` (on in Development only) | Lets the `X-Review-Viewer` request header choose the viewer while sign-in is off. Only for tests, or behind a proxy that sets the header. |
