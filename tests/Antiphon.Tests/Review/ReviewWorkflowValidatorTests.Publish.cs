@@ -112,6 +112,43 @@ public partial class ReviewWorkflowValidatorTests
             AssertField(validation, "invalid-summary-template", "summaryTemplate", label);
     }
 
+    [Test]
+    public void C2110_S2_unit_Publish_prompt_input_must_name_a_declared_output()
+    {
+        var graph = WithCompose(ReviewWorkflowYaml.LoadDefault(), new Dictionary<string, object?> { ["summary"] = "string", ["risk"] = "string" });
+        foreach (var inputs in new string[][] { ["collate", "verify", "compose"], ["collate", "verify", "compose.risk"] })
+        {
+            var bound = WithParams(graph, "inputs", inputs);
+            ReviewWorkflowValidator.Validate(bound).Diagnostics.Where(d => d.Severity == WorkflowDiagnosticSeverity.Error)
+                .ShouldBeEmpty(string.Join(",", inputs));
+            ReviewWorkflowValidator.Validate(WithParams(bound, "summaryTemplate", "{{defaultBody}}\n\n{{composedText}}"))
+                .Valid.ShouldBeTrue("a bound Prompt makes the composedText slot available");
+        }
+
+        var unknownKey = WithParams(graph, "inputs", new[] { "collate", "verify", "compose.headline" });
+        var noSummary = WithParams(WithCompose(ReviewWorkflowYaml.LoadDefault(), new Dictionary<string, object?> { ["risk"] = "string" }),
+            "inputs", new[] { "collate", "verify", "compose" });
+        AssertField(ReviewWorkflowValidator.Validate(unknownKey), "unknown-prompt-output", "inputs", "undeclared key");
+        AssertField(ReviewWorkflowValidator.Validate(noSummary), "unknown-prompt-output", "inputs", "bare ID without a summary field");
+        AssertField(ReviewWorkflowValidator.Validate(WithParams(graph, "summaryTemplate", "{{defaultBody}}\n\n{{composedText}}")),
+            "invalid-summary-template", "summaryTemplate", "unbound composedText slot");
+    }
+
+    private static WorkflowDefinition WithCompose(WorkflowDefinition graph, Dictionary<string, object?> schema)
+    {
+        var prompt = new WorkflowNode("compose", Antiphon.Server.Domain.Enums.ReviewNodeKind.Prompt, null, "Writes a short overview.",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["inputs"] = new List<object?> { "verify" },
+                ["onFailure"] = "continue",
+                ["outputSchema"] = schema,
+                ["prompt"] = "Summarise {{input.verify}}.",
+            });
+        var edges = graph.Edges.Where(e => (e.From, e.To) != ("verify", "publish"))
+            .Concat([new("verify", "compose", null, null, null, null), new("compose", "publish", null, null, null, null)]).ToList();
+        return graph with { Nodes = [.. graph.Nodes, prompt], Edges = edges };
+    }
+
     private static WorkflowDefinition WithParams(WorkflowDefinition graph, string name, object? value) => graph with
     {
         Nodes = graph.Nodes.Select(n => n.Id == "publish"
