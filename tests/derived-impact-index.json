@@ -22663,6 +22663,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Core.Tests/Application/GrokLaunchArgsTests.cs",
       "classes": [
         "Grok47RoutingNameCensusTests"

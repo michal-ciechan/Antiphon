@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "51997f26d38af4c34efb356bb6e7b275926fe4d18f530512accf468734c6a02b",
+  "policyHash": "8ff61d730065c3e9d181551411a011c449c7607d732bbe5863dbe37403fe30ce",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -11,6 +11,7 @@
     "client",
     "scripts",
     "observability",
+    "server-core",
     "server-git",
     "resilience",
     "git-in-process",
@@ -28,6 +29,7 @@
         "client",
         "scripts",
         "observability",
+        "server-core",
         "server-git",
         "resilience",
         "git-in-process",
@@ -49,6 +51,7 @@
         "e2e",
         "markdown-pdf",
         "observability",
+        "server-core",
         "server-git",
         "resilience",
         "git-in-process",
