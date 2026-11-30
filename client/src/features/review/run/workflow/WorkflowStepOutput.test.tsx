@@ -231,6 +231,15 @@ describe('Workflow execution output', () => {
     expect(pre()?.textContent).toBe(body.slice(0, 4096))
   })
 
+  it('copies the whole local output', async () => {
+    const user = userEvent.setup()
+    const summary = 'first line\n  indented\n' + 'x'.repeat(9000) + '\nlast line'
+    renderPanel(execution({ summary }))
+
+    await user.click(screen.getByRole('button', { name: 'Copy output' }))
+    expect(await navigator.clipboard.readText()).toBe(summary)
+  })
+
   it('keeps wide execution rows in a keyboard-focusable horizontal scroll region', async () => {
     const outcome = 'feature-with-a-wide-decision-outcome'
     renderPanel(execution({
