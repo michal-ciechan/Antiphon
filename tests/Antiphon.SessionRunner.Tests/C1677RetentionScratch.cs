@@ -48,6 +48,24 @@ internal sealed class C1677RetentionScratch : IDisposable
     }
 
     /// <summary>
+    /// A scratch holding the default <see cref="Mirror"/> already: cloned straight from the mirrored template
+    /// (no base clone to throw away first), or built with git when the template is off.
+    /// </summary>
+    public static C1677RetentionScratch Create(out MirrorTree mirror)
+    {
+        var scratch = new C1677RetentionScratch(Path.Combine(Path.GetTempPath(), "c1677-ret-" + Guid.NewGuid().ToString("N")));
+        if (!GitTreeTemplate.Enabled)
+        {
+            scratch.Build();
+            mirror = scratch.Mirror();
+            return scratch;
+        }
+        Directory.CreateDirectory(scratch.Root);
+        mirror = scratch.CloneMirrored();
+        return scratch;
+    }
+
+    /// <summary>
     /// The origin, seed and clone are the same for every test, so they are built with git once per test process
     /// and cloned with <see cref="GitTreeTemplate"/> (file copies, no git processes).
     /// <c>ANTIPHON_TEST_GIT_TEMPLATE=off</c> builds each one with git again.
@@ -104,6 +122,14 @@ internal sealed class C1677RetentionScratch : IDisposable
         if (_pristine is null || Fingerprint(Root) != _pristine)
             return null;
         _pristine = null;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(Root))
+            if (Directory.Exists(entry)) ReadOnlyDirectory.Delete(entry);
+            else File.Delete(entry);
+        return CloneMirrored();
+    }
+
+    private MirrorTree CloneMirrored()
+    {
         var template = GitTreeTemplate.BuildOnceAsync("c1677-retention-scratch-mirrored", [], (root, _) =>
         {
             var built = new C1677RetentionScratch(root);
@@ -111,9 +137,6 @@ internal sealed class C1677RetentionScratch : IDisposable
             BuildRepositories(built.Root);
             return Task.FromResult(new Dictionary<string, string> { ["head"] = built.Mirror().Head });
         }).GetAwaiter().GetResult();
-        foreach (var entry in Directory.EnumerateFileSystemEntries(Root))
-            if (Directory.Exists(entry)) ReadOnlyDirectory.Delete(entry);
-            else File.Delete(entry);
         template.CloneTo(Root);
         Directory.CreateDirectory(Worktrees);
         var branch = "feat/card-task-" + DefaultMirrorId;
@@ -148,23 +171,50 @@ internal sealed class C1677RetentionScratch : IDisposable
             return cloned;
         branch ??= "feat/card-task-" + id8;
         path ??= Worktrees + "/task-" + id8;
-        PushBranch(branch, id8);
-        Git(Repository, "fetch", "origin", "refs/heads/" + branch + ":refs/remotes/origin/" + branch);
+        var head = PushBranch(branch, id8);
+        FetchTracking(branch);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        // The registration under test is git's own: the mirror is added by git, everything around it by libgit2.
         Git(Repository, "worktree", "add", "-b", branch, path, "refs/remotes/origin/" + branch);
-        return new MirrorTree(path, branch, TaskOf(id8), Git(path, "rev-parse", "HEAD").Trim());
+        return new MirrorTree(path, branch, TaskOf(id8), head);
     }
 
-    private void PushBranch(string branch, string marker)
+    // Fixture set-up below goes through LibGit2Sharp (no git process): the seed's commits are written as objects
+    // (the seed stays on main with a clean tree, as the checkout/commit/checkout it replaces left it), pushed to the
+    // origin and fetched into the runner repository over libgit2's local transport.
+    private static readonly LibGit2Sharp.Signature SeedIdentity = new("c1677", "c1677@localhost", DateTimeOffset.Now);
+
+    private static LibGit2Sharp.Signature Now() => new(SeedIdentity.Name, SeedIdentity.Email, DateTimeOffset.Now);
+
+    /// <summary>A commit adding <paramref name="file"/> on top of <paramref name="parent"/>, its tree otherwise the parent's.</summary>
+    private static LibGit2Sharp.Commit CommitOnto(LibGit2Sharp.Repository repo, LibGit2Sharp.Commit parent, string file, string text, string message)
     {
-        if (GitExit(Seed, "rev-parse", "-q", "--verify", "refs/heads/" + branch).Exit == 0)
-            return;
-        Git(Seed, "checkout", "-q", "-b", branch, "main");
-        File.WriteAllText(Seed + "/" + marker + ".txt", marker + " " + branch);
-        Git(Seed, "add", "-A");
-        Git(Seed, "commit", "-q", "-m", branch);
-        Git(Seed, "push", "-q", "origin", branch);
-        Git(Seed, "checkout", "-q", "main");
+        var blob = repo.ObjectDatabase.CreateBlob(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)));
+        var tree = LibGit2Sharp.TreeDefinition.From(parent.Tree);
+        tree.Add(file, blob, LibGit2Sharp.Mode.NonExecutableFile);
+        var sig = Now();
+        return repo.ObjectDatabase.CreateCommit(sig, sig, message + "\n", repo.ObjectDatabase.CreateTree(tree), [parent], prettifyMessage: false);
+    }
+
+    private static void PushFromSeed(LibGit2Sharp.Repository seed, string branch) =>
+        seed.Network.Push(seed.Network.Remotes["origin"], "refs/heads/" + branch + ":refs/heads/" + branch, new LibGit2Sharp.PushOptions());
+
+    private void FetchTracking(string branch)
+    {
+        using var repo = new LibGit2Sharp.Repository(Repository);
+        LibGit2Sharp.Commands.Fetch(repo, "origin", ["+refs/heads/" + branch + ":refs/remotes/origin/" + branch],
+            new LibGit2Sharp.FetchOptions { TagFetchMode = LibGit2Sharp.TagFetchMode.None }, null);
+    }
+
+    private string PushBranch(string branch, string marker)
+    {
+        using var seed = new LibGit2Sharp.Repository(Seed);
+        if (seed.Refs["refs/heads/" + branch] is { } existing)
+            return existing.ResolveToDirectReference().TargetIdentifier;
+        var commit = CommitOnto(seed, seed.Branches["main"].Tip, marker + ".txt", marker + " " + branch, branch);
+        seed.Refs.Add("refs/heads/" + branch, commit.Id);
+        PushFromSeed(seed, branch);
+        return commit.Sha;
     }
 
     /// <summary>A registration whose directory was deleted: <c>git worktree prune</c> would drop it.</summary>
@@ -287,10 +337,44 @@ internal sealed class C1677RetentionScratch : IDisposable
                 .ToList();
     }
 
+    private static int _registeredTrueChecked, _registeredFalseChecked;
+
     public bool Registered(string path)
     {
-        var expected = "worktree " + System.IO.Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
-        return Git(Repository, "worktree", "list", "--porcelain").Replace("\r\n", "\n").Split('\n').Contains(expected);
+        var answer = RegisteredFromAdminFiles(path);
+        // Once per process for each answer (listed, not listed) the reading is checked against git's own listing.
+        if (Interlocked.Exchange(ref answer ? ref _registeredTrueChecked : ref _registeredFalseChecked, 1) == 0)
+        {
+            var line = "worktree " + System.IO.Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+            var byGit = Git(Repository, "worktree", "list", "--porcelain").Replace("\r\n", "\n").Split('\n').Contains(line);
+            byGit.ShouldBe(answer, "the admin-file reading of the worktree registrations disagrees with git worktree list");
+        }
+        return answer;
+    }
+
+    private bool RegisteredFromAdminFiles(string path)
+    {
+        // What `git worktree list --porcelain` prints, read from the same files with no git process: the main
+        // worktree, then each linked one's admin gitdir file (git writes it absolute and prints it as written, less
+        // "/.git"). A stale registration (directory gone) is still listed, as git lists it.
+        var expected = System.IO.Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+        if (System.IO.Path.GetFullPath(Repository).Replace('\\', '/').TrimEnd('/') == expected)
+            return true;
+        var admin = Repository + "/.git/worktrees";
+        if (!Directory.Exists(admin))
+            return false;
+        foreach (var entry in Directory.EnumerateDirectories(admin))
+        {
+            var gitdir = System.IO.Path.Combine(entry, "gitdir");
+            if (!File.Exists(gitdir))
+                continue;
+            var listed = File.ReadAllText(gitdir).TrimEnd();
+            if (listed.EndsWith("/.git", StringComparison.Ordinal))
+                listed = listed[..^"/.git".Length];
+            if (listed == expected)
+                return true;
+        }
+        return false;
     }
 
     public List<string> RetiringEntries() =>
@@ -312,35 +396,50 @@ internal sealed class C1677RetentionScratch : IDisposable
     public string PushByUrl(MirrorTree m)
     {
         var tracking = "refs/remotes/origin/" + m.Branch;
-        var stale = Git(Repository, "rev-parse", tracking).Trim();
+        string stale;
+        using (var repo = new LibGit2Sharp.Repository(Repository))
+            stale = repo.Refs[tracking].ResolveToDirectReference().TargetIdentifier;
         CommitIn(m.Path, "by-url.txt");
         Git(m.Path, "push", "-q", OriginGit, "HEAD:refs/heads/" + m.Branch);
         // Newer git (2.56 here, not 2.43) also moves the tracking ref when the pushed URL is the configured remote's;
         // put it back so the tracking ref is stale on every git, which is the case under test.
-        Git(Repository, "update-ref", tracking, stale);
-        return Git(m.Path, "rev-parse", "HEAD").Trim();
+        using var runner = new LibGit2Sharp.Repository(Repository);
+        runner.Refs.Add(tracking, new LibGit2Sharp.ObjectId(stale), allowOverwrite: true);
+        using var mirror = new LibGit2Sharp.Repository(m.Path);
+        return mirror.Head.Tip.Sha;
     }
 
     public void CommitIn(string path, string file)
     {
         File.WriteAllText(path + "/" + file, file);
-        Git(path, "add", file);
-        Git(path, "commit", "-q", "-m", file);
+        using var repo = new LibGit2Sharp.Repository(path);
+        LibGit2Sharp.Commands.Stage(repo, file);
+        var sig = Now();
+        repo.Commit(file, sig, sig, new LibGit2Sharp.CommitOptions());
     }
 
-    public void ResetOriginBehind(MirrorTree m) => Git(OriginGit, "update-ref", "refs/heads/" + m.Branch, m.Head + "~1");
+    private void OnOrigin(Action<LibGit2Sharp.Repository> edit)
+    {
+        using var origin = new LibGit2Sharp.Repository(OriginGit);
+        edit(origin);
+    }
 
-    public void DeleteOriginBranch(MirrorTree m) => Git(OriginGit, "update-ref", "-d", "refs/heads/" + m.Branch);
+    public void ResetOriginBehind(MirrorTree m) => OnOrigin(origin =>
+        origin.Refs.Add("refs/heads/" + m.Branch, ((LibGit2Sharp.Commit)origin.Lookup(new LibGit2Sharp.ObjectId(m.Head))).Parents.First().Id, allowOverwrite: true));
 
-    public void Decoy(MirrorTree m) => Git(OriginGit, "update-ref", "refs/heads/x/refs/heads/" + m.Branch, m.Head);
+    public void DeleteOriginBranch(MirrorTree m) => OnOrigin(origin => origin.Refs.Remove("refs/heads/" + m.Branch));
+
+    public void Decoy(MirrorTree m) => OnOrigin(origin =>
+        origin.Refs.Add("refs/heads/x/refs/heads/" + m.Branch, new LibGit2Sharp.ObjectId(m.Head)));
 
     /// <summary>A descendant of HEAD pushed from the seed and never fetched by the runner repository.</summary>
     public void AdvanceOriginFromSide(MirrorTree m)
     {
-        Git(Seed, "checkout", "-q", m.Branch);
-        CommitIn(Seed, "side.txt");
-        Git(Seed, "push", "-q", "origin", m.Branch);
-        Git(Seed, "checkout", "-q", "main");
+        using var seed = new LibGit2Sharp.Repository(Seed);
+        var tip = seed.Branches[m.Branch].Tip;
+        var commit = CommitOnto(seed, tip, "side.txt", "side.txt", "side.txt");
+        seed.Refs.UpdateTarget(seed.Refs["refs/heads/" + m.Branch], commit.Id);
+        PushFromSeed(seed, m.Branch);
     }
 
     public static SortedDictionary<string, string> Tree(string directory) => C0824SlotScratch.Tree(directory);

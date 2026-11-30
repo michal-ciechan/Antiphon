@@ -258,12 +258,12 @@ public sealed class C1677TempSweepNativeTests
         Single(await composed.SweepAsync(clones, ct), scratchName).Reason.ShouldBe("scratch_unpublished");
         Directory.Exists(scratch).ShouldBeTrue();
         C1677RetentionScratch.Git(scratch + "/master", "push", "origin", "main");
-        C1677RetentionScratch.Git(scratch + "/master", "update-index", "--assume-unchanged", "unpublished.txt");
+        ScratchGit.UpdateIndex(scratch + "/master", "--assume-unchanged", "unpublished.txt");
         File.WriteAllText(scratch + "/master/unpublished.txt", "hidden edit");
         s.Age(scratch, TimeSpan.FromDays(30));
         var hiddenRefusal = Single(await composed.SweepAsync(clones with { Mode = TempSweepModes.DryRun }, ct), scratchName).Reason;
         File.ReadAllText(scratch + "/master/unpublished.txt").ShouldBe("hidden edit");
-        C1677RetentionScratch.Git(scratch + "/master", "update-index", "--no-assume-unchanged", "unpublished.txt");
+        ScratchGit.UpdateIndex(scratch + "/master", "--no-assume-unchanged", "unpublished.txt");
         C1677RetentionScratch.Git(scratch + "/master", "checkout", "--", "unpublished.txt");
         s.Age(scratch, TimeSpan.FromDays(30));
         Single(await composed.SweepAsync(clones with { Mode = TempSweepModes.DryRun }, ct), scratchName)

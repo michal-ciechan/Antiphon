@@ -1384,13 +1384,10 @@ public sealed class AgentTaskLandingProtocol(AppDbContext db, ILandingGit git,
     private DateTime Now() => clock.GetUtcNow().UtcDateTime;
 
     /// <summary>CARD-1470: the marker before the build-slot note on <see cref="AgentTaskLanding.VerificationCommand"/>.</summary>
-    internal const string BuildSlotMarker = "; build-slot=";
+    internal const string BuildSlotMarker = LandingBuildSlotNote.Marker;
 
     /// <summary>CARD-1470: the recorded memory-floor wait or fallback of this operation's verifier, if any.</summary>
-    internal static string? BuildSlotNote(string? verificationCommand) =>
-        verificationCommand?.LastIndexOf(BuildSlotMarker, StringComparison.Ordinal) is int at and >= 0
-            ? verificationCommand[(at + BuildSlotMarker.Length)..]
-            : null;
+    internal static string? BuildSlotNote(string? verificationCommand) => LandingBuildSlotNote.Read(verificationCommand);
 
     /// <summary>
     /// CARD-1470/1467: a verifier that waited on the build-slot memory floor, or built with its

@@ -25,16 +25,15 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         Plant(a.Path, "a2.txt", "pushed by A");
-        Git(a.Path, "add", "a2.txt");
-        Git(a.Path, "commit", "-m", "A work");
-        Git(a.Path, "push", "origin", BranchA);
+        ScratchGit.CommitPath(a.Path, "a2.txt", "A work", "c0824");
+        ScratchGit.Push(a.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
         Plant(a.Path, "notes.log", "ignored residue");
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldBe(scratch.Slot("ws-01"));
-        Git(b.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaB);
-        Git(b.Path, "symbolic-ref", "HEAD").Trim().ShouldBe("refs/heads/" + BranchB);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+        ScratchGit.HeadRef(b.Path).ShouldBe("refs/heads/" + BranchB);
         Git(b.Path, "status", "--porcelain=v1", "-z", "--untracked-files=all").ShouldBeEmpty();
         File.Exists(Path.Combine(b.Path, "a2.txt")).ShouldBeFalse();
         File.Exists(Path.Combine(b.Path, "notes.log")).ShouldBeFalse();
@@ -52,7 +51,7 @@ public sealed class C0824WorkspaceSlotResetTests
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldNotBe(a.Path, "returned directory != quarantined one");
-        Git(b.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaB);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
         var quarantined = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         quarantined.Path.ShouldBe(a.Path);
         Directory.Exists(a.Path).ShouldBeTrue();
@@ -152,7 +151,7 @@ public sealed class C0824WorkspaceSlotResetTests
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         await Release(pool, a, TaskA);
         GitExit(a.Path, "symbolic-ref", "-q", "HEAD").Exit.ShouldBe(1);
-        Git(a.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.Base);
+        ScratchGit.Head(a.Path).ShouldBe(scratch.Base);
         GitExit(a.Path, "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main").Exit.ShouldBe(0);
         GitExit(a.Path, "reflog", "show", "--format=%H", "HEAD").Stdout.Trim().ShouldBeEmpty();
         GitExit(a.Path, "rev-parse", "-q", "--verify", "refs/heads/" + BranchA).Exit.ShouldNotBe(0);
@@ -224,7 +223,7 @@ public sealed class C0824WorkspaceSlotResetTests
 
         var tasks = new[] { (TaskA, BranchA, scratch.ShaA), (TaskB, BranchB, scratch.ShaB), (TaskC, BranchC, scratch.ShaC) }
             .Select(item => pool.LeaseAsync(Request(item.Item1, item.Item2, item.Item3), ct)).ToList();
-        Git(scratch.Origin, "branch", "feat/card-task-dddddddd", scratch.Base);
+        ScratchGit.CreateBranch(scratch.Origin, "feat/card-task-dddddddd", scratch.Base);
         tasks.Add(pool.LeaseAsync(Request(Guid.Parse("dddddddd-0000-4000-8000-000000000004"), "feat/card-task-dddddddd", scratch.Base), ct));
         var leases = await Task.WhenAll(tasks);
         leases.Select(lease => lease.SlotId).Distinct().Count().ShouldBe(4);
@@ -240,12 +239,12 @@ public sealed class C0824WorkspaceSlotResetTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var subject = await pool.LeaseAsync(scratch.RequestA(), ct);
-        Git(scratch.Origin, "branch", "feat/card-task-eeeeeeee", scratch.ShaA);
+        ScratchGit.CreateBranch(scratch.Origin, "feat/card-task-eeeeeeee", scratch.ShaA);
         var reviewTask = Guid.Parse("eeeeeeee-0000-4000-8000-000000000005");
         var review = await pool.LeaseAsync(Request(reviewTask, "feat/card-task-eeeeeeee", scratch.ShaA), ct);
         review.Path.ShouldNotBe(subject.Path);
-        Git(review.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaA);
-        Git(review.Path, "symbolic-ref", "HEAD").Trim().ShouldBe("refs/heads/feat/card-task-eeeeeeee");
+        ScratchGit.Head(review.Path).ShouldBe(scratch.ShaA);
+        ScratchGit.HeadRef(review.Path).ShouldBe("refs/heads/feat/card-task-eeeeeeee");
         Git(review.Path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching").ShouldBeEmpty();
         var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() =>
             pool.LeaseAsync(Request(reviewTask, BranchA, scratch.ShaA), ct));

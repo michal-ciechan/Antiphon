@@ -256,10 +256,9 @@ public sealed class C0824WorkspaceSlotColdResetTests
                 break;
             default:
                 Plant(a.Path, "side.txt", "reflog only");
-                Git(a.Path, "add", "side.txt");
-                Git(a.Path, "commit", "-q", "-m", "late commit");
-                lost = Git(a.Path, "rev-parse", "HEAD").Trim();
-                Git(a.Path, "checkout", "-q", "--detach", scratch.Base);
+                ScratchGit.CommitPath(a.Path, "side.txt", "late commit", "c0824");
+                lost = ScratchGit.Head(a.Path);
+                ScratchGit.DetachAt(a.Path, scratch.Base);
                 break;
         }
 

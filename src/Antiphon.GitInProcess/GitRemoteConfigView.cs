@@ -128,7 +128,7 @@ internal static class GitRemoteConfigView
     }
 
     /// <summary>git's boolean parse (true/yes/on, false/no/off, empty, or an integer); null when git would die.</summary>
-    private static bool? GitBool(string value) => value.Trim().ToLowerInvariant() switch
+    internal static bool? GitBool(string value) => value.Trim().ToLowerInvariant() switch
     {
         "true" or "yes" or "on" => true,
         "false" or "no" or "off" or "" => false,

@@ -11,8 +11,8 @@
 // or one of its parent directories (Docker cannot re-include a child of an excluded directory).
 //
 // It reads files only: no MSBuild evaluation, no build, no Docker, no network. Conditional items count as if they applied;
-// a dynamic Include ($, @, %, * or ?), a COPY option other than --from, --chown or --chmod, or a COPY with a variable fails
-// closed. Lines on host.Out: "DOCKER INPUT missing <path> (<reason>)" for each missing input (by path), then
+// a dynamic Include ($, @ or %), a wildcard Include (* or ?) that matches no file, a COPY option other than --from, --chown
+// or --chmod, or a COPY with a variable fails closed. A wildcard Include stands for the files it matches (CARD-1729). Lines on host.Out: "DOCKER INPUT missing <path> (<reason>)" for each missing input (by path), then
 // "DOCKER INPUT projects=<n> linked=<n> missing=<n>"; or one "DOCKER INPUT error: <message>". Exit 0 every input copied, 1 an
 // input missing, 2 an error (and usage). Plain C#: no PowerShell types. ASCII only.
 #nullable disable
@@ -65,7 +65,36 @@ namespace Antiphon.Nightly
         private static readonly Regex CopyFrom = new Regex("^--from=", Insensitive);
         private static readonly Regex Ownership = new Regex(@"^(--(?:chown|chmod)=\S+\s+)+", Insensitive);
         private static readonly Regex Token = new Regex("\"[^\"]*\"|\\S+", RegexOptions.CultureInvariant);
-        private static readonly Regex Dynamic = new Regex("[$@%*?]", RegexOptions.CultureInvariant);
+        private static readonly Regex Dynamic = new Regex("[$@%]", RegexOptions.CultureInvariant);
+        private static readonly Regex Wildcard = new Regex("[*?]", RegexOptions.CultureInvariant);
+
+        // The files an MSBuild-style wildcard include matches under the directory before its first wildcard segment.
+        private static List<string> ExpandWildcard(IFileSystem files, string projectDirectory, string include, char separator)
+        {
+            var segments = include.Replace('\\', '/').Split('/');
+            var fixedCount = 0;
+            while (fixedCount < segments.Length && !Wildcard.IsMatch(segments[fixedCount])) fixedCount++;
+            var root = files.Path.GetFullPath(JoinPath(projectDirectory, string.Join("/", segments.Take(fixedCount)), separator));
+            var pattern = new System.Text.StringBuilder("^");
+            foreach (var segment in segments.Skip(fixedCount))
+            {
+                if (segment == "**") { pattern.Append("(?:[^/]+/)*"); continue; }
+                pattern.Append(Regex.Escape(segment).Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]")).Append('/');
+            }
+            var regex = new Regex(pattern.ToString().TrimEnd('/') + "$", RegexOptions.CultureInvariant);
+            var matched = new List<string>();
+            if (files.Directory.Exists(root))
+            {
+                foreach (var file in files.Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    var relative = files.Path.GetRelativePath(root, file).Replace('\\', '/');
+                    if (regex.IsMatch(relative)) matched.Add(files.Path.GetFullPath(file));
+                }
+            }
+            if (matched.Count == 0) throw new InvalidOperationException("Wildcard Compile Include matches no file: " + include);
+            matched.Sort(StringComparer.Ordinal);
+            return matched;
+        }
 
         private sealed record CopyRule(string Source, string Target, bool DirectoryTarget);
 
@@ -108,10 +137,17 @@ namespace Antiphon.Nightly
                     foreach (var include in item.GetAttribute("Include").Split(';'))
                     {
                         if (Dynamic.IsMatch(include)) throw new InvalidOperationException("Dynamic Compile Include needs guard support: " + include);
-                        var path = files.Path.GetFullPath(JoinPath(projectDirectory, include.Replace('\\', '/'), separator));
-                        var relative = files.Path.GetRelativePath(repository, path).Replace('\\', '/');
-                        // Local Compile declarations are already covered by the project directory COPY.
-                        if (!path.StartsWith(projectDirectory + separator, StringComparison.Ordinal)) required.Add(Normalize(relative));
+                        // CARD-1729: a wildcard include (*, ** and ?) stands for the files it matches now; each is checked
+                        // like a literal one. A wildcard that matches nothing fails closed.
+                        var paths = Wildcard.IsMatch(include)
+                            ? ExpandWildcard(files, projectDirectory, include, separator)
+                            : new List<string> { files.Path.GetFullPath(JoinPath(projectDirectory, include.Replace('\\', '/'), separator)) };
+                        foreach (var path in paths)
+                        {
+                            var relative = files.Path.GetRelativePath(repository, path).Replace('\\', '/');
+                            // Local Compile declarations are already covered by the project directory COPY.
+                            if (!path.StartsWith(projectDirectory + separator, StringComparison.Ordinal)) required.Add(Normalize(relative));
+                        }
                     }
                 }
             }

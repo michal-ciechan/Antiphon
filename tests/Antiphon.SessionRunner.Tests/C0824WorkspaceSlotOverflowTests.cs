@@ -189,21 +189,20 @@ public sealed class C0824WorkspaceSlotOverflowTests
         var leases = await scratch.LeaseExtras(pool, 5);
         (await Release(pool, leases[4], ExtraTask(5))).Outcome.ShouldBe("released");
         var path = scratch.Slot("ws-05");
-        var parked = Git(path, "rev-parse", "HEAD").Trim();
+        var parked = ScratchGit.Head(path);
         string? late = null;
         if (shape == "untracked")
             Plant(path, "x.txt", "late writer");
         else
         {
             Plant(path, "late.txt", "only copy");
-            Git(path, "add", "late.txt");
-            Git(path, "commit", "-q", "-m", "late commit");
-            late = Git(path, "rev-parse", "HEAD").Trim();
+            ScratchGit.CommitPath(path, "late.txt", "late commit", "c0824");
+            late = ScratchGit.Head(path);
             if (shape == "reflog-only")
-                Git(path, "checkout", "-q", "--detach", parked);
+                ScratchGit.DetachAt(path, parked);
         }
 
-        var head = Git(path, "rev-parse", "HEAD").Trim();
+        var head = ScratchGit.Head(path);
         var before = Tree(path);
         scratch.Clock.Advance(TimeSpan.FromHours(72) + TimeSpan.FromSeconds(1));
         int mark;
@@ -217,7 +216,7 @@ public sealed class C0824WorkspaceSlotOverflowTests
         removes.ShouldBeEmpty("no worktree remove ran on the idle slot");
         Directory.Exists(path).ShouldBeTrue("the idle slot directory stays");
         Tree(path).ShouldBe(before, "the late work is untouched");
-        Git(path, "rev-parse", "HEAD").Trim().ShouldBe(head);
+        ScratchGit.Head(path).ShouldBe(head);
         if (late is not null)
             Git(path, "reflog", "show", "--format=%H", "HEAD").ShouldContain(late, Case.Sensitive, "the late commit stays in the slot reflog");
         var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();

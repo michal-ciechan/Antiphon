@@ -92,7 +92,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
             }
             var foreign = Path.Combine(f.Root, "foreign-worktree");
             CompletedCardRunnerFixture.Git(repo, "worktree", "add", "--detach", foreign, f.Sha);
-            CompletedCardRunnerFixture.Git(foreign, "rev-parse", "HEAD").Trim().ShouldBe(f.Sha);
+            CompletedCardRunnerFixture.Head(foreign).ShouldBe(f.Sha);
             var foreignSource = File.ReadAllBytes(Path.Combine(foreign, "source"));
             CompletedCardRunnerFixture.OverwriteGitFile(Path.Combine(f.Checkout, ".git"), File.ReadAllBytes(Path.Combine(foreign, ".git")));
             var proofReads = 0; f.BeforeGitStart = psi => { if (psi.ArgumentList.Contains("ls-remote")) proofReads++; };
@@ -153,12 +153,11 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
     {
         await using var r = new RemovalRig();
         var remoteReads = 0; r.Fixture.BeforeGitStart = p => { if (p.ArgumentList.Contains("ls-remote")) remoteReads++; };
-        CompletedCardRunnerFixture.Git(r.Fixture.Checkout, "config", "user.name", "c1032");
-        CompletedCardRunnerFixture.Git(r.Fixture.Checkout, "config", "user.email", "c1032@localhost");
+        CompletedCardRunnerFixture.SetIdentity(r.Fixture.Checkout);
         File.WriteAllText(Path.Combine(r.Fixture.Checkout, "new-source"), "unique committed head");
         CompletedCardRunnerFixture.Git(r.Fixture.Checkout, "add", "new-source");
         CompletedCardRunnerFixture.Git(r.Fixture.Checkout, "commit", "-m", "unique source");
-        CompletedCardRunnerFixture.Git(r.Fixture.Checkout, "rev-parse", "HEAD").Trim().ShouldNotBe(r.Command.Proof.ExpectedHeadSha);
+        CompletedCardRunnerFixture.Head(r.Fixture.Checkout).ShouldNotBe(r.Command.Proof.ExpectedHeadSha);
         Held(await r.Remove(), "head_mismatch");
         remoteReads.ShouldBe(0); r.Preserved();
     }
@@ -182,7 +181,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         await using var good = new RemovalRig();
         File.WriteAllText(Path.Combine(good.Fixture.Origin, "source"), "advanced published target");
         CompletedCardRunnerFixture.Git(good.Fixture.Origin, "commit", "-am", "advance preserved P");
-        var published = CompletedCardRunnerFixture.Git(good.Fixture.Origin, "rev-parse", "HEAD").Trim();
+        var published = CompletedCardRunnerFixture.Head(good.Fixture.Origin);
         published.ShouldNotBe(good.Command.Proof.ExpectedHeadSha);
         CompletedCardRunnerFixture.Git(good.Fixture.Repository, "fetch", "origin", "main");
         var behind = good.Command with { Proof = good.Command.Proof with { ObservedTargetSha = published, PreservedSourceSha = published } };
