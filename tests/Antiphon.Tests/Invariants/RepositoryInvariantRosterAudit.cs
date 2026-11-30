@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -61,7 +62,8 @@ internal static class RepositoryInvariantRosterAudit
                     var owners = entry.GetProperty("pendingOwners").EnumerateArray().Select(target => target.GetString()).ToArray();
                     if (owners.Length == 0 || owners.Any(string.IsNullOrWhiteSpace))
                         errors.Add(name + ": deferred disposition needs owner candidates");
-                    var bound = original.Concat(owners.SelectMany(owner => byOwner[assembly + "/" + owner])).ToArray();
+                    var candidates = owners.Prepend(name[(name.IndexOf('/') + 1)..]);
+                    var bound = candidates.SelectMany(candidate => OwnersOfDeferredCase(assembly, candidate)).ToArray();
                     if (checkCases && bound.Length == 0)
                         errors.Add(name + ": no compiled ordinary owner for deferred disposition");
                     if (checkCases && bound.Any(test => Classified(test) || test.Namespace.EndsWith(".Invariants", StringComparison.Ordinal)))
@@ -80,6 +82,16 @@ internal static class RepositoryInvariantRosterAudit
         }
         errors.AddRange(statuses.Keys.Select(key => key + ": status has no MOVE or SPLIT obligation"));
         return errors;
+
+        IEnumerable<LiveLaneNode> OwnersOfDeferredCase(string? assembly, string? owner)
+        {
+            var original = byOwner[assembly + "/" + owner];
+            // CARD-1729 moved the linked Checkpoints fixtures out of Antiphon.Tests without
+            // renaming their types. The roster records the assembly at the original census pin.
+            return assembly == "Antiphon.Tests" && owner?.StartsWith(CheckpointCensusAssembly.Project + ".", StringComparison.Ordinal) == true
+                ? original.Concat(byOwner[CheckpointCensusAssembly.Project + "/" + owner])
+                : original;
+        }
     }
 
     private static bool Classified(LiveLaneNode test) => test.Categories.Contains(Category, StringComparer.Ordinal);

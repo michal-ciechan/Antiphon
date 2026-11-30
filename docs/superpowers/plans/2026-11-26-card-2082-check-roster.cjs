@@ -167,7 +167,15 @@ function checkImplementation(roster, caseFile, masterFile, limitsFile) {
       assert(entry.phase?.endsWith('/' + project) && entry.reason?.trim(),
         key + ' needs a phase and reason');
       assert(Array.isArray(entry.pendingOwners) && entry.pendingOwners.length > 0, key + ' needs the deferred owner candidates');
-      const observed = [...original, ...entry.pendingOwners.flatMap(owner => keyed.get(project + '/' + owner) ?? [])];
+      const owners = [key.slice(project.length + 1), ...entry.pendingOwners];
+      const observed = owners.flatMap(owner => {
+        const originalCases = keyed.get(project + '/' + owner) ?? [];
+        // CARD-1729 moved these linked fixtures without changing their fully qualified types.
+        if (project === 'Antiphon.Tests' && owner.startsWith('Antiphon.Tests.Checkpoints.')) {
+          return [...originalCases, ...(keyed.get('Antiphon.Tests.Checkpoints/' + owner) ?? [])];
+        }
+        return originalCases;
+      });
       assert(observed.length > 0, key + ' has no compiled ordinary owner for deferred disposition');
       assert(observed.every(test => !test.cats.includes('RepositoryInvariant') && !test.ns.endsWith('.Invariants')),
         key + ' is deferred but compiles as an invariant');

@@ -5,9 +5,11 @@ namespace Antiphon.Tests.TestHelpers;
 
 internal static class CheckpointCensusAssembly
 {
-    private static readonly Lazy<Assembly> Loaded = new(() =>
-        AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(
-            AppContext.BaseDirectory, "ref-checkpoint-census", "Antiphon.Tests.Checkpoints.dll")));
+    internal const string Project = "Antiphon.Tests.Checkpoints";
+
+    internal static string StagedPath => Path.Combine(AppContext.BaseDirectory, "ref-checkpoint-census", Project + ".dll");
+
+    private static readonly Lazy<Assembly> Loaded = new(() => AssemblyLoadContext.Default.LoadFromAssemblyPath(StagedPath));
 
     internal static Assembly Value => Loaded.Value;
 }

@@ -312,6 +312,6 @@
     <Compile Remove="Infrastructure/HostCleanupCheckpointFixture.cs" />
     <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
     <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="Antiphon.Tests.Checkpoints.dll" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="**/*" />
   </ItemGroup>
 </Project>
