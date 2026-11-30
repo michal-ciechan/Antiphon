@@ -47,9 +47,7 @@ public sealed class BaselineEquivalenceTests
     {
         await using var legacy = await MigrationDatabase.CreateEmptyAsync(ct);
         await MigrationDatabase.ApplySqlFixtureAsync(legacy, FixtureSql, ct);
-        await using var assembly = await MigrationDatabase.CreateEmptyAsync(ct);
-        await using var db = MigrationDatabase.Open(assembly.ConnectionString);
-        await db.Database.MigrateAsync(db.Database.GetMigrations().First(), ct);
+        await using var assembly = await MigrationDatabase.CloneBaselineAsync(ct);
         await using var legacyDb = MigrationDatabase.Open(legacy.ConnectionString);
         (await legacyDb.Database.GetAppliedMigrationsAsync(ct))
             .ShouldBe((await File.ReadAllLinesAsync(LegacyIds, ct)).Skip(1));

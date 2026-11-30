@@ -40,22 +40,32 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
     public TaskCompletionSource SweepCanceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource AdmissionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource? HoldAdmission { get; set; }
+    public Exception? AdmissionFault { get; set; }
+    public Func<AppDbContext, CancellationToken, Task>? AfterSnapshot { get; set; }
     public AppDbContext? SweepDb { get; private set; }
     public ConcurrentQueue<AppDbContext> AdmissionDbs { get; } = new();
     public bool Cooperative { get; set; }
     public AppDbContext Read() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
-    public static async Task<DispatcherAdmissionFixture> CreateAsync()
+    public static async Task<DispatcherAdmissionFixture> CreateAsync(
+        DbCommandInterceptor? admissionInterceptor = null, string? runnerPlatform = null)
     {
         var f = new DispatcherAdmissionFixture();
         f.Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         f.Host = await PhoneHomeTestHost.StartAsync();
-        f._peer = await f.Host.ConnectPeerAsync();
+        f._peer = await f.Host.ConnectPeerAsync(platform: runnerPlatform);
         f.Host.Directory.MarkRecovered(await f.Host.WaitLiveAsync());
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(f.Schema.ConnectionString)
-            .AddInterceptors(new WatchdogQueryObserver(f)));
+        services.AddDbContext<AppDbContext>(o =>
+        {
+            o.UseNpgsql(f.Schema.ConnectionString, npgsql =>
+            {
+                if (admissionInterceptor is not null) npgsql.CommandTimeout(2);
+            });
+            o.AddInterceptors(new WatchdogQueryObserver(f));
+            if (admissionInterceptor is not null) o.AddInterceptors(admissionInterceptor);
+        });
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton<TimeProvider>(f.Clock);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
@@ -89,7 +99,10 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddSingleton<IAgentTaskLaunchSink>(f.Sink);
         services.AddSingleton<RepositoryLeaseWaiters>();
         services.AddSingleton<SweepInFlightState>();
+        services.AddSingleton<QueuedAdmissionAlertCursor>();
         services.AddSingleton<ILogger<AgentTaskDispatcher>>(f.Logger);
+        services.AddScoped<IAlertService, AlertService>();
+        services.AddSingleton<IAlertRouter, NullAlertRouter>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped(sp =>
         {
@@ -116,6 +129,8 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
             d.AfterQueuedSnapshotAsync = async (db, ct) =>
             {
                 f.AdmissionDbs.Enqueue(db);
+                if (f.AfterSnapshot is { } afterSnapshot) await afterSnapshot(db, ct);
+                if (f.AdmissionFault is { } fault) throw fault;
                 if (f.HoldAdmission is { } hold)
                 {
                     f.AdmissionEntered.TrySetResult();
@@ -293,7 +308,8 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         private readonly ConcurrentQueue<ArmedTimer> _timers = new();
         public int Polls => _timers.Count(t => !t.Disposed && t.Due > GetUtcNow() && t.Due <= GetUtcNow().AddSeconds(5));
         public bool HasPoll => Polls > 0;
-        public bool HasTimer(TimeSpan delay) => _timers.Any(t => !t.Disposed && t.Due == GetUtcNow() + delay);
+        public int TimersDueIn(TimeSpan delay) => _timers.Count(t => !t.Disposed && t.Due == GetUtcNow() + delay);
+        public bool HasTimer(TimeSpan delay) => TimersDueIn(delay) > 0;
         public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
         public override long GetTimestamp() => _inner.GetTimestamp();
         public override long TimestampFrequency => _inner.TimestampFrequency;

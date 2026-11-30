@@ -1664,6 +1664,63 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("AgentTasks", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.AgentTaskAdmissionAlert", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EnteredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("TaskId", "Kind");
+
+                    b.ToTable("AgentTaskAdmissionAlerts");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.AgentTaskAdmissionRetry", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActionKey")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("FirstFaultAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("GrantVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TerminalReason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("WaitId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("TaskId", "Revision");
+
+                    b.ToTable("AgentTaskAdmissionRetries");
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.AgentTaskDecisionQuestion", b =>
                 {
                     b.Property<Guid>("Id")

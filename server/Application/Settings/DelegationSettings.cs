@@ -1273,6 +1273,9 @@ public sealed class DelegationSettings
     /// </summary>
     public StallDetectionSettings StallDetection { get; set; } = new();
 
+    /// <summary>Cancellation deadline for a full or lease-ready dispatcher admission pass.</summary>
+    public int AdmissionPassBudgetSeconds { get; set; } = 150;
+
     /// <summary>
     /// Create-time snapshot of the caller's LLM-routing env onto the child task (CARD-0260 S1).
     /// Names are opaque passthrough; Antiphon does not interpret <c>X_LLM_*</c>.
@@ -1283,8 +1286,14 @@ public sealed class DelegationSettings
 /// <summary>Knobs for <c>TaskProgressPolicy</c> / the ninth dispatcher clock (CARD-0153).</summary>
 public sealed class StallDetectionSettings
 {
-    /// <summary>The whole feature's off switch. False and the sweep loads nothing.</summary>
+    /// <summary>Enables working-progress and admission stall detection.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Age of a queued attempt with free host capacity before raising an alert.</summary>
+    public int QueuedMinutes { get; set; } = 10;
+
+    /// <summary>Consecutive unsuccessful full admission passes before raising an alert.</summary>
+    public int AdmissionFailurePasses { get; set; } = 3;
 
     /// <summary>
     /// Minutes without a novel transcript (or file) row before a working task is stalled.
@@ -1373,6 +1382,10 @@ public sealed class DelegationSettingsValidator : IValidateOptions<DelegationSet
         if (options.DispatchHeldWarningSeconds <= 0
             || options.DispatchHeldErrorSeconds <= options.DispatchHeldWarningSeconds)
             failures.Add("Delegation dispatch-held thresholds must be positive and Error must exceed Warning.");
+        if (options.AdmissionPassBudgetSeconds <= 0
+            || options.StallDetection.QueuedMinutes <= 0
+            || options.StallDetection.AdmissionFailurePasses <= 0)
+            failures.Add("Delegation admission pass and stall thresholds must be positive.");
         if (options.SweepBudgetSeconds <= 0 || options.SweepAbandonGraceSeconds <= 0)
             failures.Add("Delegation:SweepBudgetSeconds and Delegation:SweepAbandonGraceSeconds must be positive.");
         if (options.RemotePrepBackoffBaseSeconds < 1

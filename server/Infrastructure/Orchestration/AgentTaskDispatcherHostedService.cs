@@ -1,5 +1,7 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,6 +18,9 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
     private readonly RepositoryLeaseWaiters? _waiters;
     private readonly TimeProvider _clock;
     private readonly SweepInFlightState? _sweeps;
+    private int _consecutiveFailedAdmissionPasses;
+    private Guid? _failedAdmissionAlertId;
+    private bool _failedAdmissionAlertAccepted;
 
     public AgentTaskDispatcherHostedService(
         IServiceScopeFactory scopeFactory,
@@ -78,7 +83,7 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
                 if (_clock.GetElapsedTime(lastFull) >= interval)
                 {
                     lastFull = _clock.GetTimestamp();
-                    LogAdmission(await dispatcher.DispatchQueuedAsync(ct));
+                    await RunFullAdmissionAsync(dispatcher, ct);
                 }
                 else
                 {
@@ -111,15 +116,43 @@ public sealed class AgentTaskDispatcherHostedService : BackgroundService
         }
     }
 
-    private void LogAdmission(AgentTaskDispatcher.TickResult result)
+    private async Task RunFullAdmissionAsync(AgentTaskDispatcher dispatcher, CancellationToken ct)
     {
-        if (result.Dispatched > 0 || result.Failures > 0 || result.SkippedCapacityWait > 0
-            || result.HeldOnLease > 0 || result.HeldOnRunner > 0)
-            _logger.LogDebug(
-                "Delegation admission: {Dispatched} dispatched, {Concurrency} held on concurrency, "
-                + "{Scope} held on scope, {CapacityWait} held on capacity wait, {Lease} held on lease, "
-                + "{Runner} held on runner, {Failures} failed",
-                result.Dispatched, result.SkippedConcurrency, result.SkippedScope, result.SkippedCapacityWait,
-                result.HeldOnLease, result.HeldOnRunner, result.Failures);
+        bool failed;
+        try
+        {
+            var result = await dispatcher.DispatchQueuedAsync(ct);
+            failed = result.AdmissionBudgetExhausted || (result.AdmissionStorageFailures > 0 && result.Dispatched == 0);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Delegation full admission pass failed");
+            failed = true;
+        }
+
+        if (!failed)
+        {
+            _consecutiveFailedAdmissionPasses = 0;
+            _failedAdmissionAlertId = null;
+            _failedAdmissionAlertAccepted = false;
+            return;
+        }
+        var threshold = _settings.StallDetection.AdmissionFailurePasses;
+        if (!_settings.StallDetection.Enabled || _failedAdmissionAlertAccepted)
+            return;
+        if (_consecutiveFailedAdmissionPasses < threshold)
+            _consecutiveFailedAdmissionPasses++;
+        if (_consecutiveFailedAdmissionPasses < threshold)
+            return;
+
+        if (_failedAdmissionAlertId is null)
+        {
+            _failedAdmissionAlertId = Guid.NewGuid();
+            _logger.LogError("{FailedPasses} consecutive full delegation admission passes failed", threshold);
+        }
+        _failedAdmissionAlertAccepted = await dispatcher.RaiseAdmissionAlertAsync(new AlertRaise(AlertSeverity.Error,
+            AgentTaskDispatcher.AdmissionAlertSource, "Delegation admission passes repeatedly failed",
+            $"{threshold} consecutive full admission passes failed. Inspect dispatcher admission logs for the cause."),
+            _failedAdmissionAlertId.Value, ct);
     }
 }

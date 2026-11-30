@@ -39,10 +39,65 @@ public sealed class CapacityLockOrderTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
+        if (path == "claim")
+        {
+            await AssertClaimSkipsLockedTaskAsync(schema, workspace.Path, ct);
+            return;
+        }
         await using var armed = await ArmBlockedPathAsync(schema, workspace.Path, path, ct);
         await AssertBlockedWithoutAdvisoryAsync(
             schema.ConnectionString, armed.Table, armed.RowId, armed.KindKey, armed.AlsoParallel,
             armed.Start, ct);
+    }
+
+    private static async Task AssertClaimSkipsLockedTaskAsync(
+        IsolatedTestSchema schema, string directory, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var first = await CapacityAdmissionLifecycleTests.SeedSharedAsync(
+            schema.ConnectionString, directory, "locked claim", now.AddMinutes(-1), ct);
+        var later = await CapacityAdmissionLifecycleTests.SeedSharedAsync(
+            schema.ConnectionString, directory, "unlocked claim", now, ct);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await db.AgentTasks.Where(t => t.Id == later.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Workspace, WorkspaceMode.ReadOnly), ct);
+        await using var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString);
+        var wait = await CapacityAdmissionLifecycleTests.GrantAsync(provider, first.Id, ct);
+        await using var holder = await CapacityLockProbe.OpenAsync(schema.ConnectionString, ct);
+        await using var transaction = await holder.BeginTransactionAsync(ct);
+        await CapacityLockProbe.HoldRowAsync(holder, transaction, "AgentTasks", first.Id, ct);
+        var pass = TickOrCaptureAsync(provider, ct);
+        try
+        {
+            (await Task.WhenAny(pass, Task.Delay(CapacityLockProbe.Deadline, ct)) == pass)
+                .ShouldBeTrue("the admission pass must finish while the older task row is still locked");
+            var outcome = await pass;
+            outcome.Error.ShouldBeNull();
+            var result = outcome.Result.ShouldNotBeNull();
+            result.Dispatched.ShouldBe(1);
+            result.Failures.ShouldBe(0);
+            result.AdmissionStorageFailures.ShouldBe(0);
+            (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == later.Id, ct))
+                .Status.ShouldBe(AgentTaskStatus.Dispatched);
+            (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id, ct))
+                .Status.ShouldBe(AgentTaskStatus.Queued);
+            await CapacityAdmissionLifecycleTests.AssertReservationKeptAsync(
+                schema.ConnectionString, first.Id, wait, "skipped locked claim", ct);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            await pass;
+        }
+
+        var retry = await TickOrCaptureAsync(provider, ct);
+        retry.Error.ShouldBeNull();
+        retry.Result.ShouldNotBeNull().Dispatched.ShouldBe(1);
+        var launched = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id, ct);
+        launched.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        var receipt = await db.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == wait.Id, ct);
+        receipt.AdmissionCount.ShouldBe(1);
+        receipt.LaunchSessionId.ShouldBe(launched.AgentSessionId);
     }
 
     [Test]
@@ -303,14 +358,6 @@ public sealed class CapacityLockOrderTests
     {
         switch (path)
         {
-            case "claim":
-            {
-                var task = await CapacityAdmissionLifecycleTests.SeedSharedAsync(
-                    schema.ConnectionString, directory, "claim row", DateTime.UtcNow, ct);
-                var provider = CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString);
-                await CapacityAdmissionLifecycleTests.GrantAsync(provider, task.Id, ct);
-                return new ArmedPath("AgentTasks", task.Id, task.Id, ClaudeKey, false, token => TickAsync(provider, token), provider);
-            }
             case "claim-agent-row":
             {
                 var (agentId, _) = await ModelAvailabilityDispatcherTests.SeedWarmAgentAsync(
