@@ -37,6 +37,11 @@ public partial class ReviewPollingApiTests
         const int teamC = 802;
         var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         var original = settings.Repos;
+        // Its own repository identity: under the shared DefaultIdentity the 801 run would belong to every other
+        // case's repository, and their passes would refresh it as a closed PR.
+        var monorepoIdentity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 8085);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == monorepo ? monorepoIdentity : originalIdentity?.Invoke(target);
         factory.Host.ContainsPullRequest = (target, number) => target.Repo == monorepo && number is teamA or teamC;
         factory.Host.Open(teamA, "Bump team-a prod", "dana", BaseSha, HeadSha,
             [new("tenants/team-a/prod-eu/values.yaml", CodeHostFileStatus.Modified, 1, 1)], Diff);
@@ -67,6 +72,7 @@ public partial class ReviewPollingApiTests
         {
             settings.Repos = original;
             factory.Host.ContainsPullRequest = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
         }
     }
 }
