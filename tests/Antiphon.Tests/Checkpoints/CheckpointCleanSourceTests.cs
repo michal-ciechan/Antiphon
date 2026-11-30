@@ -3,7 +3,6 @@ using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -455,7 +454,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         RecoverAfterOwnerDeath(replaceCheckout: true);
 
     [Test]
-    [NativeLinuxOnly("The witness renames an open Linux registration directory")]
     public async Task C2122_registration_replaced_after_verification_preserves_descendants()
     {
         var (repo, sha) = CreateRepository();
@@ -472,10 +470,14 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                     CleanRegistrationVerified = directory =>
                     {
                         registration = directory;
+                        if (OperatingSystem.IsWindows())
+                        {
+                            // The retained Windows handle denies the rename itself.
+                            // Place the sentinel first so that refusal also proves custody.
+                            WriteSentinel(directory);
+                        }
                         Directory.Move(directory, directory + "-original");
-                        sentinel = Path.Combine(directory, "nested", "sentinel");
-                        Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
-                        File.WriteAllText(sentinel, "replacement bytes");
+                        WriteSentinel(directory);
                     },
                 });
 
@@ -493,14 +495,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             }
             RemoveRetiredFixtureParent(output.Checkout);
         }
+
+        void WriteSentinel(string directory)
+        {
+            sentinel = Path.Combine(directory, "nested", "sentinel");
+            Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+            File.WriteAllText(sentinel, "replacement bytes");
+        }
     }
 
     [Test]
-    [NativeLinuxOnly("Linux mount IDs expose same-device mount crossings")]
     public async Task C2122_registration_refuses_same_device_mount_before_descent()
     {
         var (repo, sha) = CreateRepository();
         string? sentinel = null;
+        DirectoryLink? junction = null;
         using var output = new CheckoutLog(_ => { });
         try
         {
@@ -511,8 +520,18 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
                     Driver = FailingBuild(), Output = output,
                     CleanRegistrationVerified = directory =>
                     {
-                        sentinel = Path.Combine(directory, "mounted", "sentinel");
-                        Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+                        var mounted = Path.Combine(directory, "mounted");
+                        if (OperatingSystem.IsWindows())
+                        {
+                            var target = TempDir();
+                            junction = DirectoryLink.TryCreate(mounted, target).ShouldNotBeNull("Windows requires a real junction");
+                            sentinel = Path.Combine(target, "sentinel");
+                        }
+                        else
+                        {
+                            Directory.CreateDirectory(mounted);
+                            sentinel = Path.Combine(mounted, "sentinel");
+                        }
                         File.WriteAllText(sentinel, "mounted bytes");
                     },
                     CleanMountId = (path, id) => Path.GetFileName(path) == "mounted" ? id + 1 : id,
@@ -524,7 +543,11 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             output.ToString().ShouldContain("cleanup_refused");
             output.ToString().ShouldContain("mount");
         }
-        finally { RemoveRetiredFixtureParent(output.Checkout); }
+        finally
+        {
+            junction?.Dispose();
+            RemoveRetiredFixtureParent(output.Checkout);
+        }
     }
 
     private static FakeDriver FailingBuild()

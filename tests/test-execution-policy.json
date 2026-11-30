@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e62b208b203504ad3f63bbc54c14f837f8b839c3cd76bd6eddb7028d15184627",
+  "policyHash": "86f2f1a4d6ebdd301f0a27a10d007ec3ac91680bdb5b784f0a03786ef627ed15",
   "defaultSuites": [
     "antiphon",
     "session-runner",
@@ -1225,17 +1225,6 @@
           "platform": "windows",
           "reason": "Linux-only by construction: Linux statx seal and hanging-git proof. The case remains required on Linux.",
           "owner": "CARD-0590"
-        },
-        {
-          "suite": "antiphon",
-          "class": "CheckpointCleanSourceTests",
-          "methods": [
-            "C2122_registration_replaced_after_verification_preserves_descendants",
-            "C2122_registration_refuses_same_device_mount_before_descent"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: Linux open-directory rename and mount-ID custody witnesses. Both cases remain required on Linux.",
-          "owner": "CARD-2122"
         },
         {
           "suite": "antiphon",
