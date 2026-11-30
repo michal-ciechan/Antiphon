@@ -488,7 +488,10 @@ an instance-wide cookie. A delegated reviewer can read its exact pack through th
 using its launch task token. The pack route returns the same 404 for denied and missing packs.
 
 To end a run explicitly, `POST /api/review-runs/{id}/close` with an optional `{ reason }`: it stays
-`Closed` with its history (see the contract). GitHub writes need the repository identity captured at
+`Closed` with its history (see the contract). From a shell, `scripts/antiphon review-run close <runId>
+[--reason <text> | --reason-file <path>]` (`scripts\antiphon.cmd` on Windows) posts it once through
+`ANTIPHON_API` and prints the closed run; with review sign-in on, the server answers 401
+`sign_in_required` to it, because a task token is not a review session. GitHub writes need the repository identity captured at
 intake; a run from before 2026-11-29 has none, so its writes are refused and recorded.
 
 ```powershell
