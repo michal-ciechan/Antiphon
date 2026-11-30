@@ -84,11 +84,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     public WorkspaceSlotLedgerState Ledger() => _ledger.Read();
 
-    internal void Open(Func<Guid> store, string mode)
-    {
-        if (mode == "direct")
-            _ledger.OpenDirect(_service.AllowedRoot, _service.PrimaryRepository, store);
-    }
+    internal void OpenDirect(Func<Guid> store) =>
+        _ledger.OpenDirect(_service.AllowedRoot, _service.PrimaryRepository, store);
 
     internal bool HasValidStore()
     {
@@ -435,9 +432,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         try
         {
             var state = _ledger.Read();
-            var slot = ReadReleaseOwner(state, request);
-            if (IsReleased(slot))
+            var slot = state.Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
+            if (IsReleased(slot) && slot.LeaseGeneration == request.Generation && slot.LastTaskId == request.TaskId)
                 return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration);
+            if (slot.LeaseGeneration != request.Generation)
+                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+            if (slot.TaskId != request.TaskId)
+                throw Refuse(WorkspaceSlotCodes.TaskMismatch);
             if (slot.State == WorkspaceSlotStates.Releasing)
                 return new PhoneHomeWorkspaceSlotReleaseResponse("deferred", slot.Id, slot.LeaseGeneration, "release in progress");
             if (slot.State != WorkspaceSlotStates.Leased)
@@ -595,7 +596,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (record.TaskId is { } task)
             record.LastTaskId = task;
         record.TaskId = null;
-        record.LastPreparationId = record.PreparationId ?? record.LastPreparationId;
+        if (record.BoundAttempt is not null)
+            record.LastPreparationId = record.PreparationId;
         record.PreparationId = null;
         record.BoundAttempt = null;
         record.Branch = null;
@@ -1124,7 +1126,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Path = slot.Path,
             SlotId = slot.Id,
             DirectoryGeneration = slot.DirectoryGeneration,
-            DirectoryIdentity = ReadDirectoryIdentity(slot.Path),
+            DirectoryIdentity = _ledger.IsDirect ? ReadDirectoryIdentity(slot.Path) : null,
             Class = cls,
             Reason = reason,
             Error = error.Length > ErrorLimit ? error[..ErrorLimit] : error,
@@ -1210,9 +1212,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         var entry = _ledger.Read().QuarantinedDirectories.FirstOrDefault(item => item.DirId == request.DirId && item.IsOpen)
                     ?? throw Refuse("Quarantined directory " + request.DirId + " is not open.");
-        if ((requireGeneration || request.DirectoryGeneration is not null) && request.DirectoryGeneration != entry.DirectoryGeneration)
-            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
-        RequireQuarantineOwner(entry);
+        if (requireGeneration)
+        {
+            if (request.DirectoryGeneration != entry.DirectoryGeneration)
+                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+            RequireQuarantineOwner(entry);
+        }
         switch (request.Disposition)
         {
             case "Pushed":
@@ -1237,7 +1242,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         QuarantinedDirectoryRecord entry, string disposition, string reason, CancellationToken ct, bool automatic = false)
     {
         PhaseCut?.Invoke("before-quarantine-removal");
-        RequireQuarantineOwner(entry);
+        if (_ledger.IsDirect)
+            RequireQuarantineOwner(entry);
         if (!automatic)
             await RepositoryGitAsync(ct, "worktree", "unlock", entry.Path);
         var remove = await RepositoryGitAsync(ct, "worktree", "remove", "--force", "--force", entry.Path);

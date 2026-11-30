@@ -50,7 +50,6 @@ public sealed class PhoneHomeSettings
 
     /// <summary>CARD-0824 S1: reusable workspace slots instead of per-task mirrors. Off by default.</summary>
     public PhoneHomeWorkspaceSlotSettings WorkspaceSlots { get; set; } = new();
-    internal string? DirectWorkspaceSlotRoot { get; set; }
 
     /// <summary>
     /// CARD-0628 D-6: Claude Code's <c>CLAUDE_CONFIG_DIR</c> on the runner, the store the auth probe

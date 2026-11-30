@@ -116,7 +116,7 @@ public interface IPhoneHomeRuntimeSurface
             "This runner cannot recover dead-host verification custody.", 409);
 }
 
-public sealed class PhoneHomeCommandDispatcher : IDisposable
+public sealed class PhoneHomeCommandDispatcher
 {
     private readonly IPhoneHomeRuntimeSurface _runtime;
     private readonly PhoneHomeSettings _settings;
@@ -132,7 +132,6 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
     private readonly ILogger _logger;
     private readonly PhoneHomeLaunchGenerationStore _launchGenerations;
     private RunnerWorkspaceService? _workspace;
-    private readonly object _workspaceGate = new();
     private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
@@ -157,8 +156,7 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
         _launchGenerations = new PhoneHomeLaunchGenerationStore(settings.LaunchGenerationsPath);
         _workspaceActivity = new RunnerWorkspaceActivity(_time);
         _repositoryActivity = activity;
-        _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId,
-            () => TryReadRegistrationStore(out var store) ? store : Guid.Empty, _time);
+        _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
 
     /// <summary>
@@ -175,15 +173,10 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
     }
 
     /// <summary>CARD-0824 S1: <c>workspaceSlotV1</c> is advertised only while this runner's slot flag is on.</summary>
-    private RunnerCapabilitiesDto WithSlotFeature(RunnerCapabilitiesDto capabilities)
-    {
-        if (!_settings.WorkspaceSlots.Enabled)
-            return capabilities;
-        var features = (capabilities.Features ?? []).Where(feature => feature != RunnerCapabilityFeatures.WorkspaceSlotV1);
-        if (Workspace().SlotPool?.HasValidStore() == true)
-            features = features.Append(RunnerCapabilityFeatures.WorkspaceSlotV1);
-        return capabilities with { Features = features.ToArray() };
-    }
+    private RunnerCapabilitiesDto WithSlotFeature(RunnerCapabilitiesDto capabilities) =>
+        !_settings.WorkspaceSlots.Enabled || capabilities.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotV1) == true
+            ? capabilities
+            : capabilities with { Features = [.. capabilities.Features ?? [], RunnerCapabilityFeatures.WorkspaceSlotV1] };
 
     /// <summary>The socket writer calls this only after an accepted Retire reply was sent.</summary>
     public void NotifyRetireReplyWritten()
@@ -201,38 +194,15 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
 
     private RunnerWorkspaceService Workspace()
     {
-        lock (_workspaceGate)
-        {
-            _workspace ??= new RunnerWorkspaceService(_settings.RepositoryPolicy(), _settings.AllowedCwd);
-            _workspace.WorkspaceUseGate = _runtime.WorkspaceUseGate;
-            _workspace.Activity = _repositoryActivity;
-            if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
-                _workspace.SlotPool = OpenSlotPool(_workspace);
-            return _workspace;
-        }
+        _workspace ??= new RunnerWorkspaceService(_settings.RepositoryPolicy(), _settings.AllowedCwd);
+        _workspace.WorkspaceUseGate = _runtime.WorkspaceUseGate;
+        _workspace.Activity = _repositoryActivity;
+        // CARD-0824 S1: the pool exists only when the runner flag is on; off keeps task-<id> mirrors.
+        if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
+            _workspace.SlotPool = new RunnerWorkspaceSlotPool(
+                _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, activity: _repositoryActivity, logger: _logger);
+        return _workspace;
     }
-
-    private RunnerWorkspaceSlotPool? OpenSlotPool(RunnerWorkspaceService workspace)
-    {
-        try
-        {
-            if (RunnerWorkspaceSlotLedger.Overlaps(workspace.AllowedRoot, _settings.DirectWorkspaceSlotRoot)
-                || RunnerWorkspaceSlotLedger.Overlaps(workspace.PrimaryRepository, _settings.DirectWorkspaceSlotRoot))
-                return null;
-            var pool = new RunnerWorkspaceSlotPool(workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time,
-                activity: _repositoryActivity, logger: _logger);
-            pool.Open(() => RunnerWorkspaceNoFollowDelete.ReadStoreGuid(_settings.StoreIdPath), "phone-home");
-            return pool;
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-            or ArgumentException or NotSupportedException or JsonException)
-        {
-            _logger.LogWarning("Workspace slot store refused ({Reason}).", ex.GetType().Name);
-            return null;
-        }
-    }
-
-    public void Dispose() => _workspace?.SlotPool?.Dispose();
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>
     internal void UseWorkspace(RunnerWorkspaceService workspace) => _workspace = workspace;
@@ -452,8 +422,6 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
                             "Mirror request was refused: " + validation.Reason, 409);
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace mirror body is required.");
-                    if (body.Slot == true)
-                        return Result(request, await _slots.LeaseAsync(body, ct));
                     var workspace = Workspace();
                     if (body.Binding is { } requested)
                     {
@@ -480,8 +448,10 @@ public sealed class PhoneHomeCommandDispatcher : IDisposable
                         // No later slice in the CARD-1032 plan removes this compatibility path.
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
+                    if (body.Slot == true && workspace.SlotPool is not null)
+                        await _slots.MaintainAsync(ct);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
-                    if (!string.IsNullOrWhiteSpace(body.Name))
+                    if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
                     return Result(request, await workspace.MirrorAsync(body, ct));
                 }),

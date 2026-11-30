@@ -248,7 +248,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
     public async Task C2140_Quarantine_disposition_proves_the_directory_generation(CancellationToken ct)
     {
         using var scratch = Create();
-        var pool = scratch.Pool();
+        using var pool = scratch.Pool();
+        var store = Guid.NewGuid();
+        pool.OpenDirect(() => store);
         var leased = await pool.LeaseAsync(scratch.RequestA(), ct);
         Plant(leased.Path, "keep.txt", "quarantine bytes");
         (await Release(pool, leased, TaskA)).Outcome.ShouldBe("quarantined");
@@ -267,7 +269,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 throw new InvalidOperationException("A stale directory reached the removal boundary.");
         };
         var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(
-            () => pool.ReleaseQuarantineAsync(new(entry.DirId, "Removed", "fixture"), ct));
+            () => pool.ReleaseQuarantineAsync(new(entry.DirId, "Removed", "fixture", entry.DirectoryGeneration),
+                ct, requireGeneration: true));
         refusal.StatusCode.ShouldBe(409);
         File.ReadAllText(ledger).ShouldBe(ledgerBefore);
         Tree(entry.Path).ShouldBe(before);
@@ -335,7 +338,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         string? legacyLedger = null;
         if (scenario == "phone-home")
         {
-            using var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
+            var phone = new PhoneHomeCommandDispatcher(new C0824StoreRuntime(store), phoneSettings);
             (phone.Capabilities().Features ?? []).ShouldContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
             await phone.WorkspaceForTest().SlotPool!.LeaseAsync(scratch.RequestA(), ct);
             var legacy = JsonNode.Parse(File.ReadAllText(ledgerPath))!.AsObject();
@@ -388,7 +391,6 @@ public sealed class C0824WorkspaceSlotCustodyTests
             using var reply = await http.PostAsJsonAsync(DirectWorkspaceSlotWire.Route + "/lease", lease, ct);
             reply.StatusCode.ShouldBe(HttpStatusCode.OK);
         }
-
     }
 
     [Test]

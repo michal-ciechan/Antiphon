@@ -43,7 +43,7 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             var repository = Path.Combine(_root, "repos", "antiphon");
             var workspace = new RunnerWorkspaceService(repository, _root, timeout: TimeSpan.FromSeconds(60)) { Activity = activity };
             var pool = new RunnerWorkspaceSlotPool(workspace, settings.Pool, settings.TaskCapacity, activity: activity);
-            pool.Open(ReadStore, "direct");
+            pool.OpenDirect(ReadStore);
             _pool = workspace.SlotPool = pool;
             Executor = new RunnerWorkspaceSlotExecutor(() => workspace, RunnerPlatformWire.DesktopId, ReadStore, TimeProvider.System);
         }
