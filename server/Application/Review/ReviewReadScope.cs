@@ -16,6 +16,10 @@ public sealed class ReviewReadScope(AppDbContext db, IOptions<ReviewSettings> se
 {
     public bool HasInstanceScope(ReviewViewer viewer) => !settings.Value.Auth.IsGitHub || viewer.RepositoryKeys is null;
 
+    /// <summary>GH-62 D-5: on the <c>Review:WorkflowEditors</c> allow-list, or the list is empty.</summary>
+    public bool IsWorkflowEditor(ReviewViewer viewer) => settings.Value.WorkflowEditors is not { Count: > 0 } editors
+        || editors.Any(login => string.Equals(login?.Trim(), viewer.Login, StringComparison.OrdinalIgnoreCase));
+
     public async Task<string?> GrantedRepositoryKeyAsync(ReviewViewer viewer, ReviewHost host, string repo, CancellationToken ct)
     {
         if (host != ReviewHost.GitHub || viewer.RepositoryKeys is not { Count: > 0 } grants)

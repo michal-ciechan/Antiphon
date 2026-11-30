@@ -61,8 +61,23 @@ public sealed class ReviewWorkflowEditorService(
             Note = note,
             AuthorLogin = viewer.Login,
         };
+
+        // One save per scope at a time, so two saves from the same base cannot both pass the check.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({"review-workflow-save|" + request.Scope + "|" + repositoryKey}, 0))", ct);
+        if (request.BaseRevisionId is { } expected && !request.Force)
+        {
+            var newest = await NewestAsync(request.Scope, repositoryKey, ct);
+            if ((newest ?? Guid.Empty) != expected)
+                throw new ConflictException(
+                    $"The workflow at this scope changed since you started editing (newest is {(newest is null ? "none" : newest.ToString())}). Reload it, or save with force.",
+                    "workflow_save_conflict");
+        }
+
         db.ReviewWorkflowRevisions.Add(revision);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return (ToSummary(revision), validation);
     }
 
@@ -76,13 +91,20 @@ public sealed class ReviewWorkflowEditorService(
 
         var size = Math.Clamp(pageSize ?? 20, 1, MaxPageSize);
         var skip = (Math.Max(page ?? 1, 1) - 1) * size;
-        var revisions = db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(revision => revision.Scope == scope && revision.RepositoryKey == key);
+        var revisions = AtScope(scope, key);
         var total = await revisions.CountAsync(ct);
-        var items = await revisions.OrderByDescending(revision => revision.CreatedAt).ThenByDescending(revision => revision.Id)
-            .Skip(skip).Take(size).ToListAsync(ct);
+        var items = await revisions.Skip(skip).Take(size).ToListAsync(ct);
         return new ReviewListDto<WorkflowRevisionSummaryDto>(items.Select(ToSummary).ToList(), total);
     }
+
+    // Newest first: the same order the list shows and intake resolves.
+    private IQueryable<ReviewWorkflowRevision> AtScope(ReviewWorkflowScope scope, string? key) =>
+        db.ReviewWorkflowRevisions.AsNoTracking()
+            .Where(revision => revision.Scope == scope && revision.RepositoryKey == key)
+            .OrderByDescending(revision => revision.CreatedAt).ThenByDescending(revision => revision.Id);
+
+    private async Task<Guid?> NewestAsync(ReviewWorkflowScope scope, string? key, CancellationToken ct) =>
+        await AtScope(scope, key).Select(revision => (Guid?)revision.Id).FirstOrDefaultAsync(ct);
 
     private static string? RequireScope(ReviewWorkflowScope scope, string? repositoryKey)
     {
@@ -105,6 +127,10 @@ public sealed class ReviewWorkflowEditorService(
 
     private void RequireWrite(ReviewWorkflowScope scope, string? repositoryKey)
     {
+        if (scope == ReviewWorkflowScope.Instance && reads.HasInstanceScope(viewer) && !reads.IsWorkflowEditor(viewer))
+            throw new ForbiddenException(
+                $"'{viewer.Login}' is not on the operator allow-list (Review:WorkflowEditors) for instance-wide workflow saves.",
+                "review_workflow_editor_not_allowed");
         if (reads.HasInstanceScope(viewer))
             return;
         if (scope == ReviewWorkflowScope.Instance)

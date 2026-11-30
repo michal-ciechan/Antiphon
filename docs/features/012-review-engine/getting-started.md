@@ -193,6 +193,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `InstanceChecksPath` (none) | A folder of checks for every repo (section 9) |
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
+| `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
 **`Review:Auth`** (sign-in, section 7.1)
@@ -929,7 +930,10 @@ overlay again. For the selected step:
   (`missing-overflow`).
 
 A saved revision applies to new runs at instance or repository scope. Runs already in flight keep
-the revision they started with.
+the revision they started with. When `Review:WorkflowEditors` lists logins, only those may save for
+all repositories; the save panel disables that scope for everyone else. If someone saved at the same
+scope after you started editing, **Save revision** is refused as a conflict: open the newest revision
+to start again, or choose **Save anyway**.
 
 **Nodes** have a `kind`:
 - `code`, `decision` and `completion` run a step named by `run`;

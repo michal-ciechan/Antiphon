@@ -49,6 +49,26 @@ public sealed class ReviewWorkflowSaveGuardApiTests(ReviewWorkflowSaveGuardApiTe
     }
 
     [Test]
+    public async Task C62_an_empty_allow_list_keeps_instance_saves_open_to_every_instance_viewer(CancellationToken ct)
+    {
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var configured = settings.WorkflowEditors.ToList();
+        settings.WorkflowEditors.Clear();
+        try
+        {
+            using var client = factory.CreateClient();
+            var graph = await ReviewWorkflowScopedSaveApiTests.DraftAsync(client, "empty list", ct);
+            using var saved = await PostAsync(client, "mallory", new { scope = "Instance", name = "pr-review", note = "no list", graph }, ct);
+            saved.StatusCode.ShouldBe(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync(ct));
+            (await MeAsync(client, "mallory", ct)).GetProperty("maySaveInstanceWorkflow").GetBoolean().ShouldBeTrue();
+        }
+        finally
+        {
+            settings.WorkflowEditors.AddRange(configured);
+        }
+    }
+
+    [Test]
     public async Task C62_save_from_a_stale_base_is_refused_409_unless_forced(CancellationToken ct)
     {
         using var client = factory.CreateClient();
