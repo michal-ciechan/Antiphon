@@ -129,14 +129,14 @@ internal static class RowCommand
                 row.Worktree = checkout.Path;
                 var windows = (runtime.Platform ?? new RuntimePlatform()).IsWindows;
                 if (CleanProjectContainment.Check(checkout.Path, project, outputPath, input.Properties, input.Repeat,
-                    windows, console, cancellationToken, out var canonicalProject) is { } projectRefusal)
+                    windows, cancellationToken, out var cleanProject) is { } projectRefusal)
                 {
                     console.WriteLine("refused: " + projectRefusal.Reason + ": " + projectRefusal.Detail);
                     outcome = new Outcome(ExitCodes.Invalid, projectRefusal.Reason);
                 }
                 else
                 {
-                    input = input with { CanonicalProject = canonicalProject };
+                    input = input with { CleanProject = cleanProject };
                     outcome = await ExecuteAsync(options, checkout.Path, project, outputPath, input, row, runtime,
                         checkoutLease).ConfigureAwait(false);
                 }
@@ -218,7 +218,7 @@ internal static class RowCommand
         // (3) Source identity (CARD-0835).
         var capture = runtime.SourceCapture ?? new SourceSnapshot().Capture;
         var start = capture(repo);
-        var source = new SourceEvidence { Start = start };
+        var source = new SourceEvidence { Start = start, CleanSource = input.CleanSource };
         row.Source = source;
         row.Commit = start.CaptureStatus == "known" && start.Commit is not null ? start.Commit : "unknown";
         if (start.CaptureStatus != "known")
@@ -246,12 +246,12 @@ internal static class RowCommand
             : null;
         var observed = observation?.Begin(input.NoBuild ? "standalone-replay" : "standalone-composite",
             outputPath.TrimEnd('/'), CheckpointBuildObservation.ProjectDigest(project), start);
-        var properties = replay?.Properties;
+        var properties = replay?.Properties ?? input.CleanProject?.Properties;
         if (observed is not null && !input.NoBuild)
         {
             try
             {
-                properties = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
+                properties ??= BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
                 observed.RecordProperties(properties);
             }
             catch (ManifestValidationException)
@@ -287,6 +287,7 @@ internal static class RowCommand
                 Expect = input.Expect,
                 Properties = input.Properties,
                 ResolvedBuildProperties = properties,
+                CleanProject = input.CleanProject,
                 IntermediateCache = replayCache,
                 BuildObservation = observed,
                 Commit = row.Commit,
@@ -390,7 +391,7 @@ internal static class RowCommand
     private sealed record Inputs(
         bool NoBuild, bool CleanSource, int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
-        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim);
+        TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim, CleanProjectBuild? CleanProject = null);
 
     private static string? ReadInputs(Program.ArgSet options, string repo, string project, string outputPath, out Inputs input)
     {

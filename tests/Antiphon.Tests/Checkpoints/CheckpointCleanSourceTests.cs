@@ -121,15 +121,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         var (repo, _) = CreateRepository();
         var outside = Path.Combine(TempDir(), "caller-bytes");
         File.WriteAllText(outside, "external bytes");
-        WriteSdkProject(repo, """
-            <Target Name="LinkOutsideFile" AfterTargets="Build">
-              <Exec Command="ln -- &quot;$(FixtureOutside)&quot; &quot;$(OutputPath)linked-payload&quot;" />
-            </Target>
-            """);
+        WriteSdkProject(repo, "");
         var sha = Commit(repo);
 
-        var result = await RealRow(repo, sha, null, "--clean-source",
-            "--msbuild-property", "FixtureOutside=" + outside);
+        var result = await RealRow(repo, sha, new LinkedBuildOutput(outside), "--clean-source");
 
         try
         {
@@ -146,6 +141,21 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             if (result.Report.Worktree != repo && Directory.Exists(result.Report.Worktree))
                 RemoveFixtureCheckout(repo, result.Report.Worktree);
         }
+    }
+
+    private sealed class LinkedBuildOutput(string outside) : IDriver
+    {
+        private readonly ProcessDriver _driver = new();
+
+        public async Task<DriverResult> RunAsync(DriverRequest request, CancellationToken cancellationToken)
+        {
+            var result = await _driver.RunAsync(request, cancellationToken);
+            if (CheckpointFixtures.IsBuild(request) && result.ExitCode == 0)
+                CreateHardLink(outside, Path.Combine(request.WorkingDirectory, "App/bin-clean-source/linked-payload"));
+            return result;
+        }
+
+        public void Kill(bool entireProcessTree) => _driver.Kill(entireProcessTree);
     }
 
     [Test]
@@ -728,7 +738,8 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     {
         var root = TempDir();
         Directory.CreateDirectory(Path.Combine(root, "App"));
-        File.WriteAllText(Path.Combine(root, Project), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(Path.Combine(root, Project),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>");
         File.WriteAllText(Path.Combine(root, ".gitignore"), ".antiphon/\nclient/node_modules/\nbin-*/\n");
         CheckpointFixtureProcess.Git(root, "init");
         return (root, Commit(root));

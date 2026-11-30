@@ -41,6 +41,10 @@ internal sealed class CleanRowCheckout
 
     public string Path { get; }
 
+    internal static bool IsDetachedPath(string path) =>
+        path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries) is [.., var parent, CheckoutName]
+        && DirectoryName.IsMatch(parent);
+
     private static CheckpointNativeIo NativeIo => (CheckpointNativeIo)Io;
 
     public static CleanRowCheckout Create(string repository, string? git, string project, string outputPath,
