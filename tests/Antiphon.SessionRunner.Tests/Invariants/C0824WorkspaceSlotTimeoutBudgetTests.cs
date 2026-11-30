@@ -47,7 +47,7 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "True", 5.719, 5.719)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates), "False", 2.353, 2.353)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Quarantine_disposition_proves_the_directory_generation), "single", 2.110, 2.110)]
-    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_cold_reset_resumes_after_recording_intent), "single", 2.399, 2.399)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply), "single", 2.399, 2.399)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "direct", 2.071, 2.071)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "phone-home", 1.163, 1.163)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots), "equal", 0.586, 0.586)]

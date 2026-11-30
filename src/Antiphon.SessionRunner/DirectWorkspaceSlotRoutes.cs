@@ -75,9 +75,8 @@ internal sealed class DirectWorkspaceSlotHost : IDisposable
             foreach (var child in new[] { "worktrees", "workspace-slots", "retained" })
                 if (!SafeEntry(Path.Combine(_root, child), optional: true, directory: true))
                     return Guid.Empty;
-            foreach (var child in new[] { "workspace-slots/ledger.json", "workspace-slots/ledger.json.tmp" })
-                if (!SafeEntry(Path.Combine(_root, child), optional: true, directory: false))
-                    return Guid.Empty;
+            if (!SafeEntry(Path.Combine(_root, "workspace-slots", "ledger.json"), optional: true, directory: false))
+                return Guid.Empty;
             var store = RunnerWorkspaceNoFollowDelete.ReadStoreGuid(Path.Combine(_root, "workspace-store-id"));
             return _storeId == Guid.Empty || _storeId == store ? store : Guid.Empty;
         }

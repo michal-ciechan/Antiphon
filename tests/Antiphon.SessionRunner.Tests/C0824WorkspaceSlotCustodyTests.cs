@@ -380,7 +380,10 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 (caps.Features ?? []).ShouldNotContain(RunnerCapabilityFeatures.WorkspaceSlotV1);
                 caps.WorkspaceStoreId.ShouldBeNull();
                 if (legacyLedger is not null)
+                {
                     File.ReadAllText(ledgerPath).ShouldBe(legacyLedger);
+                    File.Exists(Path.Combine(scratch.Work, "workspace-slot-owner.lock")).ShouldBeFalse();
+                }
                 return;
             }
 

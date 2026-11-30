@@ -157,20 +157,29 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
                 RunnerWorkspaceNoFollowDelete.Identity(git));
         }
 
+        WorkspaceSlotLedgerState ReadCandidate(WorkspaceSlotLedgerOwner expected)
+        {
+            RequirePlainEntry(StateRoot, directory: true);
+            RequirePlainEntry(LedgerPath, directory: false);
+            var state = LoadDirect() ?? new();
+            if (state.Owner is not null)
+                RequireHeader(state, expected);
+            else if (state.Slots.Count != 0 || state.QuarantinedDirectories.Count != 0)
+                throw new InvalidDataException("Workspace slot ledger has prior custody without a store owner.");
+            return state;
+        }
+
         var expected = CurrentOwner();
+        // Refusing known legacy custody leaves even the lock path untouched.
+        ReadCandidate(expected);
         var lockPath = Path.Combine(root, "workspace-slot-owner.lock");
         RequirePlainEntry(lockPath, directory: false);
         var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try
         {
-            RequirePlainEntry(StateRoot, directory: true);
-            RequirePlainEntry(LedgerPath, directory: false);
-            RequirePlainEntry(LedgerPath + ".tmp", directory: false);
             if (CurrentOwner() != expected)
                 throw new InvalidDataException("Workspace slot store changed while opening.");
-            var state = LoadDirect() ?? new();
-            if (state.Owner is null && (state.Slots.Count != 0 || state.QuarantinedDirectories.Count != 0))
-                throw new InvalidDataException("Workspace slot ledger has prior custody without a store owner.");
+            var state = ReadCandidate(expected);
             _owner = expected;
             _ownerSource = CurrentOwner;
             if (state.Owner is null)
@@ -178,8 +187,6 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
                 state.Owner = expected;
                 Write(state);
             }
-            else
-                RequireHeader(state, expected);
             _ownership = ownership;
         }
         catch
@@ -201,7 +208,12 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
 
     private WorkspaceSlotLedgerState? LoadDirect()
     {
-        try { return Load(); }
+        try
+        {
+            var state = Load();
+            return state.Slots is not null && state.QuarantinedDirectories is not null
+                ? state : throw new InvalidDataException("Workspace slot ledger custody is unreadable.");
+        }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
     }
@@ -252,7 +264,6 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
             throw new InvalidDataException("Workspace slot store owner changed.");
         RequirePlainEntry(StateRoot, directory: true);
         RequirePlainEntry(LedgerPath, directory: false);
-        RequirePlainEntry(LedgerPath + ".tmp", directory: false);
     }
 
     private static void RequireHeader(WorkspaceSlotLedgerState state, WorkspaceSlotLedgerOwner? expected)
