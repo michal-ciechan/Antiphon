@@ -131,6 +131,30 @@ public class CompletionModelTests
     }
 
     [Test]
+    public async Task A_paid_malformed_completion_is_accounted_for_before_falling_back_to_a_valid_response()
+    {
+        const string valid = """{"summary":"The change narrows the retry."}""";
+        var chain = TwoProviderChain(options => options.ProviderId == "primary"
+            ? new CompletionResult("not a JSON object", new DecisionUsage(1200, 80), 0.0042m, "actual",
+                new DecisionServedBy("primary", "Http", "primary-resolved"))
+            : new CompletionResult(valid, new DecisionUsage(900, 60), 0.003m, "api-equivalent",
+                new DecisionServedBy("fallback", "Http", "fallback-resolved")));
+
+        var result = await chain.CompleteAsync("completions-cheap", Request with { Expect = "text" },
+            text => text == valid, CancellationToken.None);
+
+        result.Text.ShouldBe(valid);
+        result.ServedBy.ShouldBe(new DecisionServedBy("fallback", "Http", "fallback-resolved"));
+        result.Calls.Select(c => (c.Entry, c.Provider, c.ResolvedModel, c.Outcome, c.InputTokens, c.OutputTokens, c.CostUsd, c.CostBasis))
+            .ShouldBe([
+                (0, "primary", "primary-resolved", nameof(DecisionFailureKind.SchemaFailure), 1200L, 80L, 0.0042m, "actual"),
+                (1, "fallback", "fallback-resolved", "ok", 900L, 60L, 0.003m, "api-equivalent"),
+            ]);
+        result.Calls[0].Latency.ShouldBeGreaterThan(TimeSpan.Zero);
+        result.CostUsd.ShouldBe(0.0072m);
+    }
+
+    [Test]
     public async Task The_default_chain_holds_only_the_http_providers_whose_url_key_and_model_are_set()
     {
         var none = new ReviewCompletionSettings();
@@ -213,6 +237,25 @@ public class CompletionModelTests
     {
         Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = "https://llm.example/", Model = "luna", ApiKey = "sk-jev",
     };
+
+    private static CompletionChain TwoProviderChain(Func<CompletionOptions, CompletionResult> complete)
+    {
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
+            s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
+            s.Chains["completions-cheap"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
+        });
+        return new CompletionChain([new ScriptedCompletionModel(complete)], settings, NullLogger<CompletionChain>.Instance);
+    }
+
+    private sealed class ScriptedCompletionModel(Func<CompletionOptions, CompletionResult> complete) : ICompletionModel
+    {
+        public bool Serves(string dialect) => dialect == ReviewCompletionDialects.OpenAiChat;
+
+        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
+            Task.FromResult(complete(options));
+    }
 
     private static IOptions<ReviewCompletionSettings> Settings(Action<ReviewCompletionSettings> configure)
     {

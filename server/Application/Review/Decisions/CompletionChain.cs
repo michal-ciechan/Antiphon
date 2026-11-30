@@ -28,7 +28,11 @@ public sealed class CompletionChain(
     /// <summary>True when <paramref name="chain"/> has at least one entry.</summary>
     public bool IsConfigured(string chain) => settings.Value.Chains.TryGetValue(chain, out var entries) && entries.Count > 0;
 
-    public async Task<CompletionChainResult> CompleteAsync(string chain, CompletionRequest request, CancellationToken ct)
+    public Task<CompletionChainResult> CompleteAsync(string chain, CompletionRequest request, CancellationToken ct) =>
+        CompleteAsync(chain, request, null, ct);
+
+    public async Task<CompletionChainResult> CompleteAsync(
+        string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
