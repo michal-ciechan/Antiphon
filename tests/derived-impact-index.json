@@ -2460,9 +2460,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 598,
+      "classes": 599,
       "reason": "cap",
-      "owed": 573,
+      "owed": 574,
       "first": [
         "SessionRunnerHttpClientHerdrWireTests",
         "StandingResumeReceiptReadinessTests",
@@ -13304,6 +13304,7 @@
       "path": "server/Application/Settings/AgentTuiSettings.cs",
       "classes": [
         "AgentTuiDiscoveryTests",
+        "AgentTuiKeyRingStatusTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiSecretProtectorTests",
         "OrchestratorInstructionsPathTests",
@@ -13851,6 +13852,7 @@
     {
       "path": "server/Application/Settings/ReviewAuthSettings.cs",
       "classes": [
+        "AgentTuiKeyRingStatusTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests"
       ]
@@ -13876,6 +13878,7 @@
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "AgentTuiKeyRingStatusTests",
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
@@ -17355,6 +17358,7 @@
     {
       "path": "server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs",
       "classes": [
+        "AgentTuiKeyRingStatusTests",
         "AgentTuiSecretProtectorTests",
         "ApiKeyProtectorTests"
       ]
