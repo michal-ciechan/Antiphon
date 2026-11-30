@@ -752,7 +752,12 @@ every changed file. Its run then skips categorise, select and review and goes st
 A **check** is one thing reviewers look for, written as a Markdown file with YAML front matter. The
 server reads checks from three places:
 1. **The instance:** a folder named by `Review:InstanceChecksPath`, laid out as
-   `<category>/<id>.md`. These apply to every repo.
+   `<category>/<id>.md`. These apply to every repo. The folder is read again for every review, so
+   an edit applies without a restart. In a container, mount a ConfigMap (or Secret) holding the
+   check files at that folder. A whole-ConfigMap mount works and refreshes in place, because files
+   and folders whose names start with `..` (Kubernetes' `..data` and timestamped folders) are
+   skipped. A ConfigMap is flat, so put each check's category in its front matter rather than in a
+   folder. Don't use `subPath` mounts: they never refresh.
 2. **The repo:** `.antiphon/review/checks/**/*.md` in the repo itself, read at the PR's base commit.
    A repo check with the same `id` replaces the instance's.
 3. **Built-in seeds:** seven checks compiled into the server, one each for correctness, security,

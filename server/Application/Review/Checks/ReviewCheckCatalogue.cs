@@ -68,7 +68,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         }
 
         var checks = new List<ReviewCheck>();
-        foreach (var file in Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (var file in InstanceFiles(root))
         {
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
             if (Add(ReviewCheckParser.Parse(File.ReadAllText(file), $"instance:{relative}", CategoryOf(relative)), problems) is { } check)
@@ -76,6 +76,29 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         }
 
         return checks;
+    }
+
+    /// <summary>
+    /// The instance folder's <c>*.md</c> files, recursively, skipping every entry whose name starts with
+    /// <c>..</c> (GitHub #82): a Kubernetes ConfigMap or Secret volume holds each file as a link into
+    /// <c>..data</c>, which links to a timestamped <c>..2026_...</c> folder, so a plain recursive walk
+    /// reads every check two or three times. The links at the top are read; the hidden folders are not.
+    /// </summary>
+    internal static IReadOnlyList<string> InstanceFiles(string root)
+    {
+        var files = new List<string>();
+        var pending = new Stack<string>([root]);
+        while (pending.Count > 0)
+        {
+            var directory = pending.Pop();
+            files.AddRange(Directory.EnumerateFiles(directory, "*.md").Where(f => !Hidden(f)));
+            foreach (var child in Directory.EnumerateDirectories(directory).Where(d => !Hidden(d)))
+                pending.Push(child);
+        }
+
+        return files.Order(StringComparer.Ordinal).ToList();
+
+        static bool Hidden(string path) => Path.GetFileName(path).StartsWith("..", StringComparison.Ordinal);
     }
 
     /// <summary>The embedded seed set (<c>Application/Review/Checks/Seed/&lt;category&gt;/&lt;id&gt;.md</c>).</summary>
