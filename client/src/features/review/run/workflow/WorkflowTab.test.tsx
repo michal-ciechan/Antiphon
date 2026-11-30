@@ -791,6 +791,8 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   const { queryClient } = renderWorkflow(first)
   const user = userEvent.setup()
   await settleQueries(queryClient)
+  // base-drift is in the branch-maintenance section, folded by default
+  await user.click(screen.getByRole('button', { name: 'Expand all' }))
   await editStep(user, 'base-drift')
   await settleQueries(queryClient)
 
