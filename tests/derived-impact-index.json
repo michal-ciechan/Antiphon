@@ -926,9 +926,9 @@
     },
     {
       "path": "README.md",
-      "classes": 137,
+      "classes": 138,
       "reason": "cap",
-      "owed": 112,
+      "owed": 113,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1027,6 +1027,7 @@
         "ReviewEvidenceResettlementTests",
         "ReviewIntakeGitTests",
         "ReviewPollingApiTests",
+        "ReviewShippedChangesTests",
         "RunnerCompletionProgressTests",
         "RunnerInProcessGitTests",
         "RunnerSyncLeaseFairnessTests",
@@ -21067,6 +21068,7 @@
         "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
@@ -21641,6 +21643,12 @@
         "ReviewPackDispatchApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewShippedChanges.cs",
+      "classes": [
+        "ReviewShippedChangesTests"
       ]
     },
     {
@@ -28388,6 +28396,7 @@
         "ReviewPromptNodeTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
         "ReviewWorkflowApiTests"
       ]
@@ -40973,6 +40982,7 @@
         "ReviewPromptNodeTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
