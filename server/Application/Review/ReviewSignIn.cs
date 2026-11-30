@@ -36,6 +36,9 @@ public interface IReviewRepoAccess
 {
     /// <summary>Returns an issuer-bound permission when the code host can prove it.</summary>
     Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct);
+
+    /// <summary>GitHub #96: a header-named viewer's permission by login, through the instance's token; null when unknown.</summary>
+    Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
 /// <summary>Whether a person may sign in, and the repos they may decide gates on.</summary>

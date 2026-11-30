@@ -641,6 +641,23 @@ Answers are cached for `CacheMinutes` (10). `GET /api/review-me` shows the `iden
 GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
 each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.
 
+**Behind an authenticating proxy (GitHub #96).** A gateway that signs people in, for example Envoy
+doing OIDC against Keycloak, can name the viewer in a header:
+- Set `Review:AllowViewerHeader` to `true`. `Review:ViewerHeaderName` (`X-Review-Viewer`) names the
+  header. `ViewerDisplayNameHeader` and `ViewerEmailHeader` optionally name headers for the display
+  name and e-mail. A `Viewers` entry's display name wins over the header.
+- Map the identity to a GitHub login with `Review:Identity` (above), not a rewrite at the gateway.
+- Set `Review:HeaderViewerRequiredRepoPermission` (for example `write`) to check repo access as GitHub
+  sign-in does. A header viewer then decides a repo's gates only when the code host reports that
+  permission for their login. The check uses the instance's GitHub token. Without it, any viewer may
+  decide any gate.
+- The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
+  the proxy, because anyone who can reach the server directly can send the header. API clients go
+  through the proxy with their bearer token like a browser does.
+
+Not built yet: a generic OIDC sign-in mode in Antiphon itself, and using the header identity for
+actions outside the review engine, which still run as the default user.
+
 ### 7.2 Who may decide a gate
 
 Anyone may decide a gate, except the PR's author, compared case-insensitively. A repo listed in

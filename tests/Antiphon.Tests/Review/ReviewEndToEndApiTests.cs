@@ -451,10 +451,13 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();
         internal VerifyCommitCut VerifyCut { get; } = new();
+        public ScriptedRepoAccess RepoAccess { get; } = new();
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
+            services.RemoveAll<IReviewRepoAccess>();
+            services.AddSingleton<IReviewRepoAccess>(RepoAccess);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
             services.RemoveAll<IDecisionModel>();

@@ -249,6 +249,9 @@ public sealed record ReviewViewerDto(string Login, string? DisplayName, IReadOnl
     public string? Identity { get; init; }
 
     public string? LoginSource { get; init; }
+
+    /// <summary>GitHub #96: the e-mail a trusted proxy sent.</summary>
+    public string? Email { get; init; }
 }
 
 public sealed record ModelUsageDto(string Model, string Provider, ReviewTransport Transport, int Calls, decimal CostUsd);

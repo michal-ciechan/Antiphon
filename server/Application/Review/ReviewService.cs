@@ -33,7 +33,8 @@ public sealed class ReviewService(
     ReviewExecutorSignal executor,
     CodeHostRouter router,
     IOptions<ReviewPolicySettings> policy,
-    IReviewTaskGateway reviewTasks)
+    IReviewTaskGateway reviewTasks,
+    IReviewRepoAccess? repoAccess = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -1032,6 +1033,25 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #96: with sign-in off and <c>Review:HeaderViewerRequiredRepoPermission</c> set, a header or default viewer
+    /// decides a GitHub repo's gates only with that permission, checked for their code-host login with the instance token.
+    /// GitHub sign-in checks repo access at sign-in instead.
+    /// </summary>
+    private async Task RequireHeaderViewerPermissionAsync(ReviewSubject subject, CancellationToken ct)
+    {
+        var required = settings.Value.HeaderViewerRequiredRepoPermission;
+        if (settings.Value.Auth.IsGitHub || string.IsNullOrWhiteSpace(required) || subject.Host != ReviewHost.GitHub)
+            return;
+        var permission = repoAccess is null ? null : await repoAccess.GetLoginPermissionAsync(subject.Repo, viewer.Login, ct);
+        if (permission is null || ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank(required))
+        {
+            throw new ForbiddenException(
+                $"{viewer.Login} needs {required.Trim()} permission on {subject.Repo} to decide its gates (has {permission ?? "none"}).",
+                "review_gate_repo_permission");
+        }
+    }
+
+    /// <summary>
     /// A human gate decision (design 3.3 gates): Approve approves the run; AnotherRound starts the next
     /// round, queued, carrying the steer prompt; Close closes the review. The author cannot decide.
     /// </summary>
@@ -1047,6 +1067,7 @@ public sealed class ReviewService(
         var allowed = AllowedDecisions(gate, workflow);
         if (CannotDecideReason(gate, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin), allowed.Count > 0) is { } reason)
             throw new ForbiddenException(reason, "review_gate_not_decider");
+        await RequireHeaderViewerPermissionAsync(run.Subject, ct);
         if (allowed.FirstOrDefault(rule => rule.Decision == request.Decision) is not { } decision)
             throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
 

@@ -324,6 +324,21 @@ public sealed class ReviewSettings
     /// </summary>
     public bool AllowViewerHeader { get; set; }
 
+    /// <summary>GitHub #96: the header a trusted proxy names the viewer in (with <see cref="AllowViewerHeader"/>).</summary>
+    public string ViewerHeaderName { get; set; } = "X-Review-Viewer";
+
+    /// <summary>GitHub #96: an optional header with the viewer's display name, used when <see cref="Viewers"/> has none.</summary>
+    public string? ViewerDisplayNameHeader { get; set; }
+
+    /// <summary>GitHub #96: an optional header with the viewer's e-mail address.</summary>
+    public string? ViewerEmailHeader { get; set; }
+
+    /// <summary>
+    /// GitHub #96: with sign-in off, the repo permission (read, triage, write, maintain, admin) a header or default viewer's
+    /// code-host login needs on a repo to decide its gates, checked with the instance's GitHub token. Null: not checked.
+    /// </summary>
+    public string? HeaderViewerRequiredRepoPermission { get; set; }
+
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
