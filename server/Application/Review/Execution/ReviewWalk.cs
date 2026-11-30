@@ -290,8 +290,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     {
         if (!Host.Capabilities.SupportsCommitStatuses || Run.Subject.Host != ReviewHost.GitHub)
             return false;
-        var root = Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl;
-        var link = string.IsNullOrWhiteSpace(root) ? null : $"{root.TrimEnd('/')}/reviews/{Run.Id}";
+        // GH-59: one URL rule with Publish and the withdrawal status; a loopback or invalid base gives no link.
+        var link = ReviewRunUrl.Create(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
         try
         {
             await Host.SetCommitStatusAsync(Binding.Target, sha ?? HeadSha, new CodeHostCommitStatus(context, state, description, link), ct);
