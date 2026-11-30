@@ -382,6 +382,8 @@ export interface ReviewViewerDto {
   login: string
   displayName: string | null
   teams: string[]
+  /** GH-62 D-5: false when `Review:WorkflowEditors` (or a repository-only sign-in) keeps this viewer off instance-wide saves */
+  maySaveInstanceWorkflow?: boolean
 }
 
 export interface ModelUsageDto {
@@ -464,7 +466,14 @@ export interface SaveWorkflowRevisionRequest {
   name: string
   note: string
   graph: WorkflowGraphDto
+  /** the newest saved revision at the scope when editing began, `EMPTY_REVISION_ID` for none; 409 `workflow_save_conflict` once stale */
+  baseRevisionId?: string
+  /** save even though the base is stale */
+  force?: boolean
 }
+
+/** `baseRevisionId` when the scope had no saved revision. */
+export const EMPTY_REVISION_ID = '00000000-0000-0000-0000-000000000000'
 
 /** A saved revision's metadata; its graph is `getWorkflowRevision(id)`. */
 export interface WorkflowRevisionSummaryDto {
