@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,9 +29,10 @@ namespace Antiphon.Server.Application.Review;
 /// <item>refreshes a run whose PR head differs from the run's, or whose PR is no longer open. An
 /// unchanged run is left alone, so a pass publishes nothing when nothing moved.</item>
 /// </list>
-/// A command is claimed by repository identity and comment id. Its work also records a marker in
-/// the iteration trigger or completed wait so a restart can recover a committed action. On start
-/// the poller looks back only two intervals. One
+/// A command is claimed by repository identity and comment id, and its review work (the run or round
+/// with its <c>comment:&lt;id&gt;</c> marker) is written in the claim's own transaction, so a lost claim
+/// connection rolls the work back with it and the next owner never meets work without its claim.
+/// On start the poller looks back only two intervals. One
 /// repo's failure is logged and recorded in its pass result and never stops the others or the loop.
 /// The last pass is kept in memory (<see cref="ReviewPollingState"/>).
 /// </summary>
@@ -274,6 +276,9 @@ public sealed class ReviewPoller(
     {
         var target = binding.Target with { PrNumber = comment.PrNumber };
         var conversation = binding.Host.Capabilities.CanPostConversation;
+        // One transaction holds the claim and the review write (ActOnCommandAsync joins it): a second
+        // server blocks on the uncommitted claim row and either finds it committed with the work, or
+        // takes it after a rollback that also removed the work.
         await using var claim = await db.Database.BeginTransactionAsync(ct);
         var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "ReviewPollingCommandClaims" ("RepositoryKey", "CommentId")
@@ -282,8 +287,7 @@ public sealed class ReviewPoller(
         if (claimed == 0)
             return false;
 
-        // The action saves its marker in its own transaction. If that save survives a crash
-        // before this claim commits, the next owner sees the marker and skips the action.
+        // A marker with no claim row predates the shared transaction; the command is already handled.
         if (await HandledAsync(db, repo.Host, repositoryKey, marker, ct))
         {
             await claim.CommitAsync(ct);
@@ -292,40 +296,50 @@ public sealed class ReviewPoller(
 
         if (conversation)
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, "eyes", ct), name, comment.Id);
-        var (reply, queued) = await ActOnCommandAsync(db, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+        var (reply, queuedRun) = await ActOnCommandAsync(db, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+        if (queuedRun is { } runId)
+        {
+            // Commit before the reply, so a reply never announces work that a lost connection rolled back.
+            await claim.CommitAsync(ct);
+            await AnnounceAsync(runId, name, ct);
+        }
+
         var replied = !conversation || await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(target,
             $"{reply}\n\n{ReviewCommand.AnswerTag(comment.Id)}", ct), name, comment.Id);
-        if (queued || replied)
+        if (queuedRun is null && replied)
             await claim.CommitAsync(ct);
         return true;
     }
 
-    /// <summary>Starts a run or asks for a round. A finished, gated or busy run returns a refusal.</summary>
-    private async Task<(string Reply, bool Queued)> ActOnCommandAsync(AppDbContext db, ReviewPollingRepo repo, string name, string repositoryKey,
+    /// <summary>
+    /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
+    /// finished, gated or busy run returns a refusal and no run.
+    /// </summary>
+    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(AppDbContext db, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct)
     {
         if (!open.ContainsKey(comment.PrNumber))
-            return ("This PR is not open, so Antiphon will not review it.", false);
+            return ("This PR is not open, so Antiphon will not review it.", null);
 
         var latest = (await LatestRunsAsync(db, repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
         try
         {
             if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             {
-                var run = await WithServiceAsync(comment.AuthorLogin, s =>
-                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct));
+                var run = await WithClaimedServiceAsync(db, comment.AuthorLogin, s =>
+                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct), ct);
                 tally.Started++;
-                return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", true);
+                return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);
             }
 
-            var updated = await WithServiceAsync(comment.AuthorLogin, s =>
-                s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct));
-            return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", true);
+            var updated = await WithClaimedServiceAsync(db, comment.AuthorLogin, s =>
+                s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct), ct);
+            return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id);
         }
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
         {
-            return ($"Not queued: {ex.Message}", false);
+            return ($"Not queued: {ex.Message}", null);
         }
     }
 
@@ -388,6 +402,43 @@ public sealed class ReviewPoller(
         await using var scope = scopes.CreateAsyncScope();
         var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer(actor, null, []));
         return await action(service);
+    }
+
+    /// <summary>
+    /// A review service, acting as <paramref name="actor"/>, whose context joins <paramref name="db"/>'s
+    /// connection and open claim transaction, so the command's review write commits or rolls back with
+    /// its claim. Its own change tracker keeps a failed save out of the next command.
+    /// </summary>
+    private async Task<T> WithClaimedServiceAsync<T>(AppDbContext db, string actor, Func<ReviewService, Task<T>> action,
+        CancellationToken ct)
+    {
+        var claim = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("A polling command's review write needs its open claim transaction.");
+        await using var scope = scopes.CreateAsyncScope();
+        var joined = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        joined.Database.SetDbConnection(db.Database.GetDbConnection(), contextOwnsConnection: false);
+        await joined.Database.UseTransactionAsync(claim.GetDbTransaction(), ct);
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer(actor, null, []));
+        return await action(service);
+    }
+
+    /// <summary>
+    /// Wakes the executor and republishes the run once its claim committed: the service's own wake and
+    /// event ran inside the transaction, before the work was visible. Best effort.
+    /// </summary>
+    private async Task AnnounceAsync(Guid runId, string repo, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ReviewExecutorSignal>().Wake();
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<IEventBus>()
+                .PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogInformation(ex, "Polling {Repo}: the change event for review {RunId} was not published.", repo, runId);
+        }
     }
 
     /// <summary>One PR's action; its failure is recorded and the pass goes on to the next PR.</summary>
