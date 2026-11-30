@@ -26,6 +26,9 @@ public sealed class ReviewEngineScriptsTests
     private static readonly string Temp = Windows ? @"C:\Users\op\AppData\Local\Temp" : "/tmp/op";
     private static readonly string Mirror = Windows ? @"C:\src\antiphon-review-mirror" : "/src/antiphon-review-mirror";
     private static readonly string LogDir = Path.Combine(Root, "logs", "review-standalone");
+    private const string SourceSha = "0123456789abcdef0123456789abcdef01234567";
+    private static readonly string Work = Path.Combine(Temp, "antiphon-review-standalone");
+    private static readonly string Source = Path.Combine(Work, "source-0123456789ab");
     private static readonly string PidFile = Path.Combine(LogDir, "pids.json");
     private const string Pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEfixture0only\n-----END RSA PRIVATE KEY-----\n";
     private const string Repo = "michal-ciechan/Antiphon";
@@ -50,6 +53,9 @@ public sealed class ReviewEngineScriptsTests
             "docker exec antiphon-review-standalone-pg pg_isready -U antiphon -d antiphon",
             "docker exec antiphon-review-standalone-pg pg_isready -U antiphon -d antiphon",
             "git clone --quiet https://github.com/michal-ciechan/Antiphon.git " + Mirror,
+            $"git -C {Root} rev-parse --verify HEAD^{{commit}}",
+            $"git -C {Root} archive --format=tar -o {Path.Combine(Work, "source-0123456789ab.tar")} {SourceSha}",
+            $"tar -xf {Path.Combine(Work, "source-0123456789ab.tar")} -C {Source}",
             "bw get item GitHub App - antiphon-review --nointeraction"]);
         machine.Calls.Last().Arguments.ShouldBe(["get", "item", VaultItem, "--nointeraction"]);
         machine.Calls.Last().Environment!["BW_SESSION"].ShouldBe("session-from-file", "the trimmed ~/.bw-session");
@@ -58,13 +64,15 @@ public sealed class ReviewEngineScriptsTests
 
         machine.Starts.Count.ShouldBe(2);
         var server = machine.Starts[0];
-        (server.FileName, server.WorkingDirectory).ShouldBe(("dotnet", Root));
-        server.Arguments.ShouldBe(["run", "--project", Path.Combine(Root, "server"), "--no-launch-profile"]);
+        (server.FileName, server.WorkingDirectory).ShouldBe(("dotnet", Source), "the server builds from an archive of HEAD, never the checkout");
+        server.Arguments.ShouldBe(["run", "--project", Path.Combine(Source, "server"), "--no-launch-profile"]);
+        machine.Disk.File.ReadAllText(Path.Combine(Source, ".review-standalone-extracted")).ShouldBe(SourceSha);
         (server.StandardOutput, server.StandardError).ShouldBe((Path.Combine(LogDir, "server.log"), Path.Combine(LogDir, "server.err.log")));
         var work = Path.Combine(Temp, "antiphon-review-standalone");
         var expected = new Dictionary<string, string?>
         {
-            ["ASPNETCORE_ENVIRONMENT"] = "Development",
+            ["ASPNETCORE_ENVIRONMENT"] = "ReviewStandalone",
+            ["Serilog__LogPath"] = LogDir,
             ["ASPNETCORE_URLS"] = "http://127.0.0.1:17262",
             ["ConnectionStrings__DefaultConnection"] = "Host=127.0.0.1;Port=17290;Database=antiphon;Username=antiphon;Password=antiphon_dev",
             ["SessionRunner__BaseUrl"] = "http://127.0.0.1:1",
@@ -95,12 +103,12 @@ public sealed class ReviewEngineScriptsTests
             ["Review__Agents__Transport"] = "cli",
             ["Review__Agents__Repos__0__Repo"] = Repo,
             ["Review__Agents__Repos__0__LocalPath"] = Mirror,
-            ["Review__Completions__Providers__haiku-cli__Dialect"] = "claude-cli",
-            ["Review__Completions__Providers__haiku-cli__Model"] = "haiku",
-            ["Review__Completions__Chains__completions-cheap__0__Provider"] = "haiku-cli",
-            ["Review__Decisions__Providers__haiku-cli__Dialect"] = "claude-cli",
-            ["Review__Decisions__Providers__haiku-cli__Model"] = "haiku",
-            ["Review__Decisions__Chains__decisions-default__0__Provider"] = "haiku-cli",
+            ["Review__Completions__Providers__standalone-cli__Dialect"] = "claude-cli",
+            ["Review__Completions__Providers__standalone-cli__Model"] = "haiku",
+            ["Review__Completions__Chains__completions-cheap__0__Provider"] = "standalone-cli",
+            ["Review__Decisions__Providers__standalone-cli__Dialect"] = "claude-cli",
+            ["Review__Decisions__Providers__standalone-cli__Model"] = "haiku",
+            ["Review__Decisions__Chains__decisions-default__0__Provider"] = "standalone-cli",
             ["Review__Polling__Enabled"] = "true",
             ["Review__Polling__IntervalSeconds"] = "120",
             ["Review__Polling__Repos__0__Repo"] = Repo,
@@ -121,7 +129,8 @@ public sealed class ReviewEngineScriptsTests
         client.Environment.ShouldBe(clientExpected, ignoreOrder: true, "the client gets the settings without the key");
 
         Pids(machine).ShouldBe((4101, (int?)4102));
-        run.Output.ShouldBe($"Server pid 4101 on http://127.0.0.1:17262 (log {Path.Combine(LogDir, "server.log")}).\n"
+        run.Output.ShouldBe($"Server source 0123456789ab (HEAD) extracted to {Source}.\n"
+            + $"Server pid 4101 on http://127.0.0.1:17262 (log {Path.Combine(LogDir, "server.log")}).\n"
             + "Client pid 4102 on http://localhost:17263.\nWait for GET /health, then open /reviews. Stop with --stop.\n");
         run.Output.ShouldNotContain("MIIEfixture0only");
     }
@@ -140,6 +149,9 @@ public sealed class ReviewEngineScriptsTests
             "docker inspect -f {{.State.Running}} antiphon-review-standalone-pg",
             "docker exec antiphon-review-standalone-pg pg_isready -U antiphon -d antiphon",
             "git -C " + Mirror + " fetch --quiet --prune origin",
+            $"git -C {Root} rev-parse --verify HEAD^{{commit}}",
+            $"git -C {Root} archive --format=tar -o {Path.Combine(Work, "source-0123456789ab.tar")} {SourceSha}",
+            $"tar -xf {Path.Combine(Work, "source-0123456789ab.tar")} -C {Source}",
             "bw get item GitHub App - antiphon-review --nointeraction"], "a running container is neither run nor started; an existing mirror is fetched");
         machine.Calls.Last().Environment!["BW_SESSION"].ShouldBe("session-from-env");
         var server = machine.Starts.ShouldHaveSingleItem().Environment;
@@ -188,6 +200,55 @@ public sealed class ReviewEngineScriptsTests
         noSecret.Starts.ShouldBeEmpty();
 
         Standalone(new Machine(), "--mirror-path", Mirror).Exit.ShouldBe(0, "without --sign-in the item needs no client secret");
+    }
+
+    [Test]
+    public void Standalone_local_only_reads_no_vault_gives_no_credentials_and_registers_the_mirror_as_a_local_repo()
+    {
+        var machine = new Machine();
+        var run = Standalone(machine, "--mirror-path", Mirror, "--local-only", "--no-client", "--reviewer-model", "opus",
+            "--decision-model", "sonnet", "--completion-model", "sonnet");
+
+        run.Exit.ShouldBe(0, run.Error);
+        machine.Calls.ShouldNotContain(c => c.FileName == "bw", "GitHub #78: no vault, so no app and no key");
+        var environment = machine.Starts.ShouldHaveSingleItem().Environment;
+        environment["Review__Secrets__GitHubAppPrivateKey"].ShouldBeNull();
+        environment["Review__Secrets__GitHubToken"].ShouldBeNull("a token in the shell is removed");
+        environment.Keys.ShouldNotContain("Review__CodeHosts__Hosts__github__App__AppId");
+        environment["Review__CodeHosts__Repos__0__Host"].ShouldBe("local");
+        environment["Review__CodeHosts__Repos__0__LocalPath"].ShouldBe(Mirror);
+        environment["Review__Polling__Enabled"].ShouldBe("false");
+        environment.Keys.ShouldNotContain("Review__Polling__Repos__0__Repo");
+        environment["Review__Agents__DefaultModel"].ShouldBe("opus");
+        environment["Review__Agents__Models__deep"].ShouldBe("opus");
+        environment["Review__Decisions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
+        environment["Review__Completions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
+        environment["ASPNETCORE_ENVIRONMENT"].ShouldBe("ReviewStandalone");
+
+        var refused = Standalone(new Machine(), "--mirror-path", Mirror, "--local-only", "--sign-in", "--public-base-url", "https://x.example");
+        refused.Exit.ShouldBe(1);
+        refused.Error.ShouldContain("--sign-in needs GitHub");
+    }
+
+    [Test]
+    public void Standalone_builds_from_an_extracted_source_once_per_commit_and_refuses_an_unknown_ref()
+    {
+        var machine = new Machine();
+        machine.Disk.AddFile(Path.Combine(Source, ".review-standalone-extracted"), new MockFileData(SourceSha));
+        var run = Standalone(machine, "--mirror-path", Mirror, "--no-client", "--source", "rc/2026-11-30");
+
+        run.Exit.ShouldBe(0, run.Error);
+        machine.Calls.ShouldContain(c => c.CommandText == $"git -C {Root} rev-parse --verify rc/2026-11-30^{{commit}}");
+        machine.Calls.ShouldNotContain(c => c.CommandText.Contains(" archive ") || c.FileName == "tar", "that commit is already extracted");
+        machine.Starts.Single().WorkingDirectory.ShouldBe(Source);
+
+        var unknown = new Machine();
+        unknown.Answers["git -C " + Root + " rev-parse"] = new ReviewToolResult(128, "", "fatal: Needed a single revision\n");
+        var failed = Standalone(unknown, "--mirror-path", Mirror, "--source", "no-such-ref");
+        failed.Exit.ShouldBe(1);
+        failed.Error.ShouldContain("--source no-such-ref is not a commit");
+        unknown.Starts.ShouldBeEmpty();
+        unknown.Calls.ShouldNotContain(c => c.FileName == "bw");
     }
 
     [Test]
@@ -584,6 +645,7 @@ public sealed class ReviewEngineScriptsTests
         public Machine()
         {
             Answers["docker inspect"] = new ReviewToolResult(0, "true\n", "");
+            Answers["git -C " + Root + " rev-parse"] = new ReviewToolResult(0, SourceSha + "\n", "");
             Disk.AddFile(Path.Combine(Home, ".bw-session"), new MockFileData("  session-from-file \r\n"));
             Disk.AddDirectory(Root);
         }

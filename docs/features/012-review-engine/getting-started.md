@@ -415,6 +415,34 @@ On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
   requires `--public-base-url` and a `Client secret` field in the vault item.
 - Other options include `--no-client`, `--port`, `--client-port` and `--postgres-port`.
 
+**It is safe beside a running stack (GitHub #78).**
+- The server is built from a `git archive` of `--source`, HEAD by default, extracted to
+  `%TEMP%\antiphon-review-standalone\source-<sha>`. It never writes the checkout's `bin` or `obj`,
+  which a running AppHost may serve from. Uncommitted changes are not included, so commit first or
+  pass `--source <ref>`. A commit is extracted once and reused.
+- It runs as the `ReviewStandalone` environment, not Development. The checkout's user-secrets
+  aren't loaded, and there is no demo seed and no viewer header. Its log is in
+  `logs/review-standalone/`.
+- Its ports, database container and log folder are its own, and the canonical stack's ports are
+  refused. The Vite UI still runs from the checkout's `client/`.
+
+**Replaying changes against candidate checks.** To replay commit ranges with no GitHub at all, use
+`--local-only`. It reads no vault, gives the server no App key, and removes any
+`Review__Secrets__GitHubToken` it would inherit. Polling and sign-in are off, and the mirror becomes
+a Local repo, so nothing can be posted to a pull request. Start reviews from **New review** with the
+mirror folder, or with `POST /api/review-runs`.
+- `--reviewer-model`, `--decision-model` and `--completion-model` set the reviewers' model for every
+  tier, the decision chain's model and the completion chain's model. The last two default to
+  `haiku`. Match them to a deployed instance to compare like with like.
+- Put candidate checks in the instance folder (`Review__InstanceChecksPath`) or the repo's
+  `.antiphon/review/checks/`, and compare runs with **Export JSON** on the Findings tab (posted,
+  below the bar and dropped).
+
+```powershell
+.\scripts\antiphon.cmd review-standalone --local-only --mirror-path C:\mirrors\widgets --source origin/main `
+  --reviewer-model sonnet --decision-model haiku --no-client
+```
+
 ### 6.2 Inside an existing Antiphon (AppHost)
 
 `scripts/antiphon review-github-setup` writes the App and review settings into the server's

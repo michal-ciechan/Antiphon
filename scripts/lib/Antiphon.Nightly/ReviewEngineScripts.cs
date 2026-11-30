@@ -17,7 +17,9 @@
 // laptop). Postgres is the container antiphon-review-standalone-pg on 127.0.0.1:<postgres-port> with its own volume (started, or
 // run when missing; pg_isready within 60 s), never the dev stack's 17280. Reviewer worktrees come from a mirror clone at
 // --mirror-path (cloned, else fetched with --prune); the main checkout is never used. The server is `dotnet run --project
-// <checkout>/server --no-launch-profile` on --port, isolated like the test hosts (the session runner and the broker at dead
+// <temp>/antiphon-review-standalone/source-<sha12>/server --no-launch-profile` (a git archive of --source, HEAD by default, so the
+// checkout's bin and obj are never written; GitHub #78) on --port, as environment ReviewStandalone (no user-secrets; logs in
+// logs/review-standalone), isolated like the test hosts (the session runner and the broker at dead
 // addresses; Hangfire, the zombie census, schedules, card file sync and the worktree janitors off), with the review settings and
 // the app's key in its environment only (nothing in user-secrets, which test hosts read). The client is `cmd.exe /c npx vite --host
 // 127.0.0.1` in client/ on --client-port, without the key. Each starts detached in its own hidden console, its output in
@@ -100,7 +102,7 @@ namespace Antiphon.Nightly
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "review-standalone [--port 17262] [--client-port 17263] [--postgres-port 17290] [--repo <owner/name>] [--mirror-path <dir>]"
             + " [--vault-item <name>] [--viewer-login <login>] [--poll-seconds 120] [--public-base-url <url>] [--no-auto-merge] [--sign-in] [--no-client] [--no-polling]"
-            + " [--stop]";
+            + " [--source <ref>] [--local-only] [--reviewer-model <m>] [--decision-model haiku] [--completion-model haiku] [--stop]";
 
         /// <summary>The server's port.</summary>
         public int Port { get; init; } = 17262;
@@ -145,6 +147,27 @@ namespace Antiphon.Nightly
         /// <summary>Leave GitHub polling off (a manual POST /api/review-polling/poll still runs a pass).</summary>
         public bool NoPolling { get; init; }
 
+        /// <summary>
+        /// The commit the server is built from (GitHub #78): a git archive of it is extracted under the temp folder and built there,
+        /// so the checkout's own bin and obj (which a running AppHost may serve from) are never written. Uncommitted changes are not in it.
+        /// </summary>
+        public string Source { get; init; } = "HEAD";
+
+        /// <summary>
+        /// No GitHub (GitHub #78): no vault read, no app key, no polling and no sign-in; the mirror is a Local code-host repo, so
+        /// reviews run over commit ranges and nothing can be posted to a pull request.
+        /// </summary>
+        public bool LocalOnly { get; init; }
+
+        /// <summary>The reviewers' model for every tier (Review:Agents); empty keeps the server's defaults.</summary>
+        public string ReviewerModel { get; init; } = "";
+
+        /// <summary>The decision chain's model (categorise, select, drift).</summary>
+        public string DecisionModel { get; init; } = "haiku";
+
+        /// <summary>The completion chain's model (verify, intake text).</summary>
+        public string CompletionModel { get; init; } = "haiku";
+
         /// <summary>Stop what pids.json records instead of starting.</summary>
         public bool Stop { get; init; }
 
@@ -161,8 +184,9 @@ namespace Antiphon.Nightly
         public static ReviewStandaloneOptions Parse(IReadOnlyList<string> arguments, string repoRoot, string home, string tempRoot)
         {
             var flags = NightlyArgs.Parse(arguments,
-                new[] { "--port", "--client-port", "--postgres-port", "--repo", "--mirror-path", "--vault-item", "--viewer-login", "--poll-seconds", "--public-base-url" },
-                new[] { "--no-auto-merge", "--sign-in", "--no-client", "--no-polling", "--stop" });
+                new[] { "--port", "--client-port", "--postgres-port", "--repo", "--mirror-path", "--vault-item", "--viewer-login", "--poll-seconds", "--public-base-url",
+                    "--source", "--reviewer-model", "--decision-model", "--completion-model" },
+                new[] { "--no-auto-merge", "--sign-in", "--no-client", "--no-polling", "--stop", "--local-only" });
             var defaults = new ReviewStandaloneOptions();
             return new ReviewStandaloneOptions
             {
@@ -180,6 +204,11 @@ namespace Antiphon.Nightly
                 NoClient = flags.Switch("--no-client"),
                 NoPolling = flags.Switch("--no-polling"),
                 Stop = flags.Switch("--stop"),
+                Source = flags.Value("--source", defaults.Source),
+                LocalOnly = flags.Switch("--local-only"),
+                ReviewerModel = flags.Value("--reviewer-model", ""),
+                DecisionModel = flags.Value("--decision-model", defaults.DecisionModel),
+                CompletionModel = flags.Value("--completion-model", defaults.CompletionModel),
                 RepoRoot = repoRoot ?? "",
                 Home = home ?? "",
                 TempRoot = tempRoot ?? "",
@@ -456,6 +485,15 @@ namespace Antiphon.Nightly
         /// <summary>The sign-in OAuth client secret (with --sign-in): the server alone gets it too.</summary>
         public const string OAuthSecretVariable = "Review__Secrets__GitHubOAuthClientSecret";
 
+        /// <summary>The server's environment name (GitHub #78): not Development, so the checkout's user-secrets never load.</summary>
+        public const string EnvironmentName = "ReviewStandalone";
+
+        /// <summary>A GitHub token the shell may carry; --local-only removes it from the server's environment.</summary>
+        public const string TokenVariable = "Review__Secrets__GitHubToken";
+
+        /// <summary>Written into an extracted source folder once the whole archive is in it.</summary>
+        public const string ExtractedMarker = ".review-standalone-extracted";
+
         /// <summary>How long Postgres has to answer pg_isready.</summary>
         public static readonly TimeSpan ReadyWithin = TimeSpan.FromSeconds(60);
 
@@ -477,13 +515,18 @@ namespace Antiphon.Nightly
         /// workspace under work, and the review engine. A null value removes the variable (the merge gate with NoAutoMerge).
         /// With SignIn, GitHub sign-in follows (it refuses without PublicBaseUrl, where the script did: after the vault read).
         /// </summary>
-        public static IReadOnlyList<KeyValuePair<string, string>> ServerEnvironment(ReviewStandaloneOptions options, ReviewAppItem item, string work, IFileSystem files)
+        public static IReadOnlyList<KeyValuePair<string, string>> ServerEnvironment(ReviewStandaloneOptions options, ReviewAppItem item, string work, IFileSystem files,
+            string logDir)
         {
             var o = options;
             var repo = o.Repo;
+            if (!o.LocalOnly && item == null) throw new ArgumentNullException(nameof(item));
             var environment = new List<KeyValuePair<string, string>>
             {
-                Pair("ASPNETCORE_ENVIRONMENT", "Development"),
+                // Not Development (GitHub #78): no user-secrets (a GitHub token, a log path at the live stack), no demo seed and no
+                // viewer header. Logs go to this run's own folder.
+                Pair("ASPNETCORE_ENVIRONMENT", EnvironmentName),
+                Pair("Serilog__LogPath", logDir),
                 Pair("ASPNETCORE_URLS", "http://127.0.0.1:" + Number(o.Port)),
                 Pair("ConnectionStrings__DefaultConnection", "Host=127.0.0.1;Port=" + Number(o.PostgresPort) + ";Database=antiphon;Username=antiphon;Password=antiphon_dev"),
                 // Isolation, as the test hosts do it (ProductionRunnerGuard): nothing here starts a process on a runner.
@@ -504,11 +547,28 @@ namespace Antiphon.Nightly
                 Pair("AntiphonMessaging__BootstrapServers", "127.0.0.1:1"),
                 Pair("Git__WorkspacePath", work),
                 Pair("Git__WorktreeBasePath", files.Path.Combine(work, "worktrees")),
-                // The review engine.
-                Pair("Review__CodeHosts__Hosts__github__Kind", "GitHub"),
-                Pair("Review__CodeHosts__Hosts__github__App__AppId", item.Field("Client ID")),
-                Pair("Review__CodeHosts__Hosts__github__App__InstallationId", item.Field("Installation ID")),
-                Pair(KeyVariable, item.Notes),
+            };
+            // The review engine.
+            if (o.LocalOnly)
+            {
+                // GitHub #78: nothing here can post. No app, no token (one inherited from the shell is removed), and the mirror is a
+                // Local repo, reviewed by commit range.
+                environment.Add(Pair(KeyVariable, null));
+                environment.Add(Pair(TokenVariable, null));
+                environment.Add(Pair("Review__CodeHosts__Repos__0__Repo", repo));
+                environment.Add(Pair("Review__CodeHosts__Repos__0__Host", "local"));
+                environment.Add(Pair("Review__CodeHosts__Repos__0__LocalPath", o.MirrorPath));
+            }
+            else
+            {
+                environment.Add(Pair("Review__CodeHosts__Hosts__github__Kind", "GitHub"));
+                environment.Add(Pair("Review__CodeHosts__Hosts__github__App__AppId", item.Field("Client ID")));
+                environment.Add(Pair("Review__CodeHosts__Hosts__github__App__InstallationId", item.Field("Installation ID")));
+                environment.Add(Pair(KeyVariable, item.Notes));
+            }
+
+            environment.AddRange(new[]
+            {
                 Pair("Review__PublicBaseUrl", string.IsNullOrEmpty(o.PublicBaseUrl) ? "http://localhost:" + Number(o.ClientPort) : o.PublicBaseUrl.TrimEnd('/')),
                 Pair("Review__DefaultViewerLogin", o.ViewerLogin),
                 Pair("Review__Policy__AuthorMayDecideRepos__0", repo),
@@ -516,18 +576,29 @@ namespace Antiphon.Nightly
                 Pair("Review__Agents__Transport", "cli"),
                 Pair("Review__Agents__Repos__0__Repo", repo),
                 Pair("Review__Agents__Repos__0__LocalPath", o.MirrorPath),
-                Pair("Review__Completions__Providers__haiku-cli__Dialect", "claude-cli"),
-                Pair("Review__Completions__Providers__haiku-cli__Model", "haiku"),
-                Pair("Review__Completions__Chains__completions-cheap__0__Provider", "haiku-cli"),
-                Pair("Review__Decisions__Providers__haiku-cli__Dialect", "claude-cli"),
-                Pair("Review__Decisions__Providers__haiku-cli__Model", "haiku"),
-                Pair("Review__Decisions__Chains__decisions-default__0__Provider", "haiku-cli"),
-                Pair("Review__Polling__Enabled", o.NoPolling ? "false" : "true"),
+                Pair("Review__Completions__Providers__standalone-cli__Dialect", "claude-cli"),
+                Pair("Review__Completions__Providers__standalone-cli__Model", o.CompletionModel),
+                Pair("Review__Completions__Chains__completions-cheap__0__Provider", "standalone-cli"),
+                Pair("Review__Decisions__Providers__standalone-cli__Dialect", "claude-cli"),
+                Pair("Review__Decisions__Providers__standalone-cli__Model", o.DecisionModel),
+                Pair("Review__Decisions__Chains__decisions-default__0__Provider", "standalone-cli"),
+                Pair("Review__Polling__Enabled", o.NoPolling || o.LocalOnly ? "false" : "true"),
                 Pair("Review__Polling__IntervalSeconds", Number(o.PollSeconds)),
-                Pair("Review__Polling__Repos__0__Repo", repo),
-            };
+            });
+            if (!o.LocalOnly)
+                environment.Add(Pair("Review__Polling__Repos__0__Repo", repo));
+            if (!string.IsNullOrWhiteSpace(o.ReviewerModel))
+            {
+                // Every tier, so a replay matches a deployed instance's reviewers.
+                environment.Add(Pair("Review__Agents__DefaultModel", o.ReviewerModel.Trim()));
+                environment.Add(Pair("Review__Agents__Models__deep", o.ReviewerModel.Trim()));
+                environment.Add(Pair("Review__Agents__Models__standard", o.ReviewerModel.Trim()));
+            }
+
             if (o.SignIn)
             {
+                if (o.LocalOnly)
+                    throw new ReviewEngineFailure("--sign-in needs GitHub; --local-only has none.");
                 if (string.IsNullOrEmpty(o.PublicBaseUrl))
                     throw new ReviewEngineFailure("--sign-in needs --public-base-url: GitHub returns the browser to <PublicBaseUrl>/api/review-auth/callback.");
                 environment.Add(Pair("Review__Auth__Mode", "GitHub"));
@@ -536,6 +607,40 @@ namespace Antiphon.Nightly
                 environment.Add(Pair("Review__Auth__AllowedLogins__0", o.ViewerLogin));
             }
             return environment;
+        }
+
+        /// <summary>
+        /// The server's source (GitHub #78): a git archive of Source, extracted once per commit under work, so the build writes its
+        /// own bin and obj there and never the checkout's (which a running AppHost may serve from). Returns the folder.
+        /// </summary>
+        private static string ExtractSource(ReviewStandaloneOptions options, string work, NightlyHost host, IFileSystem files, IReviewEngineSeams seams)
+        {
+            var root = options.RepoRoot;
+            var resolved = seams.Run(new ReviewToolCall("git", new[] { "-C", root, "rev-parse", "--verify", options.Source + "^{commit}" }));
+            var sha = (resolved.Output ?? "").Trim();
+            if (resolved.ExitCode != 0 || sha.Length < 12)
+                throw new ReviewEngineFailure("--source " + options.Source + " is not a commit in " + root + ".");
+
+            var folder = files.Path.Combine(work, "source-" + sha.Substring(0, 12));
+            var marker = files.Path.Combine(folder, ExtractedMarker);
+            if (files.File.Exists(marker))
+            {
+                host.Out.WriteLine("Server source " + sha.Substring(0, 12) + " (" + options.Source + ") is already at " + folder + ".");
+                return folder;
+            }
+
+            files.Directory.CreateDirectory(folder);
+            var archive = files.Path.Combine(work, "source-" + sha.Substring(0, 12) + ".tar");
+            var packed = seams.Run(new ReviewToolCall("git", new[] { "-C", root, "archive", "--format=tar", "-o", archive, sha }));
+            ReviewAppVault.Pass(host.Error, packed.Error);
+            if (packed.ExitCode != 0) throw new ReviewEngineFailure("git archive of " + options.Source + " failed.");
+            var unpacked = seams.Run(new ReviewToolCall("tar", new[] { "-xf", archive, "-C", folder }));
+            ReviewAppVault.Pass(host.Error, unpacked.Error);
+            if (unpacked.ExitCode != 0) throw new ReviewEngineFailure("Extracting the source archive into " + folder + " failed.");
+            if (files.File.Exists(archive)) files.File.Delete(archive);
+            files.File.WriteAllText(marker, sha, Encoding.ASCII);
+            host.Out.WriteLine("Server source " + sha.Substring(0, 12) + " (" + options.Source + ") extracted to " + folder + ".");
+            return folder;
         }
 
         private static int Body(ReviewStandaloneOptions options, NightlyHost host, IFileSystem files, IReviewEngineSeams seams)
@@ -592,14 +697,16 @@ namespace Antiphon.Nightly
                 ReviewAppVault.Pass(host.Error, fetch.Error);
             }
 
-            // The app and the review settings, from Bitwarden into the server's environment only.
-            var item = ReviewAppVault.Read(options.VaultItem, ReviewAppVault.Locked, options.Home, host, files, seams);
             var work = files.Path.Combine(options.TempRoot, "antiphon-review-standalone");
             files.Directory.CreateDirectory(work);
-            var settings = ServerEnvironment(options, item, work, files);
+            var source = ExtractSource(options, work, host, files, seams);
+
+            // The app and the review settings, from Bitwarden into the server's environment only (none with --local-only).
+            var item = options.LocalOnly ? null : ReviewAppVault.Read(options.VaultItem, ReviewAppVault.Locked, options.Home, host, files, seams);
+            var settings = ServerEnvironment(options, item, work, files, logDir);
 
             var serverLog = files.Path.Combine(logDir, "server.log");
-            var server = seams.Start(new ReviewDetachedStart("dotnet", new[] { "run", "--project", files.Path.Combine(root, "server"), "--no-launch-profile" }, root,
+            var server = seams.Start(new ReviewDetachedStart("dotnet", new[] { "run", "--project", files.Path.Combine(source, "server"), "--no-launch-profile" }, source,
                 serverLog, files.Path.Combine(logDir, "server.err.log"), Variables(settings)));
 
             int? client = null;
