@@ -21406,6 +21406,7 @@
         "ReviewCodeOwnersResolveTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
+        "ReviewPromptNodeTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests"
       ]
@@ -21462,7 +21463,8 @@
       "path": "server/Application/Review/Execution/ReviewPromptSteps.cs",
       "classes": [
         "ReviewEndToEndApiTests",
-        "ReviewPromptExecutionApiTests"
+        "ReviewPromptExecutionApiTests",
+        "ReviewPromptNodeTests"
       ]
     },
     {
@@ -28351,6 +28353,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewLiveGitHubTests",
+        "ReviewPromptNodeTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
         "ReviewSimpleChangeTests",
@@ -40942,6 +40945,7 @@
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
+        "ReviewPromptNodeTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
