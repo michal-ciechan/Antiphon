@@ -1,6 +1,6 @@
-import { NativeSelect, NumberInput, Stack, Switch, TagsInput, Text, Textarea, TextInput } from '@mantine/core'
+import { Checkbox, Group, NativeSelect, NumberInput, Stack, Switch, TagsInput, Text, Textarea, TextInput } from '@mantine/core'
 import { useId } from 'react'
-import type { WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto } from '../../../../api/reviewEngine'
+import type { WorkflowDiagnosticDto, WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto } from '../../../../api/reviewEngine'
 
 const PUBLISH_PRODUCERS = [
   { run: 'CollateFindings', kind: 'Join', label: 'Collate findings', required: true },
@@ -8,6 +8,18 @@ const PUBLISH_PRODUCERS = [
   { run: 'Categorise', kind: 'Decision', label: 'Categorise', required: false },
   { run: 'SelectChecks', kind: 'Decision', label: 'Select checks', required: false },
 ] as const
+
+/** GH-63 Prompt limits, as the server's `ReviewPromptSteps` and `ReviewPromptContext` enforce them. */
+export const PROMPT_TIMEOUT_MAX_SECONDS = 600
+const PROMPT_CONTEXT = [
+  { value: 'diff', label: 'Diff (base to head)' },
+  { value: 'findings', label: 'Findings above the bar' },
+] as const
+const SUMMARY_SLOTS = '{{defaultBody}}, {{findings}}, {{verification}}, {{belowBar}}, {{blastRadius}}, {{categories}}, {{categorisation}}, {{selectedChecks}}, {{composedText}}'
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
 
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value : ''
@@ -17,12 +29,18 @@ function isTimeoutSeconds(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
+export function WorkflowNodeDraftFields({ node, graph, policy, diagnostics, onChange }: {
   node: WorkflowNodeDto
   graph: WorkflowGraphDto
   policy?: WorkflowNodePolicyDto
+  /** The draft's latest validation; an error that names one of this step's fields shows on that control. */
+  diagnostics?: readonly WorkflowDiagnosticDto[]
   onChange: (node: WorkflowNodeDto) => void
 }) {
+  const fieldError = (field: string) => diagnostics
+    ?.filter((diagnostic) => diagnostic.severity === 'Error' && diagnostic.field === field && diagnostic.nodeIds.includes(node.id))
+    .map((diagnostic) => diagnostic.message).join(' ') || undefined
+
   function setParameter(key: string, value: unknown) {
     const params = { ...node.params }
     if (value === undefined) delete params[key]
@@ -60,7 +78,7 @@ export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
           onChange={(event) => setParameter('chain', event.currentTarget.value || undefined)}
         />
       )}
-      {node.run && failure && (
+      {(node.run || node.kind === 'Prompt') && failure && (
         <>
           <NativeSelect
             label="On failure"
@@ -82,16 +100,31 @@ export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
               onChange={(event) => setParameter('fallback', event.currentTarget.value || undefined)}
             />
           )}
-          <TagsInput
-            label="Output declarations"
-            description="Enter a label and press Enter to add it."
-            value={outputs}
-            onChange={(values) => setParameter('outputs', values.length ? values : undefined)}
-          />
+          {node.run && (
+            <TagsInput
+              label="Output declarations"
+              description="Enter a label and press Enter to add it."
+              value={outputs}
+              onChange={(values) => setParameter('outputs', values.length ? values : undefined)}
+            />
+          )}
         </>
       )}
+      {node.kind === 'Prompt' && <PromptFields node={node} graph={graph} fieldError={fieldError} setParameter={setParameter} />}
       {node.kind === 'Code' && node.run === 'Publish' && (
-        <PublishInputs node={node} nodes={graph.nodes} onChange={(inputs) => setParameter('inputs', inputs)} />
+        <>
+          <PublishInputs node={node} nodes={graph.nodes} onChange={(inputs) => setParameter('inputs', inputs)} />
+          <Textarea
+            label="Summary template"
+            description={`Leave blank to post the default body. Slots: ${SUMMARY_SLOTS}.`}
+            value={stringValue(node.params.summaryTemplate)}
+            onChange={(event) => setParameter('summaryTemplate', event.currentTarget.value || undefined)}
+            error={fieldError('summaryTemplate')}
+            autosize
+            minRows={3}
+            maxRows={12}
+          />
+        </>
       )}
       {node.kind === 'Completion' && node.run === 'VerifyFindings' && (
         <NumberInput
@@ -117,6 +150,73 @@ export function WorkflowNodeDraftFields({ node, graph, policy, onChange }: {
   )
 }
 
+/** GH-63 S3: a Prompt step's inputs, context, timeout, output fields and prompt text. */
+function PromptFields({ node, graph, fieldError, setParameter }: {
+  node: WorkflowNodeDto
+  graph: WorkflowGraphDto
+  fieldError: (field: string) => string | undefined
+  setParameter: (key: string, value: unknown) => void
+}) {
+  const schema = node.params.outputSchema
+  const types: Record<string, unknown> = schema && typeof schema === 'object' && !Array.isArray(schema) ? schema as Record<string, unknown> : {}
+  const timeout = node.params.timeout
+  return (
+    <>
+      <TagsInput
+        label="Prompt inputs"
+        description="Earlier steps whose output the prompt reads, in order (at most 8)."
+        data={graph.nodes.filter((candidate) => candidate.id !== node.id).map((candidate) => candidate.id)}
+        value={stringList(node.params.inputs)}
+        onChange={(values) => setParameter('inputs', values.length ? values : undefined)}
+        error={fieldError('inputs')}
+      />
+      <Checkbox.Group
+        label="Prompt context"
+        value={stringList(node.params.context)}
+        onChange={(values) => setParameter('context', values.length ? PROMPT_CONTEXT.map((key) => key.value).filter((key) => values.includes(key)) : undefined)}
+        error={fieldError('context')}
+      >
+        <Group gap="xs" mt={4}>{PROMPT_CONTEXT.map((key) => <Checkbox key={key.value} size="xs" value={key.value} label={key.label} />)}</Group>
+      </Checkbox.Group>
+      <NumberInput
+        label="Timeout (seconds)"
+        description={`1 to ${PROMPT_TIMEOUT_MAX_SECONDS}; blank uses 120.`}
+        allowDecimal={false}
+        allowNegative={false}
+        allowLeadingZeros={false}
+        clampBehavior="strict"
+        min={1}
+        max={PROMPT_TIMEOUT_MAX_SECONDS}
+        value={isTimeoutSeconds(timeout) ? timeout : ''}
+        onChange={(value) => {
+          if (value === '') setParameter('timeout', undefined)
+          else if (isTimeoutSeconds(value)) setParameter('timeout', value)
+        }}
+        error={fieldError('timeout')}
+      />
+      <TagsInput
+        label="Output fields"
+        description="Each is a string the model must return; Publish reads summary."
+        value={Object.keys(types)}
+        onChange={(values) => setParameter('outputSchema', values.length
+          ? Object.fromEntries(values.map((field) => [field, types[field] ?? 'string']))
+          : undefined)}
+        error={fieldError('outputSchema')}
+      />
+      <Textarea
+        label="Prompt"
+        description="Refer to evidence as {{input.<step id>}}, {{context.diff}} or {{context.findings}}."
+        value={stringValue(node.params.prompt)}
+        onChange={(event) => setParameter('prompt', event.currentTarget.value)}
+        error={fieldError('prompt')}
+        autosize
+        minRows={4}
+        maxRows={14}
+      />
+    </>
+  )
+}
+
 function PublishInputs({ node, nodes, onChange }: {
   node: WorkflowNodeDto
   nodes: WorkflowNodeDto[]
@@ -125,6 +225,8 @@ function PublishInputs({ node, nodes, onChange }: {
   const declared = Object.hasOwn(node.params, 'inputs')
   const inputs: unknown[] = Array.isArray(node.params.inputs) ? node.params.inputs : []
   const children = new Set(nodes.filter((candidate) => candidate.kind === 'FanOut').map((candidate) => candidate.params.node))
+  const prompts = nodes.filter((candidate) => candidate.kind === 'Prompt').map((candidate) => candidate.id)
+  const isPrompt = (input: unknown) => typeof input === 'string' && prompts.some((id) => input === id || input.startsWith(id + '.'))
   const labelId = useId()
   const descriptionId = useId()
 
@@ -157,6 +259,19 @@ function PublishInputs({ node, nodes, onChange }: {
           />
         )
       })}
+      {declared && prompts.length > 0 && (
+        <NativeSelect
+          label="Model-written overview"
+          description="A Prompt step whose summary field is posted, labelled as model-written."
+          data={[{ value: '', label: 'None' }, ...prompts]}
+          value={prompts.find((id) => inputs.includes(id)) ?? ''}
+          onChange={(event) => {
+            const value = event.currentTarget.value
+            const remaining = inputs.filter((input) => !isPrompt(input))
+            onChange(value ? [...remaining, value] : remaining)
+          }}
+        />
+      )}
     </>
   )
 }
