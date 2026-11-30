@@ -1,4 +1,5 @@
 import { ApiError } from '../../../api/client'
+import { WORKFLOW_REVISION_NAME_MAX, WORKFLOW_REVISION_NOTE_MAX } from '../../../api/reviewEngine'
 import type {
   CloseReviewRunRequest,
   CreateReviewRunRequest,
@@ -33,6 +34,7 @@ import type {
   SlaState,
   WorkflowGraphDto,
   WorkflowPolicyDto,
+  WorkflowRevisionSummaryDto,
   WorkflowValidationDto,
 } from '../../../api/reviewEngine'
 import { prRef } from '../reviewFormat'
@@ -172,6 +174,8 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   const listeners = new Set<(event: ReviewRunChangedEvent) => void>()
 
   const nextId = (kind: number) => seedGuid(kind, counter++)
+  /** GH-62 S2 saved revisions, oldest first */
+  const savedRevisions: { summary: WorkflowRevisionSummaryDto; graph: WorkflowGraphDto }[] = []
   const factory = (): ExecFactory => ({ nextId: () => nextId(ID_KIND.node), now: now() })
   const isoNow = () => new Date(now()).toISOString()
 
@@ -966,7 +970,9 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
 
     getWorkflowRevision: (revisionId) =>
       respond((): WorkflowGraphDto => {
-        // the fake has one revision: every seeded run snapshotted the default workflow
+        // every seeded run snapshotted the default workflow; saves add the others
+        const saved = savedRevisions.find((revision) => revision.summary.id === revisionId)
+        if (saved) return saved.graph
         if (revisionId !== DEFAULT_WORKFLOW.revisionId) throw problem(404, `No workflow revision ${revisionId}.`)
         return DEFAULT_WORKFLOW
       }),
@@ -981,6 +987,39 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       }),
 
     validateWorkflow: (graph) => respond((): WorkflowValidationDto => validateWorkflowGraph(graph)),
+
+    saveWorkflowRevision: ({ scope, repositoryKey, name, note, graph }) =>
+      respond((): WorkflowRevisionSummaryDto => {
+        const key = repositoryKey?.trim() || null
+        if ((scope === 'Repository') !== (key !== null))
+          throw problem(422, 'A repository workflow names its repository; an instance one names none.', { repositoryKey: ['Check the scope.'] })
+        const trimmedName = name.trim()
+        const trimmedNote = note.trim()
+        if (!trimmedName || trimmedName.length > WORKFLOW_REVISION_NAME_MAX)
+          throw problem(422, 'Name the workflow.', { name: [`A saved workflow needs a name of at most ${WORKFLOW_REVISION_NAME_MAX} characters.`] })
+        if (!trimmedNote || trimmedNote.length > WORKFLOW_REVISION_NOTE_MAX)
+          throw problem(422, 'Add a note.', { note: [`A saved workflow needs a note of at most ${WORKFLOW_REVISION_NOTE_MAX} characters.`] })
+        const validation = validateWorkflowGraph(graph)
+        if (!validation.valid) throw new ApiError(422, 'Unprocessable Entity', { error: 'workflow_invalid', validation })
+        const id = nextId(ID_KIND.event)
+        const hash = 'sha256:' + id.replace(/-/g, '').padEnd(64, '0')
+        const summary: WorkflowRevisionSummaryDto = {
+          id, hash, name: trimmedName, scope, repositoryKey: key, note: trimmedNote, authorLogin: actor(), createdAt: isoNow(),
+        }
+        savedRevisions.push({ summary, graph: { ...clone(graph), name: trimmedName, revisionId: id, hash } })
+        return summary
+      }),
+
+    listWorkflowRevisions: (scope, repositoryKey, page, pageSize) =>
+      respond((): ListResult<WorkflowRevisionSummaryDto> => {
+        const matching = savedRevisions
+          .filter(({ summary }) => summary.scope === scope && summary.repositoryKey === (repositoryKey || null))
+          .map(({ summary }) => summary)
+          .reverse()
+        const size = Math.min(Math.max(pageSize, 1), 100)
+        const start = (Math.max(page, 1) - 1) * size
+        return { items: matching.slice(start, start + size), total: matching.length }
+      }),
 
     getMe: () => respond(viewer),
 

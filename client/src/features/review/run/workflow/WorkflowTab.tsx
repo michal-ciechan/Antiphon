@@ -22,6 +22,7 @@ import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEd
 import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
+import { WorkflowRevisions } from './WorkflowRevisions'
 import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
 
 const nodeTypes: NodeTypes = { step: StepNodeView, section: SectionNodeView }
@@ -77,6 +78,18 @@ function sameNodeConfiguration(node: WorkflowNodeDto, base: WorkflowNodeDto): bo
     )
 }
 
+/** The nodes in `order`'s order, reusing an `order` node whose configuration is unchanged; null when the steps differ. */
+function alignNodes(nodes: WorkflowNodeDto[], order: WorkflowNodeDto[]): WorkflowNodeDto[] | null {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  if (byId.size !== order.length || order.some((node) => byId.get(node.id)?.kind !== node.kind)) return null
+  return order.map((node) => {
+    const other = byId.get(node.id)!
+    return sameNodeConfiguration(other, node) ? node : other
+  })
+}
+
+const OTHER_STEPS = 'This revision has different steps from this workflow; it cannot be used here until topology editing.'
+
 /**
  * The run overlaid on its workflow graph: status colours, fan-out items by `itemKey`, the edges the
  * run took (from each execution's `outcome`) highlighted, and iteration counts on back edges.
@@ -94,6 +107,9 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const draft = useReviewUiStore((s) => s.workflowDrafts[draftKey])
   const setDraft = useReviewUiStore((s) => s.setWorkflowDraft)
   const [comparingDraft, setComparingDraft] = useState(false)
+  const [revisionsOpen, setRevisionsOpen] = useState(false)
+  /** a saved revision compared with the draft, aligned to the draft's node order */
+  const [revisionCompare, setRevisionCompare] = useState<WorkflowGraphDto | null>(null)
   const validate = useValidateWorkflow()
   const { mutate: validateGraph } = validate
   const candidate = draft?.graph ?? graph
@@ -150,8 +166,27 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   function discardDraft() {
     if (dirty && !window.confirm('Discard your workflow draft?')) return
     setComparingDraft(false)
+    setRevisionCompare(null)
     setDraft(draftKey)
     validate.reset()
+  }
+
+  function openRevisionAsDraft(revision: WorkflowGraphDto): string | null {
+    const nodes = alignNodes(revision.nodes, graph.nodes)
+    if (!nodes) return OTHER_STEPS
+    if (dirty && !window.confirm('Replace your workflow draft with this revision?')) return null
+    setRevisionCompare(null)
+    validate.reset()
+    setDraft(draftKey, { base: graph, graph: { ...revision, nodes } })
+    return null
+  }
+
+  function compareRevision(revision: WorkflowGraphDto): string | null {
+    const nodes = alignNodes(revision.nodes, candidate.nodes)
+    if (!nodes) return OTHER_STEPS
+    setComparingDraft(false)
+    setRevisionCompare({ ...revision, nodes })
+    return null
   }
 
   const policy = useReviewWorkflowPolicy(run.id, run.workflowRevisionId)
@@ -519,7 +554,10 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           </Tooltip>
           {draft ? (
             <>
-              <Button size="compact-xs" variant="default" aria-expanded={comparingDraft} onClick={() => setComparingDraft((open) => !open)}>
+              <Button size="compact-xs" variant="default" aria-expanded={comparingDraft} onClick={() => {
+                setRevisionCompare(null)
+                setComparingDraft((open) => !open)
+              }}>
                 Compare with pinned workflow
               </Button>
               <Button size="compact-xs" variant="default" onClick={discardDraft}>Discard draft</Button>
@@ -530,6 +568,9 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
               setDraft(draftKey, { base: graph, graph })
             }}>Edit workflow</Button>
           )}
+          <Button size="compact-xs" variant="default" aria-expanded={revisionsOpen} onClick={() => setRevisionsOpen((open) => !open)}>
+            Revisions
+          </Button>
           <Text size="xs" ff="monospace" c="dimmed" title={graph.hash}>
             {graph.name} · {graph.hash.replace(/^sha256:/, '').slice(0, 12)}
           </Text>
@@ -552,7 +593,19 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       )}
     </>
   )
-  const comparison = draft && comparingDraft && <WorkflowDraftComparison base={draft.base} draft={draft.graph} />
+  const comparison = revisionCompare
+    ? <WorkflowDraftComparison base={revisionCompare} draft={candidate} baseLabel="Saved revision" baseColumn="Saved" />
+    : draft && comparingDraft && <WorkflowDraftComparison base={draft.base} draft={draft.graph} />
+  const revisionsPanel = revisionsOpen && (
+    <WorkflowRevisions
+      repositoryKey={run.subject.repositoryKey ?? null}
+      draft={draft?.graph ?? null}
+      nodeIds={knownNodes}
+      onFocus={focusDiagnostic}
+      onOpen={openRevisionAsDraft}
+      onCompare={compareRevision}
+    />
+  )
 
   return (
     <Stack gap="xs">
@@ -564,8 +617,16 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           </Button>
         </Tooltip>
       </Group>
+      {!fullscreen && revisionsPanel && (
+        <Paper withBorder p="sm" mah={420} style={{ overflowY: 'auto' }} aria-label="Workflow revisions" component="section">
+          {revisionsPanel}
+        </Paper>
+      )}
       {!fullscreen && comparison && (
         <Paper withBorder p="sm" mah={320} style={{ overflowY: 'auto' }}>
+          {revisionCompare && (
+            <Button size="compact-xs" variant="subtle" color="gray" mb={4} onClick={() => setRevisionCompare(null)}>Close comparison</Button>
+          )}
           {comparison}
         </Paper>
       )}
@@ -625,8 +686,16 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           <Box style={{ flex: 1, minHeight: 0, position: 'relative' }}>
             {fullscreen && canvas('fullscreen')}
             {fullscreen && comparison && (
-              <FloatingWindow key="comparison" title="Draft comparison" anchor="top-left" width={460} onClose={() => setComparingDraft(false)}>
+              <FloatingWindow key="comparison" title="Draft comparison" anchor="top-left" width={460} onClose={() => {
+                setComparingDraft(false)
+                setRevisionCompare(null)
+              }}>
                 {comparison}
+              </FloatingWindow>
+            )}
+            {fullscreen && revisionsPanel && (
+              <FloatingWindow key="revisions" title="Revisions" anchor="bottom-left" width={420} onClose={() => setRevisionsOpen(false)}>
+                {revisionsPanel}
               </FloatingWindow>
             )}
             {selectedDef && (

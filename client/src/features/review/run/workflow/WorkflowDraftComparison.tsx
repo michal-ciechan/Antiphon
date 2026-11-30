@@ -21,7 +21,13 @@ function changedFields(original: WorkflowNodeDto, node: WorkflowNodeDto): FieldC
   return fields
 }
 
-export function WorkflowDraftComparison({ base, draft }: { base: WorkflowGraphDto; draft: WorkflowGraphDto }) {
+export function WorkflowDraftComparison({ base, draft, baseLabel = 'Pinned workflow', baseColumn = 'Pinned' }: {
+  base: WorkflowGraphDto
+  draft: WorkflowGraphDto
+  /** what `base` is: the pinned workflow, or a saved revision (GH-62 S2) */
+  baseLabel?: string
+  baseColumn?: string
+}) {
   // The node editor indexes the base and draft in pinned node order.
   const changes = draft.nodes.flatMap((node, index) => {
     const original = base.nodes[index]
@@ -34,19 +40,19 @@ export function WorkflowDraftComparison({ base, draft }: { base: WorkflowGraphDt
     <Stack component="section" aria-label="Draft comparison" gap="xs">
       <Box component="details">
         <Text component="summary" size="sm" fw={600} style={{ cursor: 'pointer' }}>
-          Pinned workflow · {base.name} · {shortHash}
+          {baseLabel} · {base.name} · {shortHash}
         </Text>
         {base.revisionId && <Text size="xs" ff="monospace" style={wrap}>Revision ID {base.revisionId}</Text>}
         <Text size="xs" ff="monospace" style={wrap}>Hash {base.hash}</Text>
       </Box>
-      {changes.length === 0 && <Text size="sm" c="dimmed">No changes from the pinned workflow.</Text>}
+      {changes.length === 0 && <Text size="sm" c="dimmed">No changes from the {baseLabel.toLowerCase()}.</Text>}
       {changes.map(({ nodeId, field, before, after }) => {
         const heading = `${nodeId} · ${field}`
         return (
           <Paper key={heading} role="group" aria-label={heading} withBorder p="xs">
             <Text size="sm" fw={600} style={wrap}>{heading}</Text>
             <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs" mt={4}>
-              {[{ label: 'Pinned', value: before }, { label: 'Draft', value: after }].map(({ label, value }) => (
+              {[{ label: baseColumn, value: before }, { label: 'Draft', value: after }].map(({ label, value }) => (
                 <Box key={label}>
                   <Text size="xs" c="dimmed">{label}</Text>
                   <Text size="sm" style={wrap}>{value ?? 'Unset'}</Text>

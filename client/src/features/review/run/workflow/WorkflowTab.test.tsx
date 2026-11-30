@@ -403,3 +403,101 @@ test('C2109_S2_compares_the_local_draft_with_the_pinned_workflow', async () => {
   expect(within(fullscreen.getByRole('region', { name: 'Draft comparison' })).getByText('Draft-only description')).toBeVisible()
   expect(fullscreen.getByTestId('graph-node-delta')).toBeVisible()
 })
+
+const repoRun = { ...first, subject: { ...first.subject, repositoryKey: 'github|42' } }
+const savedId = '7a1d0f6e-0000-4000-8000-000000000001'
+
+function summary(id: string, name: string, createdAt: string) {
+  return { id, hash: 'sha256:' + id.replace(/-/g, '').padEnd(64, '0'), name, scope: 'Repository', repositoryKey: 'github|42', note: name + ' note', authorLogin: 'asmith', createdAt }
+}
+
+async function openSaveForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await user.type(screen.getByRole('textbox', { name: 'Revision name' }), 'Stricter drift')
+  await user.type(screen.getByRole('textbox', { name: 'Revision note' }), 'Raise the drift limit')
+}
+
+test('C2109_S2_save_revision', async () => {
+  let saved: Record<string, unknown> | null = null
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [], total: 0 })),
+    http.post('/api/review-workflows/revisions', async ({ request }) => {
+      saved = await request.json() as Record<string, unknown>
+      return HttpResponse.json(summary(savedId, 'Stricter drift', '2026-11-30T10:00:00Z'), { status: 201 })
+    }),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  expect(screen.getByRole('radio', { name: 'This repository' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  await settleQueries(queryClient)
+
+  expect(saved).toMatchObject({ scope: 'Repository', repositoryKey: 'github|42', name: 'Stricter drift', note: 'Raise the drift limit', graph: { name: graph.name } })
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent('Saved revision ' + savedId)
+  expect(status).toHaveTextContent('New runs use it; existing runs keep their pinned revision.')
+})
+
+test('C2109_S2_save_refused_shows_diagnostics', async () => {
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [], total: 0 })),
+    http.post('/api/review-workflows/revisions', () => HttpResponse.json({
+      error: 'workflow_invalid',
+      validation: { valid: false, diagnostics: [{ severity: 'Error', code: 'workflow_topology_change', message: 'Edit node configuration only.', nodeIds: ['intake'], edge: null }] },
+    }, { status: 422 })),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  await settleQueries(queryClient)
+
+  expect(screen.getByText(/Edit node configuration only\./)).toBeVisible()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByText(/New runs use it/)).not.toBeInTheDocument()
+})
+
+test('C2109_S2_revisions_list', async () => {
+  const newer = summary('7a1d0f6e-0000-4000-8000-000000000003', 'Newest', '2026-11-30T11:00:00Z')
+  const older = summary('7a1d0f6e-0000-4000-8000-000000000002', 'Older', '2026-11-29T11:00:00Z')
+  const pages: string[] = []
+  const revised = {
+    ...graph,
+    revisionId: newer.id,
+    hash: newer.hash,
+    nodes: graph.nodes.map((node) => node.id === 'base-drift' ? { ...node, description: 'Saved drift check' } : node),
+  }
+  server.use(
+    http.get('/api/review-workflows/revisions', ({ request }) => {
+      const search = new URL(request.url).searchParams
+      pages.push([search.get('scope'), search.get('repositoryKey'), search.get('page')].join(' '))
+      return HttpResponse.json(search.get('page') === '1' ? { items: [newer, older], total: 25 } : { items: [], total: 25 })
+    }),
+    http.get('/api/review-workflows/revisions/' + newer.id, () => HttpResponse.json(revised)),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await settleQueries(queryClient)
+
+  const items = screen.getAllByRole('listitem').filter((item) => item.closest('[aria-label="Saved revisions"]'))
+  expect(items.map((item) => within(item).getByRole('heading').textContent)).toEqual(['Newest', 'Older'])
+  expect(items[0]).toHaveTextContent('Newest note')
+  expect(items[0]).toHaveTextContent('asmith')
+  expect(items[0]).toHaveTextContent(newer.hash.slice(7, 19))
+  expect(pages).toEqual(['Repository github|42 1'])
+
+  await user.click(within(items[0]).getByRole('button', { name: 'Open as draft' }))
+  await settleQueries(queryClient)
+  await user.click(screen.getByRole('button', { name: 'Compare with pinned workflow' }))
+  expect(within(screen.getByRole('region', { name: 'Draft comparison' })).getByRole('group', { name: 'base-drift · Description' })).toHaveTextContent('Saved drift check')
+
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await settleQueries(queryClient)
+  expect(pages).toEqual(['Repository github|42 1', 'Repository github|42 2'])
+})
