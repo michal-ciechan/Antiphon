@@ -35,6 +35,36 @@ public sealed class C0824WorkspaceSlotColdResetTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2140_Deferred_direct_reset_stays_with_its_lease(bool rehome, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var fence = Path.Combine(scratch.Root, "native-run.lock");
+        File.WriteAllText(fence, "held");
+        var service = scratch.Service();
+        var pool = scratch.Pool(Settings(settings => settings.RcFencePath = fence), service: service);
+        var old = scratch.RequestA() with { BoundAttempt = 1 };
+        var first = await pool.LeaseAsync(old, ct);
+        var store = Guid.NewGuid();
+        var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
+        var reset = new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), null, false, "fixture", "old lease only",
+            [new(first.SlotId, first.Generation, old.PreparationId)]);
+        (await executor.ColdResetAsync(reset, ct, store)).Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        if (rehome)
+            Plant(first.Path, "untracked.txt", "preserve in quarantine");
+        (await Release(pool, first, TaskA)).Outcome.ShouldBe(rehome ? "quarantined" : "released");
+
+        var successor = await pool.LeaseAsync(scratch.RequestB() with { BoundAttempt = 1 }, ct);
+        successor.SlotId.ShouldBe(first.SlotId);
+        successor.Generation.ShouldBeGreaterThan(first.Generation);
+        PlantNative(successor.Path);
+        File.Delete(fence);
+        (await Release(pool, successor, TaskB)).Outcome.ShouldBe("released");
+        NativePresent(successor.Path);
+    }
+
+    [Test]
     public async Task C0824_ColdLeaseWipesNativeOutput(CancellationToken ct)
     {
         // V-28a.
