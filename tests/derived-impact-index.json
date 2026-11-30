@@ -7235,6 +7235,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewSimpleChange.cs",
+      "classes": [
+        "ReviewSimpleChangeTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTaskGateway.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests",
@@ -13903,6 +13909,7 @@
         "ReviewLiveGitHubTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewSimpleChangeTests",
         "ReviewWorkflowApiTests"
       ]
     },
