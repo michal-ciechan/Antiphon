@@ -43,13 +43,22 @@ internal static class RunnerWorkspaceNoFollowDelete
         return LinuxMetadata(fd.DangerousGetHandle().ToInt32()).Identity;
     }
 
-    internal static LinuxLeaf ReadLinuxLeaf(string path, Func<int, string, ulong?>? readMount = null)
+    internal static LinuxLeaf ReadLinuxLeaf(string path, Func<int, string, ulong?>? readMount = null,
+        bool requireReadableRegular = false)
     {
         using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var fd = parent.DangerousGetHandle().ToInt32();
         var name = Path.GetFileName(path);
+        var mountReader = readMount ?? TempSweepNative.MountId;
         using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
-        return ReadLinuxLeaf(fd, name, leaf, readMount ?? TempSweepNative.MountId);
+        var proof = ReadLinuxLeaf(fd, name, leaf, mountReader);
+        if (requireReadableRegular && proof.Kind == 0x8000)
+        {
+            using var readable = OpenLinuxEntry(fd, name);
+            if (ReadLinuxLeaf(fd, name, readable, mountReader) != proof)
+                Changed(path);
+        }
+        return proof;
     }
 
     private static LinuxLeaf ReadLinuxLeaf(int fd, string name, SafeFileHandle held, Func<int, string, ulong?> readMount)
@@ -69,7 +78,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         using var parent = OpenLinuxPath(Path.GetDirectoryName(path)!);
         var fd = parent.DangerousGetHandle().ToInt32();
         var name = Path.GetFileName(path);
-        using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
+        using var leaf = OpenLinuxEntry(fd, name, pathOnly: expected.Kind != 0x8000);
         var mountReader = readMount ?? TempSweepNative.MountId;
         confirmBeforeUnlink?.Invoke();
         if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expected) Changed(name);
@@ -244,7 +253,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         if (protectRepositories)
             RequireNoLinuxGitMetadata(parent, relative.Length == 0 ? "." : relative, allowRepositoryRoot, registration);
         if (relative.Count(c => c == Path.DirectorySeparatorChar) >= 128) throw new Refusal("unproven_content", relative);
-        foreach (var child in ListChildren("/proc/self/fd/" + parent, ct))
+        foreach (var child in ListLinuxChildren(parent, ct))
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(child); var rel = Path.Combine(relative, name);
@@ -443,7 +452,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
             if (protectRepositories)
                 CheckDirectory();
-            var children = ListChildren("/proc/self/fd/" + childFd, ct);
+            var children = ListLinuxChildren(childFd, ct);
             // Keep the slot's own gitdir pointer until the rest of the worktree is disposed.
             if (allowRepositoryRoot)
                 children = children.OrderBy(child => Path.GetFileName(child) == ".git").ToArray();
@@ -621,6 +630,14 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (error != 32 || attempt == 5) throw Failure("open", path, error);
             Thread.Sleep(100);
         }
+    }
+
+    private static IReadOnlyList<string> ListLinuxChildren(int fd, CancellationToken ct)
+    {
+        // Reading the directory stream needs read access. Looking up "." through
+        // the descriptor also proves search access, even when the stream is empty.
+        _ = LinuxMetadata(fd, ".");
+        return ListChildren("/proc/self/fd/" + fd, ct);
     }
 
     private static IReadOnlyList<string> ListChildren(string path, CancellationToken ct)

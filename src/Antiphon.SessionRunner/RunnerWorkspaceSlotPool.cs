@@ -829,7 +829,7 @@ public sealed class RunnerWorkspaceSlotPool
                         segment is "" or "." or ".." || Protected(segment)))
                     return "clean: unsafe status path";
                 var candidate = Path.Combine(path, relative);
-                var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(candidate);
+                var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(candidate, requireReadableRegular: true);
                 if (leaf.Kind is not (0x4000 or 0x8000 or 0xa000))
                     return "clean: unsupported entry type";
                 // Check every intermediate component between the slot and the candidate.
