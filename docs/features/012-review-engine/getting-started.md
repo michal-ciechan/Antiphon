@@ -817,6 +817,10 @@ A new decision name, such as "approve with conditions", or a new gate kind needs
 uses. `GET /api/review-runs/{id}/workflow-policy` reads effective policy for that run's repository.
 Pass `?revisionId=` to inspect another stored graph in the same repository context.
 
+Choose **Compare with pinned workflow** while editing to see changed descriptions and parameters
+next to their pinned values. Expand the pinned workflow details for its revision ID and hash.
+The comparison is also available in fullscreen.
+
 ### Configuring the PR review summary
 
 In a run's Workflow tab, choose **Edit workflow**, select **Publish**, and turn on **Declare Publish

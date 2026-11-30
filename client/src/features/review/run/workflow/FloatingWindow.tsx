@@ -2,7 +2,7 @@ import { ActionIcon, Box, Group, Paper, Text } from '@mantine/core'
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { TbGripHorizontal, TbX } from 'react-icons/tb'
 
-type Anchor = 'top-right' | 'bottom-left'
+type Anchor = 'top-right' | 'top-left' | 'bottom-left'
 
 /**
  * A small window floating over the fullscreen graph. Drag it by its title bar; it keeps its place
@@ -43,7 +43,11 @@ export function FloatingWindow({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }
 
-  const place = anchor === 'top-right' ? { top: 12, right: 12 } : { bottom: 12, left: 12 }
+  const place = {
+    'top-right': { top: 12, right: 12 },
+    'top-left': { top: 12, left: 12 },
+    'bottom-left': { bottom: 12, left: 12 },
+  }[anchor]
   return (
     <Paper
       withBorder

@@ -282,6 +282,8 @@ lookup removes the parameter.
 The local VerifyFindings timeout uses positive whole seconds in `params.timeout`. Runtime deadline
 limits and enforcement require server support. Legacy string values on wait nodes retain their
 existing informational meaning.
+The draft comparison uses the graph returned by the revision read as its baseline. Legacy unpinned
+runs use the embedded workflow as the baseline.
 
 With sign-in on, `/api` and `/hubs` require the `antiphon.review.session` cookie except for the sign-in routes, `/api/version` and the task-authenticated pack read described below. The browser handles **401** `{ error: 'sign_in_required', title, signInUrl }` by opening `signInUrl` with `returnUrl` set to the current page.
 
