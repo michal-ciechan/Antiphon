@@ -277,7 +277,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
     }
 
     [Test]
-    public async Task C2140_Phone_home_cold_reset_resumes_after_recording_intent(CancellationToken ct)
+    public async Task C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply(CancellationToken ct)
     {
         using var scratch = Create();
         var service = scratch.Service();
@@ -302,8 +302,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var replay = await dispatcher.DispatchAsync(frame with { RequestId = Guid.NewGuid() }, ct);
         replay.Kind.ShouldBe(PhoneHomeFrameKind.Result, replay.ErrorDetail);
         replay.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json)!
-            .Slots.ShouldHaveSingleItem().Outcome.ShouldBe("cold_reset");
-        File.Exists(Path.Combine(a.Path, "src/P/bin/fixture.dll")).ShouldBeFalse();
+            .Slots.ShouldHaveSingleItem().Outcome.ShouldBe("duplicate");
+        File.Exists(Path.Combine(a.Path, "src/P/bin/fixture.dll")).ShouldBeTrue();
     }
 
     [Test]

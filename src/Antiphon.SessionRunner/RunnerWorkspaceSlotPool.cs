@@ -257,8 +257,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     picked.Sha = request.Sha;
                     picked.Cold = request.Cold;
                     picked.LeaseGeneration++;
-                    if (picked.ColdResetPending?.BoundToLease == true)
-                        picked.ColdResetPending = null;
+                    CompleteDirectColdReset(state, picked, "superseded");
                     picked.LingerAttempts = 0;
                     picked.NextLingerAt = null;
                     picked.ReleaseRequested = false;
@@ -574,6 +573,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (cold && record.ColdResetPending is { } pending)
             {
                 record.LastColdReset = Stamp(pending);
+                CompleteDirectColdReset(state, record, "cold_reset");
                 record.ColdResetPending = null;
             }
         });
@@ -1076,6 +1076,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (quarantine is not null)
                 RecordQuarantine(state, quarantine);
             var record = state.Slot(slotId)!;
+            CompleteDirectColdReset(state, record, "quarantined");
             var now = _clock.GetUtcNow();
             record.Rehomes.RemoveAll(at => at < now - TimeSpan.FromHours(24));
             record.Rehomes.Add(now);
@@ -1186,8 +1187,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.Path = path;
                 record.DirectoryGeneration = created;
                 record.LastPreparationId = null;
-                if (record.ColdResetPending?.BoundToLease == true)
-                    record.ColdResetPending = null;
                 record.LastResetKind = "rehome";
             });
             SignalFreed();
@@ -1439,11 +1438,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- cold reset
 
-    internal bool HasColdResetIntent(Guid requestId) => _ledger.Read().Slots.Any(slot =>
-        slot.State == WorkspaceSlotStates.ColdResetting && slot.ColdResetPending?.RequestId == requestId.ToString("D"));
-
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
-        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, bool requireCoordinates = false)
+        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
     {
         var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
         var run = new List<WorkspaceSlotRecord>();
@@ -1455,28 +1451,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Requester = request.Requester,
             Reason = request.Reason,
             At = _clock.GetUtcNow(),
-            BoundToLease = requireCoordinates,
         };
         await MutateAsync(state =>
         {
-            var targets = requireCoordinates ? RequireColdResetTargets(state, request) : request.All
+            var targets = request.All
                 ? state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Select(slot => slot.Id).ToList()
                 : (request.Slots ?? []).ToList();
             if (state.ColdResetRequests.Contains(record.RequestId))
             {
-                foreach (var id in targets)
-                {
-                    if (state.Slot(id) is { State: WorkspaceSlotStates.ColdResetting } unfinished
-                        && unfinished.ColdResetPending?.RequestId == record.RequestId)
-                    {
-                        run.Add(Clone(unfinished));
-                        outcomes.Add(new(id, "cold_reset"));
-                    }
-                    else
-                    {
-                        outcomes.Add(new(id, "duplicate"));
-                    }
-                }
+                outcomes.AddRange(targets.Select(id => new PhoneHomeWorkspaceSlotColdResetOutcome(id, "duplicate")));
                 return;
             }
 
@@ -1508,7 +1491,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 else if (slot.State == WorkspaceSlotStates.Free)
                 {
                     slot.State = WorkspaceSlotStates.ColdResetting;
-                    slot.ColdResetPending = record;
                     run.Add(Clone(slot));
                     outcomes.Add(new(id, "cold_reset"));
                 }
@@ -1523,79 +1505,168 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         foreach (var slot in run)
         {
-            var outcome = await FinishColdResetAsync(slot, slot.ColdResetPending!, ct);
-            outcomes[outcomes.FindIndex(item => item.SlotId == slot.Id)] = new(slot.Id, outcome);
+            PhaseCut?.Invoke("cold-resetting");
+            var (failure, _) = await CleanColdSlotAsync(slot, ct, direct: false);
+            if (failure is not null)
+            {
+                await QuarantineAndRehomeAsync(slot, failure.Class, failure.Reason, failure.Detail, ct);
+                var index = outcomes.FindIndex(item => item.SlotId == slot.Id);
+                outcomes[index] = new(slot.Id, "quarantined");
+                continue;
+            }
+
+            await MutateAsync(state =>
+            {
+                var current = state.Slot(slot.Id)!;
+                current.State = WorkspaceSlotStates.Free;
+                current.LastColdReset = record;
+                current.LastResetKind = "cold";
+                current.ColdResetPending = null;
+            });
+            SignalFreed();
         }
 
         return new PhoneHomeWorkspaceSlotColdResetResponse(request.RequestId, outcomes);
     }
 
-    private async Task<string> FinishColdResetAsync(WorkspaceSlotRecord slot, WorkspaceSlotColdResetRecord record, CancellationToken ct)
+    internal void RequireDirectColdReset(PhoneHomeWorkspaceSlotColdResetRequest request) =>
+        ReadDirectColdReset(_ledger.Read(), request);
+
+    private DirectColdResetReceipt? ReadDirectColdReset(
+        WorkspaceSlotLedgerState state, PhoneHomeWorkspaceSlotColdResetRequest request)
+    {
+        if (request.RequestId == Guid.Empty || request.All || request.Targets is not { Count: > 0 } targets
+            || targets.Any(target => target is null || string.IsNullOrWhiteSpace(target.SlotId) || target.Generation <= 0 || target.PreparationId == Guid.Empty))
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        var ids = targets.Select(target => target.SlotId).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count != targets.Count || request.Slots is { } named && !ids.SetEquals(named))
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+
+        var receipt = state.DirectColdResetReceipts?.GetValueOrDefault(request.RequestId);
+        if (receipt is not null && !receipt.Targets.SequenceEqual(targets))
+            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        foreach (var target in targets)
+        {
+            if (receipt?.Completed.ContainsKey(target.SlotId) == true)
+                continue;
+            var slot = state.Slot(target.SlotId);
+            if (slot is null || target.Generation != slot.LeaseGeneration
+                || (slot.PreparationId ?? slot.LastPreparationId) != target.PreparationId
+                || slot.State is not (WorkspaceSlotStates.Free or WorkspaceSlotStates.Leased or WorkspaceSlotStates.ColdResetting)
+                || slot.ReleaseRequested
+                || slot.ColdResetPending is { BoundToLease: true } pending && pending.RequestId != request.RequestId.ToString("D")
+                || ProveOwnership(slot, requireLease: slot.State == WorkspaceSlotStates.Leased).Owned is null)
+                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
+        }
+        return receipt;
+    }
+
+    internal async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetDirectAsync(
+        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
+    {
+        var state = _ledger.Read();
+        var receipt = ReadDirectColdReset(state, request);
+        var intent = new WorkspaceSlotColdResetRecord
+        {
+            RequestId = request.RequestId.ToString("D"), Requester = request.Requester,
+            Reason = request.Reason, At = _clock.GetUtcNow(), BoundToLease = true,
+        };
+        var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
+        foreach (var target in request.Targets!)
+        {
+            if (receipt?.Completed.TryGetValue(target.SlotId, out var completed) == true)
+            {
+                outcomes.Add(new(target.SlotId, completed));
+                continue;
+            }
+
+            var slot = state.Slot(target.SlotId)!;
+            var outcome = "pending";
+            var leased = slot.State == WorkspaceSlotStates.Leased;
+            if (leased || !_fence.Held())
+            {
+                slot = await MutateAsync(current =>
+                {
+                    var receipts = current.DirectColdResetReceipts ??= [];
+                    receipts.TryAdd(request.RequestId, new(request.Targets!, []));
+                    var row = current.Slot(target.SlotId)!;
+                    row.ColdResetPending = intent;
+                    if (!leased)
+                        row.State = WorkspaceSlotStates.ColdResetting;
+                    return Clone(row);
+                });
+                if (!leased)
+                    outcome = await FinishDirectColdResetAsync(slot, ct);
+            }
+            outcomes.Add(new(target.SlotId, outcome));
+        }
+        return new(request.RequestId, outcomes);
+    }
+
+    private async Task<string> FinishDirectColdResetAsync(WorkspaceSlotRecord slot, CancellationToken ct)
     {
         PhaseCut?.Invoke("cold-resetting");
         ct.ThrowIfCancellationRequested();
-        var fenced = _fence.Held();
-        if (!fenced)
+        var (failure, fenced) = await CleanColdSlotAsync(slot, ct, direct: true);
+        if (failure is not null)
         {
-            // The same preflight as a warm lease preserves unpushed commits and files outside the keep list.
-            var failure = await PreflightFreeAsync(slot, ct);
-            if (failure is null)
-            {
-                var owned = ProveOwnership(slot);
-                var clean = owned.Owned is { } proven
-                    ? await SlotGitAsync(proven.Path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold: true)])
-                    : (ExitCode: 1, Stdout: "", Stderr: owned.Failure!.Detail);
-                failure = clean.ExitCode != 0
-                    ? new Failure("filesystem", "cold-reset", "clean: " + Bound(clean.Stderr))
-                    : await CheckFreeAsync(slot, ct);
-            }
-            if (failure is not null)
-            {
-                await QuarantineAndRehomeAsync(slot, failure.Class, failure.Reason, failure.Detail, ct);
-                return "quarantined";
-            }
+            await QuarantineAndRehomeAsync(slot, failure.Class, failure.Reason, failure.Detail, ct);
+            return "quarantined";
         }
-
         await MutateAsync(state =>
         {
             var current = state.Slot(slot.Id)!;
             current.State = WorkspaceSlotStates.Free;
             if (fenced)
                 return;
-            current.LastColdReset = record;
+            current.LastColdReset = Stamp(current.ColdResetPending!);
             current.LastResetKind = "cold";
-            current.ColdResetPending = null;
+            CompleteDirectColdReset(state, current, "cold_reset");
         });
         SignalFreed();
         return fenced ? "pending" : "cold_reset";
     }
 
-    private IReadOnlyList<string> RequireColdResetTargets(WorkspaceSlotLedgerState state, PhoneHomeWorkspaceSlotColdResetRequest request)
+    private static void CompleteDirectColdReset(WorkspaceSlotLedgerState state, WorkspaceSlotRecord slot, string outcome)
     {
-        if (request.RequestId == Guid.Empty || request.All || request.Targets is not { Count: > 0 } targets)
-            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
-
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var target in targets)
-        {
-            var slot = target is null ? null : state.Slot(target.SlotId);
-            if (target is null || slot is null || !ids.Add(target.SlotId)
-                || target.Generation <= 0 || target.Generation != slot.LeaseGeneration || target.PreparationId == Guid.Empty
-                || (slot.PreparationId ?? slot.LastPreparationId) != target.PreparationId
-                || slot.State is not (WorkspaceSlotStates.Free or WorkspaceSlotStates.Leased or WorkspaceSlotStates.ColdResetting)
-                || slot.ReleaseRequested || ProveOwnership(slot, requireLease: slot.State == WorkspaceSlotStates.Leased).Owned is null)
-                throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
-        }
-        if (request.Slots is { } legacyIds && !ids.SetEquals(legacyIds))
-            throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
-        return ids.ToList();
+        if (slot.ColdResetPending is not { BoundToLease: true } intent)
+            return;
+        if (Guid.TryParse(intent.RequestId, out var id) && state.DirectColdResetReceipts?.GetValueOrDefault(id) is { } receipt)
+            receipt.Completed.Add(slot.Id, outcome);
+        slot.ColdResetPending = null;
     }
+
+    // Cold reset uses the lease's preflight and preserves any directory the lease would quarantine.
+    private async Task<(Failure? Failure, bool Fenced)> CleanColdSlotAsync(
+        WorkspaceSlotRecord slot, CancellationToken ct, bool direct)
+    {
+        if (direct && _fence.Held())
+            return (null, true);
+        var failure = await PreflightFreeAsync(slot, ct);
+        if (failure is not null)
+            return (failure, false);
+
+        var owned = ProveOwnership(slot);
+        if (direct && _fence.Held())
+            return (null, true);
+        var clean = owned.Owned is { } proven
+            ? await SlotGitAsync(proven.Path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold: true)])
+            : (ExitCode: 1, Stdout: "", Stderr: owned.Failure!.Detail);
+        failure = clean.ExitCode != 0
+            ? new Failure("filesystem", "cold-reset", "clean: " + Bound(clean.Stderr))
+            : await CheckFreeAsync(slot, ct);
+        return (failure, false);
+    }
+
 
     // ---------------------------------------------------------------- maintenance and recovery
 
     /// <summary>Pool maintenance on slot operations: schedule marks, deferred releases, quarantine rechecks, idle retirement.</summary>
     public async Task MaintainAsync(CancellationToken ct)
     {
+        if (_ledger.IsDirect)
+            foreach (var slot in _ledger.Read().Slots.Where(IsDirectResetInProgress))
+                await FinishDirectColdResetAsync(slot, ct);
         await MarkScheduleAsync();
         var now = _clock.GetUtcNow();
         foreach (var slot in _ledger.Read().Slots.Where(slot => slot.State == WorkspaceSlotStates.Leased
@@ -1660,7 +1731,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 if (active.Count <= Target)
                     return null;
                 var cutoff = _clock.GetUtcNow() - TimeSpan.FromHours(Settings.IdleRetireHours);
-                var slot = active.Where(item => item.State == WorkspaceSlotStates.Free && item.IdleSince <= cutoff)
+                var slot = active.Where(item => item.State == WorkspaceSlotStates.Free && item.IdleSince <= cutoff
+                        && item.ColdResetPending?.BoundToLease != true)
                     .OrderByDescending(item => item.Number).FirstOrDefault();
                 if (slot is null)
                     return null;
@@ -1705,8 +1777,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             switch (slot.State)
             {
-                case WorkspaceSlotStates.ColdResetting when slot.ColdResetPending is { } intent:
-                    await FinishColdResetAsync(slot, intent, ct);
+                case WorkspaceSlotStates.ColdResetting when IsDirectResetInProgress(slot):
+                    await FinishDirectColdResetAsync(slot, ct);
                     break;
                 case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting:
                     await SettleAsync(slot.Id, allowDefer: false, ct);
@@ -1729,6 +1801,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         await RecoverAsync(null, ct);
         await MaintainAsync(ct);
     }
+
+    private static bool IsDirectResetInProgress(WorkspaceSlotRecord slot) =>
+        slot.State == WorkspaceSlotStates.ColdResetting && slot.ColdResetPending?.BoundToLease == true;
 
     // ---------------------------------------------------------------- git and ledger plumbing
 

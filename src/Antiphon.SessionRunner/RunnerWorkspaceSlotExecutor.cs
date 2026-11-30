@@ -74,7 +74,8 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         if (store is not { } expected)
             return await (await MaintainAsync(ct)).ColdResetAsync(request, ct);
         RequireStore(expected);
-        return await UseDirectPoolAsync((pool, token) => pool.ColdResetAsync(request, token, requireCoordinates: true), ct);
+        Pool().RequireDirectColdReset(request);
+        return await UseDirectPoolAsync((pool, token) => pool.ColdResetDirectAsync(request, token), ct);
     }
 
     internal async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
