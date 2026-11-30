@@ -357,6 +357,141 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         }
     }
 
+    /// <summary>
+    /// Two servers race one command. The second blocks on the first server's claim row. The first
+    /// server's claim connection is then killed while its review write is in flight, so the second
+    /// takes the claim and finds no marker. The first write is then let go before the second writes.
+    /// Exactly one run and one reply survive.
+    /// </summary>
+    [Test]
+    public async Task Lost_claim_connection_during_the_review_write_keeps_one_durable_run()
+    {
+        const string repo = "acme/claim-loss-widgets";
+        const int number = 761;
+        const string commentId = "762";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 761);
+        var alias = new ReviewPollingRepo { Repo = repo };
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var pr = factory.Host.Open(number, "Claim loss", "tester", BaseSha, HeadSha, Files, Diff);
+        pr.Labels.Add("antiphon:skip");
+        factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                "The release runs while the save's flush is still pending."));
+
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var firstWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        settings.Repos = [alias];
+        factory.Host.RepositoryIdentity = _ => identity;
+        factory.Host.ContainsPullRequest = (_, candidate) => candidate == number;
+        factory.Host.BeforeGetPullRequest = async (target, token) =>
+        {
+            if (target.Repo != repo || target.PrNumber != number)
+                return;
+            switch (Interlocked.Increment(ref reads))
+            {
+                case 1:
+                    firstWriting.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(token);
+                    break;
+                case 2:
+                    secondWriting.TrySetResult();
+                    await releaseSecond.Task.WaitAsync(token);
+                    break;
+            }
+        };
+
+        string connectionString;
+        await using (var scope = factory.Services.CreateAsyncScope())
+            connectionString = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString()!;
+        var grants = new Dictionary<ReviewPollingRepo, string> { [alias] = identity.Key };
+        var first = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+        var second = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+        var firstPass = first.PollOnceAsync("first-server", grants, ct);
+        Task<ReviewPollingPassDto>? secondPass = null;
+        try
+        {
+            // The first server holds the claim and is inside its review write.
+            await firstWriting.Task.WaitAsync(ct);
+            secondPass = second.PollOnceAsync("second-server", grants, ct);
+
+            // The second server is blocked on the first server's claim row: that backend holds the claim.
+            await using var admin = new Npgsql.NpgsqlConnection(connectionString);
+            await admin.OpenAsync(ct);
+            var claimHolder = await ClaimHolderAsync(admin, ct);
+            await using (var kill = new Npgsql.NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin))
+            {
+                kill.Parameters.AddWithValue("pid", claimHolder);
+                ((bool)(await kill.ExecuteScalarAsync(ct))!).ShouldBeTrue();
+            }
+
+            // The second server now owns the claim, saw no marker and no run, and is inside its own write.
+            await secondWriting.Task.WaitAsync(ct);
+            releaseFirst.TrySetResult();
+            var firstResult = await firstPass;
+            releaseSecond.TrySetResult();
+            var secondResult = await secondPass;
+            secondResult.Ok.ShouldBeTrue(secondResult.Repos.Single().Error);
+
+            await using var check = factory.Services.CreateAsyncScope();
+            var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
+            var runs = await db.ReviewRuns.AsNoTracking()
+                .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key
+                    && run.Subject.PrNumber == number)
+                .Select(run => new { run.Id, Triggers = run.Iterations.Select(iteration => iteration.Trigger).ToList() })
+                .ToListAsync(ct);
+            runs.Count.ShouldBe(1, $"the lost claim must not leave a second durable run (first pass error: {firstResult.Repos.Single().Error})");
+            runs.Single().Triggers.ShouldBe([ReviewCommand.Marker(commentId)]);
+            pr.Read(p => p.ConversationReplies.Count(reply => reply.Contains(ReviewCommand.AnswerTag(commentId)))).ShouldBe(1);
+            (await db.Set<ReviewPollingCommandClaim>().CountAsync(
+                claim => claim.RepositoryKey == identity.Key && claim.CommentId == commentId, ct)).ShouldBe(1);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            try
+            {
+                await firstPass;
+                if (secondPass is not null)
+                    await secondPass;
+            }
+            finally
+            {
+                settings.Repos = original;
+                factory.Host.RepositoryIdentity = originalIdentity;
+                factory.Host.ContainsPullRequest = null;
+                factory.Host.BeforeGetPullRequest = null;
+            }
+        }
+
+        static async Task<int> ClaimHolderAsync(Npgsql.NpgsqlConnection admin, CancellationToken token)
+        {
+            while (true)
+            {
+                await using var probe = new Npgsql.NpgsqlCommand("""
+                    SELECT pg_blocking_pids(a.pid)
+                    FROM pg_stat_activity a
+                    WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'
+                      AND a.query LIKE '%ReviewPollingCommandClaims%'
+                    """, admin);
+                if (await probe.ExecuteScalarAsync(token) is int[] { Length: 1 } holders)
+                    return holders[0];
+                await Task.Delay(50, token);
+            }
+        }
+    }
+
     /// <summary>One pass; it must succeed for the one configured repo.</summary>
     private static async Task<ReviewPollingRepoPassDto> PassAsync(ReviewPoller poller)
     {
