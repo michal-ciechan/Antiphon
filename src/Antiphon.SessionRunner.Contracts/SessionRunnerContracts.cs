@@ -389,9 +389,7 @@ public sealed record RunnerTranscriptEvent(
     // Grok turn_completed.usage.modelCalls (CARD-0157). Additive-optional ON PURPOSE — same
     // old/new runner/server mix. Null on pre-carriage rows and on every non-Grok kind.
     int? ModelCalls = null,
-    string? ApiErrorTimeZoneId = null,
-    // An optional tailer identity for UUID-less Claude rows, shared by events and pages.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceStream = null);
+    string? ApiErrorTimeZoneId = null);
 
 /// <summary>Full ordered transcript snapshot for a session (used for catch-up after a missed stream).</summary>
 /// <summary>Live reader progress; absence is unknown, never evidence of missing input.</summary>

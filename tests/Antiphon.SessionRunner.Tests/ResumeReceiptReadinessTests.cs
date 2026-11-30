@@ -72,7 +72,7 @@ public class ResumeReceiptReadinessTests
         var after = world.Tailer.Snapshot();
         after.Entries.Select(e => e.Uuid).ShouldBe(new[] { "history", "receipt", null });
         after.Entries.Select(e => e.Sequence).ShouldBe(new long[] { 1, 2, 3 });
-        after.Entries.Single(e => e.Uuid is null).SourceStream.ShouldBe(world.Tailer.StreamId);
+        after.Entries.Single(e => e.Uuid is null).Text.ShouldBe("UUID-less note");
         after.Readiness!.BindingId.ShouldBe(before.Readiness.BindingId);
     }
 

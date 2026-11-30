@@ -71,7 +71,9 @@ public partial class StandingResumeReceiptReadinessTests
         var entries = new List<SessionRunnerTranscriptEvent>
         {
             new(h.SessionId, 1, TranscriptKinds.UserPrompt, null, null,
-                new DateTimeOffset(generation), "user", "Earlier prompt in the same file", null, null, null, null, null)
+                new DateTimeOffset(generation), "user", "Earlier prompt in the same file", null, null, null, null, null),
+            new(h.SessionId, 2, TranscriptKinds.TurnEnd, "earlier-turn-end", null,
+                new DateTimeOffset(generation), "assistant", null, null, null, null, null, null)
         };
         h.Runner.ReceiptTranscriptPull = (id, since, knownStream, _) =>
         {
@@ -109,11 +111,12 @@ public partial class StandingResumeReceiptReadinessTests
         h.Adapter.Inputs.Count(input => input == "\r").ShouldBe(1);
         await using var verify = h.CreateObserverContext();
         (await verify.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.UserPrompt)
-            .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync()).ShouldBe(entries.Select(e => e.Text));
+            .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync())
+            .ShouldBe(entries.Where(e => e.Kind == TranscriptKinds.UserPrompt).Select(e => e.Text));
     }
 
     [Test]
-    public async Task Replacement_page_replay_proves_the_rebased_uuidless_rows_after_a_lost_commit_ack()
+    public async Task Uuidless_snapshot_replay_after_a_lost_commit_ack_requires_full_catchup()
     {
         var commit = new CommitControl();
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -123,49 +126,48 @@ public partial class StandingResumeReceiptReadinessTests
             ConfigureDbContext = options => options.AddInterceptors(commit)
         });
         var generation = await OwnAsync(h);
-        var stream = "original";
+        const string stream = "original";
         SessionRunnerTranscriptEvent Prompt(long sequence, string body, string? uuid = null) =>
             new(h.SessionId, sequence, TranscriptKinds.UserPrompt, uuid, null,
                 new DateTimeOffset(generation), "user", body, null, null, null, null, null);
         var original = new[] { Prompt(1, "older prompt"), Prompt(2, "older UUID prompt", "old-uuid") };
-        var replacement = new[] { Prompt(1, "replacement prompt 1"), Prompt(2, "replacement prompt 2"),
-            Prompt(3, "replacement UUID prompt", "new-uuid") };
+        var extended = original.Concat([Prompt(3, "new UUID-less prompt"), Prompt(4, "new UUID prompt", "new-uuid")])
+            .ToArray();
         var visible = original;
         h.Runner.ReceiptTranscriptPull = (id, since, knownStream, _) =>
         {
             var start = knownStream == stream ? since : 0;
             return Task.FromResult(new SessionRunnerTranscriptDto(id,
                 visible.Where(e => e.Sequence > start).ToArray(), visible.Length,
-                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", 100, 100),
+                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", visible.Length * 100, visible.Length * 100),
                 Stream: stream, PageStart: start));
         };
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
-        stream = "replacement";
-        visible = replacement;
+        visible = extended;
         commit.LoseAcknowledgement = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
         commit.LoseAcknowledgement = false;
 
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready,
-            "the lost acknowledgment left the replacement rows durably committed beyond the old sequences");
-        await h.Runtime.ObserveTranscriptAsync(replacement[0] with { SourceStream = stream }, default);
+            "the full catch-up covers the rows committed before the lost acknowledgment");
+        await h.Runtime.ObserveTranscriptAsync(extended[2], default);
         await using var db = h.CreateObserverContext();
         (await db.TranscriptEntries.Where(t => t.AgentSessionId == h.SessionId)
             .OrderBy(t => t.Sequence).Select(t => t.Text).ToListAsync())
-            .ShouldBe(original.Concat(replacement).Select(e => e.Text).ToArray());
+            .ShouldBe(extended.Select(e => e.Text));
 
-        stream = "uncommitted";
-        visible = [Prompt(1, "never committed")];
+        visible = extended.Append(Prompt(5, "never committed")).ToArray();
         commit.Fail = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
         commit.Fail = false;
-        stream = "original";
-        visible = original;
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown,
-            "the older prompt at the same runner sequence cannot prove the missing row");
+        visible = extended;
+        var shortReplay = await Observe();
+        shortReplay.Status.ShouldBe(ReceiptReadinessStatus.Unknown,
+            "a complete read of a shorter snapshot cannot cover the failed write");
+        shortReplay.AttentionRequired.ShouldBeTrue();
     }
 
     [Test]

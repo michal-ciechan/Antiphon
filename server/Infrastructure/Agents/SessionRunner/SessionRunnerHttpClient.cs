@@ -1242,8 +1242,7 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient
             e.ApiErrorStatus,
             e.Model,
             e.ModelCalls,
-            e.ApiErrorTimeZoneId,
-            e.SourceStream);
+            e.ApiErrorTimeZoneId);
 
     public async Task<HerdrPaneInspectDto> InspectHerdrPaneAsync(string paneId, CancellationToken ct)
     {

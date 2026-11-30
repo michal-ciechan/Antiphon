@@ -42,7 +42,7 @@ public partial class StandingResumeReceiptReadinessTests
                 [new(id, next, TranscriptKinds.AssistantText, $"replay-{next}", null,
                     new DateTimeOffset(generation), "assistant", "history", null, null, null, null, null)];
             return Task.FromResult(new SessionRunnerTranscriptDto(id, entries, visibleLength,
-                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", 100, 100),
+                AcceptedStartedAt: generation, Readiness: new("Ready", "binding", visibleLength * 100, visibleLength * 100),
                 Stream: "replay-stream", PageStart: since));
         };
         Task<ReceiptReadinessObservation> Observe() =>
@@ -60,7 +60,9 @@ public partial class StandingResumeReceiptReadinessTests
         commit.Fail = false;
         visibleLength = 1;
         requests.Clear();
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
+        var shortReplay = await Observe();
+        shortReplay.Status.ShouldBe(ReceiptReadinessStatus.Unknown);
+        shortReplay.AttentionRequired.ShouldBeTrue();
         await using (var db = h.CreateObserverContext())
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId
                 && t.Uuid == "replay-2")).ShouldBeFalse();

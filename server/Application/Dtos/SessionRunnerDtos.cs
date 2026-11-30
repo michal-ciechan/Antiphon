@@ -98,8 +98,7 @@ public sealed record SessionRunnerTranscriptEvent(
     string? Model = null,
     // Grok turn_completed.usage.modelCalls (CARD-0157) — additive-optional, same mix.
     int? ModelCalls = null,
-    string? ApiErrorTimeZoneId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceStream = null);
+    string? ApiErrorTimeZoneId = null);
 
 /// <summary>Live reader progress; absence is unknown, never evidence of missing input.</summary>
 public sealed record SessionRunnerTranscriptReadiness(

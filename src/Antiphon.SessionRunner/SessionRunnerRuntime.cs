@@ -4324,12 +4324,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     {
                         ClearDeliveryEvidence(preserveComposer: true);
                         _submittedInput.Clear();
-                        _transcriptStream = value switch
-                        {
-                            null => null,
-                            TranscriptTailer claude => claude.StreamId,
-                            _ => Guid.NewGuid().ToString("N"),
-                        };
+                        _transcriptStream = value is null ? null : Guid.NewGuid().ToString("N");
                     }
                     _tailer = value;
                 }

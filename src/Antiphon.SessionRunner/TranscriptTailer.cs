@@ -230,8 +230,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     private bool InputDelivered => _firstInputUtc is not null || _inputLog is { IsEmpty: false };
 
-    internal string StreamId { get; } = Guid.NewGuid().ToString("N");
-
     public void Start() => _loop = Task.Run(() => RunAsync(_cts.Token));
 
     /// <summary>
@@ -730,7 +728,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     p.Role, p.Text, p.ToolName, p.ToolInput, p.ToolUseId, p.ToolIsError, p.StopReason,
                     p.ApiCallId, p.InputTokens, p.OutputTokens, p.CacheReadTokens, p.CacheCreationTokens,
                     p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
-                    p.ApiErrorTimeZoneId, SourceStream: p.Uuid is null ? StreamId : null);
+                    p.ApiErrorTimeZoneId);
                 _entries.Add(evt);
                 _working.Observe(evt);
             }

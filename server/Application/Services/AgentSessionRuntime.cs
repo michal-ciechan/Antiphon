@@ -1467,8 +1467,7 @@ public sealed partial class AgentSessionRuntime
     }
 
     private async Task<PersistResult> PersistTranscriptCoreAsync(Guid sessionId, IReadOnlyList<SessionRunnerTranscriptEvent> entries,
-        SessionStateStore.Lease? lease, RecoveryObservation? expectedRecovery = null, ReceiptLaunchStamp? expectedReceipt = null,
-        string? pageStream = null, CancellationToken ct = default)
+        SessionStateStore.Lease? lease, RecoveryObservation? expectedRecovery = null, ReceiptLaunchStamp? expectedReceipt = null, CancellationToken ct = default)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, sessionId, "transcript.persist");
         if (entries.Count == 0)
@@ -1490,27 +1489,17 @@ public sealed partial class AgentSessionRuntime
             // with last generation's rows — sequence-dedup silently dropped every new entry, which
             // killed reply routing after a relaunch (2026-07-23). Uuids come from the transcript
             // lines themselves, so they survive re-numbering, and history re-emitted on adoption
-            // dedups cleanly. A UUID-less row with a stream has a deterministic database ID.
-            // Only UUID-less input from a legacy, unstreamed source uses sequence dedup.
+            // dedups cleanly. Entries without a uuid keep the old sequence-dedup.
             // CARD-1888: a snapshot replay is the previous snapshot plus a new tail. When the batch's
             // leading entries digest to the session's prefix memo, only the tail UUIDs are probed.
-            // Batches under MinEntries never digest.
+            // Null-UUID entries keep the sequence probe (D-6). Batches under MinEntries never digest.
             var memo = entries.Count >= TranscriptIngestPrefix.MinEntries ? lease?.IngestPrefix : null;
             var digests = lease is not null && entries.Count >= TranscriptIngestPrefix.MinEntries
                 ? TranscriptIngestPrefix.Compute(entries, memo?.Count ?? -1) : null;
             var prefixCount = memo is not null && digests is not null && memo.Covers(digests) ? memo.Count : 0;
             var recordCandidate = digests is not null && (memo is null || entries.Count >= memo.Count);
             var incomingUuids = entries.Skip(prefixCount).Where(e => e.Uuid is not null).Select(e => e.Uuid!).ToHashSet();
-            var replayIds = new Dictionary<int, Guid>();
-            var incomingSeqs = new HashSet<long>();
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (entries[i].Uuid is not null) continue;
-                if (TranscriptReplayId(originalEntries[i], pageStream) is { } replayId)
-                    replayIds.Add(i, replayId);
-                else
-                    incomingSeqs.Add(entries[i].Sequence);
-            }
+            var incomingSeqs = entries.Where(e => e.Uuid is null).Select(e => e.Sequence).ToHashSet();
             // A catch-up snapshot can contain the whole history. Bound each index probe without
             // changing the (UUID, kind) identity or event order; one DbContext is used serially.
             // Chunk emits no batches for an empty set, so null-UUID-only input needs no UUID read.
@@ -1551,14 +1540,6 @@ public sealed partial class AgentSessionRuntime
                 seenUuids.UnionWith(existing.Select(x => (x.Uuid!, x.Kind)));
             }
             var seenSeqs = prelude.Sequences;
-            var seenReplayIds = new HashSet<Guid>();
-            foreach (var batch in replayIds.Values.Distinct().Chunk(512))
-            {
-                var stored = await db.TranscriptEntries.AsNoTracking()
-                    .Where(t => t.AgentSessionId == sessionId && batch.Contains(t.Id))
-                    .Select(t => t.Id).ToListAsync(ct);
-                seenReplayIds.UnionWith(stored);
-            }
 
             // Stored sequences stay strictly monotonic per SESSION: a new tailer generation's
             // restarted numbering is rebased past the session's current max, so "latest turn"
@@ -1571,13 +1552,12 @@ public sealed partial class AgentSessionRuntime
             for (var sourceIndex = 0; sourceIndex < entries.Count; sourceIndex++)
             {
                 var e = entries[sourceIndex];
-                var hasReplayId = replayIds.TryGetValue(sourceIndex, out var replayId);
                 if (e.Uuid is not null)
                 {
                     if (!seenUuids.Add((e.Uuid, e.Kind)))
                         continue; // already persisted, or a duplicate within this batch
                 }
-                else if (hasReplayId ? !seenReplayIds.Add(replayId) : !seenSeqs.Add(e.Sequence))
+                else if (!seenSeqs.Add(e.Sequence))
                 {
                     continue;
                 }
@@ -1587,7 +1567,7 @@ public sealed partial class AgentSessionRuntime
 
                 var row = new TranscriptEntry
                 {
-                    Id = hasReplayId ? replayId : Guid.NewGuid(),
+                    Id = Guid.NewGuid(),
                     AgentSessionId = sessionId,
                     Sequence = storedSeq,
                     Kind = e.Kind,
@@ -1759,14 +1739,9 @@ public sealed partial class AgentSessionRuntime
                     // A collision proves only that SOMETHING already committed. Recover its
                     // actual identity/sequence; never fold our proposed row or classification.
                     needsReload = true;
-                    var candidates = db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId);
-                    if (row.Id.Version == ReplayIdVersion)
-                        candidates = candidates.Where(t => t.Id == row.Id);
-                    else if (row.Uuid is not null)
-                        candidates = candidates.Where(t => t.Uuid == row.Uuid && t.Kind == row.Kind);
-                    else
-                        candidates = candidates.Where(t => t.Sequence == row.Sequence);
-                    var durable = await candidates.FirstOrDefaultAsync(ct);
+                    var durable = await db.TranscriptEntries.AsNoTracking().FirstOrDefaultAsync(t =>
+                        t.AgentSessionId == sessionId && (row.Uuid != null
+                            ? t.Uuid == row.Uuid && t.Kind == row.Kind : t.Sequence == row.Sequence), ct);
                     if (durable is not null)
                     {
                         landed.Add(source);
@@ -2590,7 +2565,7 @@ public sealed partial class AgentSessionRuntime
         _manualTurns.TryRemove(sessionId, out _);
         _lastSequences.TryRemove(sessionId, out _);
         _persistFailures.TryRemove(sessionId, out _);
-        _failedReceiptPages.TryRemove(sessionId, out _);
+        _failedReceiptReads.TryRemove(sessionId, out _);
         _receiptReadRefusals.TryRemove(sessionId, out _);
         _firstDeltas.TryRemove(sessionId, out _);
         _testBuffers.TryRemove(sessionId, out _);
