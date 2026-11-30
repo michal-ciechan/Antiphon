@@ -78,9 +78,9 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
                 CompletedCardRunnerFixture.Git(f.Checkout, "commit", "-m", "flagged filename");
             }
             if (shape.StartsWith("skip-") || shape == "both-flags")
-                CompletedCardRunnerFixture.Git(f.Checkout, "update-index", "--skip-worktree", "--", flaggedPath);
+                ScratchGit.UpdateIndex(f.Checkout, "--skip-worktree", flaggedPath);
             if (!shape.StartsWith("skip-"))
-                CompletedCardRunnerFixture.Git(f.Checkout, "update-index", "--assume-unchanged", "--", flaggedPath);
+                ScratchGit.UpdateIndex(f.Checkout, "--assume-unchanged", flaggedPath);
             if (!shape.EndsWith("clean")) File.WriteAllText(Path.Combine(f.Checkout, flaggedPath), "hidden source edit");
             CompletedCardRunnerFixture.Git(f.Checkout, "status", "--porcelain").ShouldBeEmpty("Git status suppresses flagged paths");
         }

@@ -261,7 +261,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
             .Outcome.ShouldBe("quarantined");
         scratch.Processes.Holders = _ => [];
 
-        Git(lease.Path, "update-index", hide, "a.txt");
+        ScratchGit.UpdateIndex(lease.Path, hide, "a.txt");
         Plant(lease.Path, "a.txt", "only copy");
         Git(lease.Path, "status", "--porcelain").ShouldBeEmpty();
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
@@ -271,7 +271,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         held.Outcome.ShouldBe("automatic: dirty_or_status_unknown");
         File.ReadAllText(Path.Combine(lease.Path, "a.txt")).ShouldBe("only copy");
 
-        Git(lease.Path, "update-index", reveal, "a.txt");
+        ScratchGit.UpdateIndex(lease.Path, reveal, "a.txt");
         Git(lease.Path, "restore", "a.txt");
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -293,7 +293,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         scratch.Processes.Holders = _ => [];
 
         var child = Path.Combine(lease.Path, "child");
-        Git(child, "update-index", "--skip-worktree", "README.md");
+        ScratchGit.UpdateIndex(child, "--skip-worktree", "README.md");
         Plant(child, "README.md", "only copy");
         Git(lease.Path, "-c", "core.fsmonitor=false", "status", "--porcelain", "--ignore-submodules=none").ShouldBeEmpty();
 

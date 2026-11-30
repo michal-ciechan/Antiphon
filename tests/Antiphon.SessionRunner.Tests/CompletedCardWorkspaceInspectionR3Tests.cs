@@ -20,7 +20,7 @@ public sealed partial class CompletedCardWorkspaceRemovalTests
         var path = Path.Combine(f.Checkout, "source");
         if (variant == "remove-executable")
         {
-            CompletedCardRunnerFixture.Git(f.Checkout, "update-index", "--chmod=+x", "source");
+            ScratchGit.SetExecutable(f.Checkout, "source", executable: true);
             CompletedCardRunnerFixture.Git(f.Checkout, "-c", "user.name=c1032", "-c", "user.email=c1032@localhost", "commit", "-m", "executable source");
         }
         CompletedCardRunnerFixture.Git(f.Checkout, "config", "core.fileMode", "false");

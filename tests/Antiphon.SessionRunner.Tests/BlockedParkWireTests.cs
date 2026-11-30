@@ -166,11 +166,10 @@ public sealed class BlockedParkWireTests
                             await world.Source.PushAsync();
                             break;
                         case "G-58": await File.WriteAllTextAsync(Path.Combine(world.Source.Mirror, "dirty.cs"), "untracked source"); break;
-                        case "G-59": await world.Source.GitAsync(world.Source.Mirror, "checkout", "-b", "different-ref"); break;
+                        case "G-59": world.Source.CheckoutNewBranch("different-ref"); break;
                         case "G-60":
                             var other = Path.Combine(world.Source.Root, "other.git");
-                            await world.Source.GitAsync(world.Source.Root, "clone", "--bare", world.Source.Origin, other);
-                            await world.Source.GitAsync(world.Source.Mirror, "remote", "set-url", "--push", "origin", other);
+                            world.Source.ReplacePushEndpoint(other);
                             break;
                     }
                 };
@@ -317,19 +316,15 @@ public sealed class BlockedParkWireTests
                 case "dirty":
                     await File.WriteAllTextAsync(Path.Combine(world.Source.Mirror, "pending.cs"), "unpublished source");
                     break;
-                case "ref": await world.Source.GitAsync(world.Source.Mirror, "checkout", "-b", "different-ref"); break;
+                case "ref": world.Source.CheckoutNewBranch("different-ref"); break;
                 case "endpoint":
                     var other = Path.Combine(world.Source.Root, "replacement.git");
-                    await world.Source.GitAsync(world.Source.Root, "clone", "--bare", world.Source.Origin, other);
-                    await world.Source.GitAsync(world.Source.Mirror, "remote", "set-url", "--push", "origin", other);
+                    world.Source.ReplacePushEndpoint(other);
                     break;
                 case "unavailable":
                     world.Source.BeforeStart = psi =>
                     {
-                        if (psi.ArgumentList[0] != "status") return;
-                        psi.ArgumentList.Clear();
-                        foreach (var arg in new[] { "rev-parse", "--verify", "refs/heads/missing-source" })
-                            psi.ArgumentList.Add(arg);
+                        if (psi.ArgumentList[0] == "status") ScratchGit.FailChild(psi);
                     };
                     break;
                 case "generation":
@@ -1067,29 +1062,12 @@ public sealed class BlockedParkWireTests
         private HookedGitStarter Starter() =>
             new(Isolate, psi => Commands.Add(psi.ArgumentList.ToArray()), () => BeforeStart);
 
-        private async Task<string> BuildAsync()
-        {
-            Directory.CreateDirectory(Root);
-            Directory.CreateDirectory(Repo);
-            Directory.CreateDirectory(Path.GetDirectoryName(Mirror)!);
-            await File.WriteAllTextAsync(Path.Combine(Root, "empty.gitconfig"), "");
-            await GitAsync(Root, "init", "--bare", "--initial-branch=main", Origin);
-            await GitAsync(Repo, "init", "--initial-branch=main");
-            await GitAsync(Repo, "config", "user.name", "c1065");
-            await GitAsync(Repo, "config", "user.email", "c1065@localhost");
-            await File.WriteAllTextAsync(Path.Combine(Repo, "source.txt"), "base");
-            await File.WriteAllTextAsync(Path.Combine(Repo, ".gitignore"), "*.generated\n");
-            await GitAsync(Repo, "add", ".");
-            await GitAsync(Repo, "commit", "-m", "base");
-            var baseSha = (await GitAsync(Repo, "rev-parse", "HEAD")).Trim();
-            await GitAsync(Repo, "remote", "add", "origin", Origin);
-            await GitAsync(Repo, "push", "origin", "main", "main:" + FullRef);
-            await GitAsync(Repo, "worktree", "add", "-b", Branch, Mirror, baseSha);
-            return baseSha;
-        }
+        // Repositories, base commit and pushes through LibGit2Sharp; the linked worktree is git's own (ScratchGit).
+        private Task<string> BuildAsync() =>
+            ScratchGit.BuildParkWorldAsync(Root, Repo, Origin, Mirror, Branch, (cwd, args) => GitAsync(cwd, args));
 
         // Scenario set-up and observation through LibGit2Sharp directly (no git process, and none of the runner's
-        // in-process readers under test); SourceSnapshotAsync stays git's own view of the source.
+        // in-process readers under test).
         public async Task<string> CommitAsync(string file, string content)
         {
             await File.WriteAllTextAsync(Path.Combine(Mirror, file), content);
@@ -1099,23 +1077,16 @@ public sealed class BlockedParkWireTests
             return repo.Commit("truthful WIP", author, author, new LibGit2Sharp.CommitOptions()).Sha;
         }
 
-        public Task<string> PushAsync() => GitAsync(Mirror, "push", "origin", FullRef + ":" + FullRef);
-        public Task<string> HeadAsync()
+        public Task PushAsync()
         {
-            using var repo = new LibGit2Sharp.Repository(Mirror);
-            return Task.FromResult(repo.Head.Tip.Sha);
+            ScratchGit.Push(Mirror, FullRef + ":" + FullRef);
+            return Task.CompletedTask;
         }
-        public Task<string> RemoteShaAsync()
-        {
-            using var repo = new LibGit2Sharp.Repository(Origin);
-            return Task.FromResult(repo.Refs[FullRef]?.ResolveToDirectReference()?.TargetIdentifier
-                ?? throw new IOException("scratch Git failed: no " + FullRef + " in origin"));
-        }
-        public async Task<string> SourceSnapshotAsync() =>
-            await GitAsync(Mirror, "diff", "HEAD", "--binary", "--ignore-submodules=none")
-            + await GitAsync(Mirror, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
-            + string.Join("|", Directory.EnumerateFiles(Mirror).Where(p => Path.GetFileName(p) != ".git")
-                .OrderBy(p => p).Select(p => Path.GetFileName(p) + ":" + File.ReadAllText(p)));
+        public void CheckoutNewBranch(string name) => ScratchGit.CheckoutNewBranch(Mirror, name);
+        public void ReplacePushEndpoint(string replacement) => ScratchGit.ReplacePushEndpoint(Origin, Repo, replacement);
+        public Task<string> HeadAsync() => Task.FromResult(ScratchGit.Head(Mirror));
+        public Task<string> RemoteShaAsync() => Task.FromResult(ScratchGit.RefSha(Origin, FullRef));
+        public Task<string> SourceSnapshotAsync() => Task.FromResult(ScratchGit.SourceSnapshot(Mirror));
 
         public Task<string> GitAsync(string cwd, params string[] args)
         {
