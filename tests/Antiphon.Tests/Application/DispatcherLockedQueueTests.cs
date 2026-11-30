@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -11,6 +12,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -374,6 +376,74 @@ public sealed partial class DispatcherLockedQueueTests
         writes.Arrivals.ShouldBe(2);
         (await db.AgentTaskAdmissionAlerts.CountAsync()).ShouldBe(1);
         (await db.Alerts.CountAsync(a => a.Source == "dispatcher-admission")).ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task Closing_an_entry_does_not_let_a_stale_publisher_repeat_its_alert(bool prune, CancellationToken ct)
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        var taskId = await SeedOldestAsync(fixture, age: TimeSpan.FromMinutes(30));
+        await using var coordinator = fixture.Provider.CreateAsyncScope();
+        var db = coordinator.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.AgentTasks.Where(t => t.Id == fixture.Candidate)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AgentTaskStatus.Canceled), ct);
+        await using (var holder = fixture.Read())
+        await using (var transaction = await holder.Database.BeginTransactionAsync(ct))
+        {
+            await LockAsync(holder, taskId);
+            await RunPassAsync(fixture);
+        }
+
+        var marker = await db.AgentTaskAdmissionAlerts.AsNoTracking().SingleAsync(ct);
+        marker.TaskId.ShouldBe(taskId);
+        var revision = await db.AgentTasks.Where(t => t.Id == taskId).Select(t => t.ConcurrencyToken).SingleAsync(ct);
+        (await db.Alerts.CountAsync(a => a.Source == AgentTaskDispatcher.AdmissionAlertSource, ct)).ShouldBe(1);
+        // PostgreSQL runs the trigger after SELECT read the queued revision and before it
+        // resolves the unique marker key. Both competing operations use real transactions.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION pause_marker_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_advisory_xact_lock(hashtextextended(NEW."EntryId"::text, 0));
+                RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER pause_marker_insert BEFORE INSERT ON "AgentTaskAdmissionAlerts"
+            FOR EACH ROW EXECUTE FUNCTION pause_marker_insert();
+            """, ct);
+        await db.Database.OpenConnectionAsync(ct);
+        var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock(hashtextextended({marker.EntryId.ToString("D")}, 0))", ct);
+        await using var producer = fixture.Provider.CreateAsyncScope();
+        var alerts = (AlertService)producer.ServiceProvider.GetRequiredService<IAlertService>();
+        var publish = alerts.TryRaiseAdmissionAsync(
+            new AlertRaise(AlertSeverity.Warning, AgentTaskDispatcher.AdmissionAlertSource, "stale publisher"),
+            Guid.NewGuid(), new AdmissionQueueEntry(taskId, revision, marker.Kind, marker.EntryId, marker.EnteredAt, marker.Attempt), ct);
+        try
+        {
+            await DispatcherAdmissionFixture.WaitUntilAsync(() => db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+                    AND {pid} = ANY(pg_blocking_pids(pid))) AS "Value"
+                """).SingleAsync(ct), "the publisher is paused after reading the queued revision");
+            (await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, AgentTaskStatus.Canceled)
+                .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), ct)).ShouldBe(1);
+            if (prune)
+                await coordinator.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(ct);
+            (await db.AgentTaskAdmissionAlerts.AnyAsync(ct)).ShouldBe(!prune);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_unlock(hashtextextended({marker.EntryId.ToString("D")}, 0))", CancellationToken.None);
+            await publish;
+        }
+
+        (await db.Alerts.CountAsync(a => a.Source == AgentTaskDispatcher.AdmissionAlertSource, ct))
+            .ShouldBe(1, "the stale publisher must not duplicate the closed entry's alert");
+        (await db.AgentTaskAdmissionAlerts.AnyAsync(ct)).ShouldBe(!prune);
     }
 
     [Test]
