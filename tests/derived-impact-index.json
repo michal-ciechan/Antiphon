@@ -6912,6 +6912,7 @@
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
+        "AgentTaskInputFallbackTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
@@ -21523,6 +21524,7 @@
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
         "ProcessSpawnLimitInvariantTests",
+        "PtyBracketedPasteContractTests",
         "RcInputOwnersMapTests"
       ]
     },
@@ -21616,6 +21618,7 @@
       "path": "tests/Antiphon.Agents.Pty.Tests/NodeStdinProbe.cs",
       "classes": [
         "C1022TypedInputTests",
+        "NodeVtInputVersionTests",
         "PtyBackendContractTests",
         "PtyBracketedPasteContractTests",
         "PtyInputChunkingTests"
