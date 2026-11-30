@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh } from 'react-icons/tb'
+import { TbAlertTriangle, TbArrowLeft, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -14,7 +14,8 @@ import { failedExecution } from './workflow/overlay'
 
 /**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
- * and "Request review round" (when given) opens the round modal.
+ * "Request review round" (when given) opens the round modal, and "Close run" (when given) the close
+ * confirmation; both hide on a Closed or Merged run.
  */
 export function RunHeader({
   run,
@@ -22,12 +23,14 @@ export function RunHeader({
   onRefresh,
   refreshing,
   onRequestRound,
+  onCloseRun,
 }: {
   run: ReviewRunDetailDto
   now: number
   onRefresh: () => void
   refreshing: boolean
   onRequestRound?: () => void
+  onCloseRun?: () => void
 }) {
   const s = run.subject
   const openedByOther = s.openedByLogin !== s.authorLogin
@@ -123,6 +126,11 @@ export function RunHeader({
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (
               <Button size="xs" variant="default" leftSection={<TbMessagePlus size={14} />} onClick={onRequestRound} data-testid="review-run-request-round">
                 Request review round
+              </Button>
+            )}
+            {onCloseRun && run.status !== 'Closed' && run.status !== 'Merged' && (
+              <Button size="xs" variant="default" color="danger" leftSection={<TbX size={14} />} onClick={onCloseRun} data-testid="review-run-close">
+                Close run
               </Button>
             )}
           </Group>
