@@ -91,6 +91,15 @@ public sealed class ReviewDecisionProvider
 
     public int TimeoutSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// <c>claude-cli</c> only (GitHub #76): <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides:
+    /// an Anthropic API key, auth token or base URL is metered (<c>actual</c>), else a subscription seat.
+    /// </summary>
+    public string? CostBasis { get; set; }
+
+    /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
+    public double? PriceMultiplier { get; set; }
+
     /// <summary>The proxy retries for us (<c>retry: proxy-managed</c>): no backoff retry on 429/529.</summary>
     public bool ProxyManagedRetry { get; set; }
 
@@ -237,6 +246,15 @@ public sealed class ReviewCompletionProvider
     public int TimeoutSeconds { get; set; } = 120;
 
     /// <summary>
+    /// <c>claude-cli</c> only (GitHub #76): <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides:
+    /// an Anthropic API key, auth token or base URL is metered (<c>actual</c>), else a subscription seat.
+    /// </summary>
+    public string? CostBasis { get; set; }
+
+    /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
+    public double? PriceMultiplier { get; set; }
+
+    /// <summary>
     /// The API root. <c>openai-chat</c> needs it (the LiteLLM proxy, the same root as Jev);
     /// <c>anthropic-messages</c> defaults to <c>https://api.anthropic.com</c>. A root ending in <c>/v1</c> is accepted.
     /// </summary>
@@ -308,6 +326,9 @@ public sealed class ReviewSettings
 
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Code owners at intake: CODEOWNERS, then fallbacks (GitHub #75).</summary>
+    public ReviewOwnerSettings Owners { get; set; } = new();
 
     /// <summary>
     /// The instance check catalogue: a folder of <c>&lt;category&gt;/&lt;id&gt;.md</c> check files (design 9).

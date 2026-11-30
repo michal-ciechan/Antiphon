@@ -23,7 +23,10 @@ public sealed class TestLaneCategoryGuardTests
         // CARD-1729 phase 4: the server-free scripts classes moved to their own project keep this census.
         var scriptsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Scripts");
         Directory.Exists(scriptsRoot).ShouldBeTrue("lane-guard-scripts-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot }
+        // CARD-2082 follow-up: so do the server-free repository invariants.
+        var invariantsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Invariants");
+        Directory.Exists(invariantsRoot).ShouldBeTrue("lane-guard-invariants-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

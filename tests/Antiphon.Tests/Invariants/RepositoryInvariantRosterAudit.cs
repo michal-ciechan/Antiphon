@@ -10,6 +10,12 @@ internal static class RepositoryInvariantRosterAudit
     private const string RosterPath = "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json";
     private const string Category = "RepositoryInvariant";
 
+    /// <summary>
+    /// CARD-2082 follow-up: the server-free repository invariants of Antiphon.Tests compile in this project. A roster
+    /// owner recorded against Antiphon.Tests is found in either assembly; the namespace stays Antiphon.Tests.Invariants.
+    /// </summary>
+    internal const string InvariantProject = "Antiphon.Tests.Invariants";
+
     internal static IReadOnlyList<string> Check(string root, string project, IReadOnlyList<LiveLaneNode> cases)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, RosterPath)));
@@ -41,7 +47,7 @@ internal static class RepositoryInvariantRosterAudit
             {
                 case "applied":
                     var owner = assembly + "/" + entry.GetProperty("owner").GetString();
-                    var observed = byOwner[owner].ToArray();
+                    var observed = OwnerCases(assembly, entry.GetProperty("owner").GetString()).ToArray();
                     if (checkCases && (observed.Length == 0 || observed.Any(test => !Invariant(test))))
                         errors.Add($"{name}: no compiled invariant cases at {owner}");
                     var expected = entry.GetProperty("uids").EnumerateArray().Select(value => value.GetString()).Order(StringComparer.Ordinal);
@@ -75,6 +81,27 @@ internal static class RepositoryInvariantRosterAudit
                     if (checkCases && original.Any())
                         errors.Add(name + ": retired case still compiles");
                     break;
+                case "reclassified":
+                    // CARD-2082 follow-up: the extracted case left the invariant lane. It is an ordinary, path-scoped
+                    // case of another test project (the Persistence migration and model checks), outside .Invariants.
+                    var destination = entry.TryGetProperty("project", out var destinationValue) ? destinationValue.GetString() : null;
+                    var destinationOwner = entry.TryGetProperty("owner", out var ownerValue) ? ownerValue.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(destination) || string.IsNullOrWhiteSpace(destinationOwner)
+                        || !entry.TryGetProperty("reason", out var why) || string.IsNullOrWhiteSpace(why.GetString()))
+                    {
+                        errors.Add(name + ": reclassified disposition needs a project, an owner and a reason");
+                        break;
+                    }
+                    var target = destination + "/" + destinationOwner;
+                    var ordinary = byOwner[target].ToArray();
+                    if (checkCases && (ordinary.Length == 0
+                        || ordinary.Any(test => Classified(test) || test.Namespace.EndsWith(".Invariants", StringComparison.Ordinal))))
+                        errors.Add($"{name}: no compiled ordinary cases at {target}");
+                    if (checkCases && disposition == "MOVE" && original.Any())
+                        errors.Add(name + ": moved case still compiles in its original owner");
+                    if (checkCases && disposition == "SPLIT" && (!original.Any() || original.Any(Classified)))
+                        errors.Add(name + ": compiled SPLIT needs the retained case");
+                    break;
                 default:
                     errors.Add(name + ": unknown application status");
                     break;
@@ -82,6 +109,12 @@ internal static class RepositoryInvariantRosterAudit
         }
         errors.AddRange(statuses.Keys.Select(key => key + ": status has no MOVE or SPLIT obligation"));
         return errors;
+
+        // An applied owner recorded against Antiphon.Tests may compile in the server-free invariant project.
+        IEnumerable<LiveLaneNode> OwnerCases(string? assembly, string? owner) =>
+            assembly == "Antiphon.Tests"
+                ? byOwner[assembly + "/" + owner].Concat(byOwner[InvariantProject + "/" + owner])
+                : byOwner[assembly + "/" + owner];
 
         IEnumerable<LiveLaneNode> OwnersOfDeferredCase(string? assembly, string? owner)
         {

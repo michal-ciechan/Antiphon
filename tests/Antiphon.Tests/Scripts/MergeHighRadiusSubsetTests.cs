@@ -25,7 +25,7 @@ public sealed class MergeHighRadiusSubsetTests
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
             "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.SessionRunner.Tests",
-            "tests/Antiphon.Tests",
+            "tests/Antiphon.Tests", "tests/Antiphon.Tests.Invariants",
         ];
         var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
         standaloneRun.Exit.ShouldBe(0, standaloneRun.Text);
@@ -215,7 +215,7 @@ public sealed class MergeHighRadiusSubsetTests
 
     // The fixed Antiphon.Tests class rows executed on server2 Linux (CARD-1801 D-1 counting runs,
     // one leased run each): 44 in 2m02s, 34 in 1m18s and 104 in 4m06s, the 182 of the unsplit row.
-    private const int MeasuredTestsMin = 44 - 3 - 10; // Three model cases and ten Checkpoints cases run in their own rows.
+    private const int MeasuredTestsMin = 44 - 3 - 10; // Three model cases left the subset (CARD-2082); ten Checkpoints cases run in their own row.
     private const int MeasuredLand1Min = 34;
     private const int MeasuredLand2Min = 104;
 
@@ -229,7 +229,6 @@ public sealed class MergeHighRadiusSubsetTests
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
-        "AppDbContextModelTests",
         "CheckpointReceiptSafetyTests",
         "ContractSnapshotTests",
         "HostCleanupCheckpointReceiptTests",
@@ -421,7 +420,9 @@ public sealed class MergeHighRadiusSubsetTests
     {
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
-        Ids(root, "filters").Count.ShouldBe(9);
+        // CARD-2082 follow-up: the invariant project adds an invariant row and the migration range selects the
+        // persistence model checks in Antiphon.Server.Persistence.Tests.
+        Ids(root, "filters").Count.ShouldBe(10);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());

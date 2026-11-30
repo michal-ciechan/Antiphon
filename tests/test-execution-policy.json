@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e734e91b0fa9e7f18c0a440d6031d897880e7c278b8df6c4c497fedf58b9f616",
+  "policyHash": "9d3224b7d241f13fc21e2ce5ac0e58fb8ea7981dadad671dae31211821a13ad2",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -14,6 +14,7 @@
     "observability",
     "server-core",
     "server-persistence",
+    "invariants",
     "server-git",
     "resilience",
     "git-in-process",
@@ -34,6 +35,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -58,6 +60,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "invariants",
         "server-git",
         "resilience",
         "git-in-process",
@@ -1927,6 +1930,7 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
   ],
@@ -2030,6 +2034,13 @@
       "name": "Antiphon.Server.Persistence.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "invariants": {
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "name": "Antiphon.Tests.Invariants",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Invariants",
       "mode": "unattended"
     },
     "server-core": {
@@ -2257,6 +2268,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+      "reason": "CARD-2082 follow-up: the server-free repository invariants (tracked-file scanners: layering, lane categories, cleanup rules, policy and documentation pins). The always-run invariant lane needs no Antiphon.Tests build for them. Namespaces and categories stay. Its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
       "reason": "CARD-1729 phase 2 mirrored test assembly for Antiphon.Server.Core: the classes whose system under test is Core alone. Namespaces stay. The mirror is its own nightly and rc suite."
     },
@@ -2286,7 +2303,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "b3a673f986ebf141669c390114861e123852cbc0a4b8f0adb810e066d5e64f9b",
+    "hash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
     "path": "tests/test-selection-policy.json"
   }
 }

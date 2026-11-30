@@ -134,12 +134,14 @@ namespace Antiphon.Nightly
             return bytes.ToArray();
         }
 
-        /// <summary>The fixed high-radius classes every Merge batch runs (CARD-1783, CARD-1801).</summary>
+        /// <summary>The fixed high-radius classes every Merge batch runs (CARD-1783, CARD-1801). AppDbContextModelTests left in
+        /// the CARD-2082 follow-up: the persistence-model-checks row selects it when server/Migrations, server/Infrastructure/Data
+        /// or server/Domain changes.</summary>
         public static readonly IReadOnlyList<string> FixedClasses = new[]
         {
             "AgentTaskLandHeldNotificationTests", "AgentTaskLandNotificationParkFollowUpTests", "AgentTaskLandNotificationPersistenceTests",
             "AgentTaskLandNotificationReconcileLoadTests", "AgentTaskLandNotificationRecoveryTests", "AgentTaskLandNotificationRescanTests",
-            "AgentTaskLandReceiptWatermarkSafetyTests", "AgentTaskLandReceiptWatermarkTests", "AppDbContextModelTests", "CheckpointReceiptSafetyTests",
+            "AgentTaskLandReceiptWatermarkSafetyTests", "AgentTaskLandReceiptWatermarkTests", "CheckpointReceiptSafetyTests",
             "ContractSnapshotTests", "HostCleanupCheckpointReceiptTests", "ReceiptScanDestinationIntegrationTests", "TestTimingOperationLabelTests",
         };
 

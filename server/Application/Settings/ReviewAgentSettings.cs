@@ -117,6 +117,15 @@ public sealed class ReviewAgentCliSettings
     /// <summary>At most this many reviewers run at once; the rest wait their turn.</summary>
     public int MaxParallel { get; set; } = 2;
 
+    /// <summary>
+    /// GitHub #76: <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides: an Anthropic API key,
+    /// auth token or base URL is metered (<c>actual</c>), else a subscription seat.
+    /// </summary>
+    public string? CostBasis { get; set; }
+
+    /// <summary>Scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
+    public double? PriceMultiplier { get; set; }
+
     public string ModelFor(string? tier) =>
         tier is not null && Models.TryGetValue(tier, out var model) && !string.IsNullOrWhiteSpace(model) ? model.Trim() : DefaultModel;
 }

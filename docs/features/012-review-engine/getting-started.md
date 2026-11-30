@@ -28,7 +28,7 @@ Read this table before you plan a rollout for more than one person:
 | Code hosts | GitHub: github.com, or GitHub Enterprise Server through `BaseUrl`. Not GitLab, Bitbucket or Azure DevOps. |
 | Triggers | Polling only. There is no webhook receiver. |
 | Users | Sign-in with GitHub (section 7.1), **off by default**. With it off, everyone who opens the UI acts as one viewer (`Review:DefaultViewerLogin`), so keep the UI on a private network. Turn it on only on a server that runs the review engine alone. |
-| Teams | Not read from CODEOWNERS or GitHub teams. On real PRs gates have no team, so the Teams queue is empty and "assign at random" refuses. |
+| Teams | Code owners come from CODEOWNERS, else configured fallbacks (section 7.6). GitHub team membership is not read: a team owner counts for "assign at random" only through `Review:Viewers` teams. |
 | Workflow | One built-in workflow, compiled into the server. A deployment or a repo cannot supply its own yet. |
 | Per-repo tuning | A repo can add its own checks (`.antiphon/review/checks/`). A repo `policy.yaml`, repo prompts and a repo workflow are designed but not read yet. |
 | Policy | Server configuration (`Review:Policy`), shared by every repo, apart from two per-repo lists: gates switched off, and repos whose authors may decide their own gates. |
@@ -335,6 +335,17 @@ proxy-backed decisions, use a Jev dialect such as `litellm-systemone` with `Tran
 Start and sign-in failures stop the chain and appear in the run's node summary. Other CLI errors
 and timeouts allow fallback. Give decisions a `TimeoutSeconds` of 120 to cover cold `claude -p`
 starts. Keep `ConfidenceThreshold` at 0 for its uncalibrated probabilities.
+
+**What a `claude-cli` call costs (GitHub #76).** The CLI reports the list price of its tokens. Whether
+that is billed depends on how the CLI signs in, and the server works it out from its own
+environment, which the CLI inherits. With `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or
+`ANTHROPIC_BASE_URL` set (an API key, or a metered gateway), the cost is shown as actual. Otherwise the
+CLI runs on a subscription sign-in, and the cost is shown as an estimate: seat API-equivalent, not
+billed. Two settings override this: `CostBasis` (`actual` or `api-equivalent`) and `PriceMultiplier`
+(scales the list price, for a gateway that bills at another rate). Set them on each `claude-cli`
+provider under `Review:Decisions:Providers` and `Review:Completions:Providers`, and on
+`Review:Agents:Cli` for the reviewers. Each step's calls show their basis in the node panel. Rows
+recorded before this change keep the basis they were stored with.
 
 ### 5.3 Jev
 
@@ -668,6 +679,23 @@ Comments are acted on only when the author is an owner, member or collaborator o
 A command must begin the comment. Antiphon reacts with 👀 and replies with what it queued. The
 runs page also has **Check GitHub now**, which runs a poll pass straight away.
 
+### 7.6 Code owners (GitHub #75)
+
+Intake reads CODEOWNERS at the base commit: `.github/CODEOWNERS`, then `CODEOWNERS`, then
+`docs/CODEOWNERS`. It matches each changed file, and the last matching line wins. The run header
+shows the owners and where they came from, for example `from CODEOWNERS (.github/CODEOWNERS)`. With
+no owners it says why, for example `none: no CODEOWNERS and no fallback configured`.
+
+When there is no CODEOWNERS, or it matches none of the changed files, `Review:Owners:Fallbacks` are
+tried in order:
+- `catalog`: the `spec.owner` of a service catalog file (`Review:Owners:CatalogPath`, default
+  `catalog-info.yaml`). `group:payments` is the team `@payments`, and `user:jdoe` is a user.
+- `fixed`: the owners listed in `Review:Owners:Repos:<owner/name>:Owners`.
+
+A repo can set its own order in `Review:Owners:Repos:<owner/name>:Fallbacks`. A new gate takes the
+first owner team as its team. "Assign at random" picks from the user owners and from the
+`Review:Viewers` whose `Teams` include an owner team, and never picks the author.
+
 ## 8. Policy
 
 These are the `Review:Policy` keys and their defaults. They apply to every repo, except where a `Repos` entry (below the table) sets an approval rule for one repo.
@@ -684,6 +712,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `HumanRequiredWhenUnverifiedHighSeverity` | true | A selected major or blocker check whose findings could not be verified needs a person |
 | `SelectThreshold`, `VerifyDropBelow` | 0.5, 0.5 | The probability needed to select a check, and the probability below which verification drops a finding |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
+| `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Production code comes first, then tests and docs, then generated files and lockfiles, and each file gets a share. Verify sees only the files its findings are in, plus each finding's hunk. Each step's summary says what was cut. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1146,7 +1175,7 @@ These are in [design.md](design.md) but not in the code:
 - Webhooks; polling is the only trigger.
 - Sign-in with anything but GitHub, and checking who may decide a gate by team or trust. Sign-in
   checks repo access only.
-- Team sync from CODEOWNERS or GitHub teams; gate queues by team.
+- Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
 - Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
 - Saving workflow edits from the UI.
 - For the workflow overlay: a custom command node, a gate where a person approves a conflicted

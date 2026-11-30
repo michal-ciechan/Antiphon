@@ -31,7 +31,8 @@ public sealed record ReviewSubjectDto(
     string HeadRef,
     string BaseSha,
     string HeadSha,
-    IReadOnlyList<ReviewOwnerDto> Owners);
+    IReadOnlyList<ReviewOwnerDto> Owners,
+    string? OwnersSource = null);
 
 /// <summary>A code owner: <c>Kind</c> is <c>Team</c> or <c>User</c>.</summary>
 public sealed record ReviewOwnerDto(string Kind, string Name);

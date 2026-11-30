@@ -12,7 +12,7 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// Completions over one-shot <c>claude -p</c> (design 7.2), dialect <c>claude-cli</c>: no tools, an empty
 /// scratch folder, the provider's <c>Model</c> (for example <c>haiku</c>), the chain entry's timeout. The
 /// prompt is the instructions followed by each input as a labelled section and what the answer must be. It
-/// runs on the local Claude Code sign-in, so it needs no key; its cost is api-equivalent (D-20).
+/// runs on the local Claude Code sign-in or the server's Anthropic key; its cost basis follows that (ClaudeCliCostBasis, GitHub #76).
 /// </summary>
 public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewCompletionSettings> settings) : ICompletionModel
 {
@@ -37,7 +37,9 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
             throw new CompletionProviderException(ClaudeCliScratch.FailureKind(ex.Kind), ex.Message) { PublicDiagnostic = ex.Message };
         }
 
-        return new CompletionResult(result.Text, new DecisionUsage(result.InputTokens, result.OutputTokens), result.CostUsd, "api-equivalent",
+        return new CompletionResult(result.Text, new DecisionUsage(result.InputTokens, result.OutputTokens),
+            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
+            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis),
             new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model));
     }
 
@@ -55,7 +57,7 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
 /// <c>1 - p</c> for a no), choice is one of the allowed values, score is one of the level labels, each with
 /// <c>p</c> as its confidence. A missing or invalid answer is refused for that question only; output with
 /// no JSON answers at all is a schema failure, so the chain moves on. The probabilities are not
-/// calibrated (design 7.5); the cost is api-equivalent (D-20).
+/// calibrated (design 7.5); the cost basis follows how the CLI signs in (ClaudeCliCostBasis, GitHub #76).
 /// </summary>
 public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisionSettings> settings) : IDecisionModel
 {
@@ -82,7 +84,9 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
 
         var servedBy = new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model);
         var answers = ParseAnswers(request, result.Text, servedBy);
-        return new DecisionResult(answers, new DecisionUsage(result.InputTokens, result.OutputTokens), result.CostUsd, "api-equivalent", servedBy);
+        return new DecisionResult(answers, new DecisionUsage(result.InputTokens, result.OutputTokens),
+            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
+            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis), servedBy);
     }
 
     /// <summary>The state, every question with its kind and allowed values or levels, and the JSON answer shape.</summary>

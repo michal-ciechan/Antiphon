@@ -79,12 +79,14 @@ public static class ReviewSelectionSteps
 
         NodeUsage? usage = null;
         string? degraded = null;
+        DiffWindow? window = null;
         if (candidates.Count > 0)
         {
             try
             {
             var chain = ReviewWorkflowSteps.ChainName(node);
-            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, null, scope.Description, scope.Files, diff, null)
+            window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
+            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, null, scope.Description, scope.Files, window, null)
                 + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
@@ -126,7 +128,8 @@ public static class ReviewSelectionSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{picked.Count} checks selected", ct);
         var summary = $"{set.Checks.Count} checks ({set.Sources}): {candidates.Count} candidates, {picked.Count} selected"
             + (picked.Count > 0 ? $": {string.Join(", ", picked)}" : "")
-            + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "");
+            + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
+            + (window is { Complete: false } ? $"\nSaw {window.Describe()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
     }

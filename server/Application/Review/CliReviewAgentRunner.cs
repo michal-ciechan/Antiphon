@@ -122,7 +122,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
                 var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
                 var answer = await _cli.RunAsync(new ClaudeCliRequest(prompt, model, ReviewerTools, directory, timeout), stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens, answer.OutputTokens,
-                    answer.CostUsd, "api-equivalent"), null);
+                    ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier), ClaudeCliCostBasis.Resolve(options.Cli.CostBasis)), null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: claude -p {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost})",
                     request.RunId, request.GroupKey, answer.Model, answer.InputTokens, answer.OutputTokens, answer.CostUsd);
             }

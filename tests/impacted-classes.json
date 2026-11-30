@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926",
+  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082",
   "cache": "none",
   "maximumStaleness": 0,
   "kinds": [
@@ -94,6 +94,28 @@
           "\\.Down\\s*\\("
         ]
       }
+    },
+    {
+      "id": "persistence-model-checks",
+      "globs": [
+        "server/Migrations/**",
+        "server/Infrastructure/Data/**",
+        "server/Domain/**"
+      ],
+      "classes": [
+        "AppDbContextModelTests",
+        "C0824RefOnlyIdentityInvariantTests",
+        "C0824RefOnlySnapshotMigrationInvariantTests",
+        "C1514HostLoadMigrationInvariantTests",
+        "Card1619ExitPersistenceInvariantTests",
+        "DispatchBaseNotificationInvariantTests",
+        "DispatchConcurrencyMigrationInvariantTests",
+        "OrchestratorInstructionsMigrationShapeTests",
+        "PostLandMutationAdmissionInvariantTests",
+        "SessionTranscriptSummaryMigrationInvariantTests",
+        "TaskPlatformPersistenceInvariantTests",
+        "WorktreeBaseSelectionInvariantTests"
+      ]
     },
     {
       "id": "contracts",

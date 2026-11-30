@@ -46,7 +46,8 @@ public class ClaudeCliTransportTests
             """)));
         var settings = Options.Create(new ReviewDecisionSettings
         {
-            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", TimeoutSeconds = 120 } },
+            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", TimeoutSeconds = 120,
+                CostBasis = "actual", PriceMultiplier = 0.5 } },
             Chains = { ["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "haiku-cli", Transport = "OneShot" }] },
         });
         var chain = new DecisionChain([new ClaudeCliDecisionModel(cli, settings)], settings, TimeProvider.System, NullLogger<DecisionChain>.Instance);
@@ -57,8 +58,8 @@ public class ClaudeCliTransportTests
         call.Outcome.ShouldBe("ok");
         call.Transport.ShouldBe("OneShot");
         call.ResolvedModel.ShouldBe("claude-haiku-5-5");
-        call.CostBasis.ShouldBe("api-equivalent");
-        call.CostUsd.ShouldBe(0.0012m);
+        call.CostBasis.ShouldBe("actual", "GitHub #76: the provider's CostBasis wins over the environment");
+        call.CostUsd.ShouldBe(0.0006m, "the PriceMultiplier scales the CLI's list price");
         call.InputTokens.ShouldBe(900);
 
         var noul = result.Answers["persistent_data"];
@@ -170,7 +171,7 @@ public class ClaudeCliTransportTests
 
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
         done.Text.ShouldBe(Findings);
-        done.Usage.ShouldBe(new ReviewAgentUsage("claude-cli", "claude-opus-5-5", ReviewTransport.OneShot, 12_000, 300, 0.42m, "api-equivalent"));
+        done.Usage.ShouldBe(new ReviewAgentUsage("claude-cli", "claude-opus-5-5", ReviewTransport.OneShot, 12_000, 300, 0.42m, ClaudeCliCostBasis.Resolve(null)));
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Model.ShouldBe("opus");
         sent.Tools.ShouldBe(["Read", "Grep", "Glob"]);

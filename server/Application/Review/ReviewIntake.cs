@@ -6,7 +6,8 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>What intake read from the code host: the PR with its pinned SHAs, and its changed files.</summary>
-public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyList<CodeHostChangedFile> Files)
+public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyList<CodeHostChangedFile> Files,
+    ReviewOwnerResolution? Owners = null)
 {
     public int Additions => Files.Sum(f => f.Additions);
     public int Deletions => Files.Sum(f => f.Deletions);
@@ -15,11 +16,15 @@ public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyLi
 
 /// <summary>
 /// Intake (design 4.1) as far as this slice goes: resolves the subject's code host, pins the base
-/// and head SHAs and lists the changed files. Mirrors, policy at the base SHA, areas, languages and
-/// code owners come later. The intake node's summary carries the size bucket and the file list.
+/// and head SHAs, lists the changed files and resolves their code owners (GitHub #75). Mirrors, policy at
+/// the base SHA, areas and languages come later. The intake node's summary carries the size bucket, the
+/// owners with their source, and the file list.
 /// </summary>
-public sealed class ReviewIntake(CodeHostRouter router)
+public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewSettings>? settings = null)
 {
+    /// <summary>The intake node's output: where the subject's owners came from.</summary>
+    public sealed record IntakeOutput(string OwnersSource);
+
     public const string NodeId = "intake";
 
     /// <summary>Files listed in a node summary before it says how many more there are.</summary>
@@ -39,13 +44,15 @@ public sealed class ReviewIntake(CodeHostRouter router)
     public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct) =>
         ReadAsync(router.Resolve(subject), ct);
 
-    private static async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct)
+    private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct)
     {
         var pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
         if (binding.Target.Repository is { } expected && pr.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
-        return new IntakeSnapshot(pr, files);
+        var owners = await ReviewCodeOwners.ResolveAsync(binding, binding.Target.Repo, pr.BaseSha, files,
+            settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), ct);
+        return new IntakeSnapshot(pr, files, owners);
     }
 
     /// <summary>
@@ -69,7 +76,38 @@ public sealed class ReviewIntake(CodeHostRouter router)
         node.StartedAt ??= now;
         node.CompletedAt = now;
         node.Outcome = null;
+        var owners = snapshot.Owners;
+        if (owners is not null)
+        {
+            subject.OwnerTeams = owners.Teams.ToList();
+            subject.OwnerUsers = owners.Users.ToList();
+            node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners.Source), OutputJson);
+            var line = owners.Any ? $"Owners: {string.Join(", ", owners.Teams.Concat(owners.Users))} ({owners.Source})" : $"Owners: none ({owners.Source})";
+            note = string.IsNullOrWhiteSpace(note) ? line : note + "\n" + line;
+        }
+
         node.Summary = Summary(snapshot.Files, $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}", note);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions OutputJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>Where the subject's owners came from, from the latest intake output; null before an intake recorded one.</summary>
+    public static string? OwnersSource(IEnumerable<ReviewNodeExecution> nodes) =>
+        nodes.Where(n => n.NodeId == NodeId && n.ItemKey == null && n.OutputJson is { Length: > 0 })
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .Select(n => TryOwnersSource(n.OutputJson!))
+            .FirstOrDefault(s => s is not null);
+
+    private static string? TryOwnersSource(string json)
+    {
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<IntakeOutput>(json, OutputJson)?.OwnersSource;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
