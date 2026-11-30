@@ -34,10 +34,10 @@ namespace Antiphon.Nightly
     {
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "impacted-classes --range <git-range> | --file-list <file> | --path <path,path> | --merge-subset [--range <git-range> | --file-list <file> | --path <path,path>]"
-            + " | --repository-invariants [--json] [--audit] [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
+            + " | --repository-invariants [--json] [--audit] [--repo <dir>] [--table <json>] | (--range <git-range> | --file-list <file> | --path <path,path>) --release-uncapped --json [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
 
         private static readonly string[] Valued = { "--range", "--file-list", "--path", "--repo", "--table", "--baseline-sha", "--candidate-sha", "--target-platform" };
-        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--repository-invariants", "--release-evidence" };
+        private static readonly string[] Switches = { "--json", "--audit", "--merge-subset", "--repository-invariants", "--release-evidence", "--release-uncapped" };
 
         /// <summary>A git range whose changed paths are selected (and whose added lines the literal rows read); null when not given.</summary>
         public string Range { get; init; }
@@ -63,6 +63,9 @@ namespace Antiphon.Nightly
         /// <summary>The Merge batch's subset: the fixed classes and every row the paths select.</summary>
         public bool MergeSubset { get; init; }
         public bool RepositoryInvariants { get; init; }
+
+        /// <summary>The qualification selection: every class, the owed classes of capped paths included, with why each was selected.</summary>
+        public bool ReleaseUncapped { get; init; }
 
         /// <summary>The release-evidence envelope (CARD-1820 S1R1) instead of a selection.</summary>
         public bool ReleaseEvidence { get; init; }
@@ -93,7 +96,7 @@ namespace Antiphon.Nightly
                 // A comma-separated list; each entry trimmed, a blank one kept (and skipped by the selection).
                 Paths = paths == null ? null : paths.Split(',').Select(path => path.Trim()).ToArray(),
                 Json = flags.Switch("--json"), Audit = flags.Switch("--audit"), MergeSubset = flags.Switch("--merge-subset"), RepositoryInvariants = flags.Switch("--repository-invariants"),
-                ReleaseEvidence = flags.Switch("--release-evidence"), BaselineSha = flags.Value("--baseline-sha"), CandidateSha = flags.Value("--candidate-sha"),
+                ReleaseEvidence = flags.Switch("--release-evidence"), ReleaseUncapped = flags.Switch("--release-uncapped"), BaselineSha = flags.Value("--baseline-sha"), CandidateSha = flags.Value("--candidate-sha"),
                 TargetPlatform = flags.Value("--target-platform"), SourceRoot = sourceRoot, CurrentDirectory = currentDirectory,
             };
         }
@@ -182,8 +185,11 @@ namespace Antiphon.Nightly
     /// <summary>One filter row: its CHECKPOINT id (merge rows), its project and its treenodeFilter.</summary>
     internal sealed record ImpactedRow(string Id, string Project, string Filter);
 
-    /// <summary>One owed capped path: the classes beyond the cap.</summary>
-    internal sealed record ImpactedOwed(string Path, int Count, IReadOnlyList<string> First);
+    /// <summary>One owed capped path: the classes beyond the cap (Classes: all of them, null when the index does not list them).</summary>
+    internal sealed record ImpactedOwed(string Path, int Count, IReadOnlyList<string> First, IReadOnlyList<string> Classes);
+
+    /// <summary>Why the qualification selection holds a class: table, table-added-literal, declared, derived or owed; the changed path; the table row.</summary>
+    internal sealed record ImpactedReason(string Why, string Path, string Kind);
 
     /// <summary>The derived selection of the changed paths (CARD-1820).</summary>
     internal sealed class ImpactedDerived
@@ -251,6 +257,13 @@ namespace Antiphon.Nightly
                 _host.Error.WriteLine(message);
                 if (_json) ExitJson(RefusalRecord(message), 2);
                 throw new ImpactedClassesStop(2);
+            }
+            if (_options.ReleaseUncapped)
+            {
+                foreach (var (given, flag) in new[] { (_options.MergeSubset, "--merge-subset"), (_options.Audit, "--audit"), (_options.RepositoryInvariants, "--repository-invariants") })
+                    if (given) RefuseUncapped("--release-uncapped cannot be combined with " + flag);
+                if (!_json) RefuseUncapped("--release-uncapped requires --json");
+                if (!rangeSet && !pathSet && !listSet) RefuseUncapped("--release-uncapped requires --range, --path or --file-list");
             }
             if (_options.MergeSubset && _options.Audit)
             {
@@ -420,6 +433,8 @@ namespace Antiphon.Nightly
                 }
             }
 
+            if (_options.ReleaseUncapped) return ReleaseUncapped(changed, matched, kinds, derived, whole, methodsByClass, windowsWhole, windowsMethods);
+
             var rows = FilterRows(whole, methodsByClass, "", null);
             var windowsRows = FilterRows(windowsWhole, windowsMethods, "", null);
             var top = TopFilter(rows);
@@ -439,6 +454,145 @@ namespace Antiphon.Nightly
             return 0;
         }
 
+        // ---- the qualification selection (--release-uncapped) ------------------------------------------------------
+        //
+        // The pre-land selection, with every owed class of a capped path added as the uncapped index would have derived it
+        // (the index's owedClasses), and one entry per class and project: its assembly, its lanes, whole class or methods,
+        // and why it was selected (each changed path and table row). complete is false when a capped path's index row does
+        // not list its owed classes (an older index) or an allowlisted path derives nothing: the caller runs that suite whole.
+        // The rc chunk schedule is not read here: summary.rcChunks says so (the impact-mode qualification maps classes).
+
+        private int ReleaseUncapped(List<string> changed, List<ImpactedKind> matched, List<string> kinds, ImpactedDerived derived, HashSet<string> whole,
+            Dictionary<string, List<string>> methodsByClass, HashSet<string> windowsWhole, Dictionary<string, List<string>> windowsMethods)
+        {
+            var index = Index();
+            var reasons = new Dictionary<string, HashSet<ImpactedReason>>(StringComparer.Ordinal);
+            void Reason(string className, string why, string path, string kind)
+            {
+                if (!reasons.TryGetValue(className, out var set)) reasons[className] = set = new HashSet<ImpactedReason>();
+                set.Add(new ImpactedReason(why, path, kind));
+            }
+
+            var distinct = changed.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.Ordinal).ToList();
+            foreach (var kind in matched)
+            {
+                var paths = distinct.Where(path => kind.Regexes.Any(regex => regex.IsMatch(path))).ToList();
+                var why = "table";
+                if (paths.Count == 0)
+                {
+                    why = "table-added-literal";
+                    paths = distinct.Where(path => kind.AddedRegex != null && kind.AddedRegex.IsMatch(path)).ToList();
+                }
+                var kindWhole = new HashSet<string>(StringComparer.Ordinal);
+                var kindMethods = MethodMap();
+                AddKindSelection(kind, kindWhole, kindMethods, null);
+                foreach (var className in kindWhole.Concat(kindMethods.Keys))
+                    foreach (var path in paths) Reason(className, why, path, kind.Id);
+            }
+            foreach (var path in distinct)
+            {
+                var one = ResolveDerived(new List<string> { path });
+                var declared = _census.ClassesByFile.TryGetValue(path, out var declaredNames) ? declaredNames : null;
+                foreach (var className in one.Derived)
+                    Reason(className, declared != null && declared.Contains(className) ? "declared" : "derived", path, null);
+            }
+
+            var incomplete = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var row in derived.Owed)
+            {
+                if (row.Classes == null)
+                {
+                    incomplete.Add("owed-classes-unlisted:" + row.Path);
+                    continue;
+                }
+                foreach (var className in row.Classes)
+                {
+                    if (!_censusNames.Contains(className)) continue;
+                    Reason(className, "owed", row.Path, null);
+                    // As a derived class: the lanes of the index, a hand method row kept.
+                    if (index.LinuxOnly.Contains(className)) { if (!methodsByClass.ContainsKey(className)) whole.Add(className); }
+                    else if (index.WindowsOnly.Contains(className)) windowsWhole.Add(className);
+                    else if (!methodsByClass.ContainsKey(className)) whole.Add(className);
+                }
+            }
+            foreach (var path in derived.Skipped) incomplete.Add("allowlisted:" + path);
+
+            var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
+            var entries = new List<ImpactedRecord>();
+            var byProject = new SortedDictionary<string, (int Classes, int OwedOnly, int Windows)>(StringComparer.Ordinal);
+            var owedOnlyClasses = 0;
+            foreach (var className in names)
+            {
+                var classReasons = reasons.TryGetValue(className, out var set)
+                    ? set.OrderBy(r => r.Why, StringComparer.Ordinal).ThenBy(r => r.Path ?? "", StringComparer.Ordinal).ThenBy(r => r.Kind ?? "", StringComparer.Ordinal).ToList()
+                    : new List<ImpactedReason> { new ImpactedReason("unattributed", null, null) };
+                var owedOnly = classReasons.All(r => r.Why == "owed");
+                if (owedOnly) owedOnlyClasses++;
+                var lanes = new List<string>();
+                if (whole.Contains(className) || methodsByClass.ContainsKey(className)) lanes.Add("portable");
+                if (windowsWhole.Contains(className) || windowsMethods.ContainsKey(className)) lanes.Add("windows");
+                var wholeClass = whole.Contains(className) || windowsWhole.Contains(className);
+                var methods = wholeClass ? null : Sorted((methodsByClass.TryGetValue(className, out var portable) ? portable : new List<string>())
+                    .Concat(windowsMethods.TryGetValue(className, out var native) ? native : new List<string>()));
+                foreach (var project in ClassProjects(className))
+                {
+                    entries.Add(new ImpactedRecord().Add("class", className).Add("project", project).Add("assembly", AssemblyOf(project))
+                        .Add("lanes", lanes).Add("scope", wholeClass ? "class" : "methods").Add("methods", methods).Add("owedOnly", owedOnly)
+                        .Add("reasons", classReasons.Select(r => new ImpactedRecord().Add("why", r.Why).Add("path", r.Path).Add("kind", r.Kind)).ToList()));
+                    byProject.TryGetValue(project, out var count);
+                    byProject[project] = (count.Classes + 1, count.OwedOnly + (owedOnly ? 1 : 0), count.Windows + (lanes.Contains("windows") ? 1 : 0));
+                }
+            }
+
+            var rows = FilterRows(whole, methodsByClass, "", null);
+            var windowsRows = FilterRows(windowsWhole, windowsMethods, "", null);
+            var summary = new ImpactedRecord().Add("classes", names.Count).Add("entries", entries.Count).Add("owedOnly", owedOnlyClasses)
+                .Add("byProject", byProject.Select(pair => new ImpactedRecord().Add("project", pair.Key).Add("assembly", AssemblyOf(pair.Key))
+                    .Add("classes", pair.Value.Classes).Add("owedOnly", pair.Value.OwedOnly).Add("windows", pair.Value.Windows)).ToList())
+                .Add("rcChunks", new ImpactedRecord().Add("mapped", false).Add("reason", "the selector does not read the rc chunk schedule; the impact-mode qualification maps classes to chunks"));
+            var payload = new ImpactedRecord().Add("ok", true).Add("mode", "release-uncapped").Add("schema", 1)
+                .Add("complete", incomplete.Count == 0).Add("incompleteReasons", incomplete.ToList()).Add("changedPaths", distinct.Count)
+                .Add("kinds", kinds).Add("classes", entries).Add("summary", summary).Add("skippedByCap", derived.Skipped)
+                .Add("owed", derived.Owed.Select(row => new ImpactedRecord().Add("path", row.Path).Add("count", row.Count)
+                    .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
+                .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
+            ExitJson(payload, 0);
+            return 0;
+        }
+
+        private readonly Dictionary<string, string> _assemblies = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // The project's assembly: the AssemblyName of its one .csproj, else that file's name, else the directory name.
+        private string AssemblyOf(string project)
+        {
+            if (_assemblies.TryGetValue(project, out var known)) return known;
+            var name = Path.GetFileName(project.TrimEnd('/'));
+            try
+            {
+                var directory = Path.Combine(_repo, project);
+                var files = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.csproj") : Array.Empty<string>();
+                if (files.Length == 1)
+                {
+                    name = Path.GetFileNameWithoutExtension(files[0]);
+                    var declared = XDocument.Load(files[0]).Descendants().FirstOrDefault(x => x.Name.LocalName == "AssemblyName")?.Value?.Trim();
+                    if (!string.IsNullOrEmpty(declared) && declared.IndexOf('$') < 0) name = declared;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Xml.XmlException)
+            {
+                // The directory name stands.
+            }
+            return _assemblies[project] = name;
+        }
+
+        private void RefuseUncapped(string problem)
+        {
+            var message = "impacted-classes refused: " + problem;
+            _host.Error.WriteLine(message);
+            if (_json) ExitJson(new ImpactedRecord().Add("ok", false).Add("mode", "release-uncapped").Add("complete", false).Add("error", message), 2);
+            throw new ImpactedClassesStop(2);
+        }
+
         // ---- release evidence (CARD-1820 S1R1) -------------------------------------------------------------------------
 
         private int ReleaseEvidence()
@@ -446,7 +600,7 @@ namespace Antiphon.Nightly
             foreach (var (given, flag) in new[]
                      {
                          (_options.Range != null, "--range"), (_options.Paths != null, "--path"), (_options.FileList != null, "--file-list"),
-                         (_options.MergeSubset, "--merge-subset"), (_options.RepositoryInvariants, "--repository-invariants"), (_options.Audit, "--audit"), (_options.Table != null, "--table"),
+                         (_options.MergeSubset, "--merge-subset"), (_options.RepositoryInvariants, "--repository-invariants"), (_options.Audit, "--audit"), (_options.Table != null, "--table"), (_options.ReleaseUncapped, "--release-uncapped"),
                      })
                 if (given) RefuseRelease("--release-evidence cannot be combined with " + flag);
             if (!_json) RefuseRelease("--release-evidence requires --json");
@@ -922,7 +1076,7 @@ namespace Antiphon.Nightly
                 var allow = index.Allow.Contains(norm) || (cappedRow != null && ImpactedProjects.PsEq(cappedRow.Reason, "allowlist"));
                 if (allow) skipped.Add(norm);
                 if (cappedRow != null && !allow && cappedRow.Owed > 0)
-                    result.Owed.Add(new ImpactedOwed(norm, cappedRow.Owed, cappedRow.First.Where(name => !string.IsNullOrWhiteSpace(name)).ToArray()));
+                    result.Owed.Add(new ImpactedOwed(norm, cappedRow.Owed, cappedRow.First.Where(name => !string.IsNullOrWhiteSpace(name)).ToArray(), cappedRow.OwedClasses));
                 if (allow || !index.Edges.TryGetValue(norm, out var edge)) continue;
                 foreach (var className in edge)
                 {

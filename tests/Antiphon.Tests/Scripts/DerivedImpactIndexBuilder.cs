@@ -98,7 +98,7 @@ internal static class DerivedImpactIndexBuilder
                 .ToArray();
             if (allow.Contains(path))
             {
-                capped.Add(new CappedPath(path, ranked.Length, "allowlist", 0, null));
+                capped.Add(new CappedPath(path, ranked.Length, "allowlist", 0, null, null));
                 continue;
             }
 
@@ -108,7 +108,8 @@ internal static class DerivedImpactIndexBuilder
                 var remainder = ranked.Skip(Cap).Select(item => item.Name).ToArray();
                 var first = remainder.Take(OwedFirstNames).ToArray();
                 edges.Add(new ImpactEdge(path, kept));
-                capped.Add(new CappedPath(path, ranked.Length, "cap", remainder.Length, first));
+                // The whole remainder too (ordinal): the qualification selection (impacted-classes --release-uncapped) runs it.
+                capped.Add(new CappedPath(path, ranked.Length, "cap", remainder.Length, first, remainder.Order(StringComparer.Ordinal).ToArray()));
                 continue;
             }
 
@@ -130,6 +131,7 @@ internal static class DerivedImpactIndexBuilder
                 reason = row.Reason,
                 owed = row.Reason == "cap" ? row.Owed : null,
                 first = row.Reason == "cap" ? row.First : null,
+                owedClasses = row.Reason == "cap" ? row.OwedClasses : null,
             }).ToArray(),
             edges = edges.Select(row => new EdgeDocument
             {
@@ -1010,6 +1012,7 @@ internal static class DerivedImpactIndexBuilder
         public string reason { get; set; } = "";
         public int? owed { get; set; }
         public string[]? first { get; set; }
+        public string[]? owedClasses { get; set; }
     }
 
     private sealed class EdgeDocument
@@ -1019,7 +1022,7 @@ internal static class DerivedImpactIndexBuilder
     }
 }
 
-internal readonly record struct CappedPath(string Path, int Classes, string Reason, int Owed, string[]? First);
+internal readonly record struct CappedPath(string Path, int Classes, string Reason, int Owed, string[]? First, string[]? OwedClasses);
 
 internal readonly record struct ImpactEdge(string Path, IReadOnlyList<string> Classes);
 internal readonly record struct ReleaseLegacyReader(string Path, string Class, string Kind);

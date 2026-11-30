@@ -18,4 +18,8 @@
     <ProjectReference Include="..\Antiphon.Observability\Antiphon.Observability.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.GitApi\Antiphon.GitApi.csproj" />
+  </ItemGroup>
+
 </Project>

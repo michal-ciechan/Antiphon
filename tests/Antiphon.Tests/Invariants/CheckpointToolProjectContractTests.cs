@@ -12,6 +12,7 @@ public sealed class CheckpointToolProjectContractTests
     private const string ToolProject = "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj";
     private const string HostCleanupProject = "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj";
     private const string GitInProcessProject = "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj";
+    private const string GitApiProject = "src/Antiphon.GitApi/Antiphon.GitApi.csproj";
 
     [Test]
     public void csproj_packs_as_tool_named_antiphon_checkpoints()
@@ -41,9 +42,12 @@ public sealed class CheckpointToolProjectContractTests
     }
 
     [Test]
-    public void git_in_process_has_no_project_references()
+    public void git_in_process_references_only_the_git_contracts()
     {
-        References(GitInProcessProject, "ProjectReference").ShouldBeEmpty();
+        // CARD-1729 phase 2: the git port contracts moved to Antiphon.GitApi, which references nothing.
+        References(GitInProcessProject, "ProjectReference").ShouldBe(["..\\Antiphon.GitApi\\Antiphon.GitApi.csproj"]);
+        References(GitApiProject, "ProjectReference").ShouldBeEmpty();
+        References(GitApiProject, "PackageReference").ShouldBeEmpty();
     }
 
     [Test]
