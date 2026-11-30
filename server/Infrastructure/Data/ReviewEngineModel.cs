@@ -6,6 +6,9 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>Review engine tables, first slice (docs/features/012-review-engine/design.md section 18).</summary>
 public partial class AppDbContext
 {
+    /// <summary>The unique index that keeps one non-Closed review run per GitHub pull request (GH-56).</summary>
+    public const string OpenReviewRunIndex = "IX_ReviewRuns_OpenPullRequest";
+
     public DbSet<ReviewSubject> ReviewSubjects => Set<ReviewSubject>();
     public DbSet<ReviewRun> ReviewRuns => Set<ReviewRun>();
     public DbSet<ReviewNodeExecution> ReviewNodeExecutions => Set<ReviewNodeExecution>();
@@ -65,6 +68,10 @@ public partial class AppDbContext
             e.HasMany(r => r.Gates).WithOne().HasForeignKey(g => g.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => r.SubjectId);
             e.HasIndex(r => new { r.Status, r.UpdatedAt });
+            // GH-56: one open run per pull request; only Closed releases it (D-7).
+            e.HasIndex(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber }).IsUnique()
+                .HasDatabaseName(OpenReviewRunIndex)
+                .HasFilter("\"Status\" <> 'Closed' AND \"GitHubRepositoryKey\" IS NOT NULL");
         });
 
         model.Entity<ReviewNodeExecution>(e =>

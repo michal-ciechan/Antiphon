@@ -28,8 +28,9 @@ public static class ReviewRunEndpoints
 
         runs.MapPost("/", async (CreateReviewRunRequest request, ReviewService service, CancellationToken ct) =>
         {
+            // The PR's open run comes back as 200 with existing: true (GH-56); a new run is 201.
             var run = await service.CreateRunAsync(request, ct);
-            return Results.Created($"/api/review-runs/{run.Id}", run);
+            return run.Existing ? Results.Ok(run) : Results.Created($"/api/review-runs/{run.Id}", run);
         }).AllowRepositoryReview();
 
         // The "New review" text box: what the typed text is (a PR link, a shorthand, a local folder, or a cheap model's

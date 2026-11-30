@@ -62,6 +62,9 @@ public class ReviewRunSummaryDto
 
 public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 {
+    /// <summary>True when intake returned the pull request's open run instead of creating one (GH-56).</summary>
+    public bool Existing { get; init; }
+
     public required IReadOnlyList<string> Categories { get; init; }
     public required Guid? WorkflowRevisionId { get; init; }
     public required IReadOnlyList<ReviewIterationDto> Iterations { get; init; }

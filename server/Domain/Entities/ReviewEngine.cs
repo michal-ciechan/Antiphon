@@ -50,6 +50,15 @@ public sealed class ReviewRun
     public Guid SubjectId { get; set; }
     public ReviewSubject Subject { get; set; } = null!;
     public ReviewRunStatus Status { get; set; }
+
+    /// <summary>
+    /// The subject's provider repository key for a GitHub PR run; with <see cref="GitHubPrNumber"/> it
+    /// is the identity a unique index keeps to one non-Closed run (GH-56 D-2, D-7). Null for a local
+    /// review and for a run whose repository identity was never captured.
+    /// </summary>
+    public string? GitHubRepositoryKey { get; set; }
+
+    public int? GitHubPrNumber { get; set; }
     public ReviewStage Stage { get; set; }
     public int Round { get; set; } = 1;
     public int BotOnlyRounds { get; set; }

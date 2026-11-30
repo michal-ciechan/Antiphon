@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -92,7 +93,7 @@ public sealed class ReviewService(
 
     public Task<ReviewRunDetailDto> GetRunAsync(Guid id, CancellationToken ct) => GetRunDetailAsync(id, reads.Runs(viewer), ct);
 
-    private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, IQueryable<ReviewRun> runs, CancellationToken ct)
+    private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, IQueryable<ReviewRun> runs, CancellationToken ct, bool existing = false)
     {
         var run = await runs
             .Include(r => r.Subject)
@@ -105,7 +106,7 @@ public sealed class ReviewService(
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
         var workflow = run.Gates.Count == 0 ? workflows.Default : await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow);
+        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing);
     }
 
     /// <summary>
@@ -148,6 +149,13 @@ public sealed class ReviewService(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct));
         var pr = snapshot.PullRequest;
 
+        // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
+        // open run for the captured repository identity and PR number is returned unchanged.
+        var openKey = request.Host == ReviewHost.GitHub ? pr.Repository?.Key : null;
+        var openNumber = openKey is null ? null : request.PrNumber;
+        if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
+            return await GetRunDetailAsync(open, reads.Runs(viewer), ct, existing: true);
+
         var now = Now();
         var local = request.Host == ReviewHost.Local;
         var subject = new ReviewSubject
@@ -170,6 +178,8 @@ public sealed class ReviewService(
             Id = Guid.NewGuid(),
             SubjectId = subject.Id,
             Subject = subject,
+            GitHubRepositoryKey = openKey,
+            GitHubPrNumber = openNumber,
             Status = ReviewRunStatus.Queued,
             Stage = ReviewStage.Intake,
             Round = 1,
@@ -187,13 +197,40 @@ public sealed class ReviewService(
         run.BaseTipSha = pr.BaseSha;
         run.Iterations.Add(iteration);
         run.Nodes.Add(intakeNode);
-        db.ReviewSubjects.Add(subject);
-        db.ReviewRuns.Add(run);
-        await db.SaveChangesAsync(ct);
+        for (var conflicts = 0; ; conflicts++)
+        {
+            db.ReviewSubjects.Add(subject);
+            db.ReviewRuns.Add(run);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                break;
+            }
+            // A concurrent intake inserted the PR's open run first. Inside a caller's transaction (a
+            // polling claim) PostgreSQL has aborted it, so the whole claim rolls back and the next
+            // pass finds the open run (GH-56 D-9).
+            catch (DbUpdateException ex) when (openKey is not null && IsOpenRunConflict(ex) && db.Database.CurrentTransaction is null)
+            {
+                db.ChangeTracker.Clear();
+                if (await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } winner)
+                    return await GetRunDetailAsync(winner, reads.Runs(viewer), ct, existing: true);
+                if (conflicts == 2)
+                    throw new ConflictException("The open review run changed during intake. Retry the request.", "review_run_changed");
+            }
+        }
+
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
     }
+
+    private Task<Guid?> FindOpenRunAsync(string repositoryKey, int prNumber, CancellationToken ct) =>
+        db.ReviewRuns.AsNoTracking()
+            .Where(r => r.GitHubRepositoryKey == repositoryKey && r.GitHubPrNumber == prNumber && r.Status != ReviewRunStatus.Closed)
+            .Select(r => (Guid?)r.Id).SingleOrDefaultAsync(ct);
+
+    internal static bool IsOpenRunConflict(DbUpdateException error) =>
+        error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AppDbContext.OpenReviewRunIndex };
 
     /// <summary>
     /// The manual Refresh (design 8.5) for one run: re-reads the PR through its code host. A moved
@@ -1136,7 +1173,7 @@ public sealed class ReviewService(
         WaitingOn = run.WaitingOn,
     };
 
-    private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow)
+    private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models);
@@ -1159,6 +1196,7 @@ public sealed class ReviewService(
             StartedAt = summary.StartedAt,
             UpdatedAt = summary.UpdatedAt,
             WaitingOn = summary.WaitingOn,
+            Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,
             Iterations = run.Iterations.OrderBy(i => i.Iteration)
