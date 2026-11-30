@@ -1049,34 +1049,44 @@ edges:
 ```
 
 To use it today, copy the node, the Publish parameters and the edge into `pr-review.yaml` and
-rebuild. The Workflow tab cannot show or edit a Prompt node's fields yet.
+rebuild. The Workflow tab shows a Prompt node's fields read-only (its parameters and the input and
+context blocks it was given); it cannot edit them yet.
 
-**Fields.** A Prompt node has no `run`. It accepts only these fields; anything else, including
-`context` and `timeout`, is a validation error.
+**Fields.** A Prompt node has no `run`. It accepts only these fields; anything else is a validation error.
 
 | Field | Rule |
 |---|---|
-| `inputs` | Up to 8 node IDs, not the node itself. Each must run before the Prompt on every path in the iteration. |
+| `inputs` | Up to 8 node IDs, not the node itself. Each must run before the Prompt on every path in the iteration. An earlier Prompt is a valid input. |
+| `context` | Optional list of run facts, each once, from the closed list `diff` and `findings`; any other key is a validation error. `findings` needs collate and verify nodes in the workflow. |
+| `timeout` | Optional whole seconds, 1 to 600, for the context fetch and the whole chain. Default 120. Never more than the executor lease less 10 seconds. |
 | `chain` | A completion chain; `completions-cheap` by default. |
 | `onFailure`, `fallback` | As for other work nodes; `stop` by default. |
 | `outputSchema` | 1 to 8 fields, each `string`, with identifier names. |
-| `prompt` | Up to 8 KiB. The only `{{…}}` tokens allowed are `{{input.<id>}}` for declared inputs. |
+| `prompt` | Up to 8 KiB. The only `{{…}}` tokens allowed are `{{input.<id>}}` for declared inputs and `{{context.<key>}}` for declared context keys. |
 
 **Input blocks.** Each input goes to the model as a separate data block named `input.<id>`, and
 `{{input.verify}}` in the prompt becomes the words "the input.verify block": data is never
 pasted into the instructions. The server adds fixed instructions to treat every block as evidence.
 Blocks carry projections only: Collate gives counts, Verify gives kept/dropped counts and its
 status, Categorise gives the change kind, the six scores and the categories, and Select gives the
-selected checks' IDs and titles. A producer with no usable output, or any other step, shows
-`[Unavailable]`; all blocks together are capped at 40,000 characters, cut at whole records with
-`[Truncated]`.
+selected checks' IDs and titles, and an earlier Prompt that succeeded gives its schema fields in
+order. A producer with no usable output, or any other step, shows `[Unavailable]`.
+
+**Context blocks.** Each declared `context` key adds a block named `context.<key>`, after the input
+blocks. `diff` is the iteration's pinned base-to-head diff, up to 24,000 characters cut at a line;
+a diff the host refuses is `[Unavailable]`. `findings` is the severity, path and title of each
+finding Verify kept that clears this round's bar and nit budget, in Publish's order, up to 8,000
+characters. It uses the finding's own flags for the bar bypass; a check's flags and findings
+already posted in an earlier pass are not applied. All blocks together are capped at 40,000
+characters, cut at whole records with `[Truncated]`.
 
 **Output contract.** The server appends the schema requirement: exactly one JSON object, the
 declared keys each once, each a nonblank string of up to 2,000 characters, nothing before or
 after it. Any other answer is rejected and the chain moves to its next provider.
 
 **Failure and the legacy body.** The node fails when the chain is exhausted, a request is
-rejected, or the whole chain runs past the smaller of 120 seconds and the executor lease less 10 seconds.
+rejected, or the context fetch and the whole chain run past the node's `timeout` (default 120 seconds),
+never more than the executor lease less 10 seconds. A timeout fails as "gave no answer within Ns".
 With `onFailure: continue` it shows failed-continued and the run goes on; with `stop` the review
 fails. Publish uses only the latest Prompt row in the same iteration, and only if it succeeded.
 Otherwise it posts exactly today's body.
