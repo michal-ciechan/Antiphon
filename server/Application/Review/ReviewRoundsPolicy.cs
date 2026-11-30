@@ -58,7 +58,26 @@ public static class ReviewRoundsPolicy
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy) =>
         OpenStatuses.Contains(finding.Status)
         && (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar
-            || AboveBar(finding.Severity, finding.Confidence, bypass: false, BarFor(policy, round)));
+            || (AboveBar(finding.Severity, finding.Confidence, bypass: false, BarFor(policy, round)) && AboveApprovalBar(finding, policy)));
+
+    /// <summary>
+    /// GitHub #91: an open finding posted this round that does not block approval because it is below
+    /// <c>Review:Policy:Approval</c>: advice the bot approves over.
+    /// </summary>
+    public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy) =>
+        OpenStatuses.Contains(finding.Status)
+        && AboveBar(finding.Severity, finding.Confidence, finding.BypassesRoundBar, BarFor(policy, round))
+        && !IsBlocking(finding, round, policy);
+
+    private static bool AboveApprovalBar(ReviewFinding finding, ReviewPolicySettings policy)
+    {
+        if (policy.Approval is not { } approval)
+            return true;
+        var severityOk = approval.BlockAtLeast is not { } raw
+            || !Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least)
+            || finding.Severity >= least;
+        return severityOk && finding.Confidence >= (approval.BlockMinConfidence ?? 0);
+    }
 
     /// <summary>
     /// Inline, summary-only or below the bar. A nit that clears the bar goes in the summary when the

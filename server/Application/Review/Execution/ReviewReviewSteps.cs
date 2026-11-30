@@ -384,7 +384,7 @@ public static class ReviewReviewSteps
 
         var keptIds = verification?.Kept ?? collated?.Candidates.Select(c => c.Cid).ToList() ?? [];
         var candidates = (collated?.Candidates ?? []).Where(c => keptIds.Contains(c.Cid)).ToList();
-        var policy = walk.Policy;
+        var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);

@@ -137,6 +137,13 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public bool SummaryOnlyDetails { get; set; }
 
+    /// <summary>
+    /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
+    /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
+    /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
+    /// </summary>
+    public ReviewApprovalSettings? Approval { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -159,6 +166,7 @@ public sealed class ReviewPolicySettings
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
+        policy.Approval = entry.Approval ?? Approval;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -225,6 +233,8 @@ public sealed class ReviewRepoPolicySettings
     public string? ProxyAnchor { get; set; }
 
     public bool? SummaryOnlyDetails { get; set; }
+
+    public ReviewApprovalSettings? Approval { get; set; }
 }
 
 /// <summary>
@@ -268,6 +278,16 @@ public sealed class ReviewSimpleChangeRule
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
+/// <summary>GitHub #91: which open findings stop bot approval.</summary>
+public sealed class ReviewApprovalSettings
+{
+    /// <summary>The lowest severity that blocks approval: nit, minor, major or blocker.</summary>
+    public string? BlockAtLeast { get; set; }
+
+    /// <summary>The lowest confidence that blocks approval; null takes any.</summary>
+    public double? BlockMinConfidence { get; set; }
+}
+
 public sealed record ReviewEffectivePolicy(ReviewPolicySettings Policy, string Source);
 
 /// <summary>One row of <c>rounds.post</c>: the bar from <see cref="Round"/> on, until the next row.</summary>
