@@ -167,7 +167,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       enabled: true,
       intervalSeconds: 120,
       commandPrefix: '/antiphon',
-      repos: repos.map((repo) => ({ repo, host: 'GitHub', baseBranches: [], includeDrafts: false, skipLabels: ['antiphon:skip'], requireLabel: null })),
+      repos: repos.map((repo) => ({ repo, host: 'GitHub', baseBranches: [], includeDrafts: false, skipLabels: ['antiphon:skip'], requireLabel: null, includePaths: [], excludePaths: [], pathMatch: 'any' })),
       running: false,
       lastPass: { trigger: 'timer', startedAt: at, finishedAt: at, ok: true, repos: repos.map((repo) => passOf(repo)) },
     }
@@ -175,7 +175,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
 
   function passOf(repo: string) {
     const open = [...runs.values()].filter((r) => r.subject.repo === repo && r.status !== 'Merged' && r.status !== 'Closed').length
-    return { repo, openPullRequests: open, runsStarted: 0, runsRefreshed: 0, commandsHandled: 0, error: null }
+    return { repo, openPullRequests: open, runsStarted: 0, runsRefreshed: 0, commandsHandled: 0, error: null, pathSkipped: 0 }
   }
 
   function schedule(fn: () => void, ms: number) {

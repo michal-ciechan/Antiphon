@@ -167,6 +167,14 @@ A few notes on this configuration:
   `git clone https://github.com/acme/widgets /srv/antiphon/mirrors/widgets`.
 - **`RequireLabel`** limits reviews to PRs that carry that label. Without it, the first poll starts a
   review for every open PR in the repo.
+- **`IncludePaths`** limits reviews to PRs that touch those paths. Use it in a large monorepo where
+  only some folders are yours, for example `"IncludePaths": ["tenants/team-a/**"]`. The globs use
+  the syntax of a check's `triggers.globs`. Changed files that match `ExcludePaths` are ignored
+  first. With `"PathMatch": "any"` (the default), one remaining file must match. With `"all"`,
+  every remaining file must match. A PR whose only changes are excluded gets no review. The PR's
+  files are listed once per head. `GET /api/review-polling` reports `pathSkipped` for each repo in
+  the last pass. A `/antiphon review` comment, or a run started by hand, reviews the PR whatever
+  the filter says.
 - **The merge gate stays on.** A person confirms each merge. Section 7.4 shows how to switch it off.
 
 ### 4.3 Reference
@@ -230,7 +238,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `Enabled` (false), `IntervalSeconds` (120, minimum 30) | The poll timer. `POST /api/review-polling/poll` runs a pass even when the timer is off. |
 | `CommandPrefix` (`/antiphon`) | The prefix for PR comment commands (section 7.5) |
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
-| `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none) | Which PRs get a review |
+| `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 
 **`Review:Intake`** (the "New review" text box)
 

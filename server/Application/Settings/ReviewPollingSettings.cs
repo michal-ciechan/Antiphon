@@ -60,6 +60,24 @@ public sealed class ReviewPollingRepo
     /// <summary>When set, only PRs with this label get a run.</summary>
     public string? RequireLabel { get; set; }
 
+    /// <summary>
+    /// Path globs (the syntax of a check's <c>triggers.globs</c>) matched against the PR's changed files:
+    /// with any set, only PRs that touch them get a run automatically (GitHub #85). Empty: every PR.
+    /// </summary>
+    public List<string> IncludePaths { get; set; } = [];
+
+    /// <summary>Changed files matching these are ignored before <see cref="IncludePaths"/> is applied.</summary>
+    public List<string> ExcludePaths { get; set; } = [];
+
+    /// <summary><c>any</c> (the default): one remaining file matches <see cref="IncludePaths"/>; <c>all</c>: every remaining file does.</summary>
+    public string PathMatch { get; set; } = "any";
+
+    [JsonIgnore]
+    public bool HasPathFilter => IncludePaths.Any(p => !string.IsNullOrWhiteSpace(p));
+
+    [JsonIgnore]
+    public bool MatchAllPaths => string.Equals(PathMatch?.Trim(), "all", StringComparison.OrdinalIgnoreCase);
+
     [JsonIgnore]
     public IReadOnlyList<string> EffectiveSkipLabels => SkipLabels is { Count: > 0 } labels ? labels : [DefaultSkipLabel];
 }

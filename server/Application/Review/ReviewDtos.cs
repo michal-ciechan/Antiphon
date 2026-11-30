@@ -372,7 +372,10 @@ public sealed record ReviewPollingRepoDto(
     IReadOnlyList<string> BaseBranches,
     bool IncludeDrafts,
     IReadOnlyList<string> SkipLabels,
-    string? RequireLabel);
+    string? RequireLabel,
+    IReadOnlyList<string> IncludePaths,
+    IReadOnlyList<string> ExcludePaths,
+    string PathMatch);
 
 /// <summary>One polling pass. <c>Trigger</c> is <c>timer</c> or <c>manual</c>; <c>Ok</c> when no repo reported an error.</summary>
 public sealed record ReviewPollingPassDto(
@@ -382,14 +385,16 @@ public sealed record ReviewPollingPassDto(
     bool Ok,
     IReadOnlyList<ReviewPollingRepoPassDto> Repos);
 
-/// <summary>One repo in a pass; <c>Error</c> is the last error the pass hit for it, or null.</summary>
+/// <summary>One repo in a pass; <c>Error</c> is the last error the pass hit for it, or null. <c>PathSkipped</c> counts the open PRs
+/// without a run that the repo's path filter kept from getting one (GitHub #85).</summary>
 public sealed record ReviewPollingRepoPassDto(
     string Repo,
     int OpenPullRequests,
     int RunsStarted,
     int RunsRefreshed,
     int CommandsHandled,
-    string? Error);
+    string? Error,
+    int PathSkipped = 0);
 
 /// <summary>Converts <c>params</c> values that arrive as <see cref="JsonElement"/> into plain CLR values.</summary>
 public static class ReviewJsonValues

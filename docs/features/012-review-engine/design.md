@@ -1168,8 +1168,9 @@ There is no public webhook at home, so polling is the integration. `ReviewPoller
 service with settings under `Review:Polling`: `Enabled` (default false), `IntervalSeconds` (default
 120, at least 30), `CommandPrefix` (default `/antiphon`) and `Repos`, each with `Repo`, `Host`
 (default GitHub; the host id and credential come from `Review:CodeHosts:Repos`), `BaseBranches`
-(empty means all), `IncludeDrafts` (false), `SkipLabels` (default `antiphon:skip`) and an optional
-`RequireLabel`. A host that cannot list PRs says so through `CanListPullRequests`; local git cannot.
+(empty means all), `IncludeDrafts` (false), `SkipLabels` (default `antiphon:skip`), an optional
+`RequireLabel`, and path filters `IncludePaths`, `ExcludePaths` and `PathMatch` (`any` or `all`) over
+the PR's changed files (GitHub #85). A host that cannot list PRs says so through `CanListPullRequests`; local git cannot.
 
 Each pass, per repo, reads the open PRs (`GET pulls?state=open`) and the PR conversation comments
 since the repo's cursor (`GET issues/comments?since=`, PR comments only). Both are conditional
