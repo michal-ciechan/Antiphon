@@ -127,6 +127,24 @@
     },
     {
       "partition": "",
+      "pattern": "^(src/Antiphon\\.Server\\.Persistence/|tests/Antiphon\\.Server\\.Persistence\\.Tests/|tests/Antiphon\\.Tests\\.Support\\.Persistence/).*$",
+      "sets": [
+        "server.persistence"
+      ],
+      "full": false,
+      "id": "P-SERVER-PERSISTENCE"
+    },
+    {
+      "partition": "",
+      "pattern": "^(src/Antiphon\\.Server\\.Core/|tests/Antiphon\\.Server\\.Core\\.Tests/).*$",
+      "sets": [
+        "server.core"
+      ],
+      "full": false,
+      "id": "P-SERVER-CORE"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Git/|tests/Antiphon\\.Server\\.Git\\.Tests/).*$",
       "sets": [
         "server.git"
@@ -3165,6 +3183,62 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 3: edits under the Persistence project, its mirror or its test fixture run the mirrored project. Persistence sources live under server/ and stay on P-SERVER.",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.persistence",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 2: edits under the Core project or its mirror run the mirrored project. Core sources live under server/ and stay on P-SERVER.",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.core",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj"
       ],
       "sourceInputs": [
@@ -3645,7 +3719,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "cbba0d0e62ce0ee4019c5ad3871b85f38e89b5476b47df42f7dafb5cea345c1d",
+  "catalogHash": "4939b4fa0083846603e985774cf140577951f6660c372a34ef694e193f87a810",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

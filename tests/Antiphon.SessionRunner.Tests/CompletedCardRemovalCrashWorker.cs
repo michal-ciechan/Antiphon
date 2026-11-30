@@ -29,6 +29,10 @@ internal sealed class CompletedCardRemovalCrashWorker
     {
         var inputPath = Environment.GetEnvironmentVariable(InputEnvironment);
         if (inputPath is null) return;
+        // The assembly's libgit2 config isolation, first: this hook exits the process, and hook order within an
+        // assembly is not guaranteed, so without it libgit2 here reads the machine's config while the worker's git
+        // children (GIT_CONFIG_NOSYSTEM, inherited) do not, and every status is sent to git.
+        LibGit2ConfigIsolationHook.IsolateLibGit2Config();
         try
         {
             var input = JsonSerializer.Deserialize<Input>(File.ReadAllText(inputPath))!;

@@ -11,7 +11,7 @@ internal sealed class CleanProjectPath(string root)
     private readonly string _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     private readonly string _nativeRoot = Path.TrimEndingDirectorySeparator(NativePath(root));
 
-    public bool Contains(string path) => Contains(_root, path);
+    public bool Contains(string path) => Contains(_root, Separators(path));
 
     public string Resolve(string path)
     {
@@ -34,6 +34,8 @@ internal sealed class CleanProjectPath(string root)
 
     private string Walk(string path)
     {
+        // Windows opens '/' as a separator, and output layouts are spelled with it.
+        path = Separators(path);
         var pending = new Stack<string>();
         AddComponents(RequireInside(_root, path, path));
         var current = _root;
@@ -78,6 +80,9 @@ internal sealed class CleanProjectPath(string root)
                 pending.Push(components[index]);
         }
     }
+
+    private static string Separators(string path) =>
+        OperatingSystem.IsWindows() ? path.Replace('/', '\\') : path;
 
     private static string RequireInside(string root, string path, string original)
     {

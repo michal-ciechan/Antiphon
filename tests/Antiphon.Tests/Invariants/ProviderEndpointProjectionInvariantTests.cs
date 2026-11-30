@@ -33,7 +33,7 @@ public sealed class ProviderEndpointProjectionInvariantTests
         foreach (var relative in new[]
                  {
                      "server/Application/Services/ProviderEndpointSettings.cs",
-                     "server/Application/Services/ProviderEndpoint.cs",
+                     "server/Application/Core/ProviderEndpoint.cs",
                      "docs/agent-credentials.md",
                  })
             RepoFile(relative).ShouldContain(sentence, Case.Sensitive, relative);

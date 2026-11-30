@@ -603,14 +603,13 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         Plant(a.Path, "unpushed.txt", "only copy");
-        Git(a.Path, "add", "unpushed.txt");
-        Git(a.Path, "commit", "-m", "unpushed");
-        var head = Git(a.Path, "rev-parse", "HEAD").Trim();
+        ScratchGit.CommitPath(a.Path, "unpushed.txt", "unpushed", "c0824");
+        var head = ScratchGit.Head(a.Path);
         var before = Tree(a.Path);
 
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
         Tree(a.Path).ShouldBe(before);
-        Git(a.Path, "rev-parse", "HEAD").Trim().ShouldBe(head);
+        ScratchGit.Head(a.Path).ShouldBe(head);
         var ledger = pool.Ledger();
         var entry = ledger.QuarantinedDirectories.ShouldHaveSingleItem();
         entry.Class.ShouldBe("custody");
@@ -628,13 +627,12 @@ public sealed class C0824WorkspaceSlotCustodyTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        Git(a.Path, "checkout", "-q", "-b", "side");
+        ScratchGit.CheckoutNewBranch(a.Path, "side");
         Plant(a.Path, "side.txt", "side work");
-        Git(a.Path, "add", "side.txt");
-        Git(a.Path, "commit", "-m", "side");
-        Git(a.Path, "checkout", "-q", BranchA);
-        Git(a.Path, "branch", "-D", "side");
-        Git(a.Path, "push", "origin", BranchA);
+        ScratchGit.CommitPath(a.Path, "side.txt", "side", "c0824");
+        ScratchGit.CheckoutBranch(a.Path, BranchA);
+        ScratchGit.DeleteBranch(a.Path, "side");
+        ScratchGit.Push(a.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
 
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
         pool.Ledger().QuarantinedDirectories.Count(entry => entry.Reason == "unpushed").ShouldBe(1, "quarantined count 1");
@@ -661,7 +659,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
         b.Path.ShouldBe(scratch.Slot("ws-01-d2"));
         b.SlotId.ShouldBe("ws-01");
-        Git(b.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaB);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
         Git(b.Path, "status", "--porcelain=v1", "-z", "--untracked-files=all").ShouldBeEmpty();
     }
 
@@ -789,7 +787,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         slot.State.ShouldBe(WorkspaceSlotStates.Leased);
         slot.TaskId.ShouldBe(TaskB);
         slot.ReleaseRequested.ShouldBeFalse();
-        Git(b.Path, "rev-parse", "HEAD").Trim().ShouldBe(scratch.ShaB);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
     }
 
     [Test]

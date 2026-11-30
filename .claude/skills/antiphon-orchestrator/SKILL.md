@@ -30,7 +30,7 @@ The owner is `docs/orchestration-loop.md` §1, "Standing pipeline policy" (CARD-
 short form.
 Operator standing operating rules (failures get a Debug task, in-flight target on the landing host, no land from an Interim Review, minimal testing, master lands are not activation, reviewed rc ports; never Reply to a complete report Blocked only by runner sync, Reply only for a missing report and ask for the full report): [standing operating rules](../../../docs/orchestration-loop.md#standing-operating-rules) (CARD-1469).
 Fast-track lane (operator 2026-11-20): [Fast-track lane](../../../docs/orchestration-loop.md#fast-track-lane-operator-2026-11-20).
-Review rounds (round 1 full; rounds 2 and 3 only the diff from the previous reviewed SHA, round 3 blockers only; a blocker left after round 3 stops for the operator, no round 4; lows become cards; fix briefs state the invariant; every fix has a red-first witness; a `review_round_limit` create warning flags a fourth round): [Review rounds](../../../docs/orchestration-loop.md#review-rounds) (CARD-1635). Each Review brief states the round, the previous reviewed SHA, the exact range and the stringency. Each Review brief names the [Review test-quality checklist](../../../docs/testing-and-build.md#review-test-quality-checklist) (CARD-1809 R1-R5) for the tests in its range.
+Review rounds (round 1 full candidate diff; rounds 2 and 3 only the diff from the previous reviewed SHA; blockers only; no round 4; lows become cards; fix briefs state the invariant; every fix has a red-first witness). After round 3, follow the fail-closed or subtractive repair path. Each Review brief states the round, previous reviewed SHA, exact range and stringency. Each Review brief names the [Review test-quality checklist](../../../docs/testing-and-build.md#review-test-quality-checklist) (CARD-1809 R1-R5) for the tests in its range. [Review rounds](../../../docs/orchestration-loop.md#review-rounds) (CARD-1635)
 Apply the [threat model](../../../docs/project-context.md#threat-model-operator-decision-2026-11-29) and treat read-side isolation findings between signed-in users as notes.
 For AppHost and runner restarts or server2 rollouts without human confirmation, follow [orchestrator operational autonomy](../../../docs/orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout).
 During a staged server2 rolling rollout, keep dispatching new work to `server2-temp` until the standing `server2` is fully ready (`redeploy-old` exit 0 and smoke/Both passed), then send new work to `server2` and start `drain-temp`; there must always be a server2 accepting work, and the orchestrator never drops below its in-flight target (6) for a rollout ([continuous dispatch](../../../docs/docker-stack.md#continuous-dispatch-during-rollout)).
@@ -85,6 +85,8 @@ Goal text always goes through a file (`Write` a scratchpad `.md`, then pass it a
 `--goal-file <path>`), never inline through a shell — long text with quotes/backticks/newlines gets mangled
 otherwise.
 
+**Land quicker, test less (operator, 2026-11-30).** Scope Code, Debug and Custom briefs to one red witness and one narrow green row per fix, with a push after each item. Review reads the assigned diff and new witnesses, reports blockers only, and runs at most one narrow row. Keep Review under about 60 minutes. Exclude mutants, roster reruns and impact shards from Code and Review. Batch ready branches in one Merge per project and cut rc more often, with Windows Full qualification as the broad gate. [Standing operating rules](../../../docs/orchestration-loop.md#standing-operating-rules)
+
 A brief that restates the build rules sends every direct build to the worktree's native default
 output, the project's own `bin/` and `obj/`, never a custom or new output per build (CARD-1629;
 owner: Build slots in `docs/testing-and-build.md`). Paste this sentence:
@@ -93,14 +95,13 @@ owner: Build slots in `docs/testing-and-build.md`). Paste this sentence:
 > bash, sh or PowerShell; in PowerShell quote each -x:y token after --); build in your worktree's NATIVE default output (no -o, --output or OutputPath), one build at a time
 > per worktree, with the same properties on the build and its --no-build run; explicit generous
 > --total-timeout WITH UNITS, UseAppHost=false, TEMP=/tmp. Checkpoint runs and land verification keep
-> their own cold outputs. A mutant loop re-leases PER MUTANT BUILD, never one lease around a loop
-> (CARD-1627).
+> their own cold outputs.
 
-Paste this sentence into Code and Review briefs that name the guard batch:
+Use these counts when reporting historical guard batches:
 
 > GUARD-COUNT RULE: The six-class Antiphon.Tests subset is 53 results. Do not describe that subset as 78. 78 is the nine-class Antiphon.Tests union of that subset plus MechanicalPcContractTests, TaskPlatformGuidanceTests and C1729LayeringGuardTests. The six-class subset is TestClassificationPolicyTests, TestClassificationGuardTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, NativeLinuxPolicyWitnessTests and TestLaneCategoryGuardTests (CARD-1827).
 
-Migration changes (`server/Migrations/**`) follow the operator rule (2026-11-07, reaffirmed 2026-11-08): "Migrations should be additive; Down must fail safely." Each new migration is sorted after master's latest migration. The Code brief runs the migration and model classes and the downgrade selector (grep `tests/` for `MigrateAsync(<target>)`, `GetService<IMigrator>().MigrateAsync(`, `MigrationDatabase.ClonePredecessorAsync`, `.Down(`, or `CreateIsolatedSchemaAsync` then migrate backwards) and must report red/green counts. The Review brief blast radius check runs that selector and reports its count. A reviewer who only reruns the new migration tests has not reviewed the migration. Plan and TestDesign require an Existing tests affected row for migrations, public DTOs/routes, operation labels, remote script functions and statement budgets, pointing at the impacted-classes table (CARD-1782). Resolve the rows a diff selects with `scripts/antiphon impacted-classes --range <base>..<tip> --json` (`scripts\antiphon.cmd` on Windows; `--merge-subset` for a Merge batch).
+Migration changes (`server/Migrations/**`) follow the operator rule (2026-11-07, reaffirmed 2026-11-08): "Migrations should be additive; Down must fail safely." Each new migration is sorted after master's latest migration. Use the downgrade blast radius to choose the narrow witness and report red/green counts. Find existing cases by searching `tests/` for `MigrateAsync(<target>)`, `GetService<IMigrator>().MigrateAsync(`, `MigrationDatabase.ClonePredecessorAsync`, `.Down(`, or `CreateIsolatedSchemaAsync` followed by a backward migration. A reviewer who only reruns the new migration tests has not reviewed the migration. Plan and TestDesign require an Existing tests affected row for migrations, public DTOs/routes, operation labels, remote script functions and statement budgets, pointing at the impacted-classes table (CARD-1782).
 
 ## 2. A delegate's base is chosen at dispatch; it stays on its own branch
 

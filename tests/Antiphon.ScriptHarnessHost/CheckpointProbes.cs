@@ -113,9 +113,12 @@ internal static class CheckpointProbes
             Git(root, "commit", "-qm", "fixture");
             var capture = confinement.GetMethod("Capture", Private)!;
             var settle = confinement.GetMethod("Settle")!;
+            // Capture takes the stamp explicitly since af2569e232; pass the tool's own default.
+            var stamp = confinement.GetMethod("Stamp", Private, [typeof(string)])!
+                .CreateDelegate<Func<string, string>>();
             object Baseline()
             {
-                var captured = capture.Invoke(null, [root, null])!;
+                var captured = capture.Invoke(null, [root, null, stamp])!;
                 return Field(captured, "Value") ?? throw new InvalidOperationException("baseline " + Field(captured, "Error"));
             }
             void Tampered(string relative, string label)

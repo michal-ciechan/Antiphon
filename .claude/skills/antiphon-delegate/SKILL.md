@@ -316,7 +316,7 @@ automatically — see "What the delegate is told" below; don't type them into `-
 - **Always pass `--title`.** It is a 2–5 word label (max 80) for check headers, completion notes, and the board — not a second Goal.
 - **Write `--goal` as an outcome, not a procedure.** The delegate decides how.
 - **Operator standing operating rules apply to every dispatch** (a failed launch gets a Debug task; never Reply to a complete report Blocked only by runner sync, Reply only for a missing report and ask for the full report; verify the card title before binding): [standing operating rules](../../../docs/orchestration-loop.md#standing-operating-rules) (CARD-1469).
-- **A Review brief names its round** (at most three per subject): the round number, the previous reviewed SHA, the exact range (`<previous reviewed SHA>..<tip>`; round 1 the full candidate range) and the stringency (full; diff with round-1 defect closure; blockers only), and asks for `reviewRound:` and `reviewedRange:` lines in the review evidence block. After round 3 with a blocker, surface it to the operator instead of dispatching a fix: [Review rounds](../../../docs/orchestration-loop.md#review-rounds) (CARD-1635).
+- **A Review brief names its round** (at most three per subject): the round number, the previous reviewed SHA, the exact range (`<previous reviewed SHA>..<tip>`; round 1 the full candidate range) and the blockers to check for closure. Ask for `reviewRound:` and `reviewedRange:` lines in the review evidence block. After round 3, follow the fail-closed or subtractive repair path. [Review rounds](../../../docs/orchestration-loop.md#review-rounds) (CARD-1635)
 - Apply the [threat model](../../../docs/project-context.md#threat-model-operator-decision-2026-11-29) and treat read-side isolation findings between signed-in users as notes.
 - **Put the state of today in `--goal`, not the standing rules.** Known-red tests, what already
   landed, what is out of scope, which ports are taken — that is what only you know. The harness
@@ -395,6 +395,8 @@ agent until it retires (60 minutes idle).
 What is NOT in a bundle, and is therefore yours to say in `--goal`: today's known-red tests, what has
 already landed, what is out of scope, and anything else that is true this afternoon and false next
 month.
+
+**Land quicker, test less (operator, 2026-11-30).** Scope Code, Debug and Custom briefs to one red witness and one narrow green row per fix, with a push after each item. Review reads the assigned diff and new witnesses, reports blockers only, and runs at most one narrow row. Keep Review under about 60 minutes. Exclude mutants, roster reruns and impact shards from Code and Review. Batch ready branches in one Merge per project and cut rc more often, with Windows Full qualification as the broad gate. [Standing operating rules](../../../docs/orchestration-loop.md#standing-operating-rules)
 
 ### Code, ordinary Review, Land, then Mutation (CARD-0478)
 

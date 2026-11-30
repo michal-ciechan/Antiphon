@@ -42,8 +42,6 @@
     <EmbeddedResource Include="Application\Services\LandVerificationBuildGraph.manifest.txt">
       <LogicalName>Antiphon.Server.LandVerificationBuildGraph.manifest.txt</LogicalName>
     </EmbeddedResource>
-      <None Remove="Migrations\legacy-chain.txt" />
-      <EmbeddedResource Include="Migrations\legacy-chain.txt" LogicalName="Antiphon.Server.LegacyMigrationChain.txt" />
     <!-- Review engine (docs/features/012-review-engine/design.md 3.3): the default pr-review workflow. -->
     <None Remove="Application\Review\Workflows\pr-review.yaml" />
     <EmbeddedResource Include="Application\Review\Workflows\pr-review.yaml">
@@ -53,10 +51,6 @@
     <None Remove="Application\Review\Checks\Seed\**\*.md" />
     <EmbeddedResource Include="Application\Review\Checks\Seed\**\*.md">
       <LogicalName>Antiphon.Server.Review.Checks.Seed/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
-    </EmbeddedResource>
-    <!-- CARD-1987: one pg_stat_statements snapshot, shared with scripts/pg-qps.ps1. -->
-    <EmbeddedResource Include="Infrastructure\Data\PgStatStatementsSnapshot.sql">
-      <LogicalName>Antiphon.Server.PgStatStatementsSnapshot.sql</LogicalName>
     </EmbeddedResource>
     <!-- CARD-0306: per-launch remoteControlAtStartup:false overlay. Path, never inline JSON.
          Update, not Include: the SDK already globs this as Content. TargetPath flattens it
@@ -99,6 +93,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- CARD-1729 phases 2 and 3: these are compiled by src/Antiphon.Server.Core and src/Antiphon.Server.Persistence, by link. -->
+    <Compile Remove="Domain\**;Application\Interfaces\**;Application\Dtos\**;Application\Exceptions\**;Application\Settings\**;Application\Core\**;Infrastructure\Data\**;Migrations\**;Infrastructure\Resilience\DatabaseResilienceExecutor.cs;Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
+    <None Remove="Migrations\legacy-chain.txt;Infrastructure\Data\PgStatStatementsSnapshot.sql" />
+    <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <ProjectReference Include="..\src\Antiphon.GitInProcess\Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Git\Antiphon.Server.Git.csproj" />

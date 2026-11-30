@@ -41,6 +41,9 @@
     "src/Antiphon.FakeLlmApi/Antiphon.FakeLlmApi.csproj": [
       "tooling"
     ],
+    "src/Antiphon.GitApi/Antiphon.GitApi.csproj": [
+      "git-operations"
+    ],
     "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj": [
       "tooling"
     ],
@@ -89,8 +92,14 @@
     "src/Antiphon.Resilience/Antiphon.Resilience.csproj": [
       "shared-runtime"
     ],
+    "src/Antiphon.Server.Core/Antiphon.Server.Core.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
+    ],
+    "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
+      "server"
     ],
     "src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj": [
       "claude-runner",
@@ -165,8 +174,14 @@
     "tests/Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj": [
       "git-operations"
+    ],
+    "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
+      "server"
     ],
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj": [
       "claude-runner",
@@ -192,6 +207,9 @@
       "tooling"
     ],
     "tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj": [
+      "test-support"
+    ],
+    "tests/Antiphon.Tests.Support.Persistence/Antiphon.Tests.Support.Persistence.csproj": [
       "test-support"
     ],
     "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [

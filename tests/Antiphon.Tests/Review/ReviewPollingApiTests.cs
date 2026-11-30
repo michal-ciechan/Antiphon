@@ -3,6 +3,8 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +35,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     private static readonly string FixedHeadSha = new('c', 40);
 
     private const string Repo = "acme/widgets";
+    private static readonly CodeHostRepositoryIdentity DefaultIdentity = new(new Uri("https://github.example/api/v3/"), 301);
     private const string MixedGroup = "concurrency+correctness+tests";
     private const string LeaseAnchor = "finally { _lock.Release(); }";
 
@@ -192,6 +195,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         second.Labels.Add("antiphon:skip");
         var firstIdentity = new CodeHostRepositoryIdentity(new Uri("https://first.example/api/v3/"), 51);
         var secondIdentity = new CodeHostRepositoryIdentity(new Uri("https://second.example/api/v3/"), 51);
+        var originalIdentity = factory.Host.RepositoryIdentity;
         factory.Host.RepositoryIdentity = target => target.Repo == firstRepo ? firstIdentity : secondIdentity;
         factory.Host.ContainsPullRequest = (target, number) => number == (target.Repo == firstRepo ? firstNumber : secondNumber);
         factory.Decisions.Categorise(externalContract: 0.2);
@@ -240,7 +244,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
         finally
         {
             settings.Repos = original;
-            factory.Host.RepositoryIdentity = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
             factory.Host.ContainsPullRequest = null;
         }
 
@@ -257,6 +261,234 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
                 { ValueKind: JsonValueKind.Number } pr && pr.GetInt32() == number);
             var id = run.GetProperty("id").GetString()!;
             return await WaitForAsync(client, id, "AwaitingFixes", iterations);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Renamed_repository_aliases_handle_one_command(bool separateServers)
+    {
+        const string oldName = "acme/old-widgets";
+        const string newName = "acme/renamed-widgets";
+        var number = separateServers ? 753 : 751;
+        var commentId = separateServers ? "754" : "752";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 751);
+        var oldAlias = new ReviewPollingRepo { Repo = oldName };
+        var newAlias = new ReviewPollingRepo { Repo = newName };
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var pr = factory.Host.Open(number, "Renamed repository", "tester", BaseSha, HeadSha, Files, Diff);
+        pr.Labels.Add("antiphon:skip");
+        factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
+
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var firstClaimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newAliasEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        settings.Repos = [oldAlias, newAlias];
+        factory.Host.RepositoryIdentity = _ => identity;
+        factory.Host.ContainsPullRequest = (_, candidate) => candidate == number;
+        factory.Host.BeforeListOpen = (target, _) =>
+        {
+            if (target.Repo == newName)
+                newAliasEntered.TrySetResult();
+            return Task.CompletedTask;
+        };
+        factory.Host.BeforeReaction = async (target, token) =>
+        {
+            if (target.Repo == oldName)
+            {
+                firstClaimed.TrySetResult();
+                await releaseFirst.Task.WaitAsync(token);
+            }
+        };
+
+        var first = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
+        var second = separateServers
+            ? ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState())
+            : first;
+        var firstPass = first.PollOnceAsync("old-name", new Dictionary<ReviewPollingRepo, string> { [oldAlias] = identity.Key }, ct);
+        Task<ReviewPollingPassDto>? secondPass = null;
+        try
+        {
+            await firstClaimed.Task.WaitAsync(ct);
+            secondPass = second.PollOnceAsync("new-name", new Dictionary<ReviewPollingRepo, string> { [newAlias] = identity.Key }, ct);
+            if (separateServers)
+                await newAliasEntered.Task.WaitAsync(ct);
+            var enteredBeforeRelease = newAliasEntered.Task.IsCompleted;
+            releaseFirst.TrySetResult();
+
+            var passes = await Task.WhenAll(firstPass, secondPass);
+            enteredBeforeRelease.ShouldBe(separateServers, "aliases in one server share admission before the provider listing");
+            passes.ShouldAllBe(pass => pass.Ok);
+            passes.Sum(pass => pass.Repos.Single().CommandsHandled).ShouldBe(1);
+            pr.Read(p => p.Reactions.ToArray()).ShouldBe([(commentId, "eyes")]);
+            pr.Read(p => p.ConversationReplies.Single()).ShouldContain(ReviewCommand.AnswerTag(commentId));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var triggers = await db.ReviewRuns
+                .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key)
+                .SelectMany(run => run.Iterations).Select(iteration => iteration.Trigger).ToListAsync(ct);
+            triggers.Count(trigger => trigger == ReviewCommand.Marker(commentId)).ShouldBe(1);
+            (await db.Set<ReviewPollingCommandClaim>().CountAsync(
+                claim => claim.RepositoryKey == identity.Key && claim.CommentId == commentId, ct)).ShouldBe(1);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            try
+            {
+                await firstPass;
+                if (secondPass is not null)
+                    await secondPass;
+            }
+            finally
+            {
+                settings.Repos = original;
+                factory.Host.RepositoryIdentity = originalIdentity;
+                factory.Host.ContainsPullRequest = null;
+                factory.Host.BeforeListOpen = null;
+                factory.Host.BeforeReaction = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Two servers race one command. The second blocks on the first server's claim row. The first
+    /// server's claim connection is then killed while its review write is in flight, so the second
+    /// takes the claim and finds no marker. The first write is then let go before the second writes.
+    /// Exactly one run and one reply survive.
+    /// </summary>
+    [Test]
+    public async Task Lost_claim_connection_during_the_review_write_keeps_one_durable_run()
+    {
+        const string repo = "acme/claim-loss-widgets";
+        const int number = 761;
+        const string commentId = "762";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 761);
+        var alias = new ReviewPollingRepo { Repo = repo };
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var pr = factory.Host.Open(number, "Claim loss", "tester", BaseSha, HeadSha, Files, Diff);
+        pr.Labels.Add("antiphon:skip");
+        factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review");
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                "The release runs while the save's flush is still pending."));
+
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var firstWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        settings.Repos = [alias];
+        factory.Host.RepositoryIdentity = _ => identity;
+        factory.Host.ContainsPullRequest = (_, candidate) => candidate == number;
+        factory.Host.BeforeGetPullRequest = async (target, token) =>
+        {
+            if (target.Repo != repo || target.PrNumber != number)
+                return;
+            switch (Interlocked.Increment(ref reads))
+            {
+                case 1:
+                    firstWriting.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(token);
+                    break;
+                case 2:
+                    secondWriting.TrySetResult();
+                    await releaseSecond.Task.WaitAsync(token);
+                    break;
+            }
+        };
+
+        string connectionString;
+        await using (var scope = factory.Services.CreateAsyncScope())
+            connectionString = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString()!;
+        var grants = new Dictionary<ReviewPollingRepo, string> { [alias] = identity.Key };
+        var first = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+        var second = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+        var firstPass = first.PollOnceAsync("first-server", grants, ct);
+        Task<ReviewPollingPassDto>? secondPass = null;
+        try
+        {
+            // The first server holds the claim and is inside its review write.
+            await firstWriting.Task.WaitAsync(ct);
+            secondPass = second.PollOnceAsync("second-server", grants, ct);
+
+            // The second server is blocked on the first server's claim row: that backend holds the claim.
+            await using var admin = new Npgsql.NpgsqlConnection(connectionString);
+            await admin.OpenAsync(ct);
+            var claimHolder = await ClaimHolderAsync(admin, ct);
+            await using (var kill = new Npgsql.NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin))
+            {
+                kill.Parameters.AddWithValue("pid", claimHolder);
+                ((bool)(await kill.ExecuteScalarAsync(ct))!).ShouldBeTrue();
+            }
+
+            // The second server now owns the claim, saw no marker and no run, and is inside its own write.
+            await secondWriting.Task.WaitAsync(ct);
+            releaseFirst.TrySetResult();
+            var firstResult = await firstPass;
+            releaseSecond.TrySetResult();
+            var secondResult = await secondPass;
+            secondResult.Ok.ShouldBeTrue(secondResult.Repos.Single().Error);
+
+            await using var check = factory.Services.CreateAsyncScope();
+            var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
+            var runs = await db.ReviewRuns.AsNoTracking()
+                .Where(run => run.Subject.Host == ReviewHost.GitHub && run.Subject.ProviderRepositoryKey == identity.Key
+                    && run.Subject.PrNumber == number)
+                .Select(run => new { run.Id, Triggers = run.Iterations.Select(iteration => iteration.Trigger).ToList() })
+                .ToListAsync(ct);
+            runs.Count.ShouldBe(1, $"the lost claim must not leave a second durable run (first pass error: {firstResult.Repos.Single().Error})");
+            runs.Single().Triggers.ShouldBe([ReviewCommand.Marker(commentId)]);
+            pr.Read(p => p.ConversationReplies.Count(reply => reply.Contains(ReviewCommand.AnswerTag(commentId)))).ShouldBe(1);
+            (await db.Set<ReviewPollingCommandClaim>().CountAsync(
+                claim => claim.RepositoryKey == identity.Key && claim.CommentId == commentId, ct)).ShouldBe(1);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            try
+            {
+                await firstPass;
+                if (secondPass is not null)
+                    await secondPass;
+            }
+            finally
+            {
+                settings.Repos = original;
+                factory.Host.RepositoryIdentity = originalIdentity;
+                factory.Host.ContainsPullRequest = null;
+                factory.Host.BeforeGetPullRequest = null;
+            }
+        }
+
+        static async Task<int> ClaimHolderAsync(Npgsql.NpgsqlConnection admin, CancellationToken token)
+        {
+            while (true)
+            {
+                await using var probe = new Npgsql.NpgsqlCommand("""
+                    SELECT pg_blocking_pids(a.pid)
+                    FROM pg_stat_activity a
+                    WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'
+                      AND a.query LIKE '%ReviewPollingCommandClaims%'
+                    """, admin);
+                if (await probe.ExecuteScalarAsync(token) is int[] { Length: 1 } holders)
+                    return holders[0];
+                await Task.Delay(50, token);
+            }
         }
     }
 
@@ -304,7 +536,7 @@ public class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory)
     /// <summary>The real host with the code host, decision model, reviewers and verifier scripted, and polling configured but its timer off.</summary>
     public sealed class Factory : AntiphonWebAppFactory
     {
-        public ScriptedCodeHost Host { get; } = new();
+        public ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => DefaultIdentity };
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();

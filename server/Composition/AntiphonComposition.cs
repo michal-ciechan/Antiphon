@@ -69,7 +69,7 @@ internal static class AntiphonComposition
                 applicationPostgres,
                 npgsqlOptions =>
                 {
-                    npgsqlOptions.MigrationsAssembly("Antiphon.Server");
+                    npgsqlOptions.MigrationsAssembly("Antiphon.Server.Persistence");
                     // Transaction isolation to prevent concurrent writes to the same workflow stage (NFR15)
                     npgsqlOptions.SetPostgresVersion(16, 0);
                 }));
@@ -1051,7 +1051,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CompletionChain>();
         // Reviewers (design 4.7, Review:Agents): read-only Review delegate tasks in a worktree at the head, or with
         // Review:Agents:Transport = cli, one-shot claude -p on this server in a detached worktree (no session runner).
-        builder.Services.AddScoped<IReviewTaskGateway, AgentTaskReviewGateway>();
+        builder.Services.AddSingleton<IReviewTaskGateway, AgentTaskReviewGateway>();
         builder.Services.AddSingleton<IReviewGitCredentials, GitHubReviewGitCredentials>();
         builder.Services.AddSingleton<IReviewCheckout, GitReviewCheckout>();
         builder.Services.AddSingleton<CliReviewAgentRunner>();

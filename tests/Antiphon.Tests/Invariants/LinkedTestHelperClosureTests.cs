@@ -166,6 +166,10 @@ public sealed class LinkedTestHelperClosureTests
 
             var compiled = includes.Concat(SourceFiles(projectDir + Path.DirectorySeparatorChar, "*.cs")).Where(File.Exists);
             var own = compiled.SelectMany(Declarations).ToHashSet(StringComparer.Ordinal);
+            // CARD-1729 phase 3: a helper a referenced project compiles is available too (the server-tier
+            // support library takes the Postgres fixture from Antiphon.Tests.Support.Persistence).
+            var available = new HashSet<string>(includes, StringComparer.Ordinal);
+            available.UnionWith(ReferencedIncludes(project, new HashSet<string>(StringComparer.Ordinal)));
             foreach (var file in linked)
             {
                 foreach (Match id in Identifier.Matches(Code(file)))
@@ -174,7 +178,7 @@ public sealed class LinkedTestHelperClosureTests
                         continue;
                     foreach (var owner in owners)
                     {
-                        if (includes.Contains(owner))
+                        if (available.Contains(owner))
                             continue;
                         missing.Add($"{rel}: {Relative(repoRoot, file)} uses {id.Value}; link {Relative(repoRoot, owner)}");
                     }
@@ -183,6 +187,29 @@ public sealed class LinkedTestHelperClosureTests
         }
 
         return new ClosureScan(linking, missing, typeFiles.ContainsKey("TestDbFixtureLifecycle"));
+    }
+
+    // The literal Compile includes of every project this one references, transitively.
+    private static IEnumerable<string> ReferencedIncludes(string project, HashSet<string> seen)
+    {
+        var projectDir = Path.GetDirectoryName(project)!;
+        foreach (var reference in XDocument.Load(project).Descendants()
+                     .Where(element => element.Name.LocalName == "ProjectReference")
+                     .Select(element => (string?)element.Attribute("Include"))
+                     .Where(include => include is not null && !include.Contains("$(", StringComparison.Ordinal))
+                     .Select(include => Path.GetFullPath(Path.Combine(projectDir, include!.Replace('\\', '/')))))
+        {
+            if (!File.Exists(reference) || !seen.Add(reference))
+                continue;
+            var referenceDir = Path.GetDirectoryName(reference)!;
+            foreach (var include in XDocument.Load(reference).Descendants()
+                         .Where(element => element.Name.LocalName == "Compile")
+                         .Select(element => (string?)element.Attribute("Include"))
+                         .Where(include => include is not null && !include.Contains('*') && !include.Contains("$(", StringComparison.Ordinal)))
+                yield return Path.GetFullPath(Path.Combine(referenceDir, include!.Replace('\\', '/')));
+            foreach (var nested in ReferencedIncludes(reference, seen))
+                yield return nested;
+        }
     }
 
     private static void AddTypeFile(Dictionary<string, List<string>> typeFiles, string typeName, string file)

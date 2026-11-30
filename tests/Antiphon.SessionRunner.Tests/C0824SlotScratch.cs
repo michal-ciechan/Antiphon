@@ -100,40 +100,33 @@ internal sealed class C0824SlotScratch : IDisposable
     {
         var origin = Path.Combine(root, "origin");
         var clone = Path.Combine(root, "repo");
+        // Through LibGit2Sharp (ScratchGit): no git process. The runner's own git is the code under test.
         Directory.CreateDirectory(origin);
-        Git(origin, "init", "--initial-branch=main");
-        Git(origin, "config", "user.email", "c0824@localhost");
-        Git(origin, "config", "user.name", "c0824");
+        ScratchGit.InitOnMain(origin, "c0824");
         File.WriteAllText(Path.Combine(origin, "README.md"), "c0824");
         File.WriteAllText(Path.Combine(origin, ".gitignore"), Ignore.Replace("\r\n", "\n") + "\n");
         Directory.CreateDirectory(Path.Combine(origin, "src", "P"));
         Directory.CreateDirectory(Path.Combine(origin, "src", "Q"));
         File.WriteAllText(Path.Combine(origin, "src", "P", "P.csproj"), "<Project />");
         File.WriteAllText(Path.Combine(origin, "src", "Q", "Q.csproj"), "<Project />");
-        Git(origin, "add", "-A");
-        Git(origin, "commit", "-m", "base");
-        var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["base"] = Git(origin, "rev-parse", "HEAD").Trim() };
+        var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["base"] = ScratchGit.CommitPath(origin, "*", "base", "c0824") };
         values["a"] = Branch(origin, BranchA, "a.txt", "task a");
         values["b"] = Branch(origin, BranchB, "b.txt", "task b");
-        Git(origin, "checkout", "-b", BranchC, values["base"]);
-        Git(origin, "rm", "-r", "-q", "src/Q");
-        Git(origin, "commit", "-m", "delete project Q");
-        values["c"] = Git(origin, "rev-parse", "HEAD").Trim();
-        Git(origin, "checkout", "main");
-        Git(root, "clone", origin, clone);
-        Git(clone, "config", "user.email", "c0824@localhost");
-        Git(clone, "config", "user.name", "c0824");
+        ScratchGit.CreateBranch(origin, BranchC, values["base"]);
+        ScratchGit.CheckoutBranch(origin, BranchC);
+        values["c"] = ScratchGit.RemovePathAndCommit(origin, "src/Q/Q.csproj", "delete project Q", "c0824");
+        ScratchGit.CheckoutBranch(origin, "main");
+        ScratchGit.CloneWithIdentity(origin, clone, "c0824");
         return values;
     }
 
     private static string Branch(string origin, string branch, string file, string text)
     {
-        Git(origin, "checkout", "-b", branch, "main");
+        ScratchGit.CreateBranch(origin, branch, ScratchGit.RefSha(origin, "refs/heads/main"));
+        ScratchGit.CheckoutBranch(origin, branch);
         File.WriteAllText(Path.Combine(origin, file), text);
-        Git(origin, "add", file);
-        Git(origin, "commit", "-m", branch);
-        var sha = Git(origin, "rev-parse", "HEAD").Trim();
-        Git(origin, "checkout", "main");
+        var sha = ScratchGit.CommitPath(origin, file, branch, "c0824");
+        ScratchGit.CheckoutBranch(origin, "main");
         return sha;
     }
 
@@ -249,8 +242,8 @@ internal sealed class C0824SlotScratch : IDisposable
     {
         var shortId = "f" + n.ToString("x7", System.Globalization.CultureInfo.InvariantCulture);
         var branch = "feat/card-task-" + shortId;
-        if (GitExit(Origin, "rev-parse", "-q", "--verify", "refs/heads/" + branch).Exit != 0)
-            Git(Origin, "branch", branch, Base);
+        if (!ScratchGit.HasRef(Origin, "refs/heads/" + branch))
+            ScratchGit.CreateBranch(Origin, branch, Base);
         return Request(Guid.Parse(shortId + "-0000-4000-8000-" + n.ToString("x12", System.Globalization.CultureInfo.InvariantCulture)), branch, Base);
     }
 
@@ -293,7 +286,7 @@ internal sealed class C0824SlotScratch : IDisposable
         return tree;
     }
 
-    public static string GitDir(string worktree) => Git(worktree, "rev-parse", "--path-format=absolute", "--git-dir").Trim();
+    public static string GitDir(string worktree) => ScratchGit.GitDir(worktree);
 
     public void Dispose()
     {

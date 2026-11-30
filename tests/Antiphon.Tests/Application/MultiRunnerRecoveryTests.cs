@@ -369,7 +369,7 @@ public sealed class MultiRunnerRecoveryTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString, npgsql =>
         {
-            npgsql.MigrationsAssembly("Antiphon.Server");
+            npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
             npgsql.SetPostgresVersion(16, 0);
         }));
         services.AddSingleton<IEventBus, MockEventBus>();

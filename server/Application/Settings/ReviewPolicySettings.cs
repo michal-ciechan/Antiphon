@@ -95,7 +95,51 @@ public sealed class ReviewPolicySettings
     /// <summary>How Antiphon merges: <c>rebase</c> (the default, no merge commit), <c>squash</c> or <c>merge</c>.</summary>
     public string MergeMethod { get; set; } = "rebase";
 
-    public IReadOnlyList<ReviewRoundBarSettings> EffectivePost => Post is { Count: > 0 } post
+    /// <summary>
+    /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
+    /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
+    /// An exact key wins over a glob; among globs the one with the most literal characters wins.
+    /// </summary>
+    public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
+    public ReviewEffectivePolicy ForRepo(string repo)
+    {
+        var key = MatchRepo(repo);
+        if (key is null)
+            return new(this, "instance");
+
+        var entry = Repos[key];
+        var policy = (ReviewPolicySettings)MemberwiseClone();
+        policy.Repos = new(StringComparer.OrdinalIgnoreCase);
+        policy.HumanRequiredCategories = entry.HumanRequiredCategories ?? HumanRequiredCategories;
+        policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
+        policy.HumanRequiredExternalContractAtLeast = entry.HumanRequiredExternalContractAtLeast ?? HumanRequiredExternalContractAtLeast;
+        policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
+        policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
+        policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
+        return new(policy, $"{SectionName}:Repos:{key}");
+    }
+
+    private string? MatchRepo(string repo)
+    {
+        repo = repo.Trim();
+        if (Repos.Keys.FirstOrDefault(k => !IsGlob(k) && string.Equals(k.Trim(), repo, StringComparison.OrdinalIgnoreCase)) is { } exact)
+            return exact;
+        return Repos.Keys
+            .Where(k => IsGlob(k) && GlobMatches(k.Trim(), repo))
+            .OrderByDescending(k => k.Count(c => c is not '*' and not '?'))
+            .ThenBy(k => k, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    private static bool IsGlob(string key) => key.IndexOfAny(['*', '?']) >= 0;
+
+    private static bool GlobMatches(string pattern, string value) => System.Text.RegularExpressions.Regex.IsMatch(value,
+        "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public IReadOnlyList<ReviewRoundBarSettings> EffectivePost =>Post is { Count: > 0 } post
         ? post.OrderBy(p => p.Round).ToList()
         :
         [
@@ -114,6 +158,28 @@ public sealed class ReviewPolicySettings
     public IReadOnlyList<string> EffectiveContractGlobs => ContractGlobs
         ?? ["**/*.proto", "**/openapi*.*", "**/*.graphql", "**/Migrations/**", "**/migrations/**", "**/*.sql"];
 }
+
+/// <summary>
+/// One <c>Review:Policy:Repos:&lt;repo&gt;</c> entry: the approval rules (design 4.10) that repo sets for
+/// itself. A null member keeps the instance value; a set list replaces the instance list.
+/// </summary>
+public sealed class ReviewRepoPolicySettings
+{
+    public List<string>? HumanRequiredCategories { get; set; }
+
+    public List<string>? LargeSizes { get; set; }
+
+    public int? HumanRequiredExternalContractAtLeast { get; set; }
+
+    public int? HumanRequiredReversalAtLeast { get; set; }
+
+    public int? HumanRequiredConcededDisputesAtLeast { get; set; }
+
+    public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+}
+
+/// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
+public sealed record ReviewEffectivePolicy(ReviewPolicySettings Policy, string Source);
 
 /// <summary>One row of <c>rounds.post</c>: the bar from <see cref="Round"/> on, until the next row.</summary>
 public sealed class ReviewRoundBarSettings

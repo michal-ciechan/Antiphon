@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "761f07d6b3cce80fd57c9bbeb4e3e01f3871a6ab6ab438c4998d41d403455f71",
+  "policyHash": "15e5e5b7ddc8b8331ae30ba4960e52f3dee507fbe4fe3c03d0dc3b0772f4dadd",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -11,6 +11,8 @@
     "client",
     "scripts",
     "observability",
+    "server-core",
+    "server-persistence",
     "server-git",
     "resilience",
     "git-in-process",
@@ -28,6 +30,8 @@
         "client",
         "scripts",
         "observability",
+        "server-core",
+        "server-persistence",
         "server-git",
         "resilience",
         "git-in-process",
@@ -49,6 +53,8 @@
         "e2e",
         "markdown-pdf",
         "observability",
+        "server-core",
+        "server-persistence",
         "server-git",
         "resilience",
         "git-in-process",
@@ -1885,6 +1891,8 @@
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+    "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
   ],
@@ -1974,6 +1982,20 @@
       "name": "Antiphon.Observability.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Observability.Tests",
+      "mode": "unattended"
+    },
+    "server-persistence": {
+      "project": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "name": "Antiphon.Server.Persistence.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "server-core": {
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "name": "Antiphon.Server.Core.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Core.Tests",
       "mode": "unattended"
     },
     "server-git": {
@@ -2182,6 +2204,18 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "reason": "CARD-1729 phase 3 mirrored test assembly for Antiphon.Server.Persistence: the classes whose system under test is Persistence alone, on the Postgres test fixture. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+      "reason": "CARD-1729 phase 2 mirrored test assembly for Antiphon.Server.Core: the classes whose system under test is Core alone. Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
     },
@@ -2205,7 +2239,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "cbba0d0e62ce0ee4019c5ad3871b85f38e89b5476b47df42f7dafb5cea345c1d",
+    "hash": "4939b4fa0083846603e985774cf140577951f6660c372a34ef694e193f87a810",
     "path": "tests/test-selection-policy.json"
   }
 }

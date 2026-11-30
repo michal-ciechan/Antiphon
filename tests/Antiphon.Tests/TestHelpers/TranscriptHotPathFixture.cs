@@ -79,7 +79,7 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
     }
 
     private void Configure(DbContextOptionsBuilder b) => b.UseNpgsql(ConnectionString,
-        o => { o.MigrationsAssembly("Antiphon.Server"); o.SetPostgresVersion(16, 0); })
+        o => { o.MigrationsAssembly("Antiphon.Server.Persistence"); o.SetPostgresVersion(16, 0); })
         .AddInterceptors(Capture);
 
     public AppDbContext CreateDb()

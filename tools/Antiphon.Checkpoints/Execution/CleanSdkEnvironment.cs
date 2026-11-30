@@ -55,6 +55,18 @@ internal sealed class CleanSdkEnvironment
         _environment["NUGET_PACKAGES"] = PackageRoot;
         if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("SystemRoot") is { } systemRoot)
             _environment["SystemRoot"] = systemRoot;
+        if (OperatingSystem.IsWindows())
+        {
+            // NuGet resolves its per-user folders (NuGet\Migrations, plugin caches) from these.
+            // Left unset, they resolve against the working directory: the detached checkout.
+            _environment["LOCALAPPDATA"] = Path.Combine(_home, "AppData", "Local");
+            _environment["APPDATA"] = Path.Combine(_home, "AppData", "Roaming");
+            // NuGet's static configuration defaults combine the machine folders and throw when
+            // they are unset. These name machine locations, not per-user state.
+            foreach (var name in new[] { "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE", "SystemDrive", "windir" })
+                if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
+                    _environment[name] = value;
+        }
     }
 
     public string Dotnet { get; }
@@ -64,6 +76,11 @@ internal sealed class CleanSdkEnvironment
     public void Initialize()
     {
         Directory.CreateDirectory(_temp);
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(_environment["LOCALAPPDATA"]);
+            Directory.CreateDirectory(_environment["APPDATA"]);
+        }
         using var file = new FileStream(_nugetConfig, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         file.Write("<configuration><packageSources><clear /></packageSources><fallbackPackageFolders><clear /></fallbackPackageFolders></configuration>"u8);
     }
