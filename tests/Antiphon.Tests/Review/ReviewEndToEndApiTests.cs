@@ -209,6 +209,15 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         Node(run, 2, "route").GetProperty("outcome").GetString().ShouldBe("clean");
         Node(run, 2, "needs-human-approval").GetProperty("outcome").GetString().ShouldBe("yes");
         Node(run, 2, "human-approve").GetProperty("status").GetString().ShouldBe("Waiting");
+        // GitHub #90: the detail, the list item and the gate filter name which gate the run waits on.
+        var openGate = run.GetProperty("openGate");
+        (openGate.GetProperty("kind").GetString(), openGate.GetProperty("nodeId").GetString(), openGate.GetProperty("title").GetString())
+            .ShouldBe(("ApprovalGate", "human-approve", "Approval gate"));
+        var listed = (await client.GetFromJsonAsync<JsonElement>("/api/review-runs?gate=ApprovalGate")).GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("id").GetString() == id).ShouldHaveSingleItem();
+        listed.GetProperty("openGate").GetProperty("title").GetString().ShouldBe("Approval gate");
+        (await client.GetFromJsonAsync<JsonElement>("/api/review-runs?gate=MergeGate")).GetProperty("items").EnumerateArray()
+            .ShouldNotContain(i => i.GetProperty("id").GetString() == id);
         factory.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "still_present_f1"));
         factory.Reviewer.Requests.Where(r => r.Round == 2).ShouldAllBe(r => r.Pack.Contains("F2 [Nit, Open]"));
 

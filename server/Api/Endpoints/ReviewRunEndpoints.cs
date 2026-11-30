@@ -19,8 +19,9 @@ public static class ReviewRunEndpoints
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
 
-        runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct)))
+        runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, string? gate, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct,
+                ParseEnum<ReviewGateKind>("gate", gate))))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))

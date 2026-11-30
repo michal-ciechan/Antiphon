@@ -65,9 +65,11 @@ public sealed class ReviewService(
     // ---- Runs ----
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> ListRunsAsync(
-        ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct)
+        ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct, ReviewGateKind? gate = null)
     {
         var query = reads.Runs(viewer).Include(r => r.Subject).AsQueryable();
+        if (gate is { } kind)
+            query = query.Where(r => r.Gates.Any(g => g.Status != ReviewQueueItemStatus.Done && g.Kind == kind));
         if (status is { } s)
             query = query.Where(r => r.Status == s);
         if (stage is { } st)
@@ -1266,11 +1268,14 @@ public sealed class ReviewService(
                 .ToListAsync(ct))
             .GroupBy(m => m.RunId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Model!).Order(StringComparer.Ordinal).ToList());
-        return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? []))
+        var gates = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
+            .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => ReviewOpenGateDto.From(g));
+        return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
+                gates.GetValueOrDefault(r.Id)))
             .ToList();
     }
 
-    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models) => new()
+    private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models, ReviewOpenGateDto? openGate = null) => new()
     {
         Id = run.Id,
         Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
@@ -1292,12 +1297,13 @@ public sealed class ReviewService(
         StartedAt = run.StartedAt,
         UpdatedAt = run.UpdatedAt,
         WaitingOn = run.WaitingOn,
+        OpenGate = openGate,
     };
 
     private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
-        var summary = ToSummary(run, counts, costs, models);
+        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates));
         return new ReviewRunDetailDto
         {
             Id = summary.Id,
@@ -1317,6 +1323,7 @@ public sealed class ReviewService(
             StartedAt = summary.StartedAt,
             UpdatedAt = summary.UpdatedAt,
             WaitingOn = summary.WaitingOn,
+            OpenGate = summary.OpenGate,
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,

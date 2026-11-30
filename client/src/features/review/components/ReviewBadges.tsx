@@ -5,6 +5,7 @@ import type {
   GateKind,
   ModelUsageDto,
   QueueItemStatus,
+  ReviewOpenGateDto,
   ReviewRunStatus,
   ReviewStage,
   Severity,
@@ -35,11 +36,18 @@ export function RunStatusBadge({ status, size = 'sm' }: { status: ReviewRunStatu
   )
 }
 
-export function StageText({ stage }: { stage: ReviewStage }) {
-  return (
+/** The stage; GitHub #90: a run parked on a gate names the gate ("At merge gate"), with its assignee on hover. */
+export function StageText({ stage, openGate }: { stage: ReviewStage; openGate?: ReviewOpenGateDto | null }) {
+  const text = (
     <Text size="xs" c={`${STAGE_META[stage].color}.4`} fw={600} style={{ whiteSpace: 'nowrap' }}>
-      {STAGE_META[stage].label}
+      {openGate ? `At ${openGate.title.charAt(0).toLowerCase()}${openGate.title.slice(1)}` : STAGE_META[stage].label}
     </Text>
+  )
+  if (!openGate) return text
+  return (
+    <Tooltip label={`${openGate.title} · ${openGate.assignee ?? 'unassigned'}`} withArrow openDelay={300}>
+      {text}
+    </Tooltip>
   )
 }
 

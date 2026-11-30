@@ -139,6 +139,18 @@ export interface ReviewRunSummaryDto {
   startedAt: string
   updatedAt: string
   waitingOn: WaitingOn | null
+  /** GitHub #90: the gate the run is parked on, or null */
+  openGate?: ReviewOpenGateDto | null
+}
+
+/** GitHub #90: which gate a parked run waits on, with a readable title. */
+export interface ReviewOpenGateDto {
+  id: string
+  kind: GateKind
+  nodeId: string | null
+  title: string
+  assignee: string | null
+  openedAt: string
 }
 
 export interface NodeExecutionDto {

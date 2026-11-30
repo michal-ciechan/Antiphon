@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review;
@@ -65,6 +66,32 @@ public class ReviewRunSummaryDto
     public required DateTime StartedAt { get; init; }
     public required DateTime UpdatedAt { get; init; }
     public required ReviewWaitingOn? WaitingOn { get; init; }
+
+    /// <summary>GitHub #90: the gate the run is parked on, or null.</summary>
+    public ReviewOpenGateDto? OpenGate { get; init; }
+}
+
+/// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
+public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
+{
+    /// <summary>The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node keeps its id.</summary>
+    public static string TitleFor(ReviewGateKind kind, string? nodeId) => (kind, nodeId) switch
+    {
+        (ReviewGateKind.MergeGate, _) => "Merge gate",
+        (ReviewGateKind.ApprovalGate, _) => "Approval gate",
+        (ReviewGateKind.DisputedFindings, _) => "Disputed findings",
+        (ReviewGateKind.LearnProposal, _) => "Learn proposal",
+        (_, "human-review") => "Human review (bot-round limit)",
+        (_, "human-approve") => "Approval gate",
+        (_, { Length: > 0 } id) => $"Gate {id}",
+        _ => "Human review",
+    };
+
+    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates) => gates
+        .Where(g => g.Status != ReviewQueueItemStatus.Done)
+        .OrderByDescending(g => g.OpenedAt)
+        .Select(g => new ReviewOpenGateDto(g.Id, g.Kind, g.NodeId, TitleFor(g.Kind, g.NodeId), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt))
+        .FirstOrDefault();
 }
 
 public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
