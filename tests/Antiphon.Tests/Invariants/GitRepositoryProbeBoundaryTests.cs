@@ -15,7 +15,47 @@ public sealed class GitRepositoryProbeBoundaryTests
     [Test]
     public void Cached_git_probes_are_confined_to_discovery()
     {
+        var violations = FindViolations(ReadServerSources());
+        violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    [Test]
+    public void Escaped_cached_probe_outside_discovery_is_reported()
+    {
+        const string path = "Infrastructure/Files/CustodyProbeWitness.cs";
+        var sources = ReadServerSources();
+        sources.Add((path, """
+            using Antiphon.Server.Application.Services;
+
+            namespace Antiphon.Server.Infrastructure.Files;
+
+            internal static class CustodyProbeWitness
+            {
+                internal static Task<bool> Probe(GitWorkspaceService git, string path, CancellationToken ct) =>
+                    git.\u0044iscoverGitRepositoryAsync(path, ct);
+            }
+            """));
+
+        FindViolations(sources).ShouldHaveSingleItem().ShouldBe(
+            path + ":Probe: DiscoverGitRepositoryAsync");
+    }
+
+    private static List<(string Path, string Source)> ReadServerSources()
+    {
         var server = Path.Combine(DockerStackDocuments.RepoRoot, "server");
+        var sources = new List<(string Path, string Source)>();
+        foreach (var area in new[] { "Application", "Infrastructure", "Api" })
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(server, area), "*.cs", SearchOption.AllDirectories))
+        {
+            var path = Path.GetRelativePath(server, file).Replace('\\', '/');
+            sources.Add((path, File.ReadAllText(file)));
+        }
+
+        return sources;
+    }
+
+    private static List<string> FindViolations(List<(string Path, string Source)> sources)
+    {
         var discovery = GitRepositoryProbeCache.DiscoverySources.ToHashSet(StringComparer.Ordinal);
         var names = new[]
         {
@@ -23,14 +63,11 @@ public sealed class GitRepositoryProbeBoundaryTests
             "DiscoverWorkspaceGitInfoAsync", "ScanDelegateWorktreesAsync",
         }.ToHashSet(StringComparer.Ordinal);
         var violations = new List<string>();
-        foreach (var area in new[] { "Application", "Infrastructure", "Api" })
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(server, area), "*.cs", SearchOption.AllDirectories))
+        foreach (var (path, source) in sources)
         {
-            var path = Path.GetRelativePath(server, file).Replace('\\', '/');
-            var text = File.ReadAllText(file);
-            if (!names.Any(name => text.Contains(name, StringComparison.Ordinal))) continue;
+            if (!names.Any(name => source.Contains(name, StringComparison.Ordinal))) continue;
 
-            foreach (var token in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantTokens())
+            foreach (var token in CSharpSyntaxTree.ParseText(source).GetRoot().DescendantTokens())
             {
                 if (!token.IsKind(SyntaxKind.IdentifierToken) || !names.Contains(token.ValueText)) continue;
                 // Files and project setup also have write paths.
@@ -45,6 +82,7 @@ public sealed class GitRepositoryProbeBoundaryTests
                 if (!allowed) violations.Add($"{path}:{method}: {token.ValueText}");
             }
         }
-        violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
+
+        return violations;
     }
 }
