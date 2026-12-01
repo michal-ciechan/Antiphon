@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "6fdd5f4aaaaf99588475943b986098e12e041583094a648df358dc2a33d11caf",
+  "policyHash": "6a7b311add8022f8bcc798e40b7717a2e328725d19040ca2ad3e5b7bfa839195",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1494,6 +1494,42 @@
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RemoteScriptContractTests",
+          "methods": [
+            "C1105_Resume_extraction_is_closed"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the C1105 resume extraction closure check runs the native Linux audit fixture (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleScriptTests",
+          "methods": [
+            "C1008_Host_proof_admits_only_an_authenticated_private_origin"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux recycle host proof contract (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "VolumeRetirementApplyGateTests",
+          "methods": [
+            "Valid_token_refuses_protected_names_and_keeps_host_state",
+            "State_volume_named_in_the_plan_is_refused_before_delete",
+            "Manual_apply_refuses_until_the_operation_token_matches",
+            "Refused_apply_keeps_the_ready_preview",
+            "Resume_refuses_until_the_operation_token_matches",
+            "Scripted_apply_refuses_until_the_operation_token_matches",
+            "Recheck_target_refuses_a_changed_fingerprint"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050"
         },
         {

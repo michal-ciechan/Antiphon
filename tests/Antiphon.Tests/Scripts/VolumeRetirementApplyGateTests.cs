@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -163,6 +164,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Scripted_apply_refuses_until_the_operation_token_matches()
     {
@@ -205,6 +207,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Resume_refuses_until_the_operation_token_matches()
     {
@@ -240,6 +243,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Manual_apply_refuses_until_the_operation_token_matches()
     {
@@ -264,6 +268,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Refused_apply_keeps_the_ready_preview()
     {
@@ -291,6 +296,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task State_volume_named_in_the_plan_is_refused_before_delete()
     {
@@ -308,6 +314,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Valid_token_refuses_protected_names_and_keeps_host_state()
     {
@@ -348,6 +355,7 @@ public sealed class VolumeRetirementApplyGateTests
     }
 
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Recheck_target_refuses_a_changed_fingerprint()
     {

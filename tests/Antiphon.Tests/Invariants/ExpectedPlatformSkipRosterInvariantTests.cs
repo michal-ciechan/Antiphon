@@ -182,6 +182,35 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         missing.ShouldBeEmpty(string.Join(", ", missing));
     }
 
+    /// <summary>
+    /// rc run a4f7e6f8 chunk antiphon/ordinary-all-profile-1876: its only test, RemoteScriptContractTests.
+    /// C1105_Resume_extraction_is_closed, skips unconditionally on Windows (the CARD-1050 C1008 native-Linux gate). The
+    /// roster explained the skip, but the Windows rc profile still scheduled it, so the chunk ran zero tests (TUnit exit 8,
+    /// TRX ResultSummary Failed). Every roster test whose Windows skip is that unconditional gate is excluded from the
+    /// Windows rc profile by method, as its CARD-1050 siblings already are; it stays required on Linux.
+    /// </summary>
+    [Test]
+    public void Rc_a4f7e6f8_unconditional_native_linux_skips_are_not_scheduled_on_windows()
+    {
+        const string nativeLinux = "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.";
+        var gated = NightlyChunkVerdict.SkipRoster(RosterPath)
+            .Where(e => PsValue.Str(PsValue.Prop(e, "platform")) == "windows" && PsValue.Str(PsValue.Prop(e, "reasonPrefix")) == nativeLinux)
+            .Select(e => PsValue.Str(PsValue.Prop(e, "test")))
+            .ToArray();
+        gated.ShouldContain("Antiphon.Tests.Scripts.RemoteScriptContractTests.C1105_Resume_extraction_is_closed");
+        var policy = NightlyPolicy.Read(Repo, "").Object;
+        var scheduled = new List<string>();
+        foreach (var identity in gated)
+        {
+            var node = new PlainObject(("ClassName", identity[..identity.LastIndexOf('.')]), ("Method", identity[(identity.LastIndexOf('.') + 1)..]));
+            if (!NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "windows")))
+                scheduled.Add(identity);
+            if (NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "linux")))
+                scheduled.Add("linux-excluded:" + identity);
+        }
+        scheduled.ShouldBeEmpty(string.Join(", ", scheduled));
+    }
+
     [Test]
     public void Windows_qualification_tolerates_the_three_linux_only_witnesses()
     {
