@@ -29,7 +29,10 @@ public sealed class TestLaneCategoryGuardTests
         // CARD-1729 phase 6: so do the agent TUI and adapter classes carved into Antiphon.Tests.Tui.
         var tuiRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Tui");
         Directory.Exists(tuiRoot).ShouldBeTrue("lane-guard-tui-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot }
+        // CARD-1729 phase 7: so do the Git-layer classes carved into Antiphon.Server.Git.Tests.
+        var gitRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Git.Tests");
+        Directory.Exists(gitRoot).ShouldBeTrue("lane-guard-git-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

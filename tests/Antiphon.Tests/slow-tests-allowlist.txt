@@ -108,12 +108,6 @@ Antiphon.Tests.Application.GrokStartupReadyOrderingTests
 Antiphon.Tests.AgentTui.RunnerProcessProbeTests
 # CARD-0487: historical allowance, startup concurrency cost.
 Antiphon.Tests.ProgramStartupConcurrencyTests
-# CARD-0487: historical allowance, real Git diff spike.
-Antiphon.Tests.Infrastructure.GitDiffSpikeTests
-# CARD-0487: historical allowance, real Git service cost.
-Antiphon.Tests.Infrastructure.GitServiceTests
-# CARD-0487: historical allowance, real Git worktree integration.
-Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests
 # CARD-0487: historical allowance, worktree protocol cost.
 Antiphon.Tests.Application.DelegationWorktreeTests
 # CARD-0508: real Git default-branch selection and cherry containment.

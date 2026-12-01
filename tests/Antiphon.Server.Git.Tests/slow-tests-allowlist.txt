@@ -1,0 +1,11 @@
+## CARD-1729 phase 7: Slow classes in Antiphon.Server.Git.Tests (moved from Antiphon.Tests with their CARD-0487 allowances).
+## Repository entries are fully-qualified class names. Adjacent reason comments are required.
+## Tripwire still accepts caller-supplied simple names. No substring or argument matching.
+## Each single-# reason must immediately precede its class; blank lines separate complete pairs.
+
+# CARD-0487: historical allowance, real Git diff spike.
+Antiphon.Tests.Infrastructure.GitDiffSpikeTests
+# CARD-0487: historical allowance, real Git service cost.
+Antiphon.Tests.Infrastructure.GitServiceTests
+# CARD-0487: historical allowance, real Git worktree integration.
+Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests

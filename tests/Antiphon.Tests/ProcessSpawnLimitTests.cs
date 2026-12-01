@@ -44,7 +44,7 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLandPublicationTests),
         typeof(AgentTaskLandVerifierTests),
         typeof(CardReviewServiceIntegrationTests),
-        typeof(Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests),
+        // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         typeof(AgentTaskLandRecoveryTests),
         typeof(AgentTaskLandCheckpointWorkerTests),
         // CARD-1439: LandingAdmissionControlTests and LandingSourceBoundaryControlTests only
@@ -119,7 +119,7 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLandTargetRaceTests),
         typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
-        typeof(Antiphon.Tests.Infrastructure.GitDiffSpikeTests),
+        // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
         typeof(LandSourceIdentityTests),
         typeof(Antiphon.Tests.Infrastructure.LandingGitTests),
     ];

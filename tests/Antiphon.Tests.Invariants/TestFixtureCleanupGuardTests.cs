@@ -24,6 +24,8 @@ public sealed class TestFixtureCleanupGuardTests
     private const string Application = "tests/Antiphon.Tests/Application/";
     private const string Checkpoints = "tests/Antiphon.Tests/Checkpoints/";
     private const string Infrastructure = "tests/Antiphon.Tests/Infrastructure/";
+    // CARD-1729 phase 7: Git-layer classes moved to Antiphon.Server.Git.Tests, folders unchanged.
+    private const string GitInfrastructure = "tests/Antiphon.Server.Git.Tests/Infrastructure/";
     private const string Scripts = "tests/Antiphon.Tests/Scripts/";
     private const string TestHelpers = "tests/Antiphon.Tests/TestHelpers/";
     private const string Runner = "tests/Antiphon.SessionRunner.Tests/";
@@ -84,12 +86,12 @@ public sealed class TestFixtureCleanupGuardTests
         [(Checkpoints + "OutputCleanupTests.cs", "outside")] = (3, "Outside sentinels and link-parent holders. Repository fixture teardown is separate."),
         [(Checkpoints + "OutputCleanupTests.cs", "linkRoot")] = (1, "Outside sentinels and link-parent holders. Repository fixture teardown is separate."),
         [(Infrastructure + "DindRunnerContractTests.cs", "root.FullName")] = (1, "Claude settings and onboarding scratch directory."),
-        [(Infrastructure + "LandWorkspaceTests.cs", "path")] = (1, "Removes a linked checkout to exercise its recreation."),
+        [(GitInfrastructure + "LandWorkspaceTests.cs", "path")] = (1, "Removes a linked checkout to exercise its recreation."),
         [(Infrastructure + "WorktreeGuardedCleanupTests.cs", "directory")] = (2, "Replaces test directories with links during deletion."),
-        [(Infrastructure + "WorktreeManagerTests.cs", "first.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
-        [(Infrastructure + "WorktreeManagerTests.cs", "missing.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
-        [(Infrastructure + "WorktreeManagerTests.cs", "interrupted.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
-        [(Infrastructure + "WorktreeManagerTests.cs", "worktree.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
+        [(GitInfrastructure + "WorktreeManagerTests.cs", "first.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
+        [(GitInfrastructure + "WorktreeManagerTests.cs", "missing.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
+        [(GitInfrastructure + "WorktreeManagerTests.cs", "interrupted.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
+        [(GitInfrastructure + "WorktreeManagerTests.cs", "worktree.Path")] = (1, "Removes linked checkouts or interrupted worktree directories as the stimulus."),
         [(Scripts + "HostJqPrerequisiteScriptTests.cs", "Linked")] = (1, "Linked checkout lives outside the repository root and has only a Git pointer."),
         [(Scripts + "NightlyCoreGoldenTests.cs", "timing")] = (1, "Timing journal temporary directory."),
         [(Scripts + "PostLandEarlyWarningTests.cs", "root")] = (1, "Process coordination marker directory."),
