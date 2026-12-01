@@ -10,18 +10,6 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Review;
 
-/// <summary>A repo-permission answer per login, for header-mode viewers (GitHub #96).</summary>
-public sealed class ScriptedRepoAccess : IReviewRepoAccess
-{
-    public Dictionary<string, string> Permissions { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-    public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
-        Task.FromResult<ReviewRepositoryPermission?>(null);
-
-    public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) =>
-        Task.FromResult(Permissions.TryGetValue(login, out var permission) ? permission : null);
-}
-
 public partial class ReviewEndToEndApiTests
 {
     /// <summary>GitHub #96: a header viewer decides a gate only with HeaderViewerRequiredRepoPermission on the repo.</summary>
