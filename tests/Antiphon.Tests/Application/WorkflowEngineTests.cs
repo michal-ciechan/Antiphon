@@ -29,11 +29,8 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
     }
 
-    // No hook of its own: when this class declared a [Before(Test)] (first a `new SetupAsync`
-    // that re-called base.SetupAsync(), then a differently named one), TUnit's reflection hook
-    // discovery ran the TransactionalTestBase hooks twice and the second TeardownAsync touched
-    // the disposed context, so all 15 tests failed in After(Test) (rc e4e44164 group 89). The
-    // engine is built on first use over the base hook's DbContext.
+    // Built on first use over the base hook's DbContext. The class declares no hook of its own:
+    // the old `new SetupAsync` hid the base hook and re-called base.SetupAsync().
     private WorkflowEngine Engine => _engine ??= new WorkflowEngine(
         DbContext,
         _mockExecutor,

@@ -163,9 +163,18 @@ public sealed class IsolatedTestSchema : IAsyncDisposable
 /// Base class for tests that need database access with transaction rollback isolation.
 /// Each test runs inside a transaction that is rolled back on dispose.
 /// </summary>
+/// <remarks>
+/// Both hooks are idempotent per test instance. This type compiles into
+/// Antiphon.Tests.Support.Persistence (CARD-1729), and TUnit reflection discovery registers its
+/// hooks once from that assembly and again for a subclass in Antiphon.Tests, so each hook can run
+/// twice: a second setup would leak an open transaction, and a second teardown read the disposed
+/// context (all of WorkflowEngineTests red in After(Test), rc e4e44164 group 89).
+/// </remarks>
 public abstract class TransactionalTestBase
 {
 	private readonly TestDbFixture _fixture;
+	private bool _setUp;
+	private bool _tornDown;
 	protected AppDbContext DbContext { get; private set; } = null!;
 
 	protected TransactionalTestBase(TestDbFixture fixture)
@@ -176,6 +185,9 @@ public abstract class TransactionalTestBase
 	[Before(Test)]
 	public async Task SetupAsync()
 	{
+		if (_setUp)
+			return;
+		_setUp = true;
 		DbContext = _fixture.CreateDbContext();
 		await DbContext.Database.BeginTransactionAsync();
 	}
@@ -183,6 +195,9 @@ public abstract class TransactionalTestBase
 	[After(Test)]
 	public async Task TeardownAsync()
 	{
+		if (!_setUp || _tornDown)
+			return;
+		_tornDown = true;
 		if (DbContext.Database.CurrentTransaction is not null)
 		{
 			await DbContext.Database.RollbackTransactionAsync();
