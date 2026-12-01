@@ -22,8 +22,24 @@ public sealed class ScriptedCodeHost : ICodeHost
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
         CanReadFiles: false, CanListPullRequests: true, CanPostConversation: true, CanMerge: true);
 
-    public ScriptedPr Open(int number, string title, string author, string baseSha, string headSha, IReadOnlyList<CodeHostChangedFile> files, string diff) =>
-        _prs[number] = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
+    /// <summary>
+    /// CARD-2211: scripted PRs are keyed by number only, so a host shared by a whole test class must not let two cases
+    /// open the same number, or a run still walking from an earlier case reads the later case's files, diff and head.
+    /// When set, <see cref="Open"/> refuses a number this host has already opened.
+    /// </summary>
+    public bool RefuseReusedNumbers { get; init; }
+
+    public ScriptedPr Open(int number, string title, string author, string baseSha, string headSha, IReadOnlyList<CodeHostChangedFile> files, string diff)
+    {
+        var pr = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
+        if (!RefuseReusedNumbers)
+            return _prs[number] = pr;
+        if (!_prs.TryAdd(number, pr))
+            throw new InvalidOperationException(
+                $"PR {number} is already open on this scripted host (\"{_prs[number].Title}\"). PRs are keyed by number only and the "
+                + "host is shared by the whole test class, so give this case its own PR number (CARD-2211).");
+        return pr;
+    }
 
     public ScriptedPr Pr(int number) => _prs[number];
 

@@ -16,7 +16,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task A_merge_after_an_unreviewed_push_checks_open_findings_against_the_final_head()
     {
-        const int number = 123;
+        const int number = 146;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);

@@ -763,6 +763,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             _logger.LogWarning("Automated startup input withheld for Herdr Claude session {SessionId} ({Reason}); keeping the pane",
                 session.Id, refused.Reason);
             ct.ThrowIfCancellationRequested();
+            // CARD-2198 item 4: the kept pane is a completed interactive launch, as on the success path, so the
+            // supervisor's healthy-uptime backoff reset can fire for this seat. Best effort: a failed stamp must not turn
+            // the kept pane into a launch failure that leaves it running unowned.
+            try
+            {
+                session.InteractiveLaunchCompletedAt = UtcNow();
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (Exception stamp) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(stamp, "Could not stamp the launch completion of kept Herdr Claude session {SessionId}", session.Id);
+            }
         }
         catch (Exception ex)
         {

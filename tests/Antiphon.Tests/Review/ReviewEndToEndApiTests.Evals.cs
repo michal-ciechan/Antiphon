@@ -15,7 +15,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task An_eval_suite_replays_its_cases_as_dry_runs_and_scores_them()
     {
-        const int number = 118;
+        const int number = 141;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);

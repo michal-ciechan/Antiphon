@@ -419,7 +419,7 @@ public partial class ReviewEndToEndApiTests
             foreach (var (status, index) in new[] { ReviewNodeStatus.Succeeded, ReviewNodeStatus.Skipped, ReviewNodeStatus.FailedContinued }
                 .Select((value, index) => (value, index)))
             {
-                var fixture = await PostFixtureAsync(21109 + index, graph, [inline, nit, outside, below, dropped],
+                var fixture = await PostFixtureAsync((configured ? 21160 : 21109) + index, graph, [inline, nit, outside, below, dropped],
                     new VerifyOutput(["A", "B", "C", "D"], [new("fixture", "none", dropped.File, dropped.Anchor, "disproved")],
                         status == ReviewNodeStatus.Succeeded), status);
                 fixture.Output.Inline.ShouldBe(["F1"]);
