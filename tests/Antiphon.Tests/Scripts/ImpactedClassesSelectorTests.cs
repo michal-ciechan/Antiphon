@@ -248,7 +248,7 @@ public sealed partial class ImpactedClassesSelectorTests
         foreach (var name in new[]
                  {
                      "AppDbContextModelTests", "MigrationWindowGuardTests", "WholeMigrationHistoryTests",
-                     "StandingSessionOwnershipTests", "LandRequestWriteDiagnosticTests",
+                     "RunnerDefaultMigrationTests",
                      "ContractSnapshotTests", "TestTimingOperationLabelTests",
                  })
             classes.ShouldContain(name, Case.Sensitive, name);
@@ -482,13 +482,14 @@ public sealed partial class ImpactedClassesSelectorTests
         "src/Antiphon.Server.Git/**",
     ];
 
-    // Downgrade callers the notes name. The derive scan finds them today; the explicit list keeps
-    // them selected after a fixture repair stops matching a derive pattern.
+    // Downgrade callers the notes name that still hold migration code. The explicit list keeps them selected after a
+    // fixture repair stops matching a derive pattern. The squash (1c645ba190) removed the migration cases of
+    // AgentTaskLandHeldNotification, AgentTaskLandNotificationPersistence, DispatchBaseNotification, LandRequestWriteDiagnostic,
+    // SessionRuntimeActionRouting, StandingRestartEscalation and WorktreeBaseSelection, and the C561 model check of
+    // StandingSessionOwnership duplicated AppDbContextModelTests, so they left the row.
     private static readonly string[] DowngradeCallerClasses =
     [
-        "AgentTaskLandHeldNotificationTests", "AgentTaskLandNotificationPersistenceTests", "DispatchBaseNotificationTests",
-        "RunnerDefaultMigrationTests", "SessionRuntimeActionRoutingTests", "StandingRestartEscalationTests",
-        "StandingSessionOwnershipTests", "WorktreeBaseSelectionTests", "LandRequestWriteDiagnosticTests",
+        "RunnerDefaultMigrationTests",
     ];
 
     private const string LinuxOnlyCensusFilter =
@@ -783,7 +784,9 @@ public sealed partial class ImpactedClassesSelectorTests
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
             if (relative.Contains("/bin/", StringComparison.Ordinal) || relative.Contains("/obj/", StringComparison.Ordinal))
                 continue;
-            var text = File.ReadAllText(file);
+            // A whole-line // comment is not a call site; the selector skips those lines too.
+            var text = string.Join('\n', File.ReadAllText(file).Split('\n')
+                .Where(line => !line.TrimStart(' ', '\t').StartsWith("//", StringComparison.Ordinal)));
             if (MigrateTarget().IsMatch(text) || MigratorType().IsMatch(text)
                 || MigrationDatabase().IsMatch(text) || DownCall().IsMatch(text))
                 found.Add(relative);

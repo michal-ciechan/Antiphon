@@ -325,14 +325,14 @@ public sealed class MergeHighRadiusSubsetTests
         AssertDowngrade(selected.RootElement);
 
         var mutant = selected.RootElement.GetRawText()
-            .Replace("StandingSessionOwnershipTests", "MissingDowngradeCallerTests", StringComparison.Ordinal);
+            .Replace("RunnerDefaultMigrationTests", "MissingDowngradeCallerTests", StringComparison.Ordinal);
         using var broken = JsonDocument.Parse(mutant);
         Should.Throw<ShouldAssertException>(() => AssertDowngrade(broken.RootElement));
 
         // A fifth land class in one row is the import warning of CARD-1801 D-1.
         var joined = selected.RootElement.GetRawText().Replace(
-            "(LandRequestWriteDiagnosticTests*)",
-            "(LandRequestWriteDiagnosticTests*)|(LandJoinedATests*)|(LandJoinedBTests*)|(LandJoinedCTests*)|(LandJoinedDTests*)",
+            "(AgentTaskLandNotificationReconcileLoadTests*)",
+            "(AgentTaskLandNotificationReconcileLoadTests*)|(LandJoinedATests*)",
             StringComparison.Ordinal);
         using var crowded = JsonDocument.Parse(joined);
         Should.Throw<ShouldAssertException>(() => AssertLandRowsSplit(crowded.RootElement));
@@ -530,11 +530,11 @@ public sealed class MergeHighRadiusSubsetTests
             classes.ShouldContain(name);
         classes.ShouldContain("WholeMigrationHistoryTests");
         classes.ShouldContain("MigrationWindowGuardTests");
-        classes.ShouldContain("StandingSessionOwnershipTests");
+        classes.ShouldContain("RunnerDefaultMigrationTests");
         classes.Count.ShouldBeGreaterThan(FixedClasses.Length);
         var tests = Filter(root, "CP-merge-subset-tests");
         tests.ShouldContain("(HostCleanupCheckpointReceiptTests*)", Case.Sensitive);
-        tests.ShouldContain("(StandingSessionOwnershipTests*)", Case.Sensitive);
+        tests.ShouldContain("(RunnerDefaultMigrationTests*)", Case.Sensitive);
         Filter(root, "CP-merge-subset-e2e").ShouldContain("(ContractSnapshotTests*)", Case.Sensitive);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         // A batch land class starts a new row; the fixed land rows keep their filters and floors.
@@ -542,7 +542,6 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
         Filter(root, "CP-merge-subset-tests-land-1").ShouldBe(LandFilter1);
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
-        Filter(root, "CP-merge-subset-tests-land-3").ShouldContain("(LandRequestWriteDiagnosticTests*)", Case.Sensitive);
         AssertLandRowsSplit(root);
     }
 

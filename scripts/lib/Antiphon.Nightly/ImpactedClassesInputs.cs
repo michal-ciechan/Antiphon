@@ -276,8 +276,16 @@ namespace Antiphon.Nightly
         /// <summary>
         /// Walks repo/tests (bin and obj directories skipped, any casing), reads each *.cs, records the declaration
         /// regex's group 1 for every candidate line (a line holding "class"), and marks the file derived when any
-        /// derive regex matches its text.
+        /// derive regex matches its text outside whole-line // comments.
         /// </summary>
+        private static readonly Regex CommentLine = new Regex(@"^[ \t]*//.*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The text with every line whose first non-blank characters are // blanked. A derive pattern names a call or a
+        /// type in code; a comment that mentions MigrateAsync(previous) or IMigrator is not a downgrade call site.
+        /// </summary>
+        public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
+
         public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false)
         {
             var result = new ImpactedClassesCensus();
@@ -317,9 +325,10 @@ namespace Antiphon.Nightly
                         result.ReadInvariantDeclarations(relative, text);
                     declarationTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
+                    var code = derive != null && derive.Count > 0 ? WithoutCommentLines(text) : text;
                     foreach (var pattern in derive ?? Array.Empty<Regex>())
                     {
-                        if (!pattern.IsMatch(text)) continue;
+                        if (!pattern.IsMatch(code)) continue;
                         result.DerivedFiles.Add(relative);
                         break;
                     }

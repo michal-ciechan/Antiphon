@@ -34,15 +34,7 @@ public sealed class DerivedImpactIndexTests
     private static readonly string[] HandMigrationClasses =
     [
         "AppDbContextModelTests",
-        "AgentTaskLandHeldNotificationTests",
-        "AgentTaskLandNotificationPersistenceTests",
-        "DispatchBaseNotificationTests",
-        "LandRequestWriteDiagnosticTests",
         "RunnerDefaultMigrationTests",
-        "SessionRuntimeActionRoutingTests",
-        "StandingRestartEscalationTests",
-        "StandingSessionOwnershipTests",
-        "WorktreeBaseSelectionTests",
         "MigrationWindowGuardTests",
         "WholeMigrationHistoryTests",
     ];
@@ -455,6 +447,9 @@ public sealed class DerivedImpactIndexTests
         // MigrateAsync(CancellationToken.None) is not derived (AgentTuiSecretMigratorTests).
         classes.ShouldContain("InboxConversationMigrationTests");
         classes.ShouldNotContain("AgentTuiSecretMigratorTests");
+        // Whole-line comments that mention a downgrade call do not derive their file.
+        classes.ShouldNotContain("DerivedImpactIndexTests");
+        classes.ShouldNotContain("MergeHighRadiusSubsetTests");
         WholeClasses(json.RootElement, "filters").ShouldContain("WholeMigrationHistoryTests");
         AssertEmptyIds(json.RootElement);
     }
