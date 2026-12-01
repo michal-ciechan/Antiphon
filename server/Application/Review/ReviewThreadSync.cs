@@ -24,11 +24,17 @@ public static class ReviewThreadSync
     public const string ExternalFlag = "external";
     public const string ExternalCheckPrefix = "external:";
 
+    /// <param name="postingLogin">
+    /// The login Antiphon posts as on this code host (CARD-2219): a thread it opened that no finding maps yet is its own, never
+    /// another reviewer's. Null: the default app bot, <see cref="ReviewWalk.BotLogin"/>.
+    /// </param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null)
     {
         int imported = 0, replies = 0, resolved = 0;
-        var byComment = findings.Where(f => f.ExternalCommentId is not null).ToDictionary(f => f.ExternalCommentId!, StringComparer.Ordinal);
+        // CARD-2219: a duplicate comment id (two findings mapped to one thread) must not make every later sync throw.
+        var byComment = findings.Where(f => f.ExternalCommentId is not null).GroupBy(f => f.ExternalCommentId!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderBy(f => f.CreatedAt).First(), StringComparer.Ordinal);
         var next = findings.Count == 0 ? 1 : findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).Max() + 1;
         foreach (var thread in threads.Where(t => t.Comments.Count > 0))
         {
@@ -66,7 +72,7 @@ public static class ReviewThreadSync
                 continue;
             }
 
-            if (string.Equals(first.AuthorLogin, ReviewWalk.BotLogin, StringComparison.OrdinalIgnoreCase))
+            if (IsPostingIdentity(first.AuthorLogin, postingLogin))
                 continue;
             var title = FirstLine(first.Body);
             var importedFinding = new ReviewFinding

@@ -912,10 +912,15 @@ public sealed class ReviewService(
     {
         if (run.Subject.PrNumber is null || run.DryRun)
             return null;
+        // CARD-2219: a queued or running run is mid-walk (the poller skips it too): its publish step numbers and saves findings
+        // for threads it has just posted, so a sync now would import them, or take their keys, before the walk saves.
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+            return null;
         IReadOnlyList<CodeHostReviewThread> threads;
+        CodeHostBinding binding;
         try
         {
-            var binding = router.Resolve(run.Subject);
+            binding = router.Resolve(run.Subject);
             threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
         }
         catch (CodeHostException)
@@ -925,8 +930,19 @@ public sealed class ReviewService(
 
         if (threads.Count == 0)
             return new ReviewThreadSyncResult(0, 0, 0, 0);
+        string? postingLogin;
+        try
+        {
+            postingLogin = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
+        }
+        catch (CodeHostException)
+        {
+            // Without knowing which threads are Antiphon's, an unmapped one could be imported as another reviewer's.
+            return null;
+        }
+
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
-        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e));
+        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin);
     }
 
     /// <summary>

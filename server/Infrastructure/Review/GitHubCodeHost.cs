@@ -25,6 +25,7 @@ public sealed class GitHubCodeHost(
     GitHubAppTokens? appTokens = null) : ICodeHost
 {
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
+    private readonly ConcurrentDictionary<string, string> _postingLogins = new(StringComparer.OrdinalIgnoreCase);
 
     public const string DefaultApiRoot = "https://api.github.com";
     public const string JsonMediaType = "application/vnd.github+json";
@@ -352,6 +353,33 @@ public sealed class GitHubCodeHost(
         """;
 
     /// <summary>GitHub #64: every review thread on the PR (paged GraphQL <c>reviewThreads</c>): state, place and comments.</summary>
+    /// <summary>
+    /// CARD-2219: the configured <see cref="ReviewCodeHost.PostingLogin"/>, else the app's <c>&lt;slug&gt;[bot]</c> (<c>GET /app</c>),
+    /// else the token owner (<c>GET /user</c>); looked up once per host.
+    /// </summary>
+    public async Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var host = Host(target);
+        if (!string.IsNullOrWhiteSpace(host.PostingLogin))
+            return host.PostingLogin.Trim();
+        if (_postingLogins.TryGetValue(target.HostId, out var known))
+            return known;
+        string? login;
+        if (host.App is { IsConfigured: true })
+        {
+            login = await _appTokens.GetAppSlugAsync(http, target.HostId, host, ApiRoot(host), ct) + "[bot]";
+        }
+        else
+        {
+            using var user = Parse(await GetAsync(target, "user", JsonMediaType, ct), "user");
+            login = Text(user.RootElement, "login");
+        }
+
+        if (string.IsNullOrWhiteSpace(login))
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub did not name the posting identity.");
+        return _postingLogins[target.HostId] = login;
+    }
+
     public async Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct)
     {
         var number = RequirePr(target);
