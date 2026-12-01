@@ -1,0 +1,261 @@
+using System.Text.RegularExpressions;
+using Antiphon.Server.Domain.Enums;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #94: one regression case, a YAML file in a suite folder (<c>Review:EvalSuitesPath/&lt;suite&gt;/&lt;case&gt;.yaml</c>).
+/// The source is a review request (a GitHub PR, or a Local commit pair); <see cref="Expect"/> is what a good review does.
+/// </summary>
+public sealed class ReviewEvalCase
+{
+    public string Name { get; set; } = "";
+    public ReviewHost Host { get; set; } = ReviewHost.GitHub;
+    public string Repo { get; set; } = "";
+    public int? PrNumber { get; set; }
+    public string? BaseSha { get; set; }
+    public string? HeadSha { get; set; }
+    public ReviewEvalExpectations Expect { get; set; } = new();
+}
+
+public sealed class ReviewEvalExpectations
+{
+    /// <summary>Findings a good review raises.</summary>
+    public List<ReviewEvalFindingExpectation> MustFind { get; set; } = [];
+
+    /// <summary>Known false positives or out-of-scope items that must not be posted.</summary>
+    public List<ReviewEvalFindingExpectation> MustNotPost { get; set; } = [];
+
+    /// <summary>Categories categorise must assign.</summary>
+    public List<string> Categories { get; set; } = [];
+
+    /// <summary>Checks select must and must not pick.</summary>
+    public List<string> SelectIncludes { get; set; } = [];
+    public List<string> SelectExcludes { get; set; } = [];
+
+    public int? MaxPosted { get; set; }
+    public decimal? MaxCostUsd { get; set; }
+}
+
+/// <summary>A finding to look for: same file (a suffix match), within a line window, every phrase in its title or body.</summary>
+public sealed class ReviewEvalFindingExpectation
+{
+    public string File { get; set; } = "";
+
+    /// <summary>[first, last] line window; empty for any line.</summary>
+    public List<int> Lines { get; set; } = [];
+
+    public List<string> Phrases { get; set; } = [];
+    public string? MinSeverity { get; set; }
+
+    /// <summary>Must it be posted (inline or in the summary), not only found? Default true.</summary>
+    public bool Posted { get; set; } = true;
+
+    public override string ToString() =>
+        $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
+}
+
+/// <summary>What the scorer reads of one finding.</summary>
+public sealed record ReviewEvalFinding(string Key, string File, int Line, ReviewSeverity Severity, string Title, string Body, bool Posted);
+
+/// <summary>What the scorer reads of one run.</summary>
+public sealed record ReviewEvalRunState(
+    Guid RunId,
+    ReviewRunStatus Status,
+    IReadOnlyList<string> Categories,
+    IReadOnlyList<string> Selected,
+    IReadOnlyList<ReviewEvalFinding> Findings,
+    decimal CostUsd);
+
+public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
+
+public sealed record ReviewEvalCaseScore(
+    string Case,
+    Guid? RunId,
+    string State,
+    IReadOnlyList<ReviewEvalCheck> Checks,
+    double? Recall,
+    int Noise,
+    decimal CostUsd)
+{
+    public bool Passed => State == "scored" && Checks.All(c => c.Passed);
+}
+
+public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
+
+public sealed record ReviewEvalScore(
+    string EvalId,
+    string Suite,
+    IReadOnlyList<ReviewEvalCaseScore> Cases,
+    int Passed,
+    int Failed,
+    int Pending,
+    double? Recall,
+    int Noise,
+    decimal CostUsd,
+    string? BaselineEvalId = null,
+    IReadOnlyList<ReviewEvalCaseDiff>? Diff = null);
+
+/// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
+public static partial class ReviewEvals
+{
+    public const string TriggerPrefix = "eval:";
+
+    /// <summary>The iteration trigger holds 64 characters: <c>eval:</c>, a 12-character eval id, <c>:</c>, then suite/case.</summary>
+    public const int MaxSuiteCaseLength = 64 - 5 - 12 - 1;
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Slug();
+
+    private static readonly IDeserializer Yaml = new DeserializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .IgnoreUnmatchedProperties()
+        .Build();
+
+    public static IReadOnlyList<string> Suites(string root) =>
+        Directory.Exists(root)
+            ? Directory.GetDirectories(root).Select(Path.GetFileName).OfType<string>().Where(s => Slug().IsMatch(s)).Order(StringComparer.Ordinal).ToList()
+            : [];
+
+    public static IReadOnlyList<ReviewEvalCase> Load(string root, string suite)
+    {
+        if (!Slug().IsMatch(suite))
+            throw new ArgumentException($"Suite '{suite}' is not a folder name.", nameof(suite));
+        var folder = Path.Combine(root, suite);
+        if (!Directory.Exists(folder))
+            throw new DirectoryNotFoundException($"Suite '{suite}' has no folder under Review:EvalSuitesPath.");
+        var cases = new List<ReviewEvalCase>();
+        foreach (var file in Directory.GetFiles(folder).Where(f => f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+                     .Order(StringComparer.Ordinal))
+        {
+            var parsed = Parse(File.ReadAllText(file));
+            parsed.Name = Path.GetFileNameWithoutExtension(file);
+            cases.Add(parsed);
+        }
+
+        foreach (var c in cases.Where(c => !Slug().IsMatch(c.Name) || suite.Length + 1 + c.Name.Length > MaxSuiteCaseLength))
+            throw new ArgumentException($"Case '{suite}/{c.Name}' needs a short slug name (suite/case at most {MaxSuiteCaseLength} characters).");
+        return cases;
+    }
+
+    public static ReviewEvalCase Parse(string yaml) => Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
+
+    public static string Trigger(string evalId, string suite, string caseName) => $"{TriggerPrefix}{evalId}:{suite}/{caseName}";
+
+    /// <summary>The eval id, suite and case of an eval trigger, or null.</summary>
+    public static (string EvalId, string Suite, string Case)? ParseTrigger(string? trigger)
+    {
+        if (trigger is null || !trigger.StartsWith(TriggerPrefix, StringComparison.Ordinal))
+            return null;
+        var rest = trigger[TriggerPrefix.Length..];
+        var colon = rest.IndexOf(':');
+        var slash = rest.IndexOf('/', Math.Max(colon, 0));
+        if (colon <= 0 || slash < 0)
+            return null;
+        return (rest[..colon], rest[(colon + 1)..slash], rest[(slash + 1)..]);
+    }
+
+    public static ReviewEvalCaseScore Score(ReviewEvalCase @case, ReviewEvalRunState? run)
+    {
+        if (run is null)
+            return new(@case.Name, null, "missing", [], null, 0, 0);
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+            return new(@case.Name, run.RunId, "pending", [], null, 0, run.CostUsd);
+
+        var checks = new List<ReviewEvalCheck>();
+        if (run.Status == ReviewRunStatus.Failed)
+            checks.Add(new("run completes", false, "the run failed"));
+
+        var matched = new HashSet<string>(StringComparer.Ordinal);
+        var found = 0;
+        foreach (var expected in @case.Expect.MustFind)
+        {
+            var hit = run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || f.Posted));
+            if (hit is not null)
+            {
+                matched.Add(hit.Key);
+                found++;
+            }
+
+            checks.Add(new($"must find {expected}", hit is not null,
+                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}"));
+        }
+
+        foreach (var forbidden in @case.Expect.MustNotPost)
+        {
+            var hit = run.Findings.FirstOrDefault(f => f.Posted && Matches(forbidden, f));
+            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}"));
+        }
+
+        foreach (var category in @case.Expect.Categories)
+            checks.Add(new($"category {category}", run.Categories.Contains(category, StringComparer.OrdinalIgnoreCase),
+                $"categories: {string.Join(", ", run.Categories)}"));
+        foreach (var check in @case.Expect.SelectIncludes)
+            checks.Add(new($"select includes {check}", run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
+        foreach (var check in @case.Expect.SelectExcludes)
+            checks.Add(new($"select excludes {check}", !run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
+
+        var posted = run.Findings.Where(f => f.Posted).ToList();
+        if (@case.Expect.MaxPosted is { } maxPosted)
+            checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted, $"{posted.Count} posted"));
+        if (@case.Expect.MaxCostUsd is { } maxCost)
+            checks.Add(new($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}"));
+
+        var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
+        var noise = posted.Count(f => !matched.Contains(f.Key));
+        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd);
+    }
+
+    public static ReviewEvalScore Summarise(string evalId, string suite, IReadOnlyList<ReviewEvalCaseScore> cases)
+    {
+        var recalls = cases.Where(c => c.Recall is not null).Select(c => c.Recall!.Value).ToList();
+        return new(evalId, suite, cases,
+            cases.Count(c => c.Passed),
+            cases.Count(c => c.State is "scored" or "missing" && !c.Passed),
+            cases.Count(c => c.State == "pending"),
+            recalls.Count == 0 ? null : Math.Round(recalls.Average(), 4),
+            cases.Sum(c => c.Noise),
+            cases.Sum(c => c.CostUsd));
+    }
+
+    /// <summary>Per case: expectations that passed in the baseline and fail now (regressions), and the reverse.</summary>
+    public static IReadOnlyList<ReviewEvalCaseDiff> Diff(ReviewEvalScore current, ReviewEvalScore baseline)
+    {
+        var diffs = new List<ReviewEvalCaseDiff>();
+        foreach (var now in current.Cases.Where(c => c.State == "scored"))
+        {
+            if (baseline.Cases.FirstOrDefault(b => b.Case == now.Case && b.State == "scored") is not { } before)
+                continue;
+            var was = before.Checks.ToDictionary(c => c.Expectation, c => c.Passed);
+            var regressions = now.Checks.Where(c => !c.Passed && was.GetValueOrDefault(c.Expectation, false)).Select(c => c.Expectation).ToList();
+            var improvements = now.Checks.Where(c => c.Passed && was.TryGetValue(c.Expectation, out var p) && !p).Select(c => c.Expectation).ToList();
+            if (regressions.Count > 0 || improvements.Count > 0)
+                diffs.Add(new(now.Case, regressions, improvements));
+        }
+
+        return diffs;
+    }
+
+    private static bool Matches(ReviewEvalFindingExpectation expected, ReviewEvalFinding finding)
+    {
+        if (expected.File.Length > 0 && !finding.File.Replace('\\', '/').EndsWith(expected.File.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (expected.Lines.Count == 2 && (finding.Line < expected.Lines[0] || finding.Line > expected.Lines[1]))
+            return false;
+        if (expected.MinSeverity is { } raw && Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least) && finding.Severity < least)
+            return false;
+        var text = finding.Title + "\n" + finding.Body;
+        return expected.Phrases.All(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Near(ReviewEvalFindingExpectation expected, IReadOnlyList<ReviewEvalFinding> findings)
+    {
+        var sameFile = findings.Where(f => expected.File.Length == 0
+            || f.File.Replace('\\', '/').EndsWith(expected.File.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase)).ToList();
+        return sameFile.Count == 0
+            ? "no finding in that file"
+            : "in that file: " + string.Join("; ", sameFile.Take(3).Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()} :{f.Line} {f.Title}{(f.Posted ? "" : " (not posted)")}"));
+    }
+}

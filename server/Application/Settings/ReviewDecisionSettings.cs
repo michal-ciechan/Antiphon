@@ -372,6 +372,9 @@ public sealed class ReviewSettings
     /// </summary>
     public string? ReviewerInstructionsPath { get; set; }
 
+    /// <summary>GitHub #94: the folder of regression eval suites, one subfolder per suite holding one YAML case per file.</summary>
+    public string? EvalSuitesPath { get; set; }
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 

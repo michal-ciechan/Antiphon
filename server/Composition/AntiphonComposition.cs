@@ -1043,6 +1043,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewRepoAccess, GitHubReviewRepoAccess>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
+        builder.Services.AddScoped<ReviewEvalService>();
         builder.Services.AddScoped<ReviewDemoSeeder>();
         builder.Services.AddScoped<DecisionChain>();
         builder.Services.AddHttpClient<JevSystemOneClient>();

@@ -19,6 +19,14 @@ public static class ReviewRunEndpoints
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
 
+        // GitHub #94: regression evals: replay a suite of cases as dry runs and score them.
+        var evals = review.MapGroup("/api/review-evals");
+        evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();
+        evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
+            Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
+        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+
         runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, string? gate, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct,
                 ParseEnum<ReviewGateKind>("gate", gate))))

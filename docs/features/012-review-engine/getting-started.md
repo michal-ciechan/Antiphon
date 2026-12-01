@@ -194,6 +194,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `IncludeSeeds` (true) | Keep the seven built-in checks under instance and repo checks (section 9) |
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `ReviewerInstructionsPath` (none) | GitHub #72. An instance reviewer instructions file for rules that apply to every check: "do not flag" rules, the comment shape (location, impact, recommendation), severity wording and writing style. Every reviewer pack ends with a "Reviewer instructions" section: this file first, then the repo's `.antiphon/review/prompts/reviewer.md` at the base SHA when the code host can read files. Where they conflict, the repo layer wins. The packs step's summary and output record the section's hash and layers. |
+| `EvalSuitesPath` (none) | GitHub #94. The folder of regression eval suites, one subfolder per suite with one YAML case per file. See "Regression evals". |
 | `WorkflowEditors:<n>` (empty) | Logins allowed to save the workflow for all repositories (section 10). Empty: anyone with instance-wide access. Repository saves keep the repository grant rule. |
 | `DemoSeedEnabled` (on in Development only) | Enables `POST /api/review-runs/demo`, which creates demo runs |
 
@@ -755,7 +756,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SummaryOnlyDetails` | false | GitHub #92. When true, a finding at minor or above that is listed only in the review summary is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change. First-round nits stay one line. Off by default, because the legacy summary is pinned byte for byte. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
-| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and runs every step, but sends nothing to the code host. Statuses, the review, the approval, thread replies, branch updates and the merge are recorded on the run (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). A gate passes itself and records who it would have waited for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run counts as the PR's open run, so close it before a live review. |
+| `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and runs every step, but sends nothing to the code host. Statuses, the review, the approval, thread replies, branch updates and the merge are recorded on the run (`dryRunWrites` in the run detail, and a "dry run" badge with the list in the run header). A gate passes itself and records who it would have waited for. Set it per repo under `Repos` to shadow a repo before going live. A single run can also be a dry run: tick "Dry run" in New review, or send `dryRun: true`. Replies to an explicit PR comment command are still posted. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -960,6 +961,49 @@ today:
 So you tune a review through checks: what to look for (`@model` sections) and when it applies
 (`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
+
+
+### Regression evals (GitHub #94)
+
+Before you change checks, policy, the workflow, models or the Antiphon version, replay a standing set of PRs and score the
+result. That way a change that helps one kind of PR does not quietly make others worse.
+
+Set `Review:EvalSuitesPath` to a folder. Each subfolder is a suite, and each `.yaml` file in it is one case, named after the
+file. A case names a review request (a GitHub PR, or a Local commit pair) and what a good review does:
+
+```yaml
+host: GitHub
+repo: acme/widgets
+prNumber: 412
+expect:
+  mustFind:                  # recall: each must match a finding
+    - file: src/Sync.cs      # suffix match
+      lines: [38, 45]        # optional line window
+      phrases: [aborts]      # every phrase in the title or body
+      minSeverity: major
+      posted: true           # default true; false accepts a below-bar or dropped finding
+  mustNotPost:               # known false positives
+    - file: src/Sync.cs
+      phrases: [naming]
+  categories: [reliability]  # categorise must assign these
+  selectIncludes: [SEED-0001]
+  selectExcludes: [SEED-0006]
+  maxPosted: 4
+  maxCostUsd: 0.50
+```
+
+- `GET /api/review-evals/suites` lists the suites and their cases.
+- `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
+  is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review.
+- `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
+  gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
+  going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
+  baseline, fail now) and those that improved.
+
+The eval is stored as the runs' first-iteration trigger (`eval:<id>:<suite>/<case>`), so a suite and case name together
+are at most 46 characters. Instance-wide review access is required. Not built yet: a UI, gates that require a passing eval
+before an activation, and importing labelled outcomes from past runs.
+
 
 ## 10. Changing the workflow
 
