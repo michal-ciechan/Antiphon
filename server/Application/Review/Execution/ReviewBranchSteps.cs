@@ -172,6 +172,9 @@ public static class ReviewBranchSteps
             return NodeResult.Ok(null, "The code host cannot merge; left to the author", new MergeOutput("unsupported", head, method, null, null));
 
         var merge = await walk.Host.MergeAsync(walk.Binding.Target, head, method, ct);
+        if (walk.Run.DryRun)
+            return NodeResult.Ok(null, $"Dry run: would merge {ReviewIntake.Short(head)} by {method}; not sent (GitHub #88)",
+                new MergeOutput("dry-run", head, method, null, merge.Message));
         if (!merge.Merged)
             return NodeResult.Fail($"The code host did not merge {ReviewIntake.Short(head)}: {merge.Message ?? "no reason given"}",
                 output: new MergeOutput("refused", head, method, merge.MergeSha, merge.Message));

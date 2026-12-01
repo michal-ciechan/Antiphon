@@ -21595,6 +21595,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewEvals.cs",
+      "classes": [
+        "ReviewEvalsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewFindingSync.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests"
@@ -21660,6 +21666,13 @@
         "AgentTaskInputFallbackTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewReviewerInstructions.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewReviewerInstructionsTests"
       ]
     },
     {

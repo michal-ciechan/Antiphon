@@ -8575,6 +8575,13 @@ namespace Antiphon.Server.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
 
+                    b.Property<bool>("DryRun")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<List<string>>("DryRunWrites")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<int?>("GitHubPrNumber")
                         .HasColumnType("integer");
 

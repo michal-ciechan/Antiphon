@@ -366,6 +366,15 @@ public sealed class ReviewSettings
     /// </summary>
     public string? WorkflowOverlayPath { get; set; }
 
+    /// <summary>
+    /// GitHub #72: an instance reviewer instructions file (global "do not flag" rules, comment shape, severity wording,
+    /// writing style), added to every reviewer pack before the repo's own <c>.antiphon/review/prompts/reviewer.md</c>.
+    /// </summary>
+    public string? ReviewerInstructionsPath { get; set; }
+
+    /// <summary>GitHub #94: the folder of regression eval suites, one subfolder per suite holding one YAML case per file.</summary>
+    public string? EvalSuitesPath { get; set; }
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 

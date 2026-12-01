@@ -1,0 +1,78 @@
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Domain.Enums;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>GitHub #94: regression eval cases, scoring and the baseline diff.</summary>
+[Category("Unit")]
+public class ReviewEvalsTests
+{
+    private const string Case = """
+        host: GitHub
+        repo: acme/widgets
+        prNumber: 7
+        expect:
+          mustFind:
+            - file: src/Sync.cs
+              lines: [38, 45]
+              phrases: [aborts]
+              minSeverity: major
+          mustNotPost:
+            - file: src/Sync.cs
+              phrases: [naming]
+          categories: [reliability]
+          selectIncludes: [SEED-0001]
+          maxPosted: 2
+        """;
+
+    [Test]
+    public void A_case_parses_and_a_matching_run_passes_with_full_recall_and_no_noise()
+    {
+        var c = ReviewEvals.Parse(Case);
+        c.Name = "loop-abort";
+        c.PrNumber.ShouldBe(7);
+        c.Expect.MustFind.ShouldHaveSingleItem().Lines.ShouldBe([38, 45]);
+
+        var score = ReviewEvals.Score(c, Run(new ReviewEvalFinding("F1", "src/Sync.cs", 40, ReviewSeverity.Major, "One failed call aborts the loop", "", true)));
+
+        score.Passed.ShouldBeTrue(string.Join("; ", score.Checks.Where(x => !x.Passed).Select(x => $"{x.Expectation}: {x.Detail}")));
+        score.Recall.ShouldBe(1.0);
+        score.Noise.ShouldBe(0);
+    }
+
+    [Test]
+    public void A_miss_a_forbidden_post_and_noise_fail_and_the_diff_names_regressions()
+    {
+        var c = ReviewEvals.Parse(Case);
+        c.Name = "loop-abort";
+        var good = ReviewEvals.Score(c, Run(new ReviewEvalFinding("F1", "src/Sync.cs", 40, ReviewSeverity.Major, "aborts the loop", "", true)));
+        var bad = ReviewEvals.Score(c, Run(
+            new ReviewEvalFinding("F1", "src/Sync.cs", 40, ReviewSeverity.Minor, "aborts the loop", "", true),
+            new ReviewEvalFinding("F2", "src/Sync.cs", 12, ReviewSeverity.Nit, "Odd naming", "", true)));
+
+        bad.Passed.ShouldBeFalse();
+        bad.Recall.ShouldBe(0.0, "a minor is below minSeverity major");
+        bad.Noise.ShouldBe(2);
+        bad.Checks.Single(x => x.Expectation.StartsWith("must not post", StringComparison.Ordinal)).Passed.ShouldBeFalse();
+
+        var diff = ReviewEvals.Diff(ReviewEvals.Summarise("new", "s", [bad]), ReviewEvals.Summarise("old", "s", [good])).ShouldHaveSingleItem();
+        diff.Regressions.ShouldContain(r => r.StartsWith("must find src/Sync.cs:38-45", StringComparison.Ordinal));
+        diff.Improvements.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_running_run_is_pending_and_the_trigger_round_trips()
+    {
+        var c = ReviewEvals.Parse(Case);
+        ReviewEvals.Score(c, Run() with { Status = ReviewRunStatus.Running }).State.ShouldBe("pending");
+        ReviewEvals.Score(c, null).State.ShouldBe("missing");
+        ReviewEvals.ParseTrigger(ReviewEvals.Trigger("abc123def456", "core", "loop-abort")).ShouldBe(("abc123def456", "core", "loop-abort"));
+        ReviewEvals.ParseTrigger("manual").ShouldBeNull();
+        ReviewEvals.Trigger("abc123def456", "s", new string('x', ReviewEvals.MaxSuiteCaseLength - 2)).Length.ShouldBe(64);
+    }
+
+    private static ReviewEvalRunState Run(params ReviewEvalFinding[] findings) =>
+        new(Guid.NewGuid(), ReviewRunStatus.AwaitingFixes, ["reliability"], ["SEED-0001"], findings, 0.12m);
+}

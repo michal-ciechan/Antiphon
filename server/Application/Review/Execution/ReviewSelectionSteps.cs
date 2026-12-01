@@ -9,6 +9,8 @@ using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.Options;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -26,7 +28,13 @@ public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups);
 
 public sealed record PackRef(string Group, string Hash, int Tokens);
 
-public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded);
+public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded)
+{
+    /// <summary>GitHub #72: the hash of the reviewer instructions section in every pack, and its layers; null without one.</summary>
+    public string? InstructionsHash { get; init; }
+
+    public IReadOnlyList<string> InstructionLayers { get; init; } = [];
+}
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
 public static class ReviewSelectionSteps
@@ -88,7 +96,7 @@ public static class ReviewSelectionSteps
             {
             var chain = ReviewWorkflowSteps.ChainName(node);
             window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars);
-            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, null, scope.Description, scope.Files, window, null)
+            var state = ReviewCategorisation.BuildState(walk.Run.Subject.Title, await walk.PullRequestDescriptionAsync(ct), scope.Description, scope.Files, window, null)
                 + $"\nCategories: {string.Join(", ", walk.Run.Categories)}\n";
             var decisions = walk.Services.GetRequiredService<DecisionChain>();
             foreach (var chunk in candidates.Chunk(MaxQuestionsPerCall))
@@ -160,11 +168,18 @@ public static class ReviewSelectionSteps
         var diff = await walk.DiffAsync(scope.Range, ct);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
-        var (prefix, ledger) = Prefix(walk, scope, diff, open);
+        // GitHub #71: the PR description, and optionally whole changed files, so a reviewer without a checkout can judge intent.
+        var description = await walk.PullRequestDescriptionAsync(ct);
+        var wholeFiles = await WholeFilesAsync(walk, scope, ct);
+        var (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles);
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
         var prefixHash = Sha(prefix);
+        // GitHub #72: the instance and repo reviewer instructions close every pack.
+        var instructions = await ReviewReviewerInstructions.LoadAsync(
+            walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
+            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
@@ -176,7 +191,7 @@ public static class ReviewSelectionSteps
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
-            var content = prefix + Suffix(group, checks);
+            var content = prefix + Suffix(group, checks) + instructions.Section;
             var hash = Sha(content);
             var tokens = content.Length / 4;
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
@@ -203,7 +218,13 @@ public static class ReviewSelectionSteps
             ? "No reviewer groups: no packs"
             : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
         summary += string.Concat(shipped.Select(s => "\n" + s.Note));
-        return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included));
+        if (instructions.Hash is { } instructionsHash)
+            summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
+        return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
+        {
+            InstructionsHash = instructions.Hash,
+            InstructionLayers = instructions.Layers,
+        });
     }
 
     /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>
@@ -263,7 +284,7 @@ public static class ReviewSelectionSteps
         new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer);
 
     private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
-        IReadOnlyList<ReviewFinding> open)
+        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -291,6 +312,16 @@ public static class ReviewSelectionSteps
             && walk.Iteration.Trigger == "base-moved")
             text.Append("Base steer: ").AppendLine(steer);
 
+        var ledger = new List<ReviewPackLedgerEntry>();
+        text.AppendLine().AppendLine("## Description");
+        var shown = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (shown is { Length: > ReviewCategorisation.MaxDescriptionChars })
+            shown = shown[..ReviewCategorisation.MaxDescriptionChars] + " [truncated]";
+        text.AppendLine(shown ?? "(none)");
+        if (shown is not null)
+            ledger.Add(Ledger(walk, "(pull request description)", "description",
+                shown.EndsWith(" [truncated]", StringComparison.Ordinal) ? "the PR description, truncated" : "the PR description", shown.Length, true));
+
         text.AppendLine().AppendLine("## Outstanding findings");
         if (open.Count == 0)
             text.AppendLine("(none)");
@@ -304,7 +335,6 @@ public static class ReviewSelectionSteps
         foreach (var file in scope.Files)
             text.AppendLine(ReviewIntake.FileLine(file));
 
-        var ledger = new List<ReviewPackLedgerEntry>();
         var sections = ReviewDiffAnchors.Sections(diff);
         var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
         var used = 0;
@@ -335,7 +365,59 @@ public static class ReviewSelectionSteps
             });
         }
 
+        if (wholeFiles.Count > 0)
+        {
+            text.AppendLine().AppendLine("## Whole changed files (at the head)");
+            foreach (var (path, content) in wholeFiles)
+            {
+                text.AppendLine().Append("### ").AppendLine(path).AppendLine("```").AppendLine(content.TrimEnd()).AppendLine("```");
+                ledger.Add(Ledger(walk, path, "file", "whole file under PackWholeFileMaxChars", content.Length, true));
+            }
+        }
+
         return (text.ToString(), ledger);
+    }
+
+    private static ReviewPackLedgerEntry Ledger(ReviewWalk walk, string path, string source, string reason, int chars, bool included) => new()
+    {
+        Id = Guid.NewGuid(),
+        RunId = walk.Run.Id,
+        Iteration = walk.Iteration.Iteration,
+        Path = path.Length <= 1000 ? path : path[..1000],
+        Source = source,
+        Reason = reason,
+        Score = 1.0,
+        Tokens = chars / 4,
+        Included = included,
+    };
+
+    /// <summary>GitHub #71: changed files (not deleted) at most <c>PackWholeFileMaxChars</c> long, read at the head; none when off.</summary>
+    private static async Task<IReadOnlyList<(string Path, string Text)>> WholeFilesAsync(ReviewWalk walk, DeltaScope scope, CancellationToken ct)
+    {
+        var max = walk.Policy.PackWholeFileMaxChars;
+        if (max <= 0 || !walk.Host.Capabilities.CanReadFiles)
+            return [];
+        var files = new List<(string, string)>();
+        var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
+        foreach (var file in scope.Files.Where(f => f.Status != CodeHostFileStatus.Deleted))
+        {
+            string? text;
+            try
+            {
+                text = await walk.Host.ReadFileAsync(walk.Binding.Target, walk.Iteration.HeadSha ?? walk.HeadSha, file.Path, ct);
+            }
+            catch (CodeHostException)
+            {
+                continue;
+            }
+
+            if (text is null || text.Length > max || text.Length > budget)
+                continue;
+            files.Add((file.Path, text));
+            budget -= text.Length;
+        }
+
+        return files;
     }
 
     private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks)

@@ -69,6 +69,9 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #90: the gate the run is parked on, or null.</summary>
     public ReviewOpenGateDto? OpenGate { get; init; }
+
+    /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
+    public bool DryRun { get; init; }
 }
 
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
@@ -104,6 +107,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     public required IReadOnlyList<ReviewIterationDto> Iterations { get; init; }
     public required IReadOnlyList<NodeExecutionDto> Nodes { get; init; }
     public required IReadOnlyList<ReviewGateDto> Gates { get; init; }
+
+    /// <summary>GitHub #88: what a dry run would have sent, in order; empty for a live run.</summary>
+    public IReadOnlyList<DryRunWriteDto> DryRunWrites { get; init; } = [];
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -299,7 +305,8 @@ public sealed record CreateReviewRunRequest(
     int? PrNumber = null,
     string? BaseSha = null,
     string? HeadSha = null,
-    string? Title = null);
+    string? Title = null,
+    bool DryRun = false);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

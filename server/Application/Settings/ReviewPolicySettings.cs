@@ -71,6 +71,12 @@ public sealed class ReviewPolicySettings
     public int PackDiffTokenBudget { get; set; } = 24_000;
 
     /// <summary>
+    /// GitHub #71: changed files at most this many characters long are added whole to every pack (read at the head),
+    /// within the diff budget, for reviewers without a checkout. 0 (the default) adds none.
+    /// </summary>
+    public int PackWholeFileMaxChars { get; set; }
+
+    /// <summary>
     /// What a failed step does, by workflow node id, over the workflow's own <c>onFailure</c>:
     /// <c>continue</c> (the run goes on, the step shows failed-continued) or <c>stop</c> (the run fails).
     /// For example <c>Review:Policy:OnFailure:publish = continue</c>.
@@ -153,6 +159,9 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #89: the share of the shorter title's words (stop words aside) two findings must share to merge.</summary>
     public double CrossCheckDedupeTitleOverlap { get; set; } = 0.5;
 
+    /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
+    public bool DryRun { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -177,6 +186,7 @@ public sealed class ReviewPolicySettings
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
+        policy.DryRun = entry.DryRun ?? DryRun;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -247,6 +257,8 @@ public sealed class ReviewRepoPolicySettings
     public ReviewApprovalSettings? Approval { get; set; }
 
     public int? CrossCheckDedupeLines { get; set; }
+
+    public bool? DryRun { get; set; }
 }
 
 /// <summary>

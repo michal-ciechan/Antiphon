@@ -181,9 +181,34 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public string EntryNodeId => ReviewWorkflowRouting.Entry(Workflow)?.Id
         ?? throw new InvalidOperationException($"Workflow '{Workflow.Name}' has no entry node.");
 
-    public CodeHostBinding Binding => _binding ??= Services.GetRequiredService<CodeHostRouter>().Resolve(Run.Subject);
+    public CodeHostBinding Binding => _binding ??= DryRunAware(Services.GetRequiredService<CodeHostRouter>().Resolve(Run.Subject));
+
+    /// <summary>GitHub #88: a dry run's writes are recorded on the run, never sent.</summary>
+    private CodeHostBinding DryRunAware(CodeHostBinding binding) =>
+        Run.DryRun ? binding with { Host = new ReviewDryRunCodeHost(binding.Host, Run, Now) } : binding;
 
     public ICodeHost Host => Binding.Host;
+
+    private string? _description;
+    private bool _descriptionRead;
+
+    /// <summary>GitHub #71: the PR description from the code host, read once per walk; null when there is none or it cannot be read.</summary>
+    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct)
+    {
+        if (_descriptionRead)
+            return _description;
+        try
+        {
+            _description = (await Host.GetPullRequestAsync(Binding.Target, ct)).Description;
+        }
+        catch (CodeHostException)
+        {
+            _description = null;
+        }
+
+        _descriptionRead = true;
+        return _description;
+    }
 
     /// <summary>The recipient backlink to this run, or null without a valid public base URL.</summary>
     public string? PublicRunLink =>
