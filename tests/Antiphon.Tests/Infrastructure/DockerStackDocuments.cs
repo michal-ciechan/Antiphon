@@ -210,14 +210,17 @@ internal static class DockerStackDocuments
         return builder.ToString();
     }
 
+    // The shared repo-root lookup: up from the test binary, then up from the working directory (a host copied
+    // outside the checkout, such as a staged census copy, still runs with the checkout as its working directory).
     private static string FindRoot()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
         {
-            if (File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
-                return dir.FullName;
-            dir = dir.Parent;
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
+                    return dir.FullName;
+            }
         }
 
         throw new InvalidOperationException("repo root was not found");

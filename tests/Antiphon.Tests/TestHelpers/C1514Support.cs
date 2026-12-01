@@ -77,22 +77,8 @@ internal static class C1514Support
         return sum;
     }
 
-    public static string RepoRoot()
-    {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            var dir = new DirectoryInfo(start);
-            while (dir is not null)
-            {
-                // W2-nightly S27: test-phase-paths.ps1 is deleted; release-cut.ps1 (a Windmill entry, the release cut's launcher) marks the root.
-                if (File.Exists(Path.Combine(dir.FullName, "scripts", "release-cut.ps1")))
-                    return dir.FullName;
-                dir = dir.Parent;
-            }
-        }
-
-        throw new InvalidOperationException("scripts/release-cut.ps1 not found");
-    }
+    // The shared repo-root lookup (Antiphon.Tests.Support.Core).
+    public static string RepoRoot() => Antiphon.Tests.Infrastructure.DockerStackDocuments.RepoRoot;
 
     public static string StagedProbe() =>
         Path.Combine(AppContext.BaseDirectory, "timing-probe", "Antiphon.TestTiming.Probe.dll");
