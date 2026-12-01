@@ -930,8 +930,12 @@ public sealed class GitHubCodeHost(
         return $"repos/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(parts[1])}";
     }
 
+    /// <summary>
+    /// <c>compare/{base}...{head}</c> with each ref escaped as <see cref="CompareAsync"/> escapes it, slashes kept: a GitHub #95
+    /// source range names refs such as <c>release/1.2</c>, and its diff must reach the same path as its comparison.
+    /// </summary>
     private static string ComparePath(CodeHostTarget target, CodeHostRange range) =>
-        $"{RepoPath(target)}/compare/{Uri.EscapeDataString(range.SinceSha ?? range.BaseSha)}...{Uri.EscapeDataString(range.HeadSha)}";
+        $"{RepoPath(target)}/compare/{EscapeRef(range.SinceSha ?? range.BaseSha)}...{EscapeRef(range.HeadSha)}";
 
     private static JsonDocument Parse(string body, string what)
     {

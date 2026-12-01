@@ -214,7 +214,7 @@ public static class ReviewSelectionSteps
         var summary = refs.Count == 0
             ? "No reviewer groups: no packs"
             : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
-        summary += string.Concat(shipped.Select(s => "\n" + s.Note));
+        summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
         return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
