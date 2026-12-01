@@ -261,6 +261,35 @@ public sealed class ScheduleCommandTests
     }
 
     [Test]
+    public void A_review_run_schedule_sends_the_run_request()
+    {
+        // GitHub #69: a cron trigger for a review, from the command line.
+        var http = new RecordingOperatorHttp(call => call.Path == "/api/schedules/preview"
+            ? new(200, """{"nextOccurrences":[],"target":{},"effect":"will start a review","spend":"immediate review run","warnings":[]}""")
+            : new(200, RowJson));
+        var accepted = Run(http, null, "new", "--name", "nightly main", "--review-run", "--repo", "antiphon", "--base", "main~20", "--head", "main",
+            "--workflow-revision", "11111111-1111-1111-1111-111111111111", "--dry-run", "--skip-if-previous-open", "--accept-spend",
+            "--repeat", "Daily", "--at-local", "02:00");
+        accepted.Exit.ShouldBe(0, accepted.All);
+        using (var created = JsonDocument.Parse(http.Calls[^1].Body!))
+        {
+            var body = created.RootElement;
+            body.GetProperty("kind").GetString().ShouldBe("ReviewRun");
+            body.GetProperty("skipIfPreviousOpen").GetBoolean().ShouldBeTrue();
+            var run = body.GetProperty("reviewRun");
+            (run.GetProperty("host").GetString(), run.GetProperty("repo").GetString(), run.GetProperty("baseSha").GetString(),
+                run.GetProperty("headSha").GetString(), run.GetProperty("dryRun").GetBoolean())
+                .ShouldBe(("Local", "antiphon", "main~20", "main", true));
+            run.GetProperty("workflowRevisionId").GetString().ShouldBe("11111111-1111-1111-1111-111111111111");
+        }
+
+        Run(http, null, "new", "--name", "x", "--review-run", "--repo", "acme/widgets", "--host", "GitHub", "--accept-spend").Error
+            .ShouldContain("requires --repo and --pr");
+        Run(http, null, "new", "--name", "x", "--review-run", "--delegate", "--repo", "a/b", "--pr", "1").Error
+            .ShouldContain("at most one of");
+    }
+
+    [Test]
     public void Edit_patches_only_the_given_fields_with_the_current_token()
     {
         var http = Api();

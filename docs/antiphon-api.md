@@ -1134,7 +1134,7 @@ repository's current one. Create needs `acceptSpend: true`, and the preview says
 fire runs as `system:schedule` with the trigger `schedule:<schedule id>`. A started run is `ReviewStarted`, with its
 id in the fire's `createdReviewRunId`. A 403, 404, 409 or 422 is `Refused`. With `skipIfPreviousOpen`, a fire is
 `SkippedPreviousOpen` while the previous fire's run is still queued or running. A GitHub PR with an open live run
-gets that run back. A dry run always starts a new run. `PATCH` takes `reviewRun` and `skipIfPreviousOpen`.
+gets that run back. A dry run always starts a new run. `PATCH` takes `reviewRun` and `skipIfPreviousOpen`. On the command line: `scripts/antiphon schedule new --review-run --repo <owner/name> (--pr <n> | --base <ref> [--head <ref>]) [--host GitHub|Local] [--workflow-revision <id>] [--dry-run] [--skip-if-previous-open] --accept-spend`.
 
 ### Runner profiles and credentials
 

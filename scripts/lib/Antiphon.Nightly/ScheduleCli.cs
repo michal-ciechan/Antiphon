@@ -37,7 +37,7 @@ namespace Antiphon.Nightly
         public const string Usage = "schedule <list [--agent a] [--card c] [--json] | get <id> [--json] | preview|new [--name n] [--agent a] [--prompt s | --prompt-file p]"
             + " [--repeat Once|Interval|Daily] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--when-target-down w]"
             + " [--by who] [--card c --to Backlog|InProgress|Review] [--start None|Release|Spawn] [--delegate --role R [--kind K] [--model M] [--worktree] [--runner r]"
-            + " [--scope s] [--base-ref ref] --directory d [--skip-if-previous-open]] [--accept-spend] [--json]"
+            + " [--scope s] [--base-ref ref] --directory d [--skip-if-previous-open]] [--review-run --repo owner/name (--pr n | --base ref [--head ref]) [--host GitHub|Local] [--workflow-revision id] [--dry-run] [--skip-if-previous-open]] [--accept-spend] [--json]"
             + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--accept-spend] [--json]"
             + " | enable <id> [--accept-spend] | disable|remove|fire <id>>";
 
@@ -47,13 +47,15 @@ namespace Antiphon.Nightly
             "--id", "--agent", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone",
             "--when-target-down", "--by", "--card", "--to", "--start",
             "--role", "--kind", "--model", "--runner", "--scope", "--base-ref", "--directory",
+            "--repo", "--host", "--pr", "--base", "--head", "--workflow-revision",
         };
-        private static readonly string[] Switches = { "--accept-spend", "--json", "--delegate", "--worktree", "--skip-if-previous-open" };
+        private static readonly string[] Switches = { "--accept-spend", "--json", "--delegate", "--worktree", "--skip-if-previous-open", "--review-run", "--dry-run" };
         private static readonly string[] CreateFlags =
         {
             "--agent", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone",
             "--when-target-down", "--by", "--card", "--to", "--start", "--accept-spend", "--json",
             "--delegate", "--role", "--kind", "--model", "--worktree", "--runner", "--scope", "--base-ref", "--directory", "--skip-if-previous-open",
+            "--review-run", "--repo", "--host", "--pr", "--base", "--head", "--workflow-revision", "--dry-run",
         };
         private static readonly string[] EditFlags =
         {
@@ -70,6 +72,16 @@ namespace Antiphon.Nightly
 
         /// <summary>GitHub #98: a Delegate schedule; the prompt is the task goal, --name its title.</summary>
         public bool Delegate { get; init; }
+
+        /// <summary>GitHub #69: a ReviewRun schedule: a PR (--pr) or a Local commit range (--base, --head), optionally a revision and a dry run.</summary>
+        public bool ReviewRun { get; init; }
+        public string Repo { get; init; } = "";
+        public string Host { get; init; } = "";
+        public int Pr { get; init; }
+        public string Base { get; init; } = "";
+        public string Head { get; init; } = "";
+        public string WorkflowRevision { get; init; } = "";
+        public bool DryRun { get; init; }
         public string Role { get; init; } = "";
         public string Kind { get; init; } = "";
         public string Model { get; init; } = "";
@@ -206,6 +218,14 @@ namespace Antiphon.Nightly
                 Start = BoardCli.Choice("--start", flags.Value("--start"), Starts) ?? "None",
                 AcceptSpend = flags.Switch("--accept-spend"),
                 Delegate = flags.Switch("--delegate"),
+                ReviewRun = flags.Switch("--review-run"),
+                Repo = flags.Value("--repo", ""),
+                Host = flags.Value("--host", ""),
+                Pr = flags.Int("--pr", 0),
+                Base = flags.Value("--base", ""),
+                Head = flags.Value("--head", ""),
+                WorkflowRevision = flags.Value("--workflow-revision", ""),
+                DryRun = flags.Switch("--dry-run"),
                 Role = flags.Value("--role", ""),
                 Kind = flags.Value("--kind", ""),
                 Model = flags.Value("--model", ""),
@@ -369,17 +389,36 @@ namespace Antiphon.Nightly
         {
             refusal = null;
             var isCard = !string.IsNullOrWhiteSpace(options.Card);
-            if (isCard && options.Delegate)
+            if ((isCard ? 1 : 0) + (options.Delegate ? 1 : 0) + (options.ReviewRun ? 1 : 0) > 1)
             {
-                refusal = "Pass --card or --delegate, not both.";
+                refusal = "Pass at most one of --card, --delegate and --review-run.";
                 return null;
             }
             var body = new JsonObject
             {
-                ["name"] = options.Name, ["kind"] = options.Delegate ? "Delegate" : isCard ? "Card" : "Prompt", ["repeat"] = options.Repeat,
+                ["name"] = options.Name, ["kind"] = options.ReviewRun ? "ReviewRun" : options.Delegate ? "Delegate" : isCard ? "Card" : "Prompt", ["repeat"] = options.Repeat,
             };
             if (!string.IsNullOrWhiteSpace(options.By)) body["createdBy"] = options.By;
-            if (options.Delegate)
+            if (options.ReviewRun)
+            {
+                // GitHub #69: the review run each fire starts.
+                var host = string.IsNullOrWhiteSpace(options.Host) ? (options.Pr > 0 ? "GitHub" : "Local") : options.Host;
+                if (string.IsNullOrWhiteSpace(options.Repo) || (host == "GitHub" ? options.Pr <= 0 : string.IsNullOrWhiteSpace(options.Base)))
+                {
+                    refusal = "A review-run schedule requires --repo and --pr (GitHub) or --base (Local).";
+                    return null;
+                }
+                var run = new JsonObject { ["host"] = host, ["repo"] = options.Repo };
+                if (options.Pr > 0) run["prNumber"] = options.Pr;
+                if (!string.IsNullOrWhiteSpace(options.Base)) run["baseSha"] = options.Base;
+                if (!string.IsNullOrWhiteSpace(options.Head)) run["headSha"] = options.Head;
+                if (!string.IsNullOrWhiteSpace(options.WorkflowRevision)) run["workflowRevisionId"] = options.WorkflowRevision;
+                if (options.DryRun) run["dryRun"] = true;
+                body["reviewRun"] = run;
+                if (options.SkipIfPreviousOpen) body["skipIfPreviousOpen"] = true;
+                if (options.AcceptSpend) body["acceptSpend"] = true;
+            }
+            else             if (options.Delegate)
             {
                 // GitHub #98: the task each fire creates, as POST /api/agent-tasks takes it.
                 var goal = ReadPrompt(options, files, out refusal);
