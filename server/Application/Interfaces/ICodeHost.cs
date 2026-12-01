@@ -69,6 +69,12 @@ public interface ICodeHost
         Task.FromResult<IReadOnlyList<CodeHostReviewThread>>([]);
 
     /// <summary>
+    /// CARD-2219: the login reviews are posted as on this host (a GitHub App's <c>&lt;slug&gt;[bot]</c> or the token owner), so a
+    /// thread Antiphon opened is never taken for another reviewer's. Null when the host cannot tell.
+    /// </summary>
+    Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// Resolves a thread by its host thread id (<see cref="CodeHostPostedComment.ThreadId"/>). When no
     /// thread id was recorded, callers pass the id of the comment that started the thread; GitHub maps
     /// it to the thread itself.

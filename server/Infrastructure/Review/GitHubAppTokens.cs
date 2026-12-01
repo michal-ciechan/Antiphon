@@ -63,6 +63,20 @@ public sealed class GitHubAppTokens(TimeProvider clock)
         }
     }
 
+    /// <summary>CARD-2219: the app's slug (<c>GET /app</c> with the app JWT): its bot posts as <c>&lt;slug&gt;[bot]</c>.</summary>
+    public async Task<string> GetAppSlugAsync(HttpClient http, string hostId, ReviewCodeHost host, Uri apiRoot, CancellationToken ct)
+    {
+        var app = host.App is { IsConfigured: true } a
+            ? a
+            : throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"GitHub host '{hostId}' has an App section without an app id and private key.");
+        var jwt = CreateJwt(app.AppId!, app.PrivateKey!, clock.GetUtcNow());
+        var body = await SendAsync(http, HttpMethod.Get, new Uri(apiRoot, "app"), jwt, ct);
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.TryGetProperty("slug", out var slug) && slug.ValueKind == JsonValueKind.String && slug.GetString() is { Length: > 0 } value
+            ? value
+            : throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub App lookup returned no slug.");
+    }
+
     /// <summary>A ten-minute app JWT (issued a minute back for clock drift), signed RS256 with the PEM key.</summary>
     public static string CreateJwt(string appId, string privateKeyPem, DateTimeOffset now)
     {

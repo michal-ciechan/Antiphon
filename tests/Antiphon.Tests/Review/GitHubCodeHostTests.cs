@@ -393,6 +393,38 @@ public class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task The_posting_login_is_the_configured_one_else_the_app_bot_else_the_token_owner_looked_up_once()
+    {
+        // CARD-2219: the thread sync tells Antiphon's own threads by this login.
+        var tokenHandler = new FakeHandler(r => r.RequestUri!.PathAndQuery == "/api/v3/user"
+            ? Json(HttpStatusCode.OK, """{ "login": "review-machine" }""")
+            : throw new InvalidOperationException($"Unexpected request {r.RequestUri}"));
+        var tokenHost = Host(tokenHandler);
+        (await tokenHost.GetPostingLoginAsync(Bound, CancellationToken.None)).ShouldBe("review-machine");
+        (await tokenHost.GetPostingLoginAsync(Bound, CancellationToken.None)).ShouldBe("review-machine");
+        tokenHandler.Requests.ShouldHaveSingleItem().Authorization.ShouldBe("Bearer tok-ghe");
+
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var appHandler = new FakeHandler(r => r.RequestUri!.PathAndQuery == "/api/v3/app"
+            ? Json(HttpStatusCode.OK, """{ "id": 9, "slug": "acme-reviewer" }""")
+            : throw new InvalidOperationException($"Unexpected request {r.RequestUri}"));
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["ghe"] = new ReviewCodeHost
+        {
+            Kind = ReviewHost.GitHub,
+            BaseUrl = "https://ghe.example/api/v3/",
+            App = new ReviewGitHubApp { AppId = "Iv23app", PrivateKey = rsa.ExportRSAPrivateKeyPem() },
+        };
+        var appHost = new GitHubCodeHost(new HttpClient(appHandler), Options.Create(settings), new CodeHostResponseCache(), new GitHubAppTokens());
+        (await appHost.GetPostingLoginAsync(Bound, CancellationToken.None)).ShouldBe("acme-reviewer[bot]");
+
+        settings.Hosts["ghe"].PostingLogin = " configured[bot] ";
+        var configured = new GitHubCodeHost(new HttpClient(appHandler), Options.Create(settings), new CodeHostResponseCache(), new GitHubAppTokens());
+        (await configured.GetPostingLoginAsync(Bound, CancellationToken.None)).ShouldBe("configured[bot]");
+        appHandler.Requests.Count.ShouldBe(1, "a configured login needs no lookup");
+    }
+
+    [Test]
     public async Task A_source_range_with_slashed_refs_is_compared_and_diffed_at_the_same_path()
     {
         // GitHub #95: RefTemplate release/{version} gives refs with a slash; the compare and the diff must name them alike.

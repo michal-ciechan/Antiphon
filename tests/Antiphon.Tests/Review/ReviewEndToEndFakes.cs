@@ -194,6 +194,11 @@ public sealed class ScriptedCodeHost : ICodeHost
             ? Task.FromResult<string?>(text)
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
+    /// <summary>CARD-2219: the login reviews post as, per target (null: the host cannot tell).</summary>
+    public Func<CodeHostTarget, string?>? PostingLogin { get; set; }
+
+    public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(PostingLogin?.Invoke(target));
+
     public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
         ReviewPostAttempts.Enqueue(target);

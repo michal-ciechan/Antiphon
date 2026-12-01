@@ -86,6 +86,12 @@ public sealed class ReviewCodeHost
     public ReviewGitHubApp? App { get; set; }
 
     /// <summary>
+    /// CARD-2219: the login reviews are posted as, when it should not be looked up: the app's <c>&lt;slug&gt;[bot]</c> or the token
+    /// owner. Absent, the adapter asks GitHub once (<c>GET /app</c> for an app, <c>GET /user</c> for a token).
+    /// </summary>
+    public string? PostingLogin { get; set; }
+
+    /// <summary>
     /// How update-branch brings a PR up to date: <c>rebase</c> (the default; no merge commit on the
     /// author's branch) or <c>merge</c> (GitHub's REST update-branch, which adds a merge commit).
     /// </summary>

@@ -34,14 +34,16 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
 
 /// <summary>
 /// GitHub #65: a run that ends on merge or close checks its open findings against the final head first, with a rule and no
-/// model: the finding's anchor line is looked for in its file at that head. Gone: <c>Fixed</c>, with a bot <c>Fixed</c>
-/// event that finding sync posts to the thread and resolves. Still there: open, reported with its current line. File
+/// model: the finding's anchor line is looked for in its file at that head, ignoring spacing (CARD-2221). Gone: <c>Fixed</c>,
+/// with a bot <c>Fixed</c> event that finding sync posts to the thread and resolves; on a live PR (a reconcile) only
+/// <c>WillFix</c>, left for the next round's check. Still there: open, reported with its current line. File
 /// removed: <c>Outdated</c>. Findings imported from other reviewers (#64) keep their thread's state and are counted.
 /// </summary>
 public static class ReviewFinishCheck
 {
     public static async Task<ReviewFinishReport> CheckAsync(string outcome, string reviewedHead, string finalHead, IReadOnlyList<ReviewFinding> findings,
-        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false)
+        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false,
+        bool livePullRequest = false)
     {
         var moved = !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -68,6 +70,13 @@ public static class ReviewFinishCheck
 
             var lines = text.ReplaceLineEndings("\n").Split('\n');
             var at = Array.FindIndex(lines, l => l.Contains(anchor, StringComparison.Ordinal));
+            // CARD-2221: a line whose only change is its spacing is the same line, not a fix.
+            if (at < 0)
+            {
+                var squashed = Squash(anchor);
+                at = Array.FindIndex(lines, l => Squash(l).Contains(squashed, StringComparison.Ordinal));
+            }
+
             if (at >= 0)
             {
                 // GitHub #66: a reconcile tells the thread it is still open, once per head.
@@ -90,6 +99,17 @@ public static class ReviewFinishCheck
                 continue;
             }
 
+            if (livePullRequest)
+            {
+                // CARD-2221: on a live PR a gone line is a claim, not a verdict (it may have been reworded): the finding waits as
+                // WillFix for the next round's still_present check, and with FinishModelCheck it is asked now.
+                if (finding.Status == ReviewFindingStatus.Open)
+                    (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
+                verdicts.Add(new(finding.Key, "still-present",
+                    $"{finding.FilePath}: the flagged line is gone at {ReviewIntake.Short(finalHead)}, not yet verified"));
+                continue;
+            }
+
             finding.Status = ReviewFindingStatus.Fixed;
             finding.UpdatedAt = now;
             addEvent(new ReviewFindingEvent
@@ -108,4 +128,6 @@ public static class ReviewFinishCheck
         var externalOpen = open.Count(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase));
         return new ReviewFinishReport(outcome, reviewedHead, finalHead, moved, verdicts, externalOpen);
     }
+
+    private static string Squash(string line) => string.Concat(line.Where(c => !char.IsWhiteSpace(c)));
 }
