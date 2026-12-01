@@ -1,7 +1,32 @@
 import { Button, Group, Paper, Text, Tooltip } from '@mantine/core'
 import { TbBrandGithub, TbRefresh } from 'react-icons/tb'
 import { fmtAgo } from '../reviewFormat'
-import { usePollNow, useReviewPolling } from '../useReview'
+import { usePollNow, useReviewPolling, useReviewTriggers } from '../useReview'
+import type { ReviewTriggerStatusDto } from '../../../api/reviewEngine'
+
+/** GitHub #100: the Kafka event source's state, when it is enabled and the viewer may see it. */
+export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number }) {
+  const counts = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
+  const partitions = Object.entries(t.partitionLag).map(([p, n]) => `partition ${p}: ${n}`).join(', ')
+  const label = [
+    `Handled: ${counts(t.handled)}`,
+    `Ignored: ${counts(t.ignored)}`,
+    `Failed: ${counts(t.failed)}`,
+    `Decode failures: ${t.decodeFailures}`,
+    partitions && `Lag by ${partitions}`,
+    t.lastCatchUpAt && `Catch-up poll ${fmtAgo(t.lastCatchUpAt, now)}: ${t.lastCatchUpReason}`,
+    t.lastError && `Last error: ${t.lastError}`,
+  ].filter(Boolean).join('\n')
+  return (
+    <Tooltip multiline w={420} label={label} style={{ whiteSpace: 'pre-line' }}>
+      <Text size="xs" c={t.healthy ? 'dimmed' : 'warning.4'} data-testid="review-triggers-state">
+        events {t.state}
+        {t.lastMessageAt ? ` · last ${fmtAgo(t.lastMessageAt, now)}` : ''}
+        {t.lag > 0 ? ` · ${t.lag} waiting` : ''}
+      </Text>
+    </Tooltip>
+  )
+}
 
 function every(seconds: number): string {
   return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds}s`
@@ -15,6 +40,7 @@ function every(seconds: number): string {
 export function PollingStrip({ now }: { now: number }) {
   const polling = useReviewPolling()
   const poll = usePollNow()
+  const triggers = useReviewTriggers()
   const p = polling.data
   if (!p) return null
   const last = p.lastPass
@@ -25,8 +51,9 @@ export function PollingStrip({ now }: { now: number }) {
         <Group gap={8} wrap="wrap">
           <TbBrandGithub size={14} />
           <Text size="xs" fw={600}>
-            {p.enabled ? `Polling every ${every(p.intervalSeconds)}` : 'Polling off'}
+            {p.enabled ? `Polling every ${every(triggers.data?.enabled ? triggers.data.pollingIntervalSeconds : p.intervalSeconds)}` : 'Polling off'}
           </Text>
+          {triggers.data?.enabled && <TriggerText t={triggers.data} now={now} />}
           <Text size="xs" c="dimmed">
             {p.repos.length === 1 ? p.repos[0].repo : `${p.repos.length} repos`}
           </Text>

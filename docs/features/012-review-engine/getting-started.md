@@ -272,7 +272,7 @@ and every other event is dropped before any GitHub call.
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the
-handled, ignored and failed counts by event type, and the polling interval in force.
+handled, ignored and failed counts by event type, and the polling interval in force. It also gives the lag per partition and the last catch-up. When a partition is assigned and its committed offset is older than the topic's oldest message, events were lost to retention while Antiphon was away, so it runs one full poll pass to catch up. The runs page strip shows the event state, the last event and how many are waiting, with the counts on hover.
 
 **`Review:Intake`** (the "New review" text box)
 

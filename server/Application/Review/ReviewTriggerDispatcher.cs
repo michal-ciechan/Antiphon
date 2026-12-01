@@ -19,6 +19,9 @@ public sealed record ReviewTriggerStatusDto(
     long Lag,
     string? LastError,
     int DecodeFailures,
+    IReadOnlyDictionary<int, long> PartitionLag,
+    DateTime? LastCatchUpAt,
+    string? LastCatchUpReason,
     IReadOnlyDictionary<string, int> Handled,
     IReadOnlyDictionary<string, int> Ignored,
     IReadOnlyDictionary<string, int> Failed,
@@ -44,6 +47,20 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
     public long Lag { get; private set; }
     public string? LastError { get; private set; }
     public bool Running { get; private set; }
+    public DateTime? LastCatchUpAt { get; private set; }
+    public string? LastCatchUpReason { get; private set; }
+    private readonly ConcurrentDictionary<int, long> _partitionLag = new();
+
+    /// <summary>GitHub #100: messages waiting per assigned partition; the total is <see cref="Lag"/>.</summary>
+    public void PartitionLag(IReadOnlyDictionary<int, long> lag)
+    {
+        _partitionLag.Clear();
+        foreach (var (partition, waiting) in lag)
+            _partitionLag[partition] = waiting;
+    }
+
+    /// <summary>GitHub #100: a full poll pass ran because events may have been lost (an offset aged out of retention).</summary>
+    public void CaughtUp(string reason) => (LastCatchUpAt, LastCatchUpReason) = (Now, reason);
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -92,7 +109,7 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
 
     public ReviewTriggerStatusDto ToDto() => new(settings.Value.Kafka.Enabled, Healthy,
         !settings.Value.Kafka.Enabled ? "off" : !Running ? "stopped" : Healthy ? "healthy" : "unhealthy",
-        LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures,
+        LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures, new Dictionary<int, long>(_partitionLag), LastCatchUpAt, LastCatchUpReason,
         new Dictionary<string, int>(_handled), new Dictionary<string, int>(_ignored), new Dictionary<string, int>(_failed),
         (int)PollingInterval.TotalSeconds);
 }
@@ -106,6 +123,9 @@ public interface IReviewTriggerActions
     Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct);
     Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct);
     Task<int> BaseMovedAsync(ReviewPollingRepo repo, string branch, CancellationToken ct);
+
+    /// <summary>A pass over every configured repository, to catch up after events may have been lost.</summary>
+    Task PollAllAsync(CancellationToken ct);
 }
 
 /// <summary>
@@ -184,6 +204,8 @@ public sealed class ReviewTriggerActions(IServiceScopeFactory scopes, ReviewPoll
             || (repositoryId is { } id && poller.KnownRepositoryId(r) == id));
 
     public Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct) => poller.PollRepositoryAsync(repo, "event", ct);
+
+    public Task PollAllAsync(CancellationToken ct) => poller.PollOnceAsync("catch-up", ct);
 
     public Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct) =>
         RefreshAsync(repo, r => r.Subject.PrNumber == prNumber, ct);

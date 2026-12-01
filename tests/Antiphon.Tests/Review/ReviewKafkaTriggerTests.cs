@@ -147,5 +147,11 @@ public class ReviewKafkaTriggerTests
             Calls.Add($"base {repo.Repo} {branch}");
             return Task.FromResult(1);
         }
+
+        public Task PollAllAsync(CancellationToken ct)
+        {
+            Calls.Add("poll all");
+            return Task.CompletedTask;
+        }
     }
 }

@@ -19,8 +19,11 @@ public sealed class ReviewKafkaTriggerConsumer(
     IConfiguration configuration,
     ReviewTriggerDispatcher dispatcher,
     ReviewTriggerHealth health,
-    ILogger<ReviewKafkaTriggerConsumer> logger) : BackgroundService
+    ILogger<ReviewKafkaTriggerConsumer> logger,
+    IReviewTriggerActions? actions = null) : BackgroundService
 {
+    private volatile string? _catchUp;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var kafka = settings.Value.Kafka;
@@ -66,6 +69,7 @@ public sealed class ReviewKafkaTriggerConsumer(
     {
         using var consumer = new ConsumerBuilder<string, string>(Config(kafka))
             .SetErrorHandler((_, e) => health.Error(e.Reason))
+            .SetPartitionsAssignedHandler((c, partitions) => _catchUp ??= AgedOut(c, partitions))
             .Build();
         consumer.Subscribe(kafka.Topic.Trim());
         health.Started();
@@ -73,6 +77,14 @@ public sealed class ReviewKafkaTriggerConsumer(
         {
             while (!ct.IsCancellationRequested)
             {
+                if (_catchUp is { } reason && actions is not null)
+                {
+                    _catchUp = null;
+                    logger.LogWarning("Review Kafka triggers: {Reason}; running one full poll pass to catch up", reason);
+                    await actions.PollAllAsync(ct);
+                    health.CaughtUp(reason);
+                }
+
                 var result = consumer.Consume(TimeSpan.FromSeconds(1));
                 if (result is null || result.IsPartitionEOF)
                 {
@@ -100,18 +112,44 @@ public sealed class ReviewKafkaTriggerConsumer(
     }
 
     /// <summary>Messages waiting across the assigned partitions (high watermark minus position), from cached watermarks.</summary>
-    private static long Lag(IConsumer<string, string> consumer)
+    private long Lag(IConsumer<string, string> consumer)
     {
-        long lag = 0;
+        var perPartition = new Dictionary<int, long>();
         foreach (var partition in consumer.Assignment)
         {
             var watermarks = consumer.GetWatermarkOffsets(partition);
             var position = consumer.Position(partition);
             if (watermarks.High.Value >= 0 && position.Value >= 0)
-                lag += Math.Max(0, watermarks.High.Value - position.Value);
+                perPartition[partition.Partition.Value] = Math.Max(0, watermarks.High.Value - position.Value);
         }
 
-        return lag;
+        health.PartitionLag(perPartition);
+        return perPartition.Values.Sum();
+    }
+
+    /// <summary>
+    /// GitHub #100: why a catch-up poll is needed, or null: a partition whose committed offset is older than the topic's
+    /// oldest message lost events to retention while Antiphon was away.
+    /// </summary>
+    private string? AgedOut(IConsumer<string, string> consumer, IReadOnlyList<TopicPartition> partitions)
+    {
+        try
+        {
+            foreach (var committed in consumer.Committed(partitions, TimeSpan.FromSeconds(10)))
+            {
+                if (committed.Offset == Offset.Unset)
+                    continue;
+                var watermarks = consumer.QueryWatermarkOffsets(committed.TopicPartition, TimeSpan.FromSeconds(10));
+                if (committed.Offset.Value < watermarks.Low.Value)
+                    return $"the committed offset {committed.Offset.Value} on partition {committed.Partition.Value} aged out (oldest kept is {watermarks.Low.Value})";
+            }
+        }
+        catch (KafkaException ex)
+        {
+            return $"the committed offsets could not be read ({ex.Error.Reason})";
+        }
+
+        return null;
     }
 
     private ConsumerConfig Config(ReviewKafkaTriggerSettings kafka)

@@ -264,6 +264,16 @@ export function useReviewPolling() {
   })
 }
 
+/** GitHub #100: the Kafka trigger source's health; a viewer without instance-wide access gets nothing (no retry). */
+export function useReviewTriggers() {
+  return useQuery({
+    queryKey: reviewEngineKeys.triggers,
+    queryFn: () => reviewApi().getTriggers(),
+    refetchInterval: isHttp() ? 60_000 : false,
+    retry: false,
+  })
+}
+
 /** "Check GitHub now" (`POST /api/review-polling/poll`): one pass, then the runs list is refetched. */
 export function usePollNow() {
   const queryClient = useQueryClient()

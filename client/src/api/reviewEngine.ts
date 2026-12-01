@@ -717,6 +717,25 @@ export interface ReviewPollingPassDto {
   repos: ReviewPollingRepoPassDto[]
 }
 
+/** GitHub #100: `GET /api/review-triggers`, the Kafka webhook trigger source's health. */
+export interface ReviewTriggerStatusDto {
+  enabled: boolean
+  healthy: boolean
+  state: 'off' | 'stopped' | 'healthy' | 'unhealthy'
+  lastMessageAt: string | null
+  lastConsumeAt: string | null
+  lag: number
+  lastError: string | null
+  decodeFailures: number
+  partitionLag: Record<string, number>
+  lastCatchUpAt: string | null
+  lastCatchUpReason: string | null
+  handled: Record<string, number>
+  ignored: Record<string, number>
+  failed: Record<string, number>
+  pollingIntervalSeconds: number
+}
+
 /** `GET /api/review-polling` (contract v0.5): the polling settings and the last pass, kept in memory. */
 export interface ReviewPollingDto {
   enabled: boolean
@@ -766,6 +785,8 @@ export interface ReviewApi {
    * closed run comes back unchanged.
    */
   closeRun(runId: string, request: CloseReviewRunRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #100: the Kafka webhook trigger source's health (instance-wide access). */
+  getTriggers(): Promise<ReviewTriggerStatusDto>
   /** Code host polling: the settings and the last pass. */
   getPolling(): Promise<ReviewPollingDto>
   /** Runs one polling pass now (even with the timer off) and returns the same DTO. */
@@ -826,6 +847,7 @@ export const httpReviewApi: ReviewApi = {
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
+  getTriggers: () => apiGet('/review-triggers'),
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),
   respondToFinding: (findingId, request) => apiPost(`/review-findings/${enc(findingId)}/responses`, request),
@@ -914,6 +936,7 @@ export const reviewEngineKeys = {
   me: ['reviewMe'] as const,
   /** not in the SignalR list: polled, and replaced by the poll-now result */
   polling: ['reviewPolling'] as const,
+  triggers: ['reviewTriggers'] as const,
 }
 
 /** A scoped refetch for a known run, or a refetch of all open review data after a content-free event. */

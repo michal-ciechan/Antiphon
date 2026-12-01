@@ -806,6 +806,12 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewRun(run)
       }),
 
+    getTriggers: () =>
+      respond(() => ({
+        enabled: false, healthy: false, state: 'off' as const, lastMessageAt: null, lastConsumeAt: null, lag: 0, lastError: null,
+        decodeFailures: 0, partitionLag: {}, lastCatchUpAt: null, lastCatchUpReason: null, handled: {}, ignored: {}, failed: {},
+        pollingIntervalSeconds: polling.intervalSeconds,
+      })),
     getPolling: () => respond((): ReviewPollingDto => polling),
 
     pollNow: () =>
