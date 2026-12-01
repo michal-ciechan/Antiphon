@@ -176,7 +176,7 @@ public sealed class ReviewRoundsPolicyTests
             "It adds no new attack classes",
             "reports blockers only.**",
             "There is no round 4",
-            "Lows and advisories become cards and never hold the land",
+            "lows and advisories become cards and never hold the land",
             "A fix brief states the invariant the fix protects",
             "Every fix has a red-first witness",
         })
