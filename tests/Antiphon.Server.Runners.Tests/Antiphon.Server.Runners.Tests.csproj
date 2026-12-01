@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 6: the mirrored test project of src/Antiphon.Server.Runners. It holds the former
+    Antiphon.Tests classes whose system under test is Runners alone: they compile against Runners and
+    Antiphon.Tests.Support.Core, nothing else. Their folders and namespaces are unchanged. AssemblyHooks.cs
+    clears an inherited pty backend (decision 4); nothing here boots the server or opens a database.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <ProjectReference Include="../../src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+  </ItemGroup>
+</Project>

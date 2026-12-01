@@ -15,7 +15,7 @@ public class GrokLinuxBlockingPromptTests
 {
     private const string RealSource = "docs/investigations/2026-10-03-card-1006-linux-grok-frames.json";
     private const string LinuxSource = "tests/Antiphon.Tests/Agents/Fixtures/card1004/linux-startup-frames.json#1.0.41";
-    private const string TrustSource = "tests/Antiphon.Tests/Agents/GrokTrustPromptDetectorTests.cs#GrokTrustScreen";
+    private const string TrustSource = "tests/Antiphon.Tests.Tui/Agents/GrokTrustPromptDetectorTests.cs#GrokTrustScreen";
     private const string BlankSource = "CARD-1006#synthetic-blank-canvas";
     private const string Approval = "Approve in your browser to finish signing in.";
     private const string BrowserCode = "Make sure your browser shows this code.";

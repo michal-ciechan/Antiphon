@@ -40,6 +40,7 @@ public sealed class ScheduleService
     private readonly DigestSettings _digest;
     private readonly ILogger<ScheduleService> _logger;
     private readonly IScheduledDelegates? _delegates;
+    private readonly Antiphon.Server.Application.Review.IScheduledReviewRuns? _reviewRuns;
 
     public ScheduleService(
         AppDbContext db,
@@ -54,9 +55,11 @@ public sealed class ScheduleService
         IOptions<DigestSettings> digest,
         ILogger<ScheduleService> logger,
         CardService? cardService = null,
-        IScheduledDelegates? delegates = null)
+        IScheduledDelegates? delegates = null,
+        Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null)
     {
         _delegates = delegates;
+        _reviewRuns = reviewRuns;
         _db = db;
         _queue = queue;
         _messages = messages;
@@ -237,6 +240,12 @@ public sealed class ScheduleService
         if (schedule.Kind == ScheduleKind.Delegate)
         {
             await FireDelegateAsync(schedule, claim, ct);
+            return;
+        }
+
+        if (schedule.Kind == ScheduleKind.ReviewRun)
+        {
+            await FireReviewRunAsync(schedule, claim, ct);
             return;
         }
 
@@ -502,6 +511,79 @@ public sealed class ScheduleService
         }
     }
 
+    /// <summary>
+    /// GitHub #69: start the schedule's review run (a PR or a Local commit pair, optionally on a named workflow revision and
+    /// as a dry run). A refusal (validation, scope) is recorded as Refused; with SkipIfPreviousOpen, a fire whose previous
+    /// run is still queued or running is skipped.
+    /// </summary>
+    private async Task FireReviewRunAsync(Schedule schedule, FireClaim claim, CancellationToken ct)
+    {
+        if (_reviewRuns is null || ReviewRunRequestOf(schedule) is not { } request)
+        {
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Failed,
+                "the schedule has no review run request", null, null, ct);
+            return;
+        }
+
+        if (schedule.SkipIfPreviousOpen)
+        {
+            var previous = await _db.ScheduleFires.AsNoTracking()
+                .Where(f => f.ScheduleId == schedule.Id && f.FireNumber < claim.FireNumber && f.CreatedReviewRunId != null)
+                .OrderByDescending(f => f.FireNumber)
+                .Select(f => new { f.FireNumber, f.CreatedReviewRunId })
+                .FirstOrDefaultAsync(ct);
+            if (previous?.CreatedReviewRunId is Guid open && await _reviewRuns.IsOpenAsync(open, ct))
+            {
+                await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
+                    $"review run {open:D} from fire #{previous.FireNumber} is still running", null, null, ct);
+                return;
+            }
+        }
+
+        try
+        {
+            var runId = await _reviewRuns.CreateAsync(request, $"schedule:{schedule.Id:N}", ct);
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.ReviewStarted,
+                $"started {(request.DryRun ? "dry-run " : "")}review run {runId:D} of {DescribeReviewTarget(request)}", null, null, ct,
+                createdReviewRunId: runId);
+        }
+        catch (HttpException ex) when (ex.StatusCode is 409 or 422 or 403 or 404)
+        {
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
+                $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct);
+        }
+    }
+
+    private static string DescribeReviewTarget(ScheduledReviewRunRequest request) =>
+        request.PrNumber is { } pr ? $"{request.Repo}#{pr}" : $"{request.Repo} {request.BaseSha}..{request.HeadSha ?? "HEAD"}";
+
+    /// <summary>A ReviewRun schedule's request: GitHub needs a PR number, Local a base; the rest is checked when it fires.</summary>
+    private static void ApplyReviewRunFields(Schedule row, ScheduledReviewRunRequest? request, bool skipIfPreviousOpen)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Repo))
+            throw new ValidationException(nameof(CreateScheduleRequest.ReviewRun), "A ReviewRun schedule needs reviewRun.repo.");
+        if (request.Host == ReviewHost.GitHub && request.PrNumber is not > 0)
+            throw new ValidationException(nameof(CreateScheduleRequest.ReviewRun), "A GitHub review needs reviewRun.prNumber.");
+        if (request.Host == ReviewHost.Local && string.IsNullOrWhiteSpace(request.BaseSha))
+            throw new ValidationException(nameof(CreateScheduleRequest.ReviewRun), "A Local review needs reviewRun.baseSha (a commit or ref).");
+        row.ReviewRunRequestJson = JsonSerializer.Serialize(request, ScheduledDelegates.Json);
+        row.SkipIfPreviousOpen = skipIfPreviousOpen;
+    }
+
+    internal static ScheduledReviewRunRequest? ReviewRunRequestOf(Schedule schedule)
+    {
+        if (string.IsNullOrWhiteSpace(schedule.ReviewRunRequestJson))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ScheduledReviewRunRequest>(schedule.ReviewRunRequestJson, ScheduledDelegates.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal static CreateAgentTaskRequest? DelegateRequestOf(Schedule schedule)
     {
         if (string.IsNullOrWhiteSpace(schedule.DelegateRequestJson))
@@ -581,7 +663,8 @@ public sealed class ScheduleService
         Guid? queuedMessageId,
         Guid? spawnedSessionId,
         CancellationToken ct,
-        Guid? createdTaskId = null)
+        Guid? createdTaskId = null,
+        Guid? createdReviewRunId = null)
     {
         var now = UtcNow();
         var fire = await _db.ScheduleFires
@@ -594,6 +677,7 @@ public sealed class ScheduleService
             fire.QueuedMessageId = queuedMessageId;
             fire.SpawnedSessionId = spawnedSessionId;
             fire.CreatedTaskId = createdTaskId;
+            fire.CreatedReviewRunId = createdReviewRunId;
         }
 
         var schedule = await _db.Schedules.FirstOrDefaultAsync(s => s.Id == scheduleId, ct);
@@ -771,7 +855,15 @@ public sealed class ScheduleService
                 nameof(PatchScheduleRequest.MissedGraceMinutes), "MissedGraceMinutes cannot be negative.") : grace;
 
         var storedDelegate = row.DelegateRequestJson;
-        if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
+        if (row.Kind == ScheduleKind.ReviewRun && (request.ReviewRun is not null || request.SkipIfPreviousOpen is not null))
+        {
+            ApplyReviewRunFields(row, request.ReviewRun ?? ReviewRunRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
+        }
+        else if (request.ReviewRun is not null)
+        {
+            throw new ValidationException(nameof(PatchScheduleRequest.ReviewRun), "Only a ReviewRun schedule has a review run request.");
+        }
+        else if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
         {
             if (row.Kind != ScheduleKind.Delegate)
                 throw new ValidationException(nameof(PatchScheduleRequest.Delegate), "Only a Delegate schedule has a delegate task request.");
@@ -853,6 +945,15 @@ public sealed class ScheduleService
                 }
 
                 break;
+            case ScheduleKind.ReviewRun:
+                ApplyReviewRunFields(row, request.ReviewRun, request.SkipIfPreviousOpen);
+                if (request.AcceptSpend)
+                {
+                    row.SpendAcceptedAt = now;
+                    row.SpendAcceptedBy = TrimTo(request.CreatedBy, MaxCreatedByLength) ?? "operator";
+                }
+
+                break;
             default:
                 throw new ValidationException(
                     nameof(CreateScheduleRequest.Kind),
@@ -898,6 +999,10 @@ public sealed class ScheduleService
 
         // GitHub #98: every Delegate fire starts a paid task.
         if (persist && row.Kind == ScheduleKind.Delegate && !request.AcceptSpend)
+            throw new SpendUnacknowledgedException(await BuildPreviewAsync(row, ct));
+
+        // GitHub #69: every ReviewRun fire spends model calls.
+        if (persist && row.Kind == ScheduleKind.ReviewRun && !request.AcceptSpend)
             throw new SpendUnacknowledgedException(await BuildPreviewAsync(row, ct));
 
         return row;
@@ -1078,6 +1183,20 @@ public sealed class ScheduleService
             warnings.Add("Pipeline, stage and host caps, quotas and model holds apply at fire time; a refusal is recorded as Refused and the next occurrence tries again.");
             if (schedule.SkipIfPreviousOpen)
                 warnings.Add("A fire is skipped while the previous fire's task is still open.");
+        }
+        else if (schedule.Kind == ScheduleKind.ReviewRun)
+        {
+            // GitHub #69: each fire starts a review run, which calls models.
+            spend = "immediate review run";
+            var request = ReviewRunRequestOf(schedule);
+            effect = request is null
+                ? "no review run request"
+                : $"will start a {(request.DryRun ? "dry-run " : "")}review of {DescribeReviewTarget(request)} each fire"
+                  + (request.WorkflowRevisionId is { } revision ? $" on workflow revision {revision:D}" : " on the repository's current workflow")
+                  + "; spend: immediate review run";
+            warnings.Add("A PR that already has an open live run gets that run back, not a new one; a dry run always starts a new run.");
+            if (schedule.SkipIfPreviousOpen)
+                warnings.Add("A fire is skipped while the previous fire's run is still queued or running.");
         }
         else
         {
@@ -1277,9 +1396,10 @@ public sealed class ScheduleService
             s.DaysOfWeek,
             fires?.Select(f => new ScheduleFireDto(
                 f.Id, f.FireNumber, f.DueAt, f.ClaimedAt, f.CompletedAt,
-                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual) { CreatedTaskId = f.CreatedTaskId }).ToList())
+                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual) { CreatedTaskId = f.CreatedTaskId, CreatedReviewRunId = f.CreatedReviewRunId }).ToList())
         {
             Delegate = DelegateRequestOf(s),
+            ReviewRun = ReviewRunRequestOf(s),
             SkipIfPreviousOpen = s.SkipIfPreviousOpen,
         };
 

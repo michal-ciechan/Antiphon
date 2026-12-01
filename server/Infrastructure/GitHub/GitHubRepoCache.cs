@@ -1,5 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.GitHub;

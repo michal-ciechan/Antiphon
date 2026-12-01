@@ -4,7 +4,7 @@
     {
       "probeId": "P-01",
       "label": "synthetic-derived",
-      "source": "tests/Antiphon.Tests/Agents/GrokTrustPromptDetectorTests.cs#GrokTrustScreen",
+      "source": "tests/Antiphon.Tests.Tui/Agents/GrokTrustPromptDetectorTests.cs#GrokTrustScreen",
       "transformation": "Patch(B,T)",
       "expectedReason": "Trust",
       "cols": 120,

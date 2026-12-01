@@ -175,11 +175,18 @@ public static class ReviewSelectionSteps
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
+        prefix += ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
         var prefixHash = Sha(prefix);
         // GitHub #72: the instance and repo reviewer instructions close every pack.
+        var reviewSettings = walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var sourceProblems = new List<string>();
+        var sourceLayers = reviewSettings.Sources is { Count: > 0 } configuredSources
+            ? await Checks.ReviewSources.LoadInstructionsAsync(walk.Services.GetRequiredService<CodeHostRouter>(), configuredSources, sourceProblems, ct)
+            : [];
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
-            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct);
+            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;

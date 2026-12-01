@@ -306,7 +306,8 @@ public sealed record CreateReviewRunRequest(
     string? BaseSha = null,
     string? HeadSha = null,
     string? Title = null,
-    bool DryRun = false);
+    bool DryRun = false,
+    Guid? WorkflowRevisionId = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

@@ -4,6 +4,7 @@
     "ExitCode": 0,
     "Selected": [
       "antiphon",
+      "tui",
       "checkpoints",
       "antiphon-scripts",
       "session-runner",
@@ -17,6 +18,8 @@
       "observability",
       "server-core",
       "server-persistence",
+      "server-integrations",
+      "server-runners",
       "invariants",
       "server-git",
       "resilience",

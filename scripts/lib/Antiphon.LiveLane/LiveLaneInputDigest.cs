@@ -112,8 +112,14 @@ namespace Antiphon.LiveLane
         /// policy hashes were resealed.
         /// The CARD-2126 retention land moved it from 2d789aaa to 1dd281f9: the execution policy gained the C2126EvidenceRetentionTests
         /// and C1677TempSweepServerTests Linux-only rows, and the policy hash was resealed.
+        /// CARD-1729 phase 5 moved it from 1dd281f9 to 9ae0eb9d: Antiphon.Server.Integrations.Tests became the server-integrations
+        /// suite (default, nightly and rc) and a primary project, the selection catalog gained server.integrations, and the
+        /// catalog and policy hashes were resealed.
+        /// CARD-1729 phase 6 moved it from 9ae0eb9d to ca04dd7a: Antiphon.Server.Runners.Tests became the server-runners suite and
+        /// Antiphon.Tests.Tui the tui suite (default, nightly and rc) and primary projects, the selection catalog gained
+        /// server.runners and tests.tui and followed the moved classes' paths, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "1dd281f93b90b13defa7a0426b329e508edec7c96c4952c8000c522e2403a6f6";
+        public const string Pinned = "ca04dd7a7d0406668426cd35e270254495dec43afa72603cee9ffe6eeeb04bf7";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

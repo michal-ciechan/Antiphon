@@ -87,7 +87,7 @@ public sealed class TestSelectionTests
     public void C1313_PathIdentity(string variant)
     {
         using var fx = C1313SelectionRepository.Create();
-        const string path = "tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs";
+        const string path = "tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs";
         if (variant == "delete")
         {
             // The deleted path's old owner (the baseline catalog) and its new owner (the candidate's) both count.

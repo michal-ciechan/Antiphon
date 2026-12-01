@@ -38,7 +38,9 @@ public sealed record ReviewCheck(
 {
     /// <summary>Where the check came from (GitHub #73): <c>seed</c>, <c>instance</c> or <c>repo</c>, from <see cref="Source"/>.</summary>
     public string Layer => Source.StartsWith("seed:", StringComparison.Ordinal) ? "seed"
-        : Source.StartsWith("instance:", StringComparison.Ordinal) ? "instance" : "repo";
+        : Source.StartsWith("instance:", StringComparison.Ordinal) ? "instance"
+        : Source.StartsWith(ReviewSources.SourcePrefix, StringComparison.Ordinal) ? "source " + Source[ReviewSources.SourcePrefix.Length..Source.LastIndexOf(':')]
+        : "repo";
 
     public const string ModelAudience = "model";
     public const string HumansAudience = "humans";

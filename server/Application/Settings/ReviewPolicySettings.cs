@@ -162,6 +162,9 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
     public bool DryRun { get; set; }
 
+    /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
+    public ReviewSarifSettings? Sarif { get; set; }
+
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -187,6 +190,7 @@ public sealed class ReviewPolicySettings
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
+        policy.Sarif = entry.Sarif ?? Sarif;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -259,6 +263,8 @@ public sealed class ReviewRepoPolicySettings
     public int? CrossCheckDedupeLines { get; set; }
 
     public bool? DryRun { get; set; }
+
+    public ReviewSarifSettings? Sarif { get; set; }
 }
 
 /// <summary>
@@ -302,6 +308,27 @@ public sealed class ReviewSimpleChangeRule
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
+/// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>
+public sealed class ReviewSarifSettings
+{
+    /// <summary>A local file per head, e.g. <c>D:sarif{repo}{sha}.sarif</c>; <c>{repo}</c> is owner_name.</summary>
+    public string? PathTemplate { get; set; }
+
+    /// <summary>A SARIF file in the repo, read at the head (when the PathTemplate has none).</summary>
+    public string? RepoPath { get; set; }
+
+    /// <summary>At most this many analyzer findings per run, errors first, so a noisy analyzer cannot flood a PR.</summary>
+    public int MaxFindings { get; set; } = 20;
+
+    /// <summary>SARIF level to finding severity.</summary>
+    public Dictionary<string, string> LevelSeverities { get; set; } = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["error"] = "major",
+        ["warning"] = "minor",
+        ["note"] = "nit",
+    };
+}
+
 /// <summary>GitHub #91: which open findings stop bot approval.</summary>
 public sealed class ReviewApprovalSettings
 {

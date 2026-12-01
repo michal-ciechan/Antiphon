@@ -74,6 +74,7 @@ internal static class ReviewWorkflowSteps
         [GroupChecks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [SelectChecks]), ReviewSelectionSteps.GroupChecksAsync),
         [BuildPacks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [GroupChecks]), ReviewSelectionSteps.BuildPacksAsync),
         [CollateFindings] = new(new(ReviewNodeKind.Join, []), ReviewReviewSteps.CollateAsync),
+        [ReviewSarif.Step] = new(new(ReviewNodeKind.Code, []), ReviewSarif.AnalyseAsync),
         ["VerifyFindings"] = new(new(ReviewNodeKind.Completion, [],
             new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), RequiredSteps: [CollateFindings]), ReviewReviewSteps.VerifyAsync),
         ["Publish"] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [CollateFindings]), ReviewReviewSteps.PublishAsync),

@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -292,6 +293,63 @@ public class ScheduleCardActionTests
         }
     }
 
+    private static CreateScheduleRequest ReviewRunSchedule(bool acceptSpend, ScheduledReviewRunRequest? request = null) => new(
+        Name: "nightly main review",
+        Kind: ScheduleKind.ReviewRun,
+        Repeat: ScheduleRepeat.Interval,
+        EveryMinutes: 1_440,
+        AnchorAt: DateTime.UtcNow.AddDays(1),
+        CreatedBy: "operator",
+        AcceptSpend: acceptSpend,
+        ReviewRun: request ?? new ScheduledReviewRunRequest(ReviewHost.Local, "antiphon", BaseSha: "main~20", HeadSha: "main", DryRun: true),
+        SkipIfPreviousOpen: true);
+
+    [Test]
+    public async Task review_run_schedule_needs_accept_spend_validates_its_target_and_starts_a_run_each_fire()
+    {
+        // GitHub #69: a cron trigger for a review workflow.
+        var runs = new FakeScheduledReviewRuns();
+        await using var world = await World.CreateAsync(reviewRuns: runs);
+        var ex = await Should.ThrowAsync<SpendUnacknowledgedException>(() =>
+            world.Schedules.CreateAsync(ReviewRunSchedule(acceptSpend: false), CancellationToken.None));
+        ex.Preview.Spend.ShouldBe("immediate review run");
+        ex.Preview.Effect.ShouldContain("will start a dry-run review of antiphon main~20..main each fire");
+        await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(
+            ReviewRunSchedule(acceptSpend: true, new ScheduledReviewRunRequest(ReviewHost.GitHub, "acme/widgets")), CancellationToken.None));
+
+        var created = await world.Schedules.CreateAsync(ReviewRunSchedule(acceptSpend: true), CancellationToken.None);
+        created.ReviewRun.ShouldNotBeNull().BaseSha.ShouldBe("main~20");
+
+        await world.FireNowAndRunAsync(created.Id);
+        var first = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        first.Outcome.ShouldBe(ScheduleFireOutcome.ReviewStarted);
+        first.CreatedReviewRunId.ShouldBe(runs.Created.ShouldHaveSingleItem().Id);
+        runs.Created[0].Trigger.ShouldBe($"schedule:{created.Id:N}");
+
+        await world.FireNowAndRunAsync(created.Id);
+        (await world.FiresAsync(created.Id))[^1].Outcome.ShouldBe(ScheduleFireOutcome.SkippedPreviousOpen, "the previous run is still running");
+        runs.Open.Clear();
+        await world.FireNowAndRunAsync(created.Id);
+        (await world.FiresAsync(created.Id))[^1].Outcome.ShouldBe(ScheduleFireOutcome.ReviewStarted);
+        runs.Created.Count.ShouldBe(2);
+    }
+
+    private sealed class FakeScheduledReviewRuns : IScheduledReviewRuns
+    {
+        public List<(Guid Id, ScheduledReviewRunRequest Request, string Trigger)> Created { get; } = [];
+        public HashSet<Guid> Open { get; } = [];
+
+        public Task<Guid> CreateAsync(ScheduledReviewRunRequest request, string trigger, CancellationToken ct)
+        {
+            var id = Guid.NewGuid();
+            Created.Add((id, request, trigger));
+            Open.Add(id);
+            return Task.FromResult(id);
+        }
+
+        public Task<bool> IsOpenAsync(Guid runId, CancellationToken ct) => Task.FromResult(Open.Contains(runId));
+    }
+
     private sealed class FakeScheduledDelegates : IScheduledDelegates
     {
         public List<(Guid Id, CreateAgentTaskRequest Request)> Created { get; } = [];
@@ -522,6 +580,7 @@ public class ScheduleCardActionTests
         public static async Task<World> CreateAsync(
             IScheduledCardActions? cardActions = null,
             IScheduledDelegates? delegates = null,
+            IScheduledReviewRuns? reviewRuns = null,
             bool realDelegates = false,
             IInterceptor? interceptor = null)
         {
@@ -617,6 +676,8 @@ public class ScheduleCardActionTests
                     sp.GetRequiredService<IDelegateSessionStopper>(), TimeProvider.System, NullLogger<AgentTaskService>.Instance));
                 services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
             }
+            if (reviewRuns is not null)
+                services.AddSingleton(reviewRuns);
             services.AddSingleton<ScheduleFireQueue>();
             services.AddScoped<ScheduleService>();
             services.AddLogging();

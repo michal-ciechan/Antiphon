@@ -24,6 +24,20 @@ type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
 
+/** GitHub #70: the guide for writing checks or importing an external review prompt or skill. */
+export const CHECKS_GUIDE_URL =
+  'https://github.com/michal-ciechan/Antiphon/blob/master/docs/features/012-review-engine/getting-started.md#importing-an-external-review-prompt-or-skill-github-70'
+
+function ChecksGuideLink() {
+  return (
+    <Group justify="flex-end" mt="sm">
+      <Anchor href={CHECKS_GUIDE_URL} target="_blank" rel="noreferrer" size="xs" c="dimmed" data-testid="review-checks-guide">
+        How to write review checks, or import a review prompt or skill
+      </Anchor>
+    </Group>
+  )
+}
+
 function RunSkeleton() {
   return (
     <Stack gap="sm" p="md">
@@ -156,10 +170,12 @@ export function ReviewRunPage() {
           ) : (
             <FindingsTab key={r.id} run={r} findings={items} viewer={me.data} now={now} initialFindingKey={params.get('finding')} />
           )}
+          <ChecksGuideLink />
         </Tabs.Panel>
         <Tabs.Panel value="workflow" pt="sm">
           {/* rendered only while visible: React Flow measures its container */}
           {tab === 'workflow' && <WorkflowTab run={r} now={now} />}
+          <ChecksGuideLink />
         </Tabs.Panel>
         <Tabs.Panel value="timeline" pt="sm">
           {tab === 'timeline' && <TimelineTab run={r} now={now} />}

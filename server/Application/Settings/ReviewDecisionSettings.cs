@@ -383,6 +383,12 @@ public sealed class ReviewSettings
     /// </summary>
     public string? ReviewerInstructionsPath { get; set; }
 
+    /// <summary>GitHub #94: the folder of regression eval suites, one subfolder per suite holding one YAML case per file.</summary>
+    public string? EvalSuitesPath { get; set; }
+
+    /// <summary>GitHub #67: pinned external sources of checks and reviewer instructions.</summary>
+    public List<ReviewSourceSettings> Sources { get; set; } = [];
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 
@@ -401,4 +407,25 @@ public sealed class ReviewViewerSettings
 {
     public string? DisplayName { get; set; }
     public List<string> Teams { get; set; } = [];
+}
+
+/// <summary>
+/// GitHub #67: one external source: a repo and path on a code host, at a pinned commit (<see cref="Sha"/>) or a floating
+/// <see cref="Ref"/>. <see cref="Mode"/> <c>checks</c> reads every <c>*.md</c> under the path as a check file;
+/// <c>instructions</c> reads the file at the path into the reviewer instructions layer.
+/// </summary>
+public sealed class ReviewSourceSettings
+{
+    public string Name { get; set; } = "";
+    public Antiphon.Server.Domain.Enums.ReviewHost Host { get; set; } = Antiphon.Server.Domain.Enums.ReviewHost.GitHub;
+    public string Repo { get; set; } = "";
+    public string? Path { get; set; }
+
+    /// <summary>The pinned commit. Moving it is an explicit change; a run reads exactly this commit.</summary>
+    public string? Sha { get; set; }
+
+    /// <summary>A branch or tag, used only without <see cref="Sha"/>: resolved to a commit for each run (floating).</summary>
+    public string? Ref { get; set; }
+
+    public string Mode { get; set; } = "checks";
 }

@@ -28,7 +28,7 @@ public sealed class ChangeAwareReleaseTests
         var chain = new NightlyRcChain(prefix, "rc/2026-10-19");
         chain.Write("client/src/App.tsx", "baseline client");
         var b = chain.Commit("baseline");
-        chain.Write("tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs", "candidate provider");
+        chain.Write("tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs", "candidate provider");
         var a = chain.Commit("candidate");
         var release = chain.Fixture.PathOf("releases λ");
         Directory.CreateDirectory(release);
@@ -111,7 +111,7 @@ public sealed class ChangeAwareReleaseTests
                 var members = ReleaseSelectionAttempt.ResolveMembers(attempt, FullMembers, [FullMembers[0]]);
                 rows.Check(Field(attempt, "requestedMode") == mode && Field(attempt, "effectiveMode") == "Full" && Field(attempt, "coverageScope") == "Full"
                     && Field(attempt, "qualificationDigest") == NightlyPaths.FileSha256(qualification) && members.SequenceEqual(FullMembers)
-                    && (mode != "Shadow" || (Field(proposal, "mode") == "narrow" && sets.SequenceEqual(new[] { "core", "provider.codex.offline" }))),
+                    && (mode != "Shadow" || (Field(proposal, "mode") == "narrow" && sets.SequenceEqual(new[] { "core", "provider.codex.offline", "tests.tui" }))),
                     "C1313 " + label, "proposal=" + Field(proposal, "mode") + " sets=" + string.Join(",", sets) + " reasons=" + string.Join(",", Fields(selection, "fallbackReasons")));
             }
             rows.Check(Tree(Path.GetDirectoryName(qualification)!) == before, "C1313 qualification-root-unchanged");
@@ -305,7 +305,7 @@ public sealed class ChangeAwareReleaseTests
         using var chain = new NightlyRcChain("c1313-hops", "rc/2026-10-19");
         chain.Write("client/src/App.tsx", "baseline client");
         var b = chain.Commit("baseline");
-        chain.Write("tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs", "candidate provider");
+        chain.Write("tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs", "candidate provider");
         var a = chain.Commit("candidate");
         chain.Publish();
         var release = chain.Root;

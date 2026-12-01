@@ -47,4 +47,7 @@ public enum ScheduleFireOutcome
 
     /// <summary>Delegate with SkipIfPreviousOpen: the previous fire's task is still open.</summary>
     SkippedPreviousOpen = 13,
+
+    /// <summary>ReviewRun kind: the fire started a review run (GitHub #69).</summary>
+    ReviewStarted = 14,
 }

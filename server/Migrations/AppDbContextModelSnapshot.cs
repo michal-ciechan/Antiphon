@@ -9257,6 +9257,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("Repeat")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ReviewRunRequestJson")
+                        .HasColumnType("text");
+
                     b.Property<bool>("SkipIfPreviousOpen")
                         .HasColumnType("boolean");
 
@@ -9309,6 +9312,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedReviewRunId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("CreatedTaskId")
                         .HasColumnType("uuid");
