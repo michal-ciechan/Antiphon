@@ -91,13 +91,6 @@ public partial class ReviewEndToEndApiTests
     private static string BumpDiff(string path, string from, string to) =>
         $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,2 +1,2 @@\n image:\n-  tag: {from}\n+  tag: {to}\n";
 
-    private async Task<string> StartAsync(HttpClient client, string repo, int number)
-    {
-        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number });
-        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-    }
-
     [Test]
     public async Task A_simple_change_still_needs_a_person_when_an_approval_rule_fires()
     {
@@ -191,7 +184,7 @@ public partial class ReviewEndToEndApiTests
         factory.Decisions.Yes("still_present_f1", 0.9);
         pr.Push(fixedHead, [new(ValuesPath, CodeHostFileStatus.Modified, 1, 1)], BumpDiff(ValuesPath, "7.1.287-rc.1", "7.1.287"));
         (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        run = await WaitForNodeAsync(client, id, 2, "await-fixes");
+        run = await WaitForNodeReachedAsync(client, id, 2, "await-fixes");
 
         var simple = Node(run, 2, "simple-change");
         simple.GetProperty("outcome").GetString().ShouldBe("normal");
@@ -201,7 +194,7 @@ public partial class ReviewEndToEndApiTests
     }
 
     /// <summary>Waits until iteration <paramref name="iteration"/> has reached <paramref name="nodeId"/> (any status).</summary>
-    private static async Task<JsonElement> WaitForNodeAsync(HttpClient client, string id, int iteration, string nodeId)
+    private static async Task<JsonElement> WaitForNodeReachedAsync(HttpClient client, string id, int iteration, string nodeId)
     {
         var deadline = DateTime.UtcNow + StepTimeout;
         while (true)
