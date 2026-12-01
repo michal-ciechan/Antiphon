@@ -633,12 +633,18 @@ name. The steps run in order, and the first answer wins:
 1. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
 2. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
    bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
-   A failure, or a timeout after `ResolverTimeoutSeconds` (2), is logged and the next step runs.
+   A 200 with no `login` counts as no answer, like a 404. A failure (a 5xx, an error, or a timeout after
+   `ResolverTimeoutSeconds` (2), capped at 5 because the viewer is resolved on the request) is logged,
+   without the URL or the token, and the next step runs.
 3. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
    then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
 4. Otherwise the identity is used unchanged.
 
-Answers are cached for `CacheMinutes` (10). `GET /api/review-me` shows the `identity`, the mapped
+Answers are cached for `CacheMinutes` (10), at most 4096 identities, and the cache is cleared when the
+settings change. An answer reached because the resolver failed is never cached (CARD-2195): the last good
+resolver answer for that identity is used instead when there is one, and otherwise the rule answers for
+that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
+does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
 `login` and its `loginSource` (`override`, `resolver`, `rule`, `identity`, or `code-host sign-in` when
 GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
 each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.

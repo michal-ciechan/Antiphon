@@ -14,13 +14,14 @@ public sealed class ReviewIdentitySettings
 
     /// <summary>
     /// Called as <c>GET {url}?identity=first.last&amp;host=github</c>; answers <c>{ "login": "first-last" }</c>, or 404 for an
-    /// unknown identity. A failure is logged and falls through to the rule.
+    /// unknown identity. A failure is logged and falls through to the rule, uncached (CARD-2195).
     /// </summary>
     public string? ResolverUrl { get; set; }
 
     /// <summary>Sent as a bearer token to the resolver. Set it from a secret store, never in a checked-in file.</summary>
     public string? ResolverToken { get; set; }
 
+    /// <summary>The resolver call's timeout, capped at 5 seconds (CARD-2195): the viewer is resolved on the request.</summary>
     public int ResolverTimeoutSeconds { get; set; } = 2;
 
     /// <summary>How long a mapping is kept before it is worked out again.</summary>
