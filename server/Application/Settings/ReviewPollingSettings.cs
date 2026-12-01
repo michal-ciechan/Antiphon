@@ -28,6 +28,9 @@ public sealed class ReviewPollingSettings
 
     public List<ReviewPollingRepo> Repos { get; set; } = [];
 
+    /// <summary>GitHub #64: each pass also syncs PR threads for open runs that have nothing to refresh (one thread read per run).</summary>
+    public bool SyncThreads { get; set; } = true;
+
     [JsonIgnore]
     public TimeSpan Interval => TimeSpan.FromSeconds(Math.Max(MinimumIntervalSeconds, IntervalSeconds));
 

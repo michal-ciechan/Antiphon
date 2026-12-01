@@ -240,7 +240,12 @@ public sealed class ReviewPoller(
         {
             var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
             if (!due)
+            {
+                // GitHub #64: a run with nothing to refresh still picks up replies, resolved threads and other reviewers' comments.
+                if (settings.SyncThreads)
+                    await ActAsync(tally, $"#{run.PrNumber} threads", () => WithServiceAsync(PollerActor, s => s.SyncRunThreadsAsync(run.Id, ct)), ct);
                 continue;
+            }
             await ActAsync(tally, $"#{run.PrNumber}", async () =>
             {
                 await WithServiceAsync(PollerActor, async s =>

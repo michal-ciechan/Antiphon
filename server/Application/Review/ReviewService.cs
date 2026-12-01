@@ -871,6 +871,20 @@ public sealed class ReviewService(
         return report;
     }
 
+    /// <summary>GitHub #64: a thread sync on its own, for a polling pass that finds nothing else to refresh; saves only on change.</summary>
+    public async Task<int> SyncRunThreadsAsync(Guid id, CancellationToken ct)
+    {
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw reads.RunNotFound(id);
+        var result = await SyncThreadsAsync(run, Now(), ct);
+        if (!db.ChangeTracker.HasChanges())
+            return 0;
+        run.UpdatedAt = Now();
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(id, ct);
+        return (result?.Imported ?? 0) + (result?.Replies ?? 0) + (result?.Resolved ?? 0);
+    }
+
     /// <summary>
     /// GitHub #64: reads every review thread on the PR and applies it to the run's findings (<see cref="ReviewThreadSync"/>).
     /// Best effort: a code host that cannot list threads, or fails, leaves the findings as they are. Not for a dry run, whose
