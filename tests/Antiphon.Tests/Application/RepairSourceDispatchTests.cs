@@ -227,7 +227,10 @@ public class RepairSourceDispatchTests
     {
         await using var world = await RepairSourceWorld.CreateAsync();
         world.Fault.Armed = true;
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => world.DispatchAsync());
+        // Since c1672d0f81 (CARD-2130) the tick absorbs a post-claim fault, logs it and tries to
+        // fail the candidate; that failure write faults too, so the task stays queued. The fault
+        // is not a database fault, so it records no admission retry and needs no backoff.
+        await Should.NotThrowAsync(() => world.DispatchAsync());
         // DispatchSaveFault throws on every SaveChanges, so ProgressBaselineJson.ShouldBeNull()
         // cannot fail a pre-claim persist. Leftover at OwnerSha with a still-Queued row is the
         // claim-atomicity signal: CreateForTaskAsync ran inside the claim, baseline did not commit.
@@ -241,6 +244,7 @@ public class RepairSourceDispatchTests
             row.Status.ShouldBe(AgentTaskStatus.Queued);
             row.ProgressBaselineJson.ShouldBeNull();
             row.DispatchedAt.ShouldBeNull();
+            (await db.AgentTaskAdmissionRetries.AnyAsync(r => r.TaskId == world.Repair.Id)).ShouldBeFalse();
         }
         world.Fault.Armed = false;
         var (repair, _) = await world.DispatchAsync();
