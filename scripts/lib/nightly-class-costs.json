@@ -3869,12 +3869,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 6 nodes; 87 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 1 failed tests in this run can end early."
     },
-    "Antiphon.Tests.Infrastructure.AppDbContextModelTests": {
-      "nodes": 3,
-      "seconds": 16,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Infrastructure.CodexRootExecContractTests": {
       "nodes": 4,
       "seconds": 20,
@@ -4001,12 +3995,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 4 nodes; 3 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Infrastructure.OrchestratorInstructionsMigrationShapeTests": {
-      "nodes": 1,
-      "seconds": 6,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 1 nodes; 6 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests": {
       "nodes": 15,
       "seconds": 116,
@@ -4079,12 +4067,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 9 nodes; 74 serial test-seconds; completed 9 of 9 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 1 failed tests in this run can end early."
     },
-    "Antiphon.Tests.Invariants.AppDbContextModelTests": {
-      "nodes": 3,
-      "seconds": 16,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests": {
       "nodes": 4,
       "seconds": 33,
@@ -4102,12 +4084,6 @@
       "seconds": 7,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 4 nodes; 7 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Invariants.OrchestratorInstructionsMigrationShapeTests": {
-      "nodes": 1,
-      "seconds": 6,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 1 nodes; 6 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests": {
       "nodes": 2,
@@ -4127,7 +4103,13 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-79; 1 nodes; 1 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-227236-fae0a77cef2c4fedb99bab6ec1d22fc7.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests": {
+    "Antiphon.Tests.Migrations.AppDbContextModelTests": {
+      "nodes": 3,
+      "seconds": 16,
+      "basis": "measured",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-67; 3 nodes; 16 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-90904-9a653634b3074b5d8a8da95fa038ff45.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+    },
+    "Antiphon.Tests.Migrations.PipelineDefinitionSchemaTests": {
       "nodes": 13,
       "seconds": 68,
       "basis": "measured",

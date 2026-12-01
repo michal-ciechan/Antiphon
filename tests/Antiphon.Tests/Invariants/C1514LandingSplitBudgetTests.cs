@@ -555,7 +555,11 @@ public sealed class C1514LandingSplitBudgetTests
             // scripts/lib/nightly-class-costs.json: the migration classes' measured rows left for Antiphon.Migrations.Tests.
             // 2026-12-01: -39.5 s. StageOutcomeBackfillTests was deleted with its measured row (7 nodes, 43 s); the fixed
             // listing's seven nodes for it now count at the 0.5 s node model (3.5 s).
-            if (Math.Abs(suiteSeconds - 106060.83976455436) > 0.11) reasons.Add("suite-hours");
+            // 2026-12-01: -81.5 s more. Stale timing keys refreshed: the fixed listing's Infrastructure AppDbContextModelTests and
+            // OrchestratorInstructionsMigrationShapeTests rows (the classes moved to Persistence.Tests, the second was deleted)
+            // and PipelineDefinitionMigrationTests (renamed PipelineDefinitionSchemaTests in Persistence.Tests) lost their measured
+            // rows, so their listing nodes count at the node model.
+            if (Math.Abs(suiteSeconds - 105979.33976455442) > 0.11) reasons.Add("suite-hours");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");

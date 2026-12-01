@@ -4512,13 +4512,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Infrastructure.AppDbContextModelTests": {
-      "seconds": 16,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Infrastructure.CodexRootExecContractTests": {
       "seconds": 20,
       "basis": "measured",
@@ -4666,13 +4659,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Infrastructure.OrchestratorInstructionsMigrationShapeTests": {
-      "seconds": 6,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests": {
       "seconds": 116,
       "basis": "measured",
@@ -4757,13 +4743,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Invariants.AppDbContextModelTests": {
-      "seconds": 16,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests": {
       "seconds": 33,
       "basis": "measured",
@@ -4780,13 +4759,6 @@
     },
     "Antiphon.Tests.Invariants.EvidencePolicyWorkflowTests": {
       "seconds": 7,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Invariants.OrchestratorInstructionsMigrationShapeTests": {
-      "seconds": 6,
       "basis": "measured",
       "hostId": null,
       "os": null,
@@ -4813,7 +4785,14 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests": {
+    "Antiphon.Tests.Migrations.AppDbContextModelTests": {
+      "seconds": 16,
+      "basis": "measured",
+      "hostId": null,
+      "os": null,
+      "measuredRunId": null
+    },
+    "Antiphon.Tests.Migrations.PipelineDefinitionSchemaTests": {
       "seconds": 68,
       "basis": "measured",
       "hostId": null,
