@@ -713,7 +713,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 398,
+      "classes": 399,
       "reason": "allowlist"
     },
     {
@@ -45292,6 +45292,12 @@
       "path": "tests/selector-runtime-inputs.json",
       "classes": [
         "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/solution-test-project-exclusions.json",
+      "classes": [
+        "TestProjectSolutionMembershipTests"
       ]
     },
     {
