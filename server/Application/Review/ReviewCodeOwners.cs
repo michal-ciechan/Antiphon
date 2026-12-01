@@ -19,8 +19,9 @@ public sealed record CodeOwnersRule(string Pattern, Regex Match, IReadOnlyList<s
 /// <summary>
 /// CODEOWNERS (GitHub's format) and the owner fallbacks (GitHub #75). Patterns follow gitignore: a pattern with a
 /// slash before its end is anchored at the root, one without matches at any depth, a trailing slash or a folder
-/// name covers everything under it, <c>*</c> stays within a segment and <c>**</c> crosses them. The last
-/// matching line wins for each file.
+/// name covers everything under it (a last segment of a single <c>*</c>, as in <c>docs/*</c>, covers only the files
+/// directly in that folder), <c>*</c> stays within a segment and <c>**</c> crosses them. The last matching line wins
+/// for each file.
 /// </summary>
 public static class ReviewCodeOwners
 {
@@ -82,8 +83,9 @@ public static class ReviewCodeOwners
                 regex.Append(Regex.Escape(c.ToString()));
         }
 
-        // A name also covers everything under it when it is a folder.
-        return regex.Append("(?:/.*)?$").ToString();
+        // A name also covers everything under it when it is a folder; a last segment of a single star does not
+        // (GitHub CODEOWNERS: docs/* matches docs/a.md, not docs/a/b.md).
+        return regex.Append(body.EndsWith("/*", StringComparison.Ordinal) ? "$" : "(?:/.*)?$").ToString();
     }
 
     /// <summary><c>@org/team</c> is a team, <c>@login</c> a user; an e-mail address is not mapped to anyone.</summary>
