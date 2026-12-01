@@ -553,7 +553,9 @@ public sealed class C1514LandingSplitBudgetTests
             // in RefreshGithubTokenScriptTests), so the fixed listing's three nodes for it (not Slow: 0.5 s each) now count.
             // rc run 7f01f9b0: -275 s. The S4 migration lane (e60c78259, merged in 2397d9aec) rewrote
             // scripts/lib/nightly-class-costs.json: the migration classes' measured rows left for Antiphon.Migrations.Tests.
-            if (Math.Abs(suiteSeconds - 106100.33976455439) > 0.11) reasons.Add("suite-hours");
+            // 2026-12-01: -39.5 s. StageOutcomeBackfillTests was deleted with its measured row (7 nodes, 43 s); the fixed
+            // listing's seven nodes for it now count at the 0.5 s node model (3.5 s).
+            if (Math.Abs(suiteSeconds - 106060.83976455436) > 0.11) reasons.Add("suite-hours");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");
