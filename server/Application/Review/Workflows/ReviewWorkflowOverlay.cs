@@ -129,7 +129,7 @@ public static class ReviewWorkflowOverlay
         {
             foreach (var (key, value) in added.Children)
             {
-                var id = ((YamlScalarNode)key).Value ?? "";
+                var id = NodeId(key, "add");
                 if (nodes.Any(n => n.Id == id))
                 {
                     conflicts.Add($"add: node '{id}' is already in the default.");
@@ -210,7 +210,7 @@ public static class ReviewWorkflowOverlay
             return;
         foreach (var (key, value) in overrides.Children)
         {
-            var id = ((YamlScalarNode)key).Value ?? "";
+            var id = NodeId(key, "override");
             var index = nodes.FindIndex(n => n.Id == id);
             if (index < 0)
             {
@@ -240,6 +240,12 @@ public static class ReviewWorkflowOverlay
             nodes[index] = node.Params.ContainsKey(OriginParam) ? node : Mark(node, "overridden");
         }
     }
+
+    /// <summary>A node id key; anything but a plain scalar is a conflict (thrown to <see cref="Apply"/>), not a cast failure.</summary>
+    private static string NodeId(YamlNode key, string operation) =>
+        key is YamlScalarNode scalar
+            ? scalar.Value ?? ""
+            : throw new WorkflowYamlException($"{operation}: a node id must be a plain name, not {key.NodeType.ToString().ToLowerInvariant()} {key}.");
 
     private static WorkflowNode Mark(WorkflowNode node, string origin) =>
         node with { Params = new Dictionary<string, object?>(node.Params, StringComparer.Ordinal) { [OriginParam] = origin } };
