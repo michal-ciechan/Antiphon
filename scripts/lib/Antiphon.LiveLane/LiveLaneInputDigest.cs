@@ -121,8 +121,10 @@ namespace Antiphon.LiveLane
         /// The rc run e4e44164 repair (task 663d846c) added Real_claude_inbox_envelope_on_current_windows to the rc
         /// PtyPasteMarkerExperiments exclusion row; merged onto CARD-1729 phase 6 it moved the pin from ca04dd7a to 0999ec71,
         /// and the policy hash was resealed.
+        /// The rc run e4e44164 unexecuted-outcome repair (task ea975365) moved it from 0999ec71 to f0e805f0: the rc profile gained
+        /// method rows for the ReviewLiveGitHubTests and ClaudeCliLiveTests live-credential gates, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "0999ec712b2d7560f20a98136f2b288d2b9ce535218ae563adb6f075988723d5";
+        public const string Pinned = "f0e805f03c54f17faeae283bf6d4e5f984bde33e3f2caa2757455f26b867fc5c";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

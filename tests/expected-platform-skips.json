@@ -296,6 +296,46 @@
       "platform": "windows",
       "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Real_retention_transport_preserves_authority_and_reconciles_dispositions",
       "reasonPrefix": "CARD-2126 exercises the configured HTTP authority and disposition routes with Linux fixtures"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests.CardDoneTakesCardRowBeforeWorkspaceAdmission",
+      "reasonPrefix": "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_resolves_import_links_before_parent_components",
+      "reasonPrefix": "the fixture uses a committed Linux symlink with a relative target"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_refuses_external_project_symlink_before_sdk_evaluation",
+      "reasonPrefix": "native symlink creation requires the fixture account's link privilege"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.C2122_real_row_refuses_hard_link_in_active_output",
+      "reasonPrefix": "the MSBuild hard-link fixture uses ln"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
+      "reasonPrefix": "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
+      "reasonPrefix": "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows",
+      "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.The_inbox_conhost_on_current_windows_delivers_the_markers_to_a_vt_input_client",
+      "reasonPrefix": "older inbox conhost strips the markers; the test above pins that"
     }
   ]
 }

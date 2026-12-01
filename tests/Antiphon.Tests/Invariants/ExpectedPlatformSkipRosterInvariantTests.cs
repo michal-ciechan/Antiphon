@@ -109,6 +109,79 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         }
     }
 
+    /// <summary>
+    /// rc run e4e44164 (rc/2026-12-07.3, Windows Full) reported these NotExecuted rows as unexecuted-outcome, which holds
+    /// coverageComplete false with no failed test. Each platform or host skip is rostered with the exact text it throws, so
+    /// the native verdict and the rc chunk outcome both accept it on Windows; each live-credential gate is excluded from the
+    /// rc profile by method on both platforms, so it is never scheduled.
+    /// </summary>
+    [Test]
+    public void Rc_e4e44164_windows_unexecuted_rows_are_accounted_for()
+    {
+        const string s7 = "S7 real phone-home recipient fixture requires Linux; Windows handle qualification is separate.";
+        const string olderInbox = "older inbox conhost strips the markers; the test above pins that";
+        const string paste = "Antiphon.Agents.Pty.Tests.PtyBracketedPasteContractTests.";
+        const string clean = "Antiphon.Tests.Checkpoints.CheckpointCleanSourceTests.";
+        var rostered = new (string Identity, string Reason)[]
+        {
+            ("Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests.CardDoneTakesCardRowBeforeWorkspaceAdmission", s7),
+            (clean + "C2122_real_row_resolves_import_links_before_parent_components", "the fixture uses a committed Linux symlink with a relative target"),
+            (clean + "C2122_real_row_refuses_external_project_symlink_before_sdk_evaluation", "native symlink creation requires the fixture account's link privilege"),
+            (clean + "C2122_real_row_refuses_hard_link_in_active_output", "the MSBuild hard-link fixture uses ln"),
+            ("Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests.C665_EmptyUnlistedJunctionTargetSurvivesRemoval",
+                "This host's Git lists the empty directory link; the unlisted-junction boundary requires Windows review."),
+            (paste + "Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows", olderInbox),
+            (paste + "Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows", olderInbox),
+            (paste + "The_inbox_conhost_on_current_windows_delivers_the_markers_to_a_vt_input_client", olderInbox),
+        };
+        using var fixture = NightlyFixture.Create("eps-e4e44164");
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        var trx = fixture.PathOf("windows.trx");
+        var ids = rostered.Select((row, i) => (Id: "t" + i, Class: row.Identity[..row.Identity.LastIndexOf('.')],
+            Method: row.Identity[(row.Identity.LastIndexOf('.') + 1)..], row.Reason)).ToArray();
+        new XElement(ns + "TestRun",
+            new XElement(ns + "TestDefinitions", ids.Select(row =>
+                new XElement(ns + "UnitTest", new XAttribute("id", row.Id),
+                    new XElement(ns + "TestMethod", new XAttribute("className", row.Class), new XAttribute("name", row.Method))))),
+            new XElement(ns + "Results", ids.Select(row =>
+                new XElement(ns + "UnitTestResult", new XAttribute("testId", row.Id), new XAttribute("testName", row.Method),
+                    new XAttribute("outcome", "NotExecuted"), new XElement(ns + "Output", new XElement(ns + "DebugTrace", "Skipped: " + row.Reason))))),
+            new XElement(ns + "ResultSummary", new XAttribute("outcome", "Completed"),
+                new XElement(ns + "Counters", new XAttribute("total", ids.Length), new XAttribute("executed", 0),
+                    new XAttribute("passed", 0), new XAttribute("failed", 0), new XAttribute("notExecuted", ids.Length))))
+            .Save(trx);
+        var parsed = NightlyTrx.ReadIdentities(trx);
+        parsed.Select(row => row.Identity).ShouldBe(rostered.Select(row => row.Identity));
+
+        var roster = NightlyChunkVerdict.SkipRoster(RosterPath);
+        var accepted = Verdict(parsed, processExit: 8, roster: roster);
+        Flag(accepted, "coverageComplete").ShouldBeTrue(Joined(accepted["reasons"]));
+        Flag(accepted, "testsPassed").ShouldBeTrue(Joined(accepted["reasons"]));
+        var rcRoster = roster.Select(entry => new RcSkipEntry(PsValue.Str(PsValue.Prop(entry, "test")),
+            PsValue.Str(PsValue.Prop(entry, "platform")), PsValue.Str(PsValue.Prop(entry, "reasonPrefix")),
+            NightlyChunkVerdict.ReasonClass(entry))).ToArray();
+        var rc = RcChunkOutcome.Read(0, false, trx, rcRoster, "windows");
+        rc.Outcome.ShouldBe("Passed", rc.Reason);
+
+        var policy = NightlyPolicy.Read(Repo, "").Object;
+        var live = new (string Suite, string Class, string Method)[]
+        {
+            ("antiphon", "Antiphon.Tests.Review.ReviewLiveGitHubTests", "A_real_pr_is_reviewed_posted_answered_and_rechecked_through_the_app"),
+            ("antiphon", "Antiphon.Tests.Review.ReviewLiveGitHubTests", "A_poll_pass_lists_the_pr_and_a_pr_comment_asks_for_another_round"),
+            ("antiphon", "Antiphon.Tests.Review.ClaudeCliLiveTests", "Haiku_answers_a_noul_a_choice_and_a_score_question_through_the_real_cli"),
+            ("agents-pty", "Antiphon.Agents.Pty.Tests.PtyPasteMarkerExperiments", "Real_claude_inbox_envelope_on_current_windows"),
+        };
+        var missing = new List<string>();
+        foreach (var platform in new[] { "windows", "linux" })
+            foreach (var (suite, className, method) in live)
+            {
+                var node = new PlainObject(("ClassName", className), ("Method", method));
+                if (!NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", suite, platform)))
+                    missing.Add(platform + ":" + className + "." + method);
+            }
+        missing.ShouldBeEmpty(string.Join(", ", missing));
+    }
+
     [Test]
     public void Windows_qualification_tolerates_the_three_linux_only_witnesses()
     {

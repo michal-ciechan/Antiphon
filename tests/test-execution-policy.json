@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "29cc3a422f50286d1ed4263634f94a4658a8581cf353f0644d9c2bf7dae51cc0",
+  "policyHash": "6fdd5f4aaaaf99588475943b986098e12e041583094a648df358dc2a33d11caf",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -231,6 +231,25 @@
             "Real_effort_picker_preserves_xhigh_and_reaches_an_empty_composer"
           ],
           "reason": "body invokes the live gates despite the class lacking OptIn metadata",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ReviewLiveGitHubTests",
+          "methods": [
+            "A_real_pr_is_reviewed_posted_answered_and_rechecked_through_the_app",
+            "A_poll_pass_lists_the_pr_and_a_pr_comment_asks_for_another_round"
+          ],
+          "reason": "opt-in live GitHub App check: posts to a real labelled scratch PR, run only by the review-live-github command with the app key in its environment; skips without it",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "ClaudeCliLiveTests",
+          "methods": [
+            "Haiku_answers_a_noul_a_choice_and_a_score_question_through_the_real_cli"
+          ],
+          "reason": "opt-in real claude -p call that spends subscription quota, run only with ANTIPHON_LIVE_CLAUDE_CLI=1; skips without it",
           "owner": "CARD-0599"
         },
         {
