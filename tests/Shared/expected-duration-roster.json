@@ -3882,13 +3882,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Application.StageOutcomeBackfillTests": {
-      "seconds": 43,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Application.StageOutcomeSummaryTests": {
       "seconds": 33,
       "basis": "measured",

@@ -3329,12 +3329,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-53; 4 nodes; 42 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-110588-0f81af2f1b554656865ff0aa28d5957b.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Application.StageOutcomeBackfillTests": {
-      "nodes": 7,
-      "seconds": 43,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-47; 7 nodes; 43 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-263964-537acccc9a01428281a1566b94de0ebf.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
     "Antiphon.Tests.Application.StageOutcomeSummaryTests": {
       "nodes": 5,
       "seconds": 33,
