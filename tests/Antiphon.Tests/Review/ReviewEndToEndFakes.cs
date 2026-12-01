@@ -66,9 +66,18 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>How many times each PR's changed files were listed.</summary>
+    public ConcurrentDictionary<int, int> ChangedFileListings { get; } = new();
+
+    /// <summary>A failure to throw for a PR's changed-files listing instead of answering it (null: none).</summary>
+    public Func<int, CodeHostException?>? ListChangedFilesFailure { get; set; }
+
     public Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
         var pr = Of(target);
+        ChangedFileListings.AddOrUpdate(pr.Number, 1, (_, count) => count + 1);
+        if (ListChangedFilesFailure?.Invoke(pr.Number) is { } failure)
+            throw failure;
         lock (pr)
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
@@ -277,7 +286,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string HeadSha { get; set; } = headSha;
     public string UpdatedHead { get; set; } = new('e', 40);
     public CodeHostPullRequestState State { get; set; } = CodeHostPullRequestState.Open;
-    public IReadOnlyList<CodeHostChangedFile> Files { get; } = files;
+    public IReadOnlyList<CodeHostChangedFile> Files { get; set; } = files;
     public string Diff { get; } = diff;
     public Dictionary<string, (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Increments { get; } = new(StringComparer.Ordinal);
     public List<string> BaseMoveFiles { get; set; } = [];
