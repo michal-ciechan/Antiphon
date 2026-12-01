@@ -21161,6 +21161,7 @@
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests",
+        "ReviewThreadRulesTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -21704,6 +21705,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewFinishCheck.cs",
+      "classes": [
+        "ReviewThreadRulesTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewGrouping.cs",
       "classes": [
         "ReviewCheckLayersTests",
@@ -21825,7 +21832,8 @@
       "path": "server/Application/Review/ReviewSimpleChange.cs",
       "classes": [
         "ReviewShippedChangesTests",
-        "ReviewSimpleChangeTests"
+        "ReviewSimpleChangeTests",
+        "SafeYamlTests"
       ]
     },
     {
@@ -21844,7 +21852,8 @@
     {
       "path": "server/Application/Review/ReviewThreadSync.cs",
       "classes": [
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewThreadRulesTests"
       ]
     },
     {
@@ -21924,7 +21933,8 @@
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowOverlay.cs",
       "classes": [
-        "ReviewWorkflowOverlayTests"
+        "ReviewWorkflowOverlayTests",
+        "SafeYamlTests"
       ]
     },
     {
@@ -21960,7 +21970,8 @@
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
-        "ReviewWorkflowValidatorTests"
+        "ReviewWorkflowValidatorTests",
+        "SafeYamlTests"
       ]
     },
     {
@@ -26508,6 +26519,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/SafeYaml.cs",
+      "classes": [
+        "SafeYamlTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/ScheduleFireQueue.cs",
       "classes": [
         "CapacityObsoleteQueueTests",
@@ -28575,7 +28592,8 @@
         "ReviewSimpleChangeTests",
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests",
-        "ReviewWorkflowOverlayTests"
+        "ReviewWorkflowOverlayTests",
+        "SafeYamlTests"
       ]
     },
     {
@@ -30064,6 +30082,7 @@
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSignInApiTests",
         "ReviewSummaryDetailsTests",
+        "ReviewThreadRulesTests",
         "ReviewWorkflowApiTests"
       ]
     },
