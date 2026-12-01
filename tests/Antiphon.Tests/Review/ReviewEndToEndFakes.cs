@@ -194,10 +194,12 @@ public sealed class ScriptedCodeHost : ICodeHost
             ? Task.FromResult<string?>(text)
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
-    public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
+    public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
         ReviewPostAttempts.Enqueue(target);
         var pr = Of(target);
+        if (pr.BeforePostReview is { } before)
+            await before();
         lock (pr)
         {
             pr.Reviews.Add(review);
@@ -208,7 +210,7 @@ public sealed class ScriptedCodeHost : ICodeHost
             }).ToList();
             var receipt = new CodeHostPostedReview($"r{pr.Reviews.Count}", $"https://github.example/acme/widgets/pull/{pr.Number}#review-{pr.Reviews.Count}", posted);
             pr.AcceptedReviews.Add(receipt.ReviewId, new ScriptedReviewReceipt(target, review, receipt));
-            return Task.FromResult(receipt);
+            return receipt;
         }
     }
 
@@ -248,6 +250,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         var pr = Of(target);
         lock (pr)
         {
+            if (pr.ApproveFailure?.Invoke() is { } failure)
+                throw failure;
             pr.Approvals.Add(headSha);
             pr.ApprovalBodies.Add(body);
         }
@@ -363,6 +367,13 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
+
+    /// <summary>GitHub #88: a failure the next approval throws instead of approving (null approves).</summary>
+    public Func<CodeHostException?>? ApproveFailure { get; set; }
+
+    /// <summary>GitHub #88: runs before a review post lands, so a test can hold one in flight.</summary>
+    public Func<Task>? BeforePostReview { get; set; }
+
     public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
     public List<string> Resolved { get; } = [];

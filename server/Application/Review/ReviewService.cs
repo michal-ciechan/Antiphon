@@ -645,60 +645,133 @@ public sealed class ReviewService(
     /// <summary>
     /// GitHub #88: "publish now" for a dry run. Posts the dry run's last recorded review (and, with
     /// <paramref name="approve"/>, its recorded approval) to the code host as it was recorded, without re-running any
-    /// model. Refused when the PR's head moved past the recorded SHA (409 <c>review_dry_run_stale</c>), when there is no
-    /// recorded review (409), or for a live run. Posted comments are mapped back to their findings by file and line, so
-    /// replies and thread sync work; the publish is recorded as a <c>published</c> dry-run write.
+    /// model. Refused for a live run, a run the executor may still be walking (Queued or Running, 409
+    /// <c>review_dry_run_in_progress</c>), when there is no recorded review (409), when the PR's head moved past the
+    /// recorded SHA (409 <c>review_dry_run_stale</c>), and once everything asked for is posted (409
+    /// <c>review_dry_run_published</c>).
+    /// CARD-2217: each post runs under the run's write lock (the lock a walk's save and a close take), so two calls never
+    /// both post, and is saved before the next one starts: the review with its comment-to-finding mapping as a
+    /// <c>published</c> write, then the approval as its own <c>published-approval</c> write. A failed approval keeps the
+    /// posted review, and a retry with <c>approve=true</c> only approves.
     /// </summary>
     public async Task<ReviewRunDetailDto> PublishDryRunAsync(Guid id, bool approve, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw reads.RunNotFound(id);
+        if (!await reads.Runs(viewer, tracked: false).AnyAsync(r => r.Id == id, ct))
+            throw reads.RunNotFound(id);
+
+        var approval = false;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            var (run, sha, recorded, binding) = await PublishableDryRunAsync(id, ct);
+            var writes = ReviewDryRunCodeHost.Read(run);
+            var reviewPosted = writes.Any(w => w.Kind == DryRunPublished && Same(w.Sha, sha));
+            approval = approve && binding.Host.Capabilities.CanApprove
+                && writes.Any(w => w.Kind == "approve" && Same(w.Sha, sha))
+                && !writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, sha));
+            if (reviewPosted && !approval)
+                throw new ConflictException($"The recorded review for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
+
+            if (!reviewPosted)
+            {
+                if (!binding.Host.Capabilities.CanPostReviews)
+                    throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
+                var posted = await WriteCodeHostAsync(() =>
+                    binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, recorded.Body ?? "", recorded.Comments ?? []), ct));
+                var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id && f.ExternalCommentId == null).ToListAsync(ct);
+                foreach (var comment in posted.Comments)
+                {
+                    if (findings.FirstOrDefault(f => f.FilePath == comment.Path && f.LineStart == comment.Line) is not { } finding)
+                        continue;
+                    findings.Remove(finding);
+                    finding.ExternalCommentId = comment.CommentId;
+                    finding.ExternalThreadId = comment.ThreadId;
+                    finding.ExternalThreadUrl = comment.Url;
+                    finding.UpdatedAt = Now();
+                }
+
+                RecordPublished(run, DryRunPublished, sha, $"published review {posted.ReviewId} with {posted.Comments.Count} comments", posted.Url);
+                // Saved under the lock (CancellationToken.None): once posted, the record must not be lost to a cancelled request.
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        if (approval)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            var (run, sha, _, binding) = await PublishableDryRunAsync(id, ct);
+            var writes = ReviewDryRunCodeHost.Read(run);
+            if (writes.Any(w => w.Kind == DryRunPublishedApproval && Same(w.Sha, sha)))
+                throw new ConflictException($"The recorded approval for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
+            var recorded = writes.Last(w => w.Kind == "approve" && Same(w.Sha, sha));
+            await WriteCodeHostAsync(async () =>
+            {
+                await binding.Host.ApproveAsync(binding.Target, sha, recorded.Body ?? "", ct);
+                return true;
+            });
+            RecordPublished(run, DryRunPublishedApproval, sha, "published the approval", null);
+            await db.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        await PublishAsync(id, ct);
+        return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>The dry-run write that records a published review (GitHub #88).</summary>
+    public const string DryRunPublished = "published";
+
+    /// <summary>The dry-run write that records a published approval, apart from its review (CARD-2217).</summary>
+    public const string DryRunPublishedApproval = "published-approval";
+
+    /// <summary>
+    /// Under the run's write lock: the run read fresh, checked publishable (a settled dry run of a PR with a recorded review
+    /// for the PR's current head), with that review and the code host.
+    /// </summary>
+    private async Task<(ReviewRun Run, string Sha, DryRunWriteDto Recorded, CodeHostBinding Binding)> PublishableDryRunAsync(Guid id, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == id, ct);
+        await db.Entry(run).ReloadAsync(ct);
         if (!run.DryRun || run.Subject.PrNumber is null)
             throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
-        var writes = ReviewDryRunCodeHost.Read(run);
-        if (writes.LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
+        if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+            throw new ConflictException($"The dry run is still {run.Status}; publish it once it has settled.", "review_dry_run_in_progress");
+        if (ReviewDryRunCodeHost.Read(run).LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
             throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
-        if (writes.Any(w => w.Kind == "published" && string.Equals(w.Sha, sha, StringComparison.OrdinalIgnoreCase)))
-            throw new ConflictException($"The recorded review for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
 
         var binding = router.Resolve(run.Subject);
         var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
-        if (!string.Equals(pr.HeadSha, sha, StringComparison.OrdinalIgnoreCase))
+        if (!Same(pr.HeadSha, sha))
             throw new ConflictException(
                 $"The PR head moved from the recorded {ReviewIntake.Short(sha)} to {ReviewIntake.Short(pr.HeadSha)}; start a new dry run.",
                 "review_dry_run_stale");
-        if (!binding.Host.Capabilities.CanPostReviews)
-            throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
+        return (run, sha, recorded, binding);
+    }
 
-        var comments = recorded.Comments ?? [];
-        var posted = await binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, recorded.Body ?? "", comments), ct);
-        var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id && f.ExternalCommentId == null).ToListAsync(ct);
-        foreach (var comment in posted.Comments)
-        {
-            if (findings.FirstOrDefault(f => f.FilePath == comment.Path && f.LineStart == comment.Line) is not { } finding)
-                continue;
-            findings.Remove(finding);
-            finding.ExternalCommentId = comment.CommentId;
-            finding.ExternalThreadId = comment.ThreadId;
-            finding.ExternalThreadUrl = comment.Url;
-            finding.UpdatedAt = Now();
-        }
-
-        var published = $"published review {posted.ReviewId} with {posted.Comments.Count} comments";
-        if (approve && writes.LastOrDefault(w => w.Kind == "approve" && string.Equals(w.Sha, sha, StringComparison.OrdinalIgnoreCase)) is { } approval
-            && binding.Host.Capabilities.CanApprove)
-        {
-            await binding.Host.ApproveAsync(binding.Target, sha, approval.Body ?? "", ct);
-            published += " and the approval";
-        }
-
-        run.DryRunWrites = [.. run.DryRunWrites, System.Text.Json.JsonSerializer.Serialize(
-            new DryRunWriteDto(Now(), "published", sha, published + $" (by {viewer.Login})", posted.Url),
+    private void RecordPublished(ReviewRun run, string kind, string sha, string summary, string? url)
+    {
+        run.DryRunWrites = [.. run.DryRunWrites, JsonSerializer.Serialize(
+            new DryRunWriteDto(Now(), kind, sha, summary + $" (by {viewer.Login})", url),
             new JsonSerializerOptions(JsonSerializerDefaults.Web))];
         run.UpdatedAt = Now();
-        await db.SaveChangesAsync(ct);
-        await PublishAsync(id, ct);
-        return await GetRunAsync(id, ct);
+    }
+
+    private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A code host write's failure as the API's answer (503 with the host's reason), not a 500.</summary>
+    private static async Task<T> WriteCodeHostAsync<T>(Func<Task<T>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (CodeHostException ex)
+        {
+            throw CodeHostRouter.ToHttp(ex);
+        }
     }
 
     /// <summary>
