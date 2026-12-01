@@ -1,6 +1,10 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents.Tui;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Serilog.Events;
@@ -80,6 +84,124 @@ public class AgentTuiKeyRingStatusTests
         AgentTuiKeyRingStatus.IsPreloadFailure(Event("Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider", 66)).ShouldBeTrue();
         AgentTuiKeyRingStatus.IsPreloadFailure(Event("Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider", 65)).ShouldBeFalse();
         AgentTuiKeyRingStatus.IsPreloadFailure(Event("Antiphon.Server.Something", 66)).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Configure_registers_the_notice_as_a_hosted_service()
+    {
+        var root = NewRoot();
+        try
+        {
+            var services = Services();
+            AgentTuiDataProtectionSetup.Configure(services, MissingCertificate(root), Platform(), Path.Combine(root, "keys"),
+                Repository(root)).ShouldBeFalse();
+            using var provider = services.BuildServiceProvider();
+
+            provider.GetServices<IHostedService>().OfType<AgentTuiKeyRingStartupNotice>().ShouldHaveSingleItem(
+                "without the registration the unready ring is never reported");
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Test]
+    public async Task A_ready_ring_from_the_real_Configure_logs_nothing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var certificatePath = Path.Combine(root, "key-protection.pfx");
+            WriteTestCertificate(certificatePath);
+            var settings = new AgentTuiSettings
+            {
+                KeyProtection = new AgentTuiKeyProtectionSettings
+                {
+                    Mode = AgentTuiKeyProtectionMode.X509Certificate,
+                    CertificatePath = certificatePath,
+                },
+            };
+            var services = Services();
+            var logger = new CapturingLogger();
+            services.AddSingleton<ILogger<AgentTuiKeyRingStartupNotice>>(logger);
+            AgentTuiDataProtectionSetup.Configure(services, settings, Platform(), Path.Combine(root, "keys"), Repository(root))
+                .ShouldBeTrue();
+            using var provider = services.BuildServiceProvider();
+            provider.GetRequiredService<AgentTuiKeyRingStatus>().Ready.ShouldBeTrue();
+
+            await provider.GetServices<IHostedService>().OfType<AgentTuiKeyRingStartupNotice>().ShouldHaveSingleItem()
+                .StartAsync(CancellationToken.None);
+
+            logger.Entries.ShouldBeEmpty("a ready ring says nothing");
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Test]
+    public async Task The_server_log_filter_drops_the_preload_failure_only_while_the_ring_is_unready()
+    {
+        var preload = PreloadEvent(AgentTuiKeyRingStatus.KeyRingFailedToLoadOnStartupEventId);
+        var unready = new AgentTuiKeyRingStatus(false, "/keys", "not ready");
+
+        AgentTuiKeyRingStatus.PreloadFailureExclusion(unready)(preload).ShouldBeTrue("an unready ring drops event 66");
+        AgentTuiKeyRingStatus.PreloadFailureExclusion(unready)(PreloadEvent(65)).ShouldBeFalse("only event 66");
+        AgentTuiKeyRingStatus.PreloadFailureExclusion(unready with { Ready = true, Reason = null })(preload)
+            .ShouldBeFalse("a ready ring keeps event 66: it is then a real failure");
+        AgentTuiKeyRingStatus.PreloadFailureExclusion(null)(preload).ShouldBeFalse("no status, no filtering");
+
+        var program = await File.ReadAllTextAsync(Path.Combine(C1514Support.RepoRoot(), "server", "Program.cs"));
+        program.ShouldContain(".Filter.ByExcluding(AgentTuiKeyRingStatus.PreloadFailureExclusion(services.GetService<AgentTuiKeyRingStatus>()))",
+            customMessage: "the server's Serilog pipeline installs the exclusion with the registered status");
+    }
+
+    private static LogEvent PreloadEvent(int id) => new(DateTimeOffset.UtcNow, LogEventLevel.Information, null,
+        new MessageTemplateParser().Parse("Key ring failed to load during application startup."),
+        [
+            new LogEventProperty("SourceContext", new ScalarValue("Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider")),
+            new LogEventProperty("EventId", new StructureValue([new LogEventProperty("Id", new ScalarValue(id))])),
+        ]);
+
+    private static ServiceCollection Services()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddOptions<ReviewSettings>();
+        return services;
+    }
+
+    private static AgentTuiSettings MissingCertificate(string root) => new()
+    {
+        KeyProtection = new AgentTuiKeyProtectionSettings
+        {
+            Mode = AgentTuiKeyProtectionMode.X509Certificate,
+            CertificatePath = Path.Combine(root, "missing-certificate.pfx"),
+        },
+    };
+
+    private static AgentTuiPlatform Platform() =>
+        OperatingSystem.IsWindows() ? AgentTuiPlatform.Windows : OperatingSystem.IsLinux() ? AgentTuiPlatform.Linux : AgentTuiPlatform.MacOS;
+
+    private static string NewRoot() =>
+        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "antiphon-keyring-status-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    private static string Repository(string root) => Directory.CreateDirectory(Path.Combine(root, "repository")).FullName;
+
+    private static void DeleteRoot(string root)
+    {
+        if (Directory.Exists(root))
+            Directory.Delete(root, recursive: true);
+    }
+
+    private static void WriteTestCertificate(string path)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Antiphon Key Ring Status Test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx));
     }
 
     private sealed class CapturingLogger : ILogger<AgentTuiKeyRingStartupNotice>

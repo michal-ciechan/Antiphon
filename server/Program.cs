@@ -110,12 +110,11 @@ try
         // LogRetentionTests.
         // GitHub #84: an unready key ring creates no key, so the framework's startup preload logs a
         // stack trace on every start. AgentTuiKeyRingStartupNotice says the same once, in plain words.
-        var keyRingUnready = services.GetService<AgentTuiKeyRingStatus>() is { Ready: false };
         lc
             .ReadFrom.Configuration(ctx.Configuration)
             .ReadFrom.Services(services)
             .Enrich.FromLogContext()
-            .Filter.ByExcluding(e => keyRingUnready && AgentTuiKeyRingStatus.IsPreloadFailure(e))
+            .Filter.ByExcluding(AgentTuiKeyRingStatus.PreloadFailureExclusion(services.GetService<AgentTuiKeyRingStatus>()))
             .WriteTo.Console(
                 restrictedToMinimumLevel: consoleLevel,
                 outputTemplate:
