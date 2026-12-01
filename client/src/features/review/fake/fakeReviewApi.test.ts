@@ -156,3 +156,22 @@ describe('GH-63 S3 fake workflow validation', () => {
     expect(errors).toHaveLength(3)
   })
 })
+
+describe('GH-62 S4 fake next-round save', () => {
+  it('records the revision as the run\'s pending one and refuses a save without a run or for a finished run', async () => {
+    const api = createFakeReviewApi({ now: () => NOW, latencyMs: 0, actor: () => 'asmith', random: () => 0 })
+    try {
+      const save = { scope: 'NextRound' as const, name: 'next-round', note: 'Try a tweak on this run.', graph: DEFAULT_WORKFLOW }
+      const saved = await api.saveWorkflowRevision({ ...save, runId: RUN_612 })
+      const run = await api.getRun(RUN_612)
+      expect(run.pendingWorkflowRevisionId).toBe(saved.id)
+      expect(run.workflowRevisionId).not.toBe(saved.id)
+
+      await expect(api.saveWorkflowRevision(save)).rejects.toMatchObject({ status: 422 })
+      await api.closeRun(RUN_612, { reason: 'done' })
+      await expect(api.saveWorkflowRevision({ ...save, runId: RUN_612 })).rejects.toMatchObject({ status: 409 })
+    } finally {
+      api.dispose()
+    }
+  })
+})

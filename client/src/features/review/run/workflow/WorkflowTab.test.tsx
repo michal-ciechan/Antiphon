@@ -10,6 +10,7 @@ import { validateWorkflowGraph } from '../../fake/validateWorkflow'
 import { DEFAULT_WORKFLOW } from '../../fake/workflowSeed'
 import { forceReviewApiMode } from '../../reviewApi'
 import { useReviewUiStore } from '../../useReviewUiStore'
+import { WorkflowRevisions } from './WorkflowRevisions'
 import { WorkflowTab } from './WorkflowTab'
 
 const { fitView } = vi.hoisted(() => ({ fitView: vi.fn(async () => true) }))
@@ -502,6 +503,46 @@ test('GH62_save_sends_its_base_and_a_conflict_offers_save_anyway', async () => {
 
   expect(posted[1]).toMatchObject({ baseRevisionId: newest.id, force: true })
   expect(screen.getByRole('status')).toHaveTextContent('Saved revision ' + savedId)
+})
+
+test('GH62_S4_next_round_save_sends_the_run_and_no_base', async () => {
+  const newest = summary('7a1d0f6e-0000-4000-8000-000000000009', 'Someone else', '2026-11-30T09:00:00Z')
+  const posted: Record<string, unknown>[] = []
+  server.use(
+    http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [newest], total: 1 })),
+    http.post('/api/review-workflows/revisions', async ({ request }) => {
+      posted.push(await request.json() as Record<string, unknown>)
+      return HttpResponse.json({ ...summary(savedId, 'Stricter drift', '2026-11-30T10:00:00Z'), scope: 'NextRound' }, { status: 201 })
+    }),
+  )
+  const { queryClient } = renderWorkflow(repoRun)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await openSaveForm(user)
+  await settleQueries(queryClient)
+  const nextRound = screen.getByRole('radio', { name: "This run's next round" })
+  expect(nextRound).toBeEnabled()
+  await user.click(nextRound)
+  expect(screen.getByTestId('workflow-next-round-note')).toHaveTextContent('Saved for this run only')
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  await settleQueries(queryClient)
+
+  expect(posted).toHaveLength(1)
+  expect(posted[0]).toMatchObject({ scope: 'NextRound', runId: repoRun.id, name: 'Stricter drift', note: 'Raise the drift limit' })
+  expect(posted[0]).not.toHaveProperty('baseRevisionId')
+  expect(posted[0]).not.toHaveProperty('repositoryKey')
+})
+
+test('GH62_S4_next_round_scope_is_disabled_without_a_run', async () => {
+  server.use(http.get('/api/review-workflows/revisions', () => HttpResponse.json({ items: [], total: 0 })))
+  const { queryClient } = renderWithProviders(
+    <WorkflowRevisions repositoryKey="github|42" runId={null} draft={graph} nodeIds={new Set(graph.nodes.map((node) => node.id))}
+      onFocus={() => {}} onOpen={() => null} onCompare={() => null} />,
+  )
+  await settleQueries(queryClient)
+
+  expect(screen.getByRole('radio', { name: "This run's next round" })).toBeDisabled()
+  expect(screen.getByRole('radio', { name: 'This repository' })).toBeEnabled()
 })
 
 test('C2109_S2_save_refused_shows_diagnostics', async () => {
