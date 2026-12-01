@@ -144,7 +144,11 @@ public static class ReviewWebhookEvents
             case "pull_request_review_comment" or "pull_request_review" or "pull_request_review_thread":
             {
                 var pr = Int(p, "pull_request", "number");
-                var detail = Str(p, "comment", "id") ?? Str(p, "review", "id") ?? Str(p, "thread", "node_id") ?? evt.Action ?? "";
+                var subject = Str(p, "comment", "id") ?? Str(p, "review", "id") ?? Str(p, "thread", "node_id") ?? evt.Action ?? "";
+                // CARD-2213: a second edit of one comment, or a thread resolved again, is a new hint. A thread carries no
+                // timestamp of its own, so the PR's updated_at stands in; a true redelivery repeats every field.
+                var changed = Str(p, "comment", "updated_at") ?? Str(p, "review", "updated_at") ?? Str(p, "review", "submitted_at") ?? "";
+                var detail = $"{subject}|{changed}|{Str(p, "pull_request", "updated_at")}";
                 return pr is null ? Ignore("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
             }
             case "push":

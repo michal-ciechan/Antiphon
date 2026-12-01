@@ -91,13 +91,33 @@ public sealed class ReviewPoller(
 
             try
             {
-                // GitHub #100: while webhook events flow from Kafka, polling is a slow reconciliation pass.
-                await Task.Delay(triggers?.PollingInterval ?? options.Value.Interval, time, stoppingToken);
+                await WaitForNextPassAsync(stoppingToken);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
+        }
+    }
+
+    /// <summary>The longest single wait before the poller re-reads its interval (CARD-2213).</summary>
+    internal static readonly TimeSpan IntervalRecheck = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// GitHub #100: while webhook events flow from Kafka, polling is a slow reconciliation pass. CARD-2213: the wait runs in
+    /// slices of at most <see cref="IntervalRecheck"/> and re-reads the interval each slice, so a consumer that stops or
+    /// starts lagging during an hour-long wait brings the next pass forward to the normal interval.
+    /// </summary>
+    private async Task WaitForNextPassAsync(CancellationToken ct)
+    {
+        var passEnded = time.GetUtcNow();
+        while (true)
+        {
+            var interval = triggers?.PollingInterval ?? options.Value.Interval;
+            var remaining = passEnded + interval - time.GetUtcNow();
+            if (remaining <= TimeSpan.Zero)
+                return;
+            await Task.Delay(remaining < IntervalRecheck ? remaining : IntervalRecheck, time, ct);
         }
     }
 

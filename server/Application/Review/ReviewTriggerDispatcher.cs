@@ -28,9 +28,11 @@ public sealed record ReviewTriggerStatusDto(
     int PollingIntervalSeconds);
 
 /// <summary>
-/// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has
-/// consumed (or found nothing) within the last two minutes, and is not lagging past
-/// <c>MaxLagSecondsBeforePollingFallback</c>. While healthy, polling slows to <c>PollingWhenHealthySeconds</c>.
+/// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has a
+/// partition assignment, has consumed (or found nothing) within the last two minutes, has had no broker error since the
+/// last message it consumed (CARD-2213: an unreachable broker or a SASL/TLS failure reaches only the error handler while
+/// every empty <c>Consume</c> still beats), and is not lagging past <c>MaxLagSecondsBeforePollingFallback</c>. While
+/// healthy, polling slows to <c>PollingWhenHealthySeconds</c>.
 /// </summary>
 public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings, IOptions<ReviewPollingSettings> polling, TimeProvider time)
 {
@@ -46,6 +48,15 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
     public DateTime? LastConsumeAt { get; private set; }
     public long Lag { get; private set; }
     public string? LastError { get; private set; }
+
+    /// <summary>CARD-2213: when the broker last reported an error (connection, authentication, TLS).</summary>
+    public DateTime? LastErrorAt { get; private set; }
+
+    /// <summary>CARD-2213: when the consumer last consumed a message, with or without a timestamp.</summary>
+    public DateTime? LastConsumedAt { get; private set; }
+
+    /// <summary>CARD-2213: the partitions the consumer holds; none means no events can arrive.</summary>
+    public int AssignedPartitions { get; private set; }
     public bool Running { get; private set; }
     public DateTime? LastCatchUpAt { get; private set; }
     public string? LastCatchUpReason { get; private set; }
@@ -64,13 +75,17 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    public void Started() => Running = true;
-    public void Stopped(string? error) => (Running, LastError) = (false, error ?? LastError);
-    public void Error(string error) => LastError = error;
+    public void Started() => (Running, AssignedPartitions) = (true, 0);
+    public void Stopped(string? error) => (Running, AssignedPartitions, LastError) = (false, 0, error ?? LastError);
+    public void Error(string error) => (LastError, LastErrorAt) = (error, Now);
+
+    /// <summary>CARD-2213: the consumer's current partition assignment count.</summary>
+    public void Assignment(int partitions) => AssignedPartitions = partitions;
 
     public void Consumed(DateTime? messageTimestamp, long lag)
     {
         LastConsumeAt = Now;
+        LastConsumedAt = Now;
         Lag = lag;
         if (messageTimestamp is { } at)
             (LastMessageAt, LastMessageTimestamp, LastError) = (Now, at, null);
@@ -91,7 +106,9 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
         get
         {
             var kafka = settings.Value.Kafka;
-            if (!kafka.Enabled || !Running || LastConsumeAt is not { } seen || Now - seen > Heartbeat)
+            if (!kafka.Enabled || !Running || AssignedPartitions <= 0 || LastConsumeAt is not { } seen || Now - seen > Heartbeat)
+                return false;
+            if (LastErrorAt is { } failed && (LastConsumedAt is not { } consumed || failed >= consumed))
                 return false;
             return Lag == 0 || LastMessageTimestamp is not { } newest || (Now - newest).TotalSeconds <= kafka.MaxLagSecondsBeforePollingFallback;
         }
