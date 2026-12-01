@@ -168,7 +168,10 @@ public sealed class ScriptedCodeHost : ICodeHost
     {
         var pr = Of(target);
         lock (pr)
+        {
             pr.Approvals.Add(headSha);
+            pr.ApprovalBodies.Add(body);
+        }
         return Task.CompletedTask;
     }
 
@@ -281,6 +284,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
+    public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
