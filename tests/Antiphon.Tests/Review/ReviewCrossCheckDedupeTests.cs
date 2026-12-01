@@ -40,6 +40,65 @@ public class ReviewCrossCheckDedupeTests
             .Kept.Count.ShouldBe(2, "-1 turns the pass off");
     }
 
+    [Test]
+    public void Exactly_the_window_apart_merges_one_more_does_not()
+    {
+        const string title = "One failed external call aborts the whole loop";
+        var a = Candidate("A", ReviewSeverity.Major, 0.9, 10, title);
+        ReviewCrossCheckDedupe.Merge([a, Candidate("B", ReviewSeverity.Minor, 0.9, 13, title)], 3, 0.5).Kept.Count.ShouldBe(1, "3 lines apart");
+        ReviewCrossCheckDedupe.Merge([a, Candidate("B", ReviewSeverity.Minor, 0.9, 14, title)], 3, 0.5).Kept.Count.ShouldBe(2, "4 lines apart");
+        ReviewCrossCheckDedupe.Merge([a, Candidate("B", ReviewSeverity.Minor, 0.9, 7, title)], 3, 0.5).Kept.Count.ShouldBe(1, "3 lines above");
+    }
+
+    [Test]
+    public void A_title_overlap_of_exactly_the_minimum_merges_and_just_under_does_not()
+    {
+        ReviewCrossCheckDedupe.Overlap("alpha beta", "alpha gamma delta epsilon").ShouldBe(0.5);
+        ReviewCrossCheckDedupe.Merge([Candidate("A", ReviewSeverity.Major, 0.9, 10, "alpha beta"),
+            Candidate("B", ReviewSeverity.Minor, 0.9, 11, "alpha gamma delta epsilon")], 3, 0.5).Kept.Count.ShouldBe(1);
+        ReviewCrossCheckDedupe.Overlap("alpha beta gamma", "alpha delta epsilon").ShouldBeLessThan(0.5);
+        ReviewCrossCheckDedupe.Merge([Candidate("A", ReviewSeverity.Major, 0.9, 10, "alpha beta gamma"),
+            Candidate("B", ReviewSeverity.Minor, 0.9, 11, "alpha delta epsilon")], 3, 0.5).Kept.Count.ShouldBe(2);
+        ReviewCrossCheckDedupe.Overlap("The a of", "the an").ShouldBe(0, "stop words only");
+    }
+
+    [Test]
+    public void Three_checks_fold_into_the_strongest_naming_both_others()
+    {
+        const string title = "One failed external call aborts the whole loop";
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([
+            Candidate("A", ReviewSeverity.Major, 0.9, 41, title),
+            Candidate("C", ReviewSeverity.Blocker, 0.6, 42, title),
+            Candidate("B", ReviewSeverity.Minor, 0.95, 40, title)], 3, 0.5);
+        var one = kept.ShouldHaveSingleItem();
+        one.Check.ShouldBe("C");
+        one.Body.ShouldEndWith("_Also raised by: A, B._");
+        merged.Select(m => (m.Folded.Check, m.Into.Check)).ShouldBe([("A", "C"), ("B", "C")]);
+    }
+
+    [Test]
+    public void At_equal_severity_the_more_confident_finding_is_kept()
+    {
+        const string title = "One failed external call aborts the whole loop";
+        var (kept, _) = ReviewCrossCheckDedupe.Merge([
+            Candidate("A", ReviewSeverity.Major, 0.7, 40, title),
+            Candidate("B", ReviewSeverity.Major, 0.9, 41, title)], 3, 0.5);
+        kept.ShouldHaveSingleItem().Check.ShouldBe("B");
+    }
+
+    [Test]
+    public void Kept_candidates_stay_in_collate_order_whatever_their_severity()
+    {
+        const string title = "One failed external call aborts the whole loop";
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([
+            Candidate("X", ReviewSeverity.Minor, 0.9, 1, "Lock released early"),
+            Candidate("Y", ReviewSeverity.Major, 0.9, 50, title),
+            Candidate("Y2", ReviewSeverity.Blocker, 0.9, 51, title),
+            Candidate("Z", ReviewSeverity.Nit, 0.9, 100, "Rename the variable")], 3, 0.5);
+        kept.Select(k => k.Check).ShouldBe(["X", "Y2", "Z"]);
+        merged.ShouldHaveSingleItem().Folded.Check.ShouldBe("Y");
+    }
+
     private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null) =>
         new("", "group", check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
             flags ?? [], null);
