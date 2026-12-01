@@ -39,7 +39,7 @@ public class ReviewSummaryDetailsTests
               ```
 
               </details>
-            """);
+            """.ReplaceLineEndings("\n"), Case.Sensitive, "the literal takes the checkout's line endings; the summary uses LF");
     }
 
     [Test]

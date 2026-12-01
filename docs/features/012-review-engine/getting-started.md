@@ -245,6 +245,35 @@ user-secrets, and are JSON arrays in appsettings.
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 
+**`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
+polling. Antiphon needs no public endpoint and holds no webhook secret.
+
+| Setting (default) | Meaning |
+|---|---|
+| `Enabled` (false), `BootstrapServers`, `Topic`, `GroupId` (`antiphon-review`) | The topic to consume. Offsets are committed after each event is handled. |
+| `SecurityProtocol` (`Plaintext`), `SaslMechanism`, `SaslUsernameConfigKey`, `SaslSecretConfigKey`, `SslCaLocation` | Connection security. Credentials are read through config keys, never inline. |
+| `AutoOffsetReset` (`Latest`), `MaxMessageBytes` (16 MiB) | Where a new group starts, and the largest message fetched. |
+| `Envelope:Kind` (`Raw`), `EventType` (`header:X-GitHub-Event`), `Payload` (`value`), `DeliveryId` (`header:X-GitHub-Delivery`), `Redacted` (`none`) | Where each part is. A location is `field:<dotted path>` in the value, `header:<name>`, `key`, `value` or `none`. With no event type found, the message key is used. A value that is a JSON string holding the envelope is unwrapped. For a wrapped envelope such as `{ eventType, payload, isRedacted }`: `Kind: Wrapped`, `EventType: field:eventType`, `Payload: field:payload`, `DeliveryId: none`, `Redacted: field:isRedacted`. |
+| `PollingWhenHealthySeconds` (3600), `MaxLagSecondsBeforePollingFallback` (300) | While the consumer runs and is not lagging, polling slows to this reconciliation interval. When the consumer stops, fails or lags, polling returns to `IntervalSeconds`. |
+
+Events are hints. Each one re-reads the code host, as Refresh does, so a late or reordered event cannot move a run
+backwards. Only repos in `Review:Polling:Repos` count, matched by name or by the repository id their last poll verified,
+and every other event is dropped before any GitHub call.
+
+| Event | What Antiphon does |
+|---|---|
+| `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, converted_to_draft, edited, closed | Polls that repo now. New PRs get runs through the usual filters, and closed or merged PRs finish their runs (#65). |
+| `pull_request` synchronize | Refreshes the PR's open run, which starts the next round on a moved head. With no run yet, it polls the repo. |
+| `issue_comment` created on a PR, starting with the command prefix | Polls that repo now. The command goes through the poller's trust rule and claim rows, so it is acted on once even if a poll also sees it. |
+| `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Refreshes the PR's open run, which syncs its threads (#64). |
+| `push` to a branch | Refreshes the open runs whose base is that branch. |
+| anything else, or a redacted event | Ignored. |
+
+A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
+repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
+state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the
+handled, ignored and failed counts by event type, and the polling interval in force.
+
 **`Review:Intake`** (the "New review" text box)
 
 The text box reads a pull request link, `owner/repo#N` or a folder of a `Review:CodeHosts:Repos` repo

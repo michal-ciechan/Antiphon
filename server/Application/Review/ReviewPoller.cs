@@ -43,7 +43,8 @@ public sealed class ReviewPoller(
     ReviewPollingState state,
     IOptions<ReviewPollingSettings> options,
     TimeProvider time,
-    ILogger<ReviewPoller> logger) : BackgroundService
+    ILogger<ReviewPoller> logger,
+    ReviewTriggerHealth? triggers = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -90,7 +91,8 @@ public sealed class ReviewPoller(
 
             try
             {
-                await Task.Delay(options.Value.Interval, time, stoppingToken);
+                // GitHub #100: while webhook events flow from Kafka, polling is a slow reconciliation pass.
+                await Task.Delay(triggers?.PollingInterval ?? options.Value.Interval, time, stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -117,25 +119,41 @@ public sealed class ReviewPoller(
             if (ct.IsCancellationRequested)
                 break;
 
-            var repository = state.For(repo);
-            await repository.Gate.WaitAsync(ct);
-            repository.Start();
-            try
-            {
-                var repoStart = Now();
-                var (result, key) = await PollRepoAsync(repo, settings, repositoryGrants?.GetValueOrDefault(repo),
-                    repository, ct);
-                var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
-                repository.Record(completed, key);
-                results.Add(result);
-            }
-            finally
-            {
-                repository.Finish();
-                repository.Gate.Release();
-            }
+            results.Add(await PollConfiguredRepoAsync(repo, settings, trigger, repositoryGrants?.GetValueOrDefault(repo), ct));
         }
         return new ReviewPollingPassDto(trigger, started, Now(), !ct.IsCancellationRequested && results.All(r => r.Error is null), results);
+    }
+
+    /// <summary>GitHub #100: one repository's pass now, for an event that names it; the same admission and history as a timed pass.</summary>
+    public Task<ReviewPollingRepoPassDto> PollRepositoryAsync(ReviewPollingRepo repo, string trigger, CancellationToken ct) =>
+        PollConfiguredRepoAsync(repo, options.Value, trigger, null, ct);
+
+    /// <summary>GitHub #100: the code host repository id a configured repo was last verified as, or null before its first pass.</summary>
+    public long? KnownRepositoryId(ReviewPollingRepo repo)
+    {
+        var key = state.For(repo).Snapshot.LastRepositoryKey;
+        return key is not null && long.TryParse(key[(key.LastIndexOf('|') + 1)..], out var id) ? id : null;
+    }
+
+    private async Task<ReviewPollingRepoPassDto> PollConfiguredRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger,
+        string? grant, CancellationToken ct)
+    {
+        var repository = state.For(repo);
+        await repository.Gate.WaitAsync(ct);
+        repository.Start();
+        try
+        {
+            var repoStart = Now();
+            var (result, key) = await PollRepoAsync(repo, settings, grant, repository, ct);
+            var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
+            repository.Record(completed, key);
+            return result;
+        }
+        finally
+        {
+            repository.Finish();
+            repository.Gate.Release();
+        }
     }
 
     private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
