@@ -23,6 +23,15 @@ public static class ReviewThreadVerdicts
 
     public static string QuestionName(string key) => $"addressed_{key.ToLowerInvariant()}";
 
+    private static readonly System.Text.RegularExpressions.Regex Probability =
+        new(@"\bp=\d+(\.\d+)?", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// CARD-2220: what makes a bot reply a repeat: its text without the model's probability, which differs between two checks of
+    /// the same head. Replies are once per head and verdict, not once per probability.
+    /// </summary>
+    public static string RepeatKey(string? text) => text is null ? "" : Probability.Replace(text, "p=?");
+
     public static async Task<IReadOnlyList<ReviewFinishVerdict>> ApplyAsync(IReadOnlyList<ReviewFinding> findings, string head, ReviewPolicySettings policy,
         DecisionChain? chain, Func<string, Task<string?>> readAtHead, DateTime now, Action<ReviewFindingEvent> addEvent, CancellationToken ct)
     {
@@ -102,7 +111,7 @@ public static class ReviewThreadVerdicts
 
         void Event(ReviewFinding finding, ReviewFindingAction action, string text, bool reply)
         {
-            if (finding.Events.Any(e => e.Text == text))
+            if (finding.Events.Any(e => RepeatKey(e.Text) == RepeatKey(text)))
                 return;
             var evt = new ReviewFindingEvent
             {

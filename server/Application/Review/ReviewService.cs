@@ -294,10 +294,13 @@ public sealed class ReviewService(
             await SupersedeGatesAsync(run, merged ? "the PR was merged" : "the PR was closed", now, ct);
             // GitHub #65: check the open findings against the final head, and record what is left, before the run ends.
             var finished = await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct);
-            if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
-                await FinishCommentAsync(run, finished, ct);
             ReviewWorkflowExecutor.Finish(run, merged ? ReviewRunStatus.Merged : ReviewRunStatus.Closed, now);
-            await db.SaveChangesAsync(ct);
+            // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
+            // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
+            // nothing; the finish comment goes out after the commit, never before the save.
+            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct)
+                && !run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+                await FinishCommentAsync(run, finished, ct);
             await PublishAsync(id, ct);
             return;
         }
@@ -723,7 +726,8 @@ public sealed class ReviewService(
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
         var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true, threadVerdicts: true);
         run.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
+        // CARD-2220: an overlapping reconcile or finish that saved first has already queued these replies.
+        await SaveClaimedAsync(run.Id, requireUnfinished: false, ct);
 
         if (comment && binding.Host.Capabilities.CanPostConversation)
         {
@@ -739,6 +743,57 @@ public sealed class ReviewService(
 
         await PublishAsync(id, ct);
         return report;
+    }
+
+    /// <summary>
+    /// CARD-2220: saves a finish or a reconcile under the run's write lock (<see cref="ReviewWalk.LockIterationWriteAsync"/>), so two
+    /// that overlap commit one after the other. With <paramref name="requireUnfinished"/>, a run another caller has already
+    /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
+    /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
+    /// </summary>
+    private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
+        if (requireUnfinished)
+        {
+            var status = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == runId).Select(row => row.Status).SingleAsync(ct);
+            if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            {
+                db.ChangeTracker.Clear();
+                return false;
+            }
+        }
+
+        await DropRepeatedBotEventsAsync(ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// CARD-2220: under the run's write lock, the bot events about to be added are checked against what is saved now: one whose
+    /// finding already has a bot event with the same repeat key (<see cref="ReviewThreadVerdicts.RepeatKey"/>), or a bot Fixed on a
+    /// finding no longer open, is dropped, since finding sync would post it to the thread a second time.
+    /// </summary>
+    private async Task DropRepeatedBotEventsAsync(CancellationToken ct)
+    {
+        var added = db.ChangeTracker.Entries<ReviewFindingEvent>()
+            .Where(e => e.State == EntityState.Added && e.Entity.ActorLogin == ReviewWalk.BotLogin).Select(e => e.Entity).ToList();
+        if (added.Count == 0)
+            return;
+        var ids = added.Select(e => e.FindingId).Distinct().ToList();
+        var saved = (await db.ReviewFindingEvents.AsNoTracking().Where(e => ids.Contains(e.FindingId) && e.ActorLogin == ReviewWalk.BotLogin)
+                .Select(e => new { e.FindingId, e.Text }).ToListAsync(ct))
+            .Select(e => (e.FindingId, Key: ReviewThreadVerdicts.RepeatKey(e.Text))).ToHashSet();
+        var statuses = await db.ReviewFindings.AsNoTracking().Where(f => ids.Contains(f.Id)).Select(f => new { f.Id, f.Status }).ToListAsync(ct);
+        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).Select(f => f.Id).ToHashSet();
+        foreach (var evt in added.Where(e => saved.Contains((e.FindingId, ReviewThreadVerdicts.RepeatKey(e.Text)))
+                     || e.Action == ReviewFindingAction.Fixed && closed.Contains(e.FindingId)))
+        {
+            db.ReviewFindings.Local.FirstOrDefault(f => f.Id == evt.FindingId)?.Events.Remove(evt);
+            db.Entry(evt).State = EntityState.Detached;
+        }
     }
 
     /// <summary>GitHub #65: the finish report as a PR comment (Review:Policy:FinishComment). Best effort.</summary>
