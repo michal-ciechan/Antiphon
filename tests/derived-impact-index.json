@@ -21653,6 +21653,7 @@
     {
       "path": "server/Application/Review/ReviewEvals.cs",
       "classes": [
+        "ReviewEvalImportTests",
         "ReviewEvalsTests"
       ]
     },
