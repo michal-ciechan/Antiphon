@@ -199,6 +199,8 @@ public sealed class ReviewWorkflowExecutor(
     {
         for (var step = 0; step < MaxStepsPerWalk; step++)
         {
+            if (walk.GraphSwitched)
+                return;
             if (await SupersededAsync(walk, ct))
                 return;
 
@@ -462,6 +464,22 @@ public sealed class ReviewWorkflowExecutor(
         run.Status = ReviewRunStatus.Running;
         run.Stage = ReviewStage.Intake;
         run.WaitingOn = ReviewWaitingOn.Bot;
+
+        // GH-62 S4: a revision saved for this run's next round is pinned as that round starts. Every graph's entry is
+        // `intake` (the S3 entry guard), so the pending intake execution is valid in both; this walk stops and the run is
+        // queued, so the next walk loads the new graph.
+        if (trigger is "push" or "another-round" && run.PendingWorkflowRevisionId is { } pending)
+        {
+            var revision = walk.Db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == pending)
+                .Select(w => new { w.Id, w.Name, w.Hash }).FirstOrDefault();
+            run.PendingWorkflowRevisionId = null;
+            if (revision is not null)
+            {
+                (run.WorkflowRevisionId, run.WorkflowName, run.WorkflowHash) = (revision.Id, revision.Name, revision.Hash);
+                run.Status = ReviewRunStatus.Queued;
+                walk.GraphSwitched = true;
+            }
+        }
     }
 
     /// <summary>A queued run whose frontier is still a parked gate or wait (no event yet): parks it again.</summary>

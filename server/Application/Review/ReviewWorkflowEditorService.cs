@@ -32,8 +32,28 @@ public sealed class ReviewWorkflowEditorService(
     public async Task<(WorkflowRevisionSummaryDto? Saved, WorkflowValidationDto Validation)> SaveAsync(
         SaveWorkflowRevisionRequest request, CancellationToken ct)
     {
-        var repositoryKey = RequireScope(request.Scope, request.RepositoryKey);
-        RequireWrite(request.Scope, repositoryKey);
+        // GH-62 S4: a save for one run's next round is checked against that run and its repository.
+        Domain.Entities.ReviewRun? nextRoundRun = null;
+        string? repositoryKey;
+        if (request.Scope == ReviewWorkflowScope.NextRound)
+        {
+            if (request.RunId is not { } runId)
+                throw new ValidationException("runId", "A next-round workflow names the run it is for.");
+            nextRoundRun = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == runId, ct)
+                ?? throw reads.RunNotFound(runId);
+            if (nextRoundRun.Status is Domain.Enums.ReviewRunStatus.Closed or Domain.Enums.ReviewRunStatus.Merged)
+                throw new ConflictException("The run has finished; it has no next round.", "review_run_finished");
+            repositoryKey = nextRoundRun.GitHubRepositoryKey ?? nextRoundRun.Subject.ProviderRepositoryKey;
+            if (repositoryKey is not null)
+                RequireWrite(ReviewWorkflowScope.Repository, repositoryKey);
+            else if (!reads.HasInstanceScope(viewer))
+                throw new ForbiddenException("Saving a workflow for this run needs instance-wide access.", "review_workflow_instance_scope");
+        }
+        else
+        {
+            repositoryKey = RequireScope(request.Scope, request.RepositoryKey);
+            RequireWrite(request.Scope, repositoryKey);
+        }
 
         var name = request.Name?.Trim();
         var note = request.Note?.Trim();
@@ -76,6 +96,8 @@ public sealed class ReviewWorkflowEditorService(
         }
 
         db.ReviewWorkflowRevisions.Add(revision);
+        if (nextRoundRun is not null)
+            nextRoundRun.PendingWorkflowRevisionId = revision.Id;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return (ToSummary(revision), validation);

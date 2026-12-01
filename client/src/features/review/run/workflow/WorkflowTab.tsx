@@ -614,6 +614,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const revisionsPanel = revisionsOpen && (
     <WorkflowRevisions
       repositoryKey={run.subject.repositoryKey ?? null}
+      runId={run.id}
+      pendingRevisionId={run.pendingWorkflowRevisionId ?? null}
       draft={draft?.graph ?? null}
       nodeIds={knownNodes}
       onFocus={focusDiagnostic}

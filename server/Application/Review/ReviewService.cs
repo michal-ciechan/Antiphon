@@ -376,6 +376,7 @@ public sealed class ReviewService(
                     .SetProperty(node => node.CompletedAt, now)
                     .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct);
 
+            await SwitchToPendingRevisionAsync(run, ct);
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
@@ -519,6 +520,7 @@ public sealed class ReviewService(
             run.Round += 1;
         var trigger = marker ?? "recheck";
         var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
+        await SwitchToPendingRevisionAsync(run, ct);
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
         ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
@@ -619,6 +621,22 @@ public sealed class ReviewService(
         await PublishAsync(id, ct);
         await reviewTasks.ReconcileSupersededAsync(id, ct);
         return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
+    /// GH-62 S4: a revision saved for this run's next round becomes its pinned revision as the round starts (a push or a
+    /// requested round), before the new iteration's intake runs; a walk in flight never switches graphs.
+    /// </summary>
+    private async Task SwitchToPendingRevisionAsync(ReviewRun run, CancellationToken ct)
+    {
+        if (run.PendingWorkflowRevisionId is not { } pending)
+            return;
+        var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == pending)
+            .Select(w => new { w.Id, w.Name, w.Hash }).FirstOrDefaultAsync(ct);
+        run.PendingWorkflowRevisionId = null;
+        if (revision is null)
+            return;
+        (run.WorkflowRevisionId, run.WorkflowName, run.WorkflowHash) = (revision.Id, revision.Name, revision.Hash);
     }
 
     public const string FinishReportNode = "review-run-finish";
@@ -1696,6 +1714,7 @@ public sealed class ReviewService(
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,
+            PendingWorkflowRevisionId = run.PendingWorkflowRevisionId,
             Iterations = run.Iterations.OrderBy(i => i.Iteration)
                 .Select(i => new ReviewIterationDto(i.Iteration, i.Round, i.Trigger, i.StartedAt, i.BaseSha, i.HeadSha)).ToList(),
             Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)

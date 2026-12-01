@@ -317,6 +317,8 @@ export interface ReviewIterationDto {
 export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   categories: string[]
   workflowRevisionId: string | null
+  /** GH-62 S4: a revision saved for this run's next round, pinned when that round starts */
+  pendingWorkflowRevisionId?: string | null
   iterations: ReviewIterationDto[]
   /** every execution across iterations */
   nodes: NodeExecutionDto[]
@@ -490,7 +492,7 @@ export interface WorkflowValidationDto {
 }
 
 /** Where a saved workflow revision applies to fresh intake (GH-62 S2); a repository wins over the instance. */
-export type WorkflowScope = 'Instance' | 'Repository'
+export type WorkflowScope = 'Instance' | 'Repository' | 'NextRound'
 
 /** Server limits for a saved revision (`ReviewWorkflowEditorService`). */
 export const WORKFLOW_REVISION_NAME_MAX = 200
@@ -505,6 +507,8 @@ export interface SaveWorkflowRevisionRequest {
   graph: WorkflowGraphDto
   /** the newest saved revision at the scope when editing began, `EMPTY_REVISION_ID` for none; 409 `workflow_save_conflict` once stale */
   baseRevisionId?: string
+  /** GH-62 S4: the run a `NextRound` save is for */
+  runId?: string
   /** save even though the base is stale */
   force?: boolean
 }

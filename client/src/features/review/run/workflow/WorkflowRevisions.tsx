@@ -40,8 +40,12 @@ const shortHash = (hash: string) => hash.replace(/^sha256:/, '').slice(0, 12)
  * browse the saved revisions of that scope (newest first) to open one as the draft or compare it.
  * A save never changes a run's pin; only fresh intake picks the newest revision.
  */
-export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOpen, onCompare }: {
+export function WorkflowRevisions({ repositoryKey, runId, pendingRevisionId, draft, nodeIds, onFocus, onOpen, onCompare }: {
   repositoryKey: string | null
+  /** GH-62 S4: the run a next-round save is for */
+  runId?: string | null
+  /** GH-62 S4: a revision already saved for this run's next round */
+  pendingRevisionId?: string | null
   /** the local draft graph, or null while there is no draft */
   draft: WorkflowGraphDto | null
   nodeIds: ReadonlySet<string>
@@ -70,7 +74,8 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
   const queryClient = useQueryClient()
   const refusal = refusalOf(save.error)
   const pages = Math.max(1, Math.ceil((revisions.data?.total ?? 0) / WORKFLOW_REVISION_PAGE_SIZE))
-  const canSave = !!draft && !!name.trim() && !!note.trim() && (scope === 'Instance' ? instanceAllowed : key !== null)
+  const canSave = !!draft && !!name.trim() && !!note.trim()
+    && (scope === 'Instance' ? instanceAllowed : scope === 'NextRound' ? !!runId : key !== null)
 
   function changeScope(value: string) {
     setScope(value as WorkflowScope)
@@ -83,7 +88,11 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
     event?.preventDefault()
     if (!draft || !canSave) return
     save.mutate(
-      { scope, ...(key ? { repositoryKey: key } : {}), name: name.trim(), note: note.trim(), graph: draft, ...(base ? { baseRevisionId: base } : {}), ...(force ? { force } : {}) },
+      {
+        scope, ...(key ? { repositoryKey: key } : {}), ...(scope === 'NextRound' && runId ? { runId } : {}),
+        name: name.trim(), note: note.trim(), graph: draft,
+        ...(base && scope !== 'NextRound' ? { baseRevisionId: base } : {}), ...(force ? { force } : {}),
+      },
       { onSuccess: (saved) => setBase(saved.id) },
     )
   }
@@ -114,8 +123,16 @@ export function WorkflowRevisions({ repositoryKey, draft, nodeIds, onFocus, onOp
         data={[
           { value: 'Repository', label: 'This repository', disabled: !repositoryKey },
           { value: 'Instance', label: 'All repositories', disabled: !instanceAllowed },
+          { value: 'NextRound', label: "This run's next round", disabled: !runId },
         ]}
       />
+      {scope === 'NextRound' && (
+        <Text size="xs" c="dimmed" data-testid="workflow-next-round-note">
+          Saved for this run only: it becomes the run's workflow when its next round starts (a push or a requested round). New runs keep the
+          repository or instance workflow.
+          {pendingRevisionId ? ` A revision is already queued (${pendingRevisionId}); saving replaces it.` : ''}
+        </Text>
+      )}
       {!instanceAllowed && (
         <Text size="xs" c="dimmed">Only logins on the operator allow-list (Review:WorkflowEditors) save for all repositories.</Text>
       )}
