@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9d3224b7d241f13fc21e2ce5ac0e58fb8ea7981dadad671dae31211821a13ad2",
+  "policyHash": "3e956e02ef47508bb4a8c7fef32fd58ae99156abdbbaa6ea393bf2a823e0eb36",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -14,6 +14,7 @@
     "observability",
     "server-core",
     "server-persistence",
+    "server-integrations",
     "invariants",
     "server-git",
     "resilience",
@@ -35,6 +36,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "server-integrations",
         "invariants",
         "server-git",
         "resilience",
@@ -60,6 +62,7 @@
         "observability",
         "server-core",
         "server-persistence",
+        "server-integrations",
         "invariants",
         "server-git",
         "resilience",
@@ -1930,6 +1933,7 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
@@ -2034,6 +2038,13 @@
       "name": "Antiphon.Server.Persistence.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "server-integrations": {
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "name": "Antiphon.Server.Integrations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Integrations.Tests",
       "mode": "unattended"
     },
     "invariants": {
@@ -2280,6 +2291,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "reason": "CARD-1729 phase 5 mirrored test assembly for Antiphon.Server.Integrations: the classes whose system under test is Integrations alone (the LLM chat cache, the issue tracker adapters). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
     },
@@ -2303,7 +2320,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
+    "hash": "dbc5a177ff9a6f8983808d3cab6911d9fee3c7e9536f98208bb202fded37fc5e",
     "path": "tests/test-selection-policy.json"
   }
 }

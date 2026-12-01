@@ -98,6 +98,9 @@
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
     ],
+    "src/Antiphon.Server.Integrations/Antiphon.Server.Integrations.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
       "server"
     ],
@@ -179,6 +182,9 @@
     ],
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj": [
       "git-operations"
+    ],
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj": [
+      "server"
     ],
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
       "server"

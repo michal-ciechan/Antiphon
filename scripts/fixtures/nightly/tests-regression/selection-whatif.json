@@ -17,6 +17,7 @@
       "observability",
       "server-core",
       "server-persistence",
+      "server-integrations",
       "invariants",
       "server-git",
       "resilience",

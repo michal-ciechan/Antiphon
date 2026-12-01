@@ -136,6 +136,15 @@
     },
     {
       "partition": "",
+      "pattern": "^(src/Antiphon\\.Server\\.Integrations/|tests/Antiphon\\.Server\\.Integrations\\.Tests/).*$",
+      "sets": [
+        "server.integrations"
+      ],
+      "full": false,
+      "id": "P-SERVER-INTEGRATIONS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Core/|tests/Antiphon\\.Server\\.Core\\.Tests/).*$",
       "sets": [
         "server.core"
@@ -3257,6 +3266,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 5: edits under the Integrations project or its mirror run the mirrored project. Integrations sources live under server/ and stay on P-SERVER.",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.integrations",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"
       ],
       "sourceInputs": [],
@@ -3793,7 +3830,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
+  "catalogHash": "dbc5a177ff9a6f8983808d3cab6911d9fee3c7e9536f98208bb202fded37fc5e",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
