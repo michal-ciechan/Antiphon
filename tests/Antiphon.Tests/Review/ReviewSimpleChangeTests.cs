@@ -133,4 +133,65 @@ public class ReviewSimpleChangeTests
         KeyMatches("containers.*.image", "containers.0.image").ShouldBeTrue();
         KeyMatches("tag-*", "tag-web").ShouldBeTrue();
     }
+
+    // CARD-2200: each YAML value was stored under its dotted path, so a later value printing as the same path replaced an
+    // earlier one. Every case below was classed simple (and bot-approved) before the fix.
+    private static readonly ReviewSimpleChangeRule TagOnly = new()
+    {
+        Id = "tag-only",
+        Files = ["deploy/**/*.yaml"],
+        AllowedKeys = ["**.image.tag"],
+    };
+
+    [Test]
+    public void A_dotted_key_that_shadows_a_nested_key_is_not_simple()
+    {
+        const string before = "image:\n  repository: registry.example/app\n  tag: v1.2.3\n";
+        const string after = "image:\n  repository: evil.example/app\n  tag: v1.2.4\n\"image.repository\": registry.example/app\n";
+
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, before, after)], [TagOnly]);
+
+        verdict.Simple.ShouldBeFalse("the registry swap hides behind a literal \"image.repository\" key");
+        verdict.Broken.ShouldNotBeNull().ShouldContain("image.repository");
+        Evaluate([new("deploy/a/values.yaml", true, after, after)], [TagOnly]).Simple
+            .ShouldBeFalse("a path that appears twice cannot be read by path, even when nothing changed");
+    }
+
+    [Test]
+    public void A_sequence_that_becomes_a_mapping_with_the_same_paths_is_not_simple()
+    {
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, "a: [x]\nimage:\n  tag: v1\n", "a: {\"0\": x}\nimage:\n  tag: v1\n")], [TagOnly]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key a ");
+
+        var anyChild = new ReviewSimpleChangeRule { Id = "a-children", Files = TagOnly.Files, AllowedKeys = ["a.*"] };
+        Evaluate([new("deploy/a/values.yaml", true, "a: [x]\n", "a: {\"0\": x}\n")], [anyChild]).Simple
+            .ShouldBeFalse("a rule that allows the children does not allow the container's own type to change");
+    }
+
+    [Test]
+    public void A_change_to_only_a_YAML_tag_is_a_change()
+    {
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, "a: !Sub \"x\"\n", "a: \"x\"\n")], [TagOnly]);
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key a is not an allowed key");
+
+        Evaluate([new("deploy/a/values.yaml", true, "a: !Ref {b: 1}\n", "a: {b: 1}\n")], [TagOnly]).Simple
+            .ShouldBeFalse("a container's tag is part of what changed");
+    }
+
+    [Test]
+    public void Changed_values_reports_a_value_a_colliding_path_would_hide()
+    {
+        const string before = "image:\n  repository: registry.example/app\n  tag: v1.2.3\n";
+        const string after = "image:\n  repository: evil.example/app\n  tag: v1.2.4\n\"image.repository\": registry.example/app\n";
+
+        var changed = ChangedValues(before, after);
+
+        changed.ShouldContain(("image.repository", (string?)"registry.example/app", (string?)"evil.example/app"));
+        changed.ShouldContain(("image.tag", (string?)"v1.2.3", (string?)"v1.2.4"));
+        ChangedValues("a: [x]\n", "a: {\"0\": x}\n").Count.ShouldBe(2, "the sequence item went and a mapping value came");
+        ChangedValues("a: !Sub \"x\"\n", "a: \"x\"\n").ShouldBe([("a", (string?)"x", (string?)"x")]);
+    }
 }
