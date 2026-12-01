@@ -168,14 +168,31 @@ internal static class ReviewSummaryRenderer
                 block.Append("  ").Append(Display(line)).Append(newline);
             if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             {
-                block.Append(newline).Append("  Suggested change:").Append(newline).Append("  ```").Append(newline);
-                foreach (var line in finding.Suggestion.Trim().ReplaceLineEndings("\n").Split('\n'))
+                // The suggestion is code, shown as written, in both modes: its fence is longer than any backtick run in it, so a
+                // ``` line in the suggestion cannot close the fence and let raw markdown (or a </details>) into the PR.
+                var suggestion = finding.Suggestion.Trim().ReplaceLineEndings("\n");
+                var fence = Fence(suggestion);
+                block.Append(newline).Append("  Suggested change:").Append(newline).Append("  ").Append(fence).Append(newline);
+                foreach (var line in suggestion.Split('\n'))
                     block.Append("  ").Append(line).Append(newline);
-                block.Append("  ```").Append(newline);
+                block.Append("  ").Append(fence).Append(newline);
             }
 
             return block.Append(newline).Append("  </details>").Append(newline).ToString();
         }
+    }
+
+    /// <summary>A backtick fence longer than the longest backtick run in <paramref name="code"/>, at least three.</summary>
+    private static string Fence(string code)
+    {
+        int longest = 0, run = 0;
+        foreach (var c in code)
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        return new string('`', Math.Max(3, longest + 1));
     }
 
     private static string? BelowBar(int count) => count > 0 ? $"{count} more below this round's bar are kept in Antiphon." : null;
