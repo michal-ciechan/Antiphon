@@ -958,6 +958,17 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
+    public async Task C2207_solution_edit_selects_the_test_project_membership_guard()
+    {
+        // CARD-2207: a pure-addition sln change is no longer whole (task 90a1d815), so the hand row keeps the guard selected.
+        await AssertFakeDiff(
+            "Antiphon.sln",
+            "solution-test-project-membership",
+            "TestProjectSolutionMembershipTests",
+            windows: false);
+    }
+
+    [Test]
     public async Task C1819_antiphon_tests_edit_selects_the_lane_category_guard()
     {
         await AssertFakeDiff(
