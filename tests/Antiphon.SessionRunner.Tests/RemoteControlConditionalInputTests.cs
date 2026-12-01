@@ -12,7 +12,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class RemoteControlConditionalInputTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task C514_Input_uses_microsecond_accepted_generation()
@@ -143,7 +143,7 @@ public class RemoteControlConditionalInputTests
         }), NullLogger<SessionRunnerRuntime>.Instance);
 
     private static RunnerLaunchRequest Launch(Guid sessionId, DateTime generation) =>
-        new(sessionId, Cmd, HerdrTestProcess.InteractiveArgs,
+        new(sessionId, Cmd, TestShell.InteractiveArgs,
             new Dictionary<string, string>(), Path.GetTempPath(), 80, 24,
             AcceptedStartedAt: generation);
 }

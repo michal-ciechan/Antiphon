@@ -16,7 +16,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class RunnerSessionGenerationTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task C502_V27_fast_exit_before_Start_returns_carries_the_generation()
@@ -69,7 +69,7 @@ public class RunnerSessionGenerationTests
         var events = runtime.Subscribe(cts.Token);
 
         await runtime.StartAsync(new RunnerLaunchRequest(
-            sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+            sessionId, Cmd, TestShell.InteractiveArgs, new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generationA), cts.Token);
         await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
 
@@ -77,7 +77,7 @@ public class RunnerSessionGenerationTests
         payloadA.AcceptedStartedAt.ShouldBe(generationA);
 
         var hostB = TestSessionTeardown.CaptureHost(await runtime.StartAsync(new RunnerLaunchRequest(
-            sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+            sessionId, Cmd, TestShell.InteractiveArgs, new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generationB), cts.Token));
         try
         {
@@ -112,7 +112,7 @@ public class RunnerSessionGenerationTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var events = runtime.Subscribe(cts.Token);
         var host = TestSessionTeardown.CaptureHost(await runtime.StartAsync(new RunnerLaunchRequest(
-            sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+            sessionId, Cmd, TestShell.InteractiveArgs, new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generationB), cts.Token));
         try
         {
@@ -158,7 +158,7 @@ public class RunnerSessionGenerationTests
         var generationB = SessionGeneration.Next(generationA, DateTime.UtcNow);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var host = TestSessionTeardown.CaptureHost(await runtime.StartAsync(new RunnerLaunchRequest(
-            sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+            sessionId, Cmd, TestShell.InteractiveArgs, new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generationB), cts.Token));
         try
         {
@@ -221,7 +221,7 @@ public class RunnerSessionGenerationTests
         var generationA = SessionGeneration.Normalize(DateTime.UtcNow);
         var generationB = SessionGeneration.Next(generationA, DateTime.UtcNow.AddMinutes(1));
         using var created = await runner.Http.PostAsJsonAsync("/sessions", new RunnerLaunchRequest(
-            sessionId, Cmd, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+            sessionId, Cmd, TestShell.InteractiveArgs, new Dictionary<string, string>(),
             Path.GetTempPath(), 80, 24, AcceptedStartedAt: generationA));
         created.IsSuccessStatusCode.ShouldBeTrue(await created.Content.ReadAsStringAsync());
         var dto = (await created.Content.ReadFromJsonAsync<RunnerSessionDto>())!;

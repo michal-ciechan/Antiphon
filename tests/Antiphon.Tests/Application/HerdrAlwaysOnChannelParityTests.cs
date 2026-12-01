@@ -46,7 +46,7 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<ProcessSpawnLimit>]
 public partial class HerdrAlwaysOnChannelParityTests
 {
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     private static string FakeClaudeExe =>
         TestAppHostPath.Require("fakeclaude", AppContext.BaseDirectory);

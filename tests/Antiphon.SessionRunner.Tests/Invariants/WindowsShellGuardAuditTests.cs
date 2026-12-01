@@ -73,7 +73,7 @@ public sealed class WindowsShellGuardAuditTests
             offenders.AddRange(Scan(Path.GetFileName(path), File.ReadAllLines(path)));
 
         offenders.ShouldBeEmpty(
-            "C1652_UNGUARDED_INTERPRETER: guard with OperatingSystem.IsWindows(), use HerdrTestProcess.ShellPath, "
+            "C1652_UNGUARDED_INTERPRETER: guard with OperatingSystem.IsWindows(), use TestShell.ShellPath, "
             + "or review the site in WindowsShellGuardAuditTests.Reviewed:\n" + string.Join("\n", offenders));
     }
 
@@ -98,7 +98,7 @@ public sealed class WindowsShellGuardAuditTests
         Scan("Probe.cs", ["var exe = OperatingSystem.IsWindows()", "    ? Path.Combine(Environment.SystemDirectory, \"" + Interpreter + "\")", "    : \"/bin/sh\";"])
             .ShouldBeEmpty();
         Scan("Probe.cs", ["// launches " + Interpreter + " on Windows", "/// <c>" + Interpreter + "</c>"]).ShouldBeEmpty();
-        Scan("Probe.cs", ["Run(HerdrTestProcess.ShellPath); // " + Interpreter + " on Windows"]).ShouldBeEmpty();
+        Scan("Probe.cs", ["Run(TestShell.ShellPath); // " + Interpreter + " on Windows"]).ShouldBeEmpty();
         Scan("Probe.cs", ["var s = \"http://x\"; Start(\"" + Interpreter + "\");"]).ShouldHaveSingleItem();
         var far = new List<string> { "if (OperatingSystem.IsWindows()) return;" };
         far.AddRange(Enumerable.Repeat("x();", GuardWindow));
@@ -155,6 +155,7 @@ public sealed class WindowsShellGuardAuditTests
             // This file names the interpreter only as data (the reviewed keys and the scanner probes).
             .Where(p => Path.GetFileName(p) != nameof(WindowsShellGuardAuditTests) + ".cs")
             .Append(Path.Combine(RepoRoot, "tests", "Shared", "HerdrTestProcess.cs"))
+            .Append(Path.Combine(RepoRoot, "tests", "Shared", "TestShell.cs"))
             .Order(StringComparer.Ordinal);
     }
 

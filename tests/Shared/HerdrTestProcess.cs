@@ -7,34 +7,6 @@ namespace Antiphon.SessionRunner.Tests;
 internal sealed class HerdrTestProcess : IAsyncDisposable
 {
     internal const string OwnedFixtureMode = "ANTIPHON_C801_OWNED_PEER_MODE";
-    public static string ShellPath => OperatingSystem.IsWindows()
-        ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
-    public static string ShellName => OperatingSystem.IsWindows() ? "cmd.exe" : "sh";
-    public static string[] InteractiveArgs => OperatingSystem.IsWindows()
-        ? ["/d", "/q", "/k", "@echo off & prompt $G"] : ["-i"];
-
-    public static string CreateOwnedUnixArgvChild(string root)
-    {
-        if (OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException();
-        Directory.CreateDirectory(root);
-        var path = System.IO.Path.Combine(root, "owned-argv-child.sh");
-        File.WriteAllText(path, "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$ANTIPHON_TEST_ARGV\"\nwhile :; do sleep 1; done\n");
-        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return path;
-    }
-
-    public static Process StartDummy()
-    {
-        var start = new ProcessStartInfo(ShellPath)
-        {
-            CreateNoWindow = true, UseShellExecute = false,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        foreach (var arg in InteractiveArgs) start.ArgumentList.Add(arg);
-        using var span = Antiphon.Tests.TestHelpers.TestTrace.ChunkSpan("Herdr dummy process launch");
-        return Process.Start(start) ?? throw new IOException("Owned shell child did not start.");
-    }
 
     private const string Script = """
 param([string]$Endpoint)

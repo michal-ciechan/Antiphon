@@ -36,10 +36,10 @@ public sealed class GrokRulesAdoptionTests
             herdr ? new HerdrClient(new HerdrSettings { Enabled = true, Session = fake.Session, SocketPath = fake.EndpointPath }) : null,
             herdr ? new AliveProbe() : new SystemProcessLivenessProbe());
         var payload = new GrokRulesPayload("early file-only sentinel\r\n" + new string('é', 8000) + "\ntail file-only sentinel", 1, Guid.NewGuid());
-        var nativeExe = OperatingSystem.IsWindows() ? HerdrTestProcess.ShellPath : HerdrTestProcess.CreateOwnedUnixArgvChild(root);
+        var nativeExe = OperatingSystem.IsWindows() ? TestShell.ShellPath : TestShell.CreateOwnedUnixArgvChild(root);
         var argvCapture = Path.Combine(root, "native-argv");
         var request = new RunnerLaunchRequest(id, herdr ? "grok" : nativeExe,
-            herdr ? [] : OperatingSystem.IsWindows() ? HerdrTestProcess.InteractiveArgs : [],
+            herdr ? [] : OperatingSystem.IsWindows() ? TestShell.InteractiveArgs : [],
             new Dictionary<string,string> { ["GROK_HOME"] = Path.Combine(root, "isolated home"), ["ANTIPHON_TEST_ARGV"] = argvCapture },
             cwd, 120, 30, TranscriptFormat: TranscriptFormats.Grok, GrokRulesPayload: payload,
             Backend: herdr ? SessionBackends.Herdr : null,

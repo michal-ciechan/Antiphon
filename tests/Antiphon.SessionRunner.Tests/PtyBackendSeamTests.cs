@@ -36,7 +36,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class PtyBackendSeamTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     /// <summary>
     /// The case the pinned tests depend on: a declared <c>inbox</c> must win against an exported
@@ -145,7 +145,7 @@ public class PtyBackendSeamTests
             var request = new RunnerLaunchRequest(
                 sessionId,
                 Cmd,
-                HerdrTestProcess.InteractiveArgs,
+                TestShell.InteractiveArgs,
                 new Dictionary<string, string>(),
                 Path.GetTempPath(),
                 Cols: 100,

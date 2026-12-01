@@ -20,7 +20,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class PtyHostAdoptionTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task Running_session_survives_runner_restart_with_buffer_and_input_intact()
@@ -323,7 +323,7 @@ public class PtyHostAdoptionTests
         var request = new RunnerLaunchRequest(
             sessionId,
             Cmd,
-            HerdrTestProcess.InteractiveArgs,
+            TestShell.InteractiveArgs,
             new Dictionary<string, string>(),
             Path.GetTempPath(),
             Cols: 100,

@@ -120,7 +120,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
     }
 
     public RunnerLaunchRequest Launch(Guid id, string? path = null) => new(id,
-        HerdrTestProcess.ShellPath, HerdrTestProcess.InteractiveArgs, new Dictionary<string, string>(),
+        TestShell.ShellPath, TestShell.InteractiveArgs, new Dictionary<string, string>(),
         path ?? Checkout, 80, 24);
 
     public CompletedCardWorkspaceCommand Command() => new(1, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
@@ -134,7 +134,7 @@ internal sealed class CompletedCardRunnerFixture : IAsyncDisposable
 
     public Process Child()
     {
-        var child = HerdrTestProcess.StartDummy();
+        var child = TestShell.StartDummy();
         _children.Add(child);
         return child;
     }

@@ -1898,8 +1898,8 @@ public class TranscriptAdoptionSafetyTests
         var settings = new SessionRunnerSettings { SessionLogPath = logRoot, PtyHostLingerHours = 0.02 };
         var request = new RunnerLaunchRequest(
             sessionId,
-            HerdrTestProcess.ShellPath, // CARD-1650: cmd.exe on Windows, /bin/sh -i elsewhere
-            HerdrTestProcess.InteractiveArgs,
+            TestShell.ShellPath, // CARD-1650: cmd.exe on Windows, /bin/sh -i elsewhere
+            TestShell.InteractiveArgs,
             new Dictionary<string, string>(),
             tree.Cwd,
             Cols: 80,

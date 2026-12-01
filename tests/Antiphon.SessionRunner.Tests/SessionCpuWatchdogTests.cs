@@ -21,7 +21,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class SessionCpuWatchdogTests
 {
     // CARD-1650: cmd.exe on Windows, /bin/sh -i elsewhere; a hard-coded cmd.exe exits at once on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task Idle_session_burning_a_core_is_killed_with_CpuSpinKilled()
@@ -210,7 +210,7 @@ public class SessionCpuWatchdogTests
                 new RunnerLaunchRequest(
                     sessionId,
                     Cmd,
-                    args ?? HerdrTestProcess.InteractiveArgs,
+                    args ?? TestShell.InteractiveArgs,
                     new Dictionary<string, string>(),
                     cwd,
                     Cols: 100,

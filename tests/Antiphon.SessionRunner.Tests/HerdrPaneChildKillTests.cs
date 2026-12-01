@@ -460,7 +460,7 @@ public class HerdrPaneChildKillTests
 
     private static Process StartDummy()
     {
-        return HerdrTestProcess.StartDummy();
+        return TestShell.StartDummy();
     }
 
     private static Process StartNodeDummy(string node)

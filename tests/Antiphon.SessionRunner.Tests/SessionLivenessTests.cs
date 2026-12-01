@@ -18,7 +18,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class SessionLivenessTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task Sweep_marks_running_session_with_vanished_process_as_exited_and_publishes_the_missed_event()
@@ -159,7 +159,7 @@ public class SessionLivenessTests
         var request = new RunnerLaunchRequest(
             sessionId,
             Cmd,
-            HerdrTestProcess.InteractiveArgs,
+            TestShell.InteractiveArgs,
             new Dictionary<string, string>(),
             Path.GetTempPath(),
             Cols: 100,

@@ -167,12 +167,12 @@ public class HerdrRunnerSessionTests
             NullLogger<SessionRunnerRuntime>.Instance);
 
         var sessionId = Guid.NewGuid();
-        var cmd = HerdrTestProcess.ShellPath;
+        var cmd = TestShell.ShellPath;
         var dto = await runtime.StartAsync(
             new RunnerLaunchRequest(
                 sessionId,
                 cmd,
-                HerdrTestProcess.InteractiveArgs,
+                TestShell.InteractiveArgs,
                 new Dictionary<string, string>(),
                 Path.GetTempPath(),
                 Cols: 80,
