@@ -21396,13 +21396,21 @@
     {
       "path": "server/Application/Review/Abf/AbfModel.cs",
       "classes": [
-        "AbfConformanceTests"
+        "AbfConformanceTests",
+        "AbfRecommendationTests"
       ]
     },
     {
       "path": "server/Application/Review/Abf/AbfParser.cs",
       "classes": [
-        "AbfConformanceTests"
+        "AbfConformanceTests",
+        "AbfRecommendationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Abf/AbfTypedDocuments.cs",
+      "classes": [
+        "AbfRecommendationTests"
       ]
     },
     {
