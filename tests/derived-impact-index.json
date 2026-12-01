@@ -29335,6 +29335,7 @@
       "path": "server/Domain/Entities/ApiKey.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
@@ -38221,6 +38222,14 @@
       "classes": [
         "Server2RollingDeployTests",
         "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Tui/AgentTui/ReversibleApiKeyProtector.cs",
+      "classes": [
+        "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileServiceTests"
       ]
     },
     {

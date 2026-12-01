@@ -96,7 +96,7 @@ public class AgentTuiProfileImporterBackfillTests
                     }
                 }
             }),
-            new NoOpSecretProtector(),
+            new ReversibleApiKeyProtector(),
             new AgentTuiRunnerCatalog(),
             TimeProvider.System);
 
@@ -119,12 +119,5 @@ public class AgentTuiProfileImporterBackfillTests
         backfilled.TuiProfileId.ShouldBe(defaultProfile.Id);
         backfilled.Kind.ShouldBe(AgentKind.ClaudeCode);
         backfilled.IsPoolDelegate.ShouldBeFalse();
-    }
-
-    private sealed class NoOpSecretProtector : IAgentTuiSecretProtector
-    {
-        public string Protect(Guid profileId, string environmentName, string plaintext) => plaintext;
-
-        public string Unprotect(Guid profileId, string environmentName, string protectedValue) => protectedValue;
     }
 }

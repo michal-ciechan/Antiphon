@@ -1,4 +1,5 @@
 using System.Data;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -14,26 +15,33 @@ using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// Imports the configured agent definitions as TUI profiles on first start. Since CARD-0114 a definition's secret
+/// environment becomes global API keys referenced by <c>{{key:NAME}}</c> placeholders on a wrapper-managed revision,
+/// so the import no longer writes profile-bound <see cref="AgentTuiSecret"/> rows (the shape AgentTuiSecretMigrator
+/// converts). One key serves every definition that declares the same name and value; an existing global key of
+/// that name is reused when its value matches and refuses the import otherwise.
+/// </summary>
 public sealed class AgentTuiProfileImporter
 {
-    private const string SecretProtectionVersion = "v1";
+    private const string ApiKeyProtectionVersion = "v1";
     private const int MaximumImportAttempts = 3;
     private readonly AppDbContext _db;
     private readonly IOptions<AgentRegistrySettings> _settings;
-    private readonly IAgentTuiSecretProtector _secretProtector;
+    private readonly IApiKeyProtector _apiKeyProtector;
     private readonly AgentTuiRunnerCatalog _runnerCatalog;
     private readonly TimeProvider _timeProvider;
 
     public AgentTuiProfileImporter(
         AppDbContext db,
         IOptions<AgentRegistrySettings> settings,
-        IAgentTuiSecretProtector secretProtector,
+        IApiKeyProtector apiKeyProtector,
         AgentTuiRunnerCatalog runnerCatalog,
         TimeProvider timeProvider)
     {
         _db = db;
         _settings = settings;
-        _secretProtector = secretProtector;
+        _apiKeyProtector = apiKeyProtector;
         _runnerCatalog = runnerCatalog;
         _timeProvider = timeProvider;
     }
@@ -147,13 +155,13 @@ public sealed class AgentTuiProfileImporter
 
             var secretEnvironment = classification.Secrets
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                .Select(entry => new ProtectedImportSecret(
-                    entry.Key,
-                    _secretProtector.Protect(profileId, entry.Key, entry.Value)))
+                .Select(entry => ValidateSecret(pair.Key, entry.Key, entry.Value))
                 .ToArray();
             var nonSecretEnvironment = classification.Ordinary
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                 .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
+            foreach (var secret in secretEnvironment)
+                nonSecretEnvironment[secret.Name] = KeyPlaceholder(secret.Name);
 
             return new ImportPlan(
                 profileId,
@@ -195,6 +203,7 @@ public sealed class AgentTuiProfileImporter
             return 0;
 
         var baseTime = UtcNow();
+        await PersistApiKeysAsync(plans, baseTime, cancellationToken);
         foreach (var plan in plans)
         {
             var now = baseTime.AddTicks(plan.Order);
@@ -230,31 +239,14 @@ public sealed class AgentTuiProfileImporter
                 VersionArgumentsJson = plan.Kind == AgentKind.Grok
                     ? JsonSerializer.Serialize(new[] { "--version" })
                     : "[]",
-                AuthenticationMode = plan.Secrets.Count == 0
-                    ? AgentTuiAuthenticationMode.WrapperManaged
-                    : AgentTuiAuthenticationMode.ManagedEnvironment,
+                AuthenticationMode = AgentTuiAuthenticationMode.WrapperManaged,
                 NonSecretEnvironmentJson = JsonSerializer.Serialize(plan.NonSecretEnvironment),
-                SecretEnvironmentNamesJson = JsonSerializer.Serialize(
-                    plan.Secrets.Select(secret => secret.Name).ToArray()),
+                SecretEnvironmentNamesJson = "[]",
                 ModelArgumentName = runner.DefaultModelArgumentName,
                 Guidance = runner.Guidance,
                 CreatedAt = now
             };
             _db.AgentTuiProfileRevisions.Add(revision);
-
-            foreach (var secret in plan.Secrets)
-            {
-                _db.AgentTuiSecrets.Add(new AgentTuiSecret
-                {
-                    Id = Guid.NewGuid(),
-                    ProfileId = plan.ProfileId,
-                    Name = secret.Name,
-                    Ciphertext = secret.Ciphertext,
-                    ProtectionVersion = SecretProtectionVersion,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
-            }
 
             var profile = _db.AgentTuiProfiles.Local.Single(candidate => candidate.Id == plan.ProfileId);
             profile.ActiveRevisionId = revision.Id;
@@ -345,8 +337,92 @@ public sealed class AgentTuiProfileImporter
         string Executable,
         IReadOnlyList<string> Arguments,
         IReadOnlyDictionary<string, string> NonSecretEnvironment,
-        IReadOnlyList<ProtectedImportSecret> Secrets,
+        IReadOnlyList<ImportSecret> Secrets,
         int Order);
 
-    private sealed record ProtectedImportSecret(string Name, string Ciphertext);
+    private sealed record ImportSecret(string DefinitionName, string Name, string Value);
+
+    private static string KeyPlaceholder(string name) => ApiKeyPlaceholder.Marker + name + "}}";
+
+    private static ImportSecret ValidateSecret(string definitionName, string name, string value)
+    {
+        var field = $"Agents:Definitions:{definitionName}:Env:{name}";
+        if (!ApiKeyNaming.IsValid(name))
+        {
+            throw new ValidationException(nameof(AgentDefinition.Env),
+                $"{field} cannot become an API key: names use {ApiKeyNaming.CharacterClass} and at most {ApiKeyNaming.MaxNameLength} characters.");
+        }
+        if (string.IsNullOrEmpty(value) || value.Length > ApiKeyNaming.MaxValueLength)
+        {
+            throw new ValidationException(nameof(AgentDefinition.Env),
+                $"{field} needs a value of 1 to {ApiKeyNaming.MaxValueLength} characters to become an API key.");
+        }
+        if (ApiKeyPlaceholder.ContainsMarker(value))
+        {
+            throw new ValidationException(nameof(AgentDefinition.Env),
+                $"{field} is declared secret but already holds an API key placeholder; declare it non-secret instead.");
+        }
+        return new ImportSecret(definitionName, name, value);
+    }
+
+    // One global key per secret name. Definitions that share a name must share its value, and an existing global
+    // key of that name is reused only when it already holds the same value. Values never appear in errors.
+    private async Task PersistApiKeysAsync(
+        IReadOnlyList<ImportPlan> plans,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var byName = new SortedDictionary<string, ImportSecret>(StringComparer.Ordinal);
+        foreach (var secret in plans.SelectMany(plan => plan.Secrets))
+        {
+            if (!byName.TryGetValue(secret.Name, out var first))
+            {
+                byName.Add(secret.Name, secret);
+                continue;
+            }
+            if (!string.Equals(first.Value, secret.Value, StringComparison.Ordinal))
+            {
+                throw new ValidationException(nameof(AgentDefinition.Env),
+                    $"Agent definitions '{first.DefinitionName}' and '{secret.DefinitionName}' declare different values for the secret '{secret.Name}'; API keys are global, so rename one of them.");
+            }
+        }
+        if (byName.Count == 0)
+            return;
+
+        var names = byName.Keys.ToArray();
+        var existing = await _db.ApiKeys
+            .Where(key => key.ProjectId == null && names.Contains(key.Name))
+            .ToDictionaryAsync(key => key.Name, StringComparer.Ordinal, cancellationToken);
+        foreach (var (name, secret) in byName)
+        {
+            if (existing.TryGetValue(name, out var key))
+            {
+                string current;
+                try { current = _apiKeyProtector.Unprotect(key.Id, key.Ciphertext); }
+                catch (CryptographicException)
+                {
+                    throw new ValidationException(nameof(AgentDefinition.Env),
+                        $"The global API key '{name}' cannot be read, so agent definition '{secret.DefinitionName}' cannot reuse it.");
+                }
+                if (!string.Equals(current, secret.Value, StringComparison.Ordinal))
+                {
+                    throw new ValidationException(nameof(AgentDefinition.Env),
+                        $"Agent definition '{secret.DefinitionName}' declares the secret '{name}', which differs from the existing global API key of that name.");
+                }
+                continue;
+            }
+
+            var created = new ApiKey
+            {
+                Id = Guid.NewGuid(),
+                Name = name,
+                ProjectId = null,
+                ProtectionVersion = ApiKeyProtectionVersion,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            created.Ciphertext = _apiKeyProtector.Protect(created.Id, secret.Value);
+            _db.ApiKeys.Add(created);
+        }
+    }
 }

@@ -904,7 +904,6 @@ public class AgentTuiProfileServiceTests
     public async Task Import_is_two_pass_idempotent_and_preserves_exact_legacy_Claude_models()
     {
         var clock = new FakeTimeProvider(FixedNow);
-        var protector = new HashingSecretProtector();
         var agents = Enum.GetValues<AgentModelLevel>()
             .Select(level => NewAgent(profileId: null, level))
             .ToArray();
@@ -945,7 +944,7 @@ public class AgentTuiProfileServiceTests
                 }
             }
         };
-        var importer = CreateImporter(originalSettings, protector, clock);
+        var importer = CreateImporter(originalSettings, clock);
 
         var firstPass = await importer.ImportAsync(CancellationToken.None);
 
@@ -965,10 +964,29 @@ public class AgentTuiProfileServiceTests
         importedRevision.Executable.ShouldBe("synthetic-claude-wrapper");
         JsonSerializer.Deserialize<string[]>(importedRevision.ArgumentsJson)
             .ShouldBe(["--first", "{prompt}"]);
+        // CARD-0114: a declared secret becomes a global API key behind a placeholder on a wrapper-managed revision;
+        // the import writes no profile-bound secret rows for AgentTuiSecretMigrator to convert.
+        importedRevision.AuthenticationMode.ShouldBe(AgentTuiAuthenticationMode.WrapperManaged);
         JsonSerializer.Deserialize<Dictionary<string, string>>(importedRevision.NonSecretEnvironmentJson)!
-            .ShouldBe(new Dictionary<string, string> { ["NORMAL_SETTING"] = "ordinary-value" });
-        JsonSerializer.Deserialize<string[]>(importedRevision.SecretEnvironmentNamesJson)
-            .ShouldBe(["SERVICE_TOKEN"]);
+            .ShouldBe(new Dictionary<string, string>
+            {
+                ["NORMAL_SETTING"] = "ordinary-value",
+                ["SERVICE_TOKEN"] = "{{key:SERVICE_TOKEN}}"
+            }, ignoreOrder: true);
+        JsonSerializer.Deserialize<string[]>(importedRevision.SecretEnvironmentNamesJson).ShouldBe([]);
+        var importedIds = importedProfiles.Select(profile => profile.Id).ToArray();
+        (await DbContext.AgentTuiSecrets.CountAsync(secret => importedIds.Contains(secret.ProfileId))).ShouldBe(0);
+        var keys = await DbContext.ApiKeys.AsNoTracking()
+            .Where(key => key.ProjectId == null && (key.Name == "SERVICE_TOKEN" || key.Name == "RAW_PASSWORD"))
+            .ToListAsync();
+        var keyProtector = new ReversibleApiKeyProtector();
+        keys.ToDictionary(key => key.Name, key => keyProtector.Unprotect(key.Id, key.Ciphertext))
+            .ShouldBe(new Dictionary<string, string>
+            {
+                ["RAW_PASSWORD"] = "synthetic-import-raw-canary",
+                ["SERVICE_TOKEN"] = "synthetic-import-claude-canary"
+            }, ignoreOrder: true);
+        keys.ShouldAllBe(key => !key.Ciphertext.Contains("canary"));
 
         var assigned = await DbContext.Agents.AsNoTracking()
             .Where(agent => agents.Select(seed => seed.Id).Contains(agent.Id))
@@ -1009,7 +1027,7 @@ public class AgentTuiProfileServiceTests
             }
         };
 
-        var secondPass = await CreateImporter(changedSettings, protector, clock)
+        var secondPass = await CreateImporter(changedSettings, clock)
             .ImportAsync(CancellationToken.None);
 
         secondPass.ProfilesCreated.ShouldBe(0);
@@ -1061,7 +1079,7 @@ public class AgentTuiProfileServiceTests
         };
 
         var exception = await Should.ThrowAsync<ValidationException>(() =>
-            CreateImporter(settings, new HashingSecretProtector(), new FakeTimeProvider(FixedNow))
+            CreateImporter(settings, new FakeTimeProvider(FixedNow))
                 .ImportAsync(CancellationToken.None));
 
         var validationText = string.Join(
@@ -1087,7 +1105,6 @@ public class AgentTuiProfileServiceTests
         };
         var boundedResult = await CreateImporter(
                 boundedSettings,
-                new HashingSecretProtector(),
                 new FakeTimeProvider(FixedNow))
             .ImportAsync(CancellationToken.None);
         boundedResult.ProfilesCreated.ShouldBe(1);
@@ -1110,7 +1127,6 @@ public class AgentTuiProfileServiceTests
         var overlongException = await Should.ThrowAsync<ValidationException>(() =>
             CreateImporter(
                     overlongSettings,
-                    new HashingSecretProtector(),
                     new FakeTimeProvider(FixedNow))
                 .ImportAsync(CancellationToken.None));
         var overlongValidationText = string.Join(
@@ -1122,6 +1138,78 @@ public class AgentTuiProfileServiceTests
         (await DbContext.AgentTuiProfiles.CountAsync()).ShouldBe(1);
     }
 
+    [Test]
+    public async Task Import_shares_one_global_key_per_secret_name_and_refuses_conflicting_values()
+    {
+        // CARD-0114: definitions that declare the same secret share one global API key; a different value for the
+        // same name, in another definition or in an existing global key, refuses the import without echoing values.
+        static AgentRegistrySettings Settings(string firstValue, string secondValue) => new()
+        {
+            DefaultDefinition = "alpha",
+            Definitions =
+            {
+                ["alpha"] = new AgentDefinition
+                {
+                    Kind = "ClaudeCode",
+                    Exe = "synthetic-wrapper",
+                    Env = new Dictionary<string, string> { ["SHARED_TOKEN"] = firstValue },
+                    SecretEnvironmentNames = ["SHARED_TOKEN"]
+                },
+                ["beta"] = new AgentDefinition
+                {
+                    Kind = "Codex",
+                    Exe = "synthetic-wrapper",
+                    Env = new Dictionary<string, string> { ["SHARED_TOKEN"] = secondValue },
+                    SecretEnvironmentNames = ["SHARED_TOKEN"]
+                }
+            }
+        };
+        var keyProtector = new ReversibleApiKeyProtector();
+
+        var conflict = await Should.ThrowAsync<ValidationException>(() =>
+            CreateImporter(Settings("synthetic-conflict-canary-a", "synthetic-conflict-canary-b"), new FakeTimeProvider(FixedNow))
+                .ImportAsync(CancellationToken.None));
+        var conflictText = conflict.Message + "\n" + string.Join("\n", conflict.Errors.SelectMany(error => error.Value));
+        conflictText.ShouldContain("SHARED_TOKEN");
+        conflictText.ShouldNotContain("canary");
+        (await DbContext.AgentTuiProfiles.CountAsync()).ShouldBe(0);
+        (await DbContext.ApiKeys.CountAsync(key => key.ProjectId == null && key.Name == "SHARED_TOKEN")).ShouldBe(0);
+
+        var existingId = Guid.NewGuid();
+        DbContext.ApiKeys.Add(new ApiKey
+        {
+            Id = existingId,
+            Name = "SHARED_TOKEN",
+            ProjectId = null,
+            Ciphertext = keyProtector.Protect(existingId, "synthetic-existing-canary"),
+            ProtectionVersion = "v1",
+            CreatedAt = FixedNow.UtcDateTime,
+            UpdatedAt = FixedNow.UtcDateTime,
+        });
+        await DbContext.SaveChangesAsync();
+        DbContext.ChangeTracker.Clear();
+
+        var differsFromExisting = await Should.ThrowAsync<ValidationException>(() =>
+            CreateImporter(Settings("synthetic-shared-canary", "synthetic-shared-canary"), new FakeTimeProvider(FixedNow))
+                .ImportAsync(CancellationToken.None));
+        (differsFromExisting.Message + string.Join("\n", differsFromExisting.Errors.SelectMany(error => error.Value)))
+            .ShouldNotContain("canary");
+        (await DbContext.AgentTuiProfiles.CountAsync()).ShouldBe(0);
+        DbContext.ChangeTracker.Clear();
+
+        var reused = await CreateImporter(Settings("synthetic-existing-canary", "synthetic-existing-canary"), new FakeTimeProvider(FixedNow))
+            .ImportAsync(CancellationToken.None);
+        reused.ProfilesCreated.ShouldBe(2);
+        var shared = await DbContext.ApiKeys.AsNoTracking()
+            .Where(key => key.ProjectId == null && key.Name == "SHARED_TOKEN")
+            .ToListAsync();
+        shared.ShouldHaveSingleItem().Id.ShouldBe(existingId);
+        var revisions = await DbContext.AgentTuiProfileRevisions.AsNoTracking().ToListAsync();
+        revisions.Count.ShouldBe(2);
+        revisions.ShouldAllBe(revision => revision.AuthenticationMode == AgentTuiAuthenticationMode.WrapperManaged
+            && revision.NonSecretEnvironmentJson.Contains("{{key:SHARED_TOKEN}}"));
+        (await DbContext.AgentTuiSecrets.CountAsync()).ShouldBe(0);
+    }
     private AgentTuiProfileService CreateService(
         IAgentTuiSecretProtector? protector = null,
         TimeProvider? timeProvider = null,
@@ -1212,12 +1300,11 @@ public class AgentTuiProfileServiceTests
 
     private AgentTuiProfileImporter CreateImporter(
         AgentRegistrySettings settings,
-        IAgentTuiSecretProtector protector,
         TimeProvider timeProvider) =>
         new(
             DbContext,
             Options.Create(settings),
-            protector,
+            new ReversibleApiKeyProtector(),
             new AgentTuiRunnerCatalog(),
             timeProvider);
 
