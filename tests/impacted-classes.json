@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082",
+  "card": "CARD-1782, CARD-1801, CARD-1819, CARD-1829, CARD-1830, CARD-1926, CARD-2082, CARD-2207",
   "cache": "none",
   "maximumStaleness": 0,
   "kinds": [
@@ -484,6 +484,16 @@
       ],
       "classes": [
         "LandGraphAuditProjectInstanceTests"
+      ]
+    },
+    {
+      "id": "solution-test-project-membership",
+      "globs": [
+        "Antiphon.sln",
+        "tests/solution-test-project-exclusions.json"
+      ],
+      "classes": [
+        "TestProjectSolutionMembershipTests"
       ]
     },
     {
