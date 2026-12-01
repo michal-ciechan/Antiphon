@@ -110,8 +110,8 @@ public sealed class RunnerOpenCodeAdapter : IAgentProtocolAdapter, IAttachablePr
         var raw = await _terminal.SnapshotTextAsync(ct);
         return new AgentTurnResult(
             TurnCompleted: done,
-            ResponseText: CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
+            ResponseText: TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
             RawSnapshot: raw);
     }
 

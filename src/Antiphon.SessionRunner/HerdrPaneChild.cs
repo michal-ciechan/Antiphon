@@ -307,7 +307,7 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         HerdrGkpLaunchGuard.Require(request.SessionId, request.Args, request.Env, _logger);
         // CARD-0383: a Grok --resume of a uuid with no native directory is the same shape —
         // refused here so a 2 s grok exit does not become a 60 s detect timeout plus pane.close.
-        HerdrGrokResumeGuard.Require(request.SessionId, request, expectedKind, _logger);
+        NativeResumeGuard.Require(request.SessionId, request, expectedKind, _logger);
 
         await _client.ConnectAndValidateAsync(ct);
 

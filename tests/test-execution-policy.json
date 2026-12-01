@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "6a7b311add8022f8bcc798e40b7717a2e328725d19040ca2ad3e5b7bfa839195",
+  "policyHash": "4e4121cfdb10a64d1ef4f3d50b4695306a6157bee5d364f0b50837f3d6cb06e4",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -137,6 +137,12 @@
         {
           "suite": "antiphon",
           "class": "CodexBootWedgeProbeTests",
+          "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
+          "owner": "CARD-0599"
+        },
+        {
+          "suite": "antiphon",
+          "class": "CodexBootPointerCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599"
         },

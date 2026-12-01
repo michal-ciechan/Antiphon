@@ -163,8 +163,8 @@ public sealed class CodexAdapter : IAgentProtocolAdapter
         var raw = _runner.SnapshotText();
         return new AgentTurnResult(
             TurnCompleted: done,
-            ResponseText: CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+            ResponseText: TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
             RawSnapshot: raw);
     }
 

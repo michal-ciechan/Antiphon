@@ -433,7 +433,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// <summary>
     /// CARD-0382: refuse unsafe Grok rules before a <see cref="RunnerSession"/> is registered,
     /// a host starts, or Herdr is contacted. Herdr expands whole-argument <c>$env:NAME</c>
-    /// tokens with <see cref="HerdrLaunchScript.TryResolveEnvToken"/> first; PtyHost does not.
+    /// tokens with <see cref="LaunchEnvTokens.TryResolveEnvToken"/> first; PtyHost does not.
     /// Identity is the request's Grok transcript/kind, not the executable basename.
     /// </summary>
     private static void EnsureGrokRulesArgvSafe(RunnerLaunchRequest request, bool useHerdr)
@@ -451,10 +451,10 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             for (var i = 0; i < args.Count; i++)
             {
                 var original = args[i] ?? "";
-                if (HerdrLaunchScript.TryResolveEnvToken(original, env, out var resolved))
+                if (LaunchEnvTokens.TryResolveEnvToken(original, env, out var resolved))
                 {
                     expanded[i] = resolved;
-                    HerdrLaunchScript.TryReadEnvTokenName(original, out var name);
+                    LaunchEnvTokens.TryReadEnvTokenName(original, out var name);
                     names[i] = name;
                 }
                 else
@@ -677,7 +677,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
         EnsureGrokRulesArgvSafe(request, useHerdr);
         if (!useHerdr && string.Equals(request.TranscriptFormat, TranscriptFormats.Grok, StringComparison.OrdinalIgnoreCase))
-            HerdrGrokResumeGuard.Require(request.SessionId, request, HerdrAgentKinds.Grok, _logger);
+            NativeResumeGuard.Require(request.SessionId, request, HerdrAgentKinds.Grok, _logger);
         if (useHerdr && request.Herdr is null)
             throw new ArgumentException("Herdr launch requires HerdrLaunchOptions.", nameof(request));
         if (useHerdr && _herdrClient is null)
@@ -697,7 +697,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 string.Equals(request.TranscriptFormat, TranscriptFormats.Grok, StringComparison.OrdinalIgnoreCase),
                 _settings.GrokRules.MaxFileBytes);
             var effective = useHerdr
-                ? request.Args.Select(arg => HerdrLaunchScript.TryResolveEnvToken(arg, request.Env, out var value) ? value : arg).ToArray()
+                ? request.Args.Select(arg => LaunchEnvTokens.TryResolveEnvToken(arg, request.Env, out var value) ? value : arg).ToArray()
                 : request.Args;
             if (GrokRulesTransport.HasExplicitRules(effective))
                 throw new GrokRulesTransportException("grok_rules_source_conflict", "Move the append to SystemPromptAppend.");
@@ -712,7 +712,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             EnsureGrokRulesArgvSafe(request, useHerdr);
             var budget = request.CommandLineBudgetChars ?? 30000;
             var actualArgs = useHerdr
-                ? finalArgs.Select(arg => HerdrLaunchScript.TryResolveEnvToken(arg, request.Env, out var value) ? value : arg)
+                ? finalArgs.Select(arg => LaunchEnvTokens.TryResolveEnvToken(arg, request.Env, out var value) ? value : arg)
                 : finalArgs;
             var actualLength = request.Exe.Length + actualArgs.Sum(arg => arg.Length + 3);
             if (budget <= 0 || actualLength > budget)

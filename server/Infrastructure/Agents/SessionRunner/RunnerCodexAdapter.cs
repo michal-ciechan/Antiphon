@@ -301,8 +301,8 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProto
         var raw = await _terminal.SnapshotTextAsync(ct);
         return new AgentTurnResult(
             TurnCompleted: screenDone,
-            ResponseText: CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+            ResponseText: TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
             RawSnapshot: raw);
     }
 
@@ -336,8 +336,8 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProto
             // read): the screen scrape is all there is, and it carries the scrape's known flaws.
             return new AgentTurnResult(
                 TurnCompleted: completed,
-                ResponseText: CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
-                IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+                ResponseText: TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt, preserveCursorWordBoundaries: true),
+                IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt, preserveCursorWordBoundaries: true),
                 RawSnapshot: raw,
                 StopReason: boundary.StopReason);
         }
@@ -347,7 +347,7 @@ public sealed class RunnerCodexAdapter : IAgentProtocolAdapter, IAttachableProto
             ResponseText: reply,
             // From the REPLY, never the screen: the status bar and the composer's ghost hint text
             // both live on the screen and both contain punctuation this would otherwise read.
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(reply),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(reply),
             RawSnapshot: raw,
             StopReason: boundary.StopReason);
     }

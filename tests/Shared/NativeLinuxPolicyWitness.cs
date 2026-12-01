@@ -70,7 +70,9 @@ public static class NativeLinuxPolicyWitness
     // PtyPasteMarkerExperiments record gains Real_claude_inbox_envelope_on_current_windows; nothing else changes.
     // rc run e4e44164 unexecuted-outcome repair (task ea975365): two method records follow ClaudeEffortPromptCanaryTests, the
     // ReviewLiveGitHubTests and ClaudeCliLiveTests live-credential gates (105 to 107 legacy records); nothing else changes.
-    public const string LegacyExclusionDigest = "ec7c754ee442b2f096e9daf74d9d1e6a8189c98da3e0a4758039112aa75c125f";
+    // Herdr/Codex decoupling slice 0: one class record follows CodexBootWedgeProbeTests, the real-Codex
+    // CodexBootPointerCanaryTests (now OptIn) gate (107 to 108 legacy records); nothing else changes.
+    public const string LegacyExclusionDigest = "9979bdc92ca70a9d24eb41a6866fdfff6a36f9d3718234b2eb89bec2eb22b3f8";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

@@ -12958,7 +12958,7 @@
         "PhoneHomeConnectionTests",
         "C1677TempSweepDispatchTests",
         "Card1619RunnerExitTests",
-        "HerdrGrokResumeGuardTests"
+        "NativeResumeGuardTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -13175,7 +13175,6 @@
         "HerdrEventPumpTests",
         "HerdrGkpLaunchGuardTests",
         "HerdrGrokNativeSessionLiveTests",
-        "HerdrGrokResumeGuardTests",
         "HerdrLabelFollowTests",
         "HerdrLabelFollowWireTests",
         "HerdrLabelObservationTests",
@@ -13209,6 +13208,7 @@
         "MultiRunnerDirectoryTests",
         "MultiRunnerProjectionTests",
         "MultiRunnerRecoveryTests",
+        "NativeResumeGuardTests",
         "OrchestratorInstructionsRefreshTests",
         "OrchestratorInvestigationSweepTests",
         "OutputDistillationApplyCanaryTests",
@@ -13436,11 +13436,11 @@
         "HerdrClientSurfaceTests",
         "HerdrGkpLaunchGuardTests",
         "HerdrGrokNativeSessionLiveTests",
-        "HerdrGrokResumeGuardTests",
         "HerdrLabelFollowLiveTests",
         "HerdrLabelObservationTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrPaneDisposalServiceTests",
+        "NativeResumeGuardTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -32660,6 +32660,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.Agents.Pty/TuiResponseAnalyzer.cs",
+      "classes": [
+        "CodexResponseAnalyzerTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Agents.Pty/UnixPtyArgvGuard.cs",
       "classes": [
         "GrokRulesFileLaunchTests",
@@ -34424,7 +34430,6 @@
         "HerdrAttachTests",
         "HerdrClientTests",
         "HerdrGrokNativeSessionLiveTests",
-        "HerdrGrokResumeGuardTests",
         "HerdrLaunchShapeTests",
         "HerdrNamedTabPlacementLiveTests",
         "HerdrNamedTabPlacementTests",
@@ -34432,6 +34437,7 @@
         "HerdrPaneDisposalConcurrencyTests",
         "HerdrPlacementCheckRouteTests",
         "HerdrRunnerSessionTests",
+        "NativeResumeGuardTests",
         "SessionRunnerHttpClientHerdrWireTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -35095,9 +35101,9 @@
         "GrokTranscriptTailerTests",
         "HerdrAdoptionSweepTests",
         "HerdrAttachTests",
-        "HerdrGrokResumeGuardTests",
         "HerdrLaunchShapeTests",
         "HerdrRunnerSessionTests",
+        "NativeResumeGuardTests",
         "TerminalSeatReleaseTests",
         "TranscriptTailerObservationTests"
       ]
@@ -35183,12 +35189,6 @@
       "path": "src/Antiphon.SessionRunner/HerdrGkpLaunchGuard.cs",
       "classes": [
         "HerdrGkpLaunchGuardTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/HerdrGrokResumeGuard.cs",
-      "classes": [
-        "HerdrGrokResumeGuardTests"
       ]
     },
     {
@@ -35483,6 +35483,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/LaunchEnvTokens.cs",
+      "classes": [
+        "HerdrLaunchShapeTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/LinuxCgroupCustodyProbe.cs",
       "classes": [
         "Card2060PlacementLedgerTests",
@@ -35496,6 +35502,12 @@
         "C1514HostLoadSampleTests",
         "HostStatsProbeLiveTests",
         "HostStatsProbeParseTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/NativeResumeGuard.cs",
+      "classes": [
+        "NativeResumeGuardTests"
       ]
     },
     {
@@ -36318,8 +36330,8 @@
       "classes": [
         "BlockedParkWireTests",
         "CompactionContinuationStopTests",
-        "HerdrGrokResumeGuardTests",
         "LiveLaneIsolationTests",
+        "NativeResumeGuardTests",
         "ResumeReceiptReadinessTests",
         "SessionRunnerCpuTests",
         "TerminalSeatReleaseTests",

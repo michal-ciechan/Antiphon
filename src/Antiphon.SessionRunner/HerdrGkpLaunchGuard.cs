@@ -121,10 +121,10 @@ internal static class HerdrGkpLaunchGuard
         if (!TryReadProjectArgument(args, out var value))
             return false;
 
-        if (HerdrLaunchScript.TryReadEnvTokenName(value, out _))
+        if (LaunchEnvTokens.TryReadEnvTokenName(value, out _))
         {
             return env is not null
-                && HerdrLaunchScript.TryResolveEnvToken(value, env, out var resolved)
+                && LaunchEnvTokens.TryResolveEnvToken(value, env, out var resolved)
                 && !string.IsNullOrWhiteSpace(resolved);
         }
 

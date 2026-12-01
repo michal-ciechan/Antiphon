@@ -13,7 +13,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// CARD-0383: a Grok <c>--resume &lt;uuid&gt;</c> with no native directory is refused; title
 /// resumes, <c>--session-id</c>, and non-Grok kinds pass through.
 /// </summary>
-public class HerdrGrokResumeGuardTests
+public class NativeResumeGuardTests
 {
     [Test]
     public void Unavailable_store_is_an_IO_failure_and_does_not_claim_missing_history()
@@ -24,7 +24,7 @@ public class HerdrGrokResumeGuardTests
             File.WriteAllText(Path.Combine(home, "sessions"), "synthetic non-directory storage failure");
             var id = Guid.NewGuid();
             var request = GrokRequest(id, home, ["--resume", id.ToString("D")]);
-            var error = Should.Throw<IOException>(() => HerdrGrokResumeGuard.Require(id, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+            var error = Should.Throw<IOException>(() => NativeResumeGuard.Require(id, request, HerdrAgentKinds.Grok, NullLogger.Instance));
             error.Message.ShouldContain("unavailable");
             error.Message.ShouldNotContain("missing");
         }
@@ -45,7 +45,7 @@ public class HerdrGrokResumeGuardTests
             File.WriteAllText(level == "home" ? home : Path.Combine(root, "parent"), "synthetic non-directory storage failure");
             var id = Guid.NewGuid();
             var request = GrokRequest(id, home, ["--resume", id.ToString("D")]);
-            var error = Should.Throw<IOException>(() => HerdrGrokResumeGuard.Require(id, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+            var error = Should.Throw<IOException>(() => NativeResumeGuard.Require(id, request, HerdrAgentKinds.Grok, NullLogger.Instance));
             error.Message.ShouldContain("unavailable");
             error.Message.ShouldNotContain("missing");
         }
@@ -63,7 +63,7 @@ public class HerdrGrokResumeGuardTests
             using var pin = new GrokHomePin(home);
             var request = GrokRequest(sessionId, home, ["--always-approve", "--resume", resumeId.ToString("D")]);
             var ex = Should.Throw<HerdrLaunchException>(() =>
-                HerdrGrokResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
             ex.Code.ShouldBe(HerdrProblemTypes.GrokNativeSessionMissing);
             ex.Message.ShouldContain(resumeId.ToString("D"));
             ex.Message.ShouldContain(sessionId.ToString("D"));
@@ -89,7 +89,7 @@ public class HerdrGrokResumeGuardTests
             using var pin = new GrokHomePin(home);
             var request = GrokRequest(sessionId, home, ["--resume", resumeId.ToString("D")]);
             Should.NotThrow(() =>
-                HerdrGrokResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
         }
         finally
         {
@@ -107,7 +107,7 @@ public class HerdrGrokResumeGuardTests
             using var pin = new GrokHomePin(home);
             var request = GrokRequest(sessionId, home, ["--session-id", sessionId.ToString("D")]);
             Should.NotThrow(() =>
-                HerdrGrokResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
         }
         finally
         {
@@ -125,7 +125,7 @@ public class HerdrGrokResumeGuardTests
             using var pin = new GrokHomePin(home);
             var request = GrokRequest(sessionId, home, ["--resume", "yesterday's thread"]);
             Should.NotThrow(() =>
-                HerdrGrokResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, request, HerdrAgentKinds.Grok, NullLogger.Instance));
         }
         finally
         {
@@ -149,16 +149,16 @@ public class HerdrGrokResumeGuardTests
                 Herdr: new HerdrLaunchOptions("k", "l", home, "t", AgentKind: HerdrAgentKinds.Claude));
 
             var missing = Should.Throw<HerdrLaunchException>(() =>
-                HerdrGrokResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
             missing.Code.ShouldBe(HerdrProblemTypes.ClaudeNativeSessionMissing);
             missing.Message.ShouldContain("native history is missing");
 
             var project = Directory.CreateDirectory(Path.Combine(home, "projects", "C--src-app")).FullName;
             File.WriteAllText(Path.Combine(project, $"{resumeId:D}.jsonl"), "{}\n");
             Should.NotThrow(() =>
-                HerdrGrokResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
+                NativeResumeGuard.Require(sessionId, Request("--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance));
 
-            Should.NotThrow(() => HerdrGrokResumeGuard.Require(sessionId, Request("--session-id", Guid.NewGuid().ToString("D")),
+            Should.NotThrow(() => NativeResumeGuard.Require(sessionId, Request("--session-id", Guid.NewGuid().ToString("D")),
                 HerdrAgentKinds.Claude, NullLogger.Instance), "a fresh start is never refused");
         }
         finally
@@ -184,7 +184,7 @@ public class HerdrGrokResumeGuardTests
             var sessionId = Guid.NewGuid();
             var resumeId = Guid.NewGuid();
 
-            var error = Should.Throw<IOException>(() => HerdrGrokResumeGuard.Require(sessionId,
+            var error = Should.Throw<IOException>(() => NativeResumeGuard.Require(sessionId,
                 ClaudeRequest(sessionId, new() { ["CLAUDE_CONFIG_DIR"] = home }, "--resume", resumeId.ToString("D")),
                 HerdrAgentKinds.Claude, NullLogger.Instance));
 
@@ -217,10 +217,10 @@ public class HerdrGrokResumeGuardTests
             File.WriteAllText(Path.Combine(project, $"{resumeId:D}.jsonl"), "{}\n");
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", processHome);
 
-            Should.NotThrow(() => HerdrGrokResumeGuard.Require(sessionId,
+            Should.NotThrow(() => NativeResumeGuard.Require(sessionId,
                 ClaudeRequest(sessionId, new(), "--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance),
                 "no launch value: the runner process's CLAUDE_CONFIG_DIR holds the history");
-            Should.Throw<HerdrLaunchException>(() => HerdrGrokResumeGuard.Require(sessionId,
+            Should.Throw<HerdrLaunchException>(() => NativeResumeGuard.Require(sessionId,
                     ClaudeRequest(sessionId, new() { ["CLAUDE_CONFIG_DIR"] = launchHome }, "--resume", resumeId.ToString("D")),
                     HerdrAgentKinds.Claude, NullLogger.Instance))
                 .Code.ShouldBe(HerdrProblemTypes.ClaudeNativeSessionMissing, "the launch environment wins over the process");
@@ -273,15 +273,15 @@ public class HerdrGrokResumeGuardTests
     public void Short_and_equals_forms_are_recognised()
     {
         var resumeId = Guid.NewGuid();
-        HerdrGrokResumeGuard.TryReadResumeId(["-r", resumeId.ToString("D")], out var parsed).ShouldBeTrue();
+        NativeResumeGuard.TryReadResumeId(["-r", resumeId.ToString("D")], out var parsed).ShouldBeTrue();
         parsed.ShouldBe(resumeId);
-        HerdrGrokResumeGuard.TryReadResumeId(["--resume=" + resumeId.ToString("D")], out parsed).ShouldBeTrue();
+        NativeResumeGuard.TryReadResumeId(["--resume=" + resumeId.ToString("D")], out parsed).ShouldBeTrue();
         parsed.ShouldBe(resumeId);
-        HerdrGrokResumeGuard.TryReadResumeId(["--resume", resumeId.ToString("D")], out parsed).ShouldBeTrue();
+        NativeResumeGuard.TryReadResumeId(["--resume", resumeId.ToString("D")], out parsed).ShouldBeTrue();
         parsed.ShouldBe(resumeId);
-        HerdrGrokResumeGuard.TryReadResumeId(["--session-id", resumeId.ToString("D")], out _).ShouldBeFalse();
-        HerdrGrokResumeGuard.TryReadResumeId(["--resume", "not-a-guid"], out _).ShouldBeFalse();
-        HerdrGrokResumeGuard.TryReadResumeId(null, out _).ShouldBeFalse();
+        NativeResumeGuard.TryReadResumeId(["--session-id", resumeId.ToString("D")], out _).ShouldBeFalse();
+        NativeResumeGuard.TryReadResumeId(["--resume", "not-a-guid"], out _).ShouldBeFalse();
+        NativeResumeGuard.TryReadResumeId(null, out _).ShouldBeFalse();
     }
 
     private static RunnerLaunchRequest GrokRequest(Guid sessionId, string home, IReadOnlyList<string> args) =>

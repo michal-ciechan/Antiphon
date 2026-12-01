@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Services;
 /// the env value when the name is present (exact case first, then case-insensitive — Windows
 /// env names are case-insensitive). Anything else, including a token whose name the env does
 /// not carry, is left verbatim.
-/// Keep in lockstep with <c>HerdrLaunchScript.TryResolveEnvToken</c> (CARD-0341); do not share a type.
+/// Keep in lockstep with <c>LaunchEnvTokens.TryResolveEnvToken</c> (CARD-0341); do not share a type.
 /// </summary>
 internal static partial class DollarEnvArg
 {

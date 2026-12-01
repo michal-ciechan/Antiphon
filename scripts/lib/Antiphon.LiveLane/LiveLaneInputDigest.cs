@@ -126,8 +126,10 @@ namespace Antiphon.LiveLane
         /// The rc run a4f7e6f8 ordinary-all-profile-1876 repair (task 8fe8cdc9) moved it from f0e805f0 to 996d0844: the Windows rc
         /// profile excludes the nine unconditional CARD-1050 native-Linux tests in three new method rows (the frozen witnessed rows
         /// are unchanged), and the policy hash was resealed.
+        /// The Herdr/Codex decoupling slice 0 moved it from 996d0844 to e4334084: the rc profile excludes CodexBootPointerCanaryTests
+        /// (now OptIn, as a real-Codex canary), and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "996d0844bc60cbfc9891dcd4578f1f4a17f331ddd2c0922715768ad66a9905a8";
+        public const string Pinned = "e43340847da01ad0fba3418e6df76fd38c760ac8b77e874734dc6b7f6d3ad384";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

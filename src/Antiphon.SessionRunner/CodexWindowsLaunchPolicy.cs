@@ -523,7 +523,7 @@ internal static class CodexWindowsLaunchPolicy
         for (var i = 0; i < args.Count; i++)
         {
             var original = args[i] ?? "";
-            expanded[i] = HerdrLaunchScript.TryResolveEnvToken(original, env, out var resolved)
+            expanded[i] = LaunchEnvTokens.TryResolveEnvToken(original, env, out var resolved)
                 ? resolved
                 : original;
         }

@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Antiphon.SessionRunner;
 
@@ -16,7 +15,7 @@ namespace Antiphon.SessionRunner;
 /// PowerShell never expands them inside a single-quoted argument. A script kept on failure is
 /// rewritten with <see cref="RedactedValue"/> in place of every value.
 /// </summary>
-internal static partial class HerdrLaunchScript
+internal static class HerdrLaunchScript
 {
     public const string FileSuffix = ".launch.ps1";
 
@@ -70,7 +69,7 @@ internal static partial class HerdrLaunchScript
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i] ?? "";
-            if (!redactEnv && env is not null && TryResolveEnvToken(arg, env, out var resolved))
+            if (!redactEnv && env is not null && LaunchEnvTokens.TryResolveEnvToken(arg, env, out var resolved))
                 arg = resolved;
             quoted[i] = Quote(arg);
         }
@@ -78,57 +77,6 @@ internal static partial class HerdrLaunchScript
         lines.Add($"& {Quote(exe)} @({string.Join(", ", quoted)})");
         return string.Join("\n", lines);
     }
-
-    /// <summary>
-    /// CARD-0341: a whole argument of the form <c>$env:NAME</c> or <c>${env:NAME}</c> resolves to
-    /// the env value when the name is present (exact case first, then case-insensitive — Windows
-    /// env names are case-insensitive). Anything else, including a token whose name the env does
-    /// not carry, is left verbatim.
-    /// </summary>
-    internal static bool TryResolveEnvToken(
-        string argument,
-        IReadOnlyDictionary<string, string> env,
-        out string value)
-    {
-        value = "";
-        if (!TryReadEnvTokenName(argument, out var name))
-            return false;
-
-        if (env.TryGetValue(name, out var exact))
-        {
-            value = exact ?? "";
-            return true;
-        }
-
-        foreach (var (key, candidate) in env)
-        {
-            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
-            {
-                value = candidate ?? "";
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The NAME of a whole-argument <c>$env:NAME</c> / <c>${env:NAME}</c> token; false otherwise.</summary>
-    internal static bool TryReadEnvTokenName(string argument, out string name)
-    {
-        name = "";
-        if (string.IsNullOrEmpty(argument))
-            return false;
-
-        var match = EnvToken().Match(argument);
-        if (!match.Success)
-            return false;
-
-        name = match.Groups["braced"].Success ? match.Groups["braced"].Value : match.Groups["bare"].Value;
-        return name.Length > 0;
-    }
-
-    [GeneratedRegex(@"^\$(?:\{[Ee][Nn][Vv]:(?<braced>[^}]+)\}|[Ee][Nn][Vv]:(?<bare>[A-Za-z_][A-Za-z0-9_]*))$")]
-    private static partial Regex EnvToken();
 
     /// <summary>The constant-length line typed into the pane: <c>&amp; '&lt;path&gt;'</c>.</summary>
     public static string TypedCommand(string scriptPath) => $"& {Quote(scriptPath)}";

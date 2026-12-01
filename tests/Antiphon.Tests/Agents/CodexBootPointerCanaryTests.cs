@@ -22,6 +22,7 @@ using TUnit.Core.Exceptions;
 namespace Antiphon.Tests.Agents;
 
 [Category("Integration")]
+[Category("OptIn")]
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class CodexBootPointerCanaryTests
 {

@@ -6,7 +6,7 @@ namespace Antiphon.Tests.AgentTui;
 
 /// <summary>
 /// CARD-0345 — whole-token <c>$env:NAME</c> / <c>${env:NAME}</c> expansion for TUI profile args.
-/// Matcher is a copy of <c>HerdrLaunchScript.TryResolveEnvToken</c> (CARD-0341); do not share a type.
+/// Matcher is a copy of <c>LaunchEnvTokens.TryResolveEnvToken</c> (CARD-0341); do not share a type.
 /// </summary>
 [Category("Unit")]
 public sealed class DollarEnvArgTests

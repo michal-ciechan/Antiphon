@@ -98,13 +98,13 @@ public class HerdrLaunchShapeTests
             "Set-Location -LiteralPath 'D:\\worktrees\\card'",
             "& 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' @('-NoProfile', '-File', 'C:\\Users\\x\\.local\\bin\\gkp.ps1', '--project', 'PredictionMarkets', 'llm-key-proxy', '$env:MISSING', '$env:X_LLM_PROJECT/sub')"));
 
-        HerdrLaunchScript.TryReadEnvTokenName("$env:X_LLM_PROJECT", out var name).ShouldBeTrue();
+        LaunchEnvTokens.TryReadEnvTokenName("$env:X_LLM_PROJECT", out var name).ShouldBeTrue();
         name.ShouldBe("X_LLM_PROJECT");
-        HerdrLaunchScript.TryReadEnvTokenName("${ENV:My-Name}", out name).ShouldBeTrue();
+        LaunchEnvTokens.TryReadEnvTokenName("${ENV:My-Name}", out name).ShouldBeTrue();
         name.ShouldBe("My-Name");
-        HerdrLaunchScript.TryReadEnvTokenName("--project=$env:X", out _).ShouldBeFalse();
-        HerdrLaunchScript.TryReadEnvTokenName("$env:", out _).ShouldBeFalse();
-        HerdrLaunchScript.TryReadEnvTokenName("literal", out _).ShouldBeFalse();
+        LaunchEnvTokens.TryReadEnvTokenName("--project=$env:X", out _).ShouldBeFalse();
+        LaunchEnvTokens.TryReadEnvTokenName("$env:", out _).ShouldBeFalse();
+        LaunchEnvTokens.TryReadEnvTokenName("literal", out _).ShouldBeFalse();
     }
 
     [Test]

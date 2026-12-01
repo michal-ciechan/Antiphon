@@ -272,8 +272,8 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
         var raw = await _terminal.SnapshotTextAsync(ct);
         return new AgentTurnResult(
             TurnCompleted: screenDone,
-            ResponseText: CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
+            ResponseText: TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
             RawSnapshot: raw);
     }
 
@@ -301,8 +301,8 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
         var raw = await _terminal.SnapshotTextAsync(ct);
         return new AgentTurnResult(
             TurnCompleted: true,
-            ResponseText: reply.Length > 0 ? reply : CodexResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
-            IsAskingQuestion: CodexResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
+            ResponseText: reply.Length > 0 ? reply : TuiResponseAnalyzer.ExtractResponse(raw, _lastPrompt),
+            IsAskingQuestion: TuiResponseAnalyzer.IsAskingQuestion(raw, _lastPrompt),
             RawSnapshot: raw);
     }
 

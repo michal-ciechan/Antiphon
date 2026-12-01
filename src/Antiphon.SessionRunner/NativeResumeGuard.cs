@@ -5,13 +5,14 @@ using Microsoft.Extensions.Logging;
 namespace Antiphon.SessionRunner;
 
 /// <summary>
-/// CARD-0383: a herdr Grok launch whose argv carries <c>--resume &lt;uuid&gt;</c> with no native
+/// CARD-0383: a Grok (or, GitHub #74, Herdr Claude) launch, herdr pane or PtyHost, whose argv carries <c>--resume &lt;uuid&gt;</c> with no native
 /// session directory is refused before the runner touches herdr. grok 1.0.13 then exits 1 after a
 /// remote 404 and herdr never detects it. Defensive of server/runner <c>GROK_HOME</c> skew — the
 /// runner makes the authoritative native-store probe. Title-shaped <c>--resume</c> values and
-/// every <c>--session-id</c> pass through.
+/// every <c>--session-id</c> pass through. Formerly HerdrGrokResumeGuard; the refusal still uses the Herdr
+/// problem type until the Herdr extraction gives launch refusals a backend-neutral type.
 /// </summary>
-internal static class HerdrGrokResumeGuard
+internal static class NativeResumeGuard
 {
     /// <summary>
     /// Throws <see cref="HerdrLaunchException"/> (<see cref="HerdrProblemTypes.GrokNativeSessionMissing"/>)
