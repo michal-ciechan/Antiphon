@@ -612,12 +612,13 @@ namespace Antiphon.Nightly
         /// <summary>
         /// The test classes under tests/Antiphon.Tests (bin and obj skipped): each public class with a [Test] before the
         /// next class line, its namespace, and its lane from the Category attributes directly above it. File-walk
-        /// order; a namespace and name pair counts once.
+        /// order; a namespace and name pair counts once. A partial class merges its declarations, as the compiler does:
+        /// the Category attributes and the [Test] of every declaration count, wherever the walk meets them first.
         /// </summary>
         public static List<PostLandClass> Classes(string repo)
         {
             var found = new List<PostLandClass>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var seen = new Dictionary<string, (int Index, bool Unit, bool Integration, bool HasTest)>(StringComparer.Ordinal);
             var root = Path.Combine(repo, "tests", "Antiphon.Tests");
             if (!Directory.Exists(root)) return found;
             foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
@@ -664,13 +665,21 @@ namespace Antiphon.Nightly
                             break;
                         }
                     }
-                    if (!hasTest) continue;
                     var name = match.Groups[1].Value;
-                    if (!seen.Add(ns + "\n" + name)) continue;
-                    found.Add(new PostLandClass { Namespace = ns, Name = name, Unit = unit && !integration, Integration = integration && !unit });
+                    var key = ns + "\n" + name;
+                    if (!seen.TryGetValue(key, out var entry))
+                    {
+                        entry = (found.Count, false, false, false);
+                        found.Add(new PostLandClass { Namespace = ns, Name = name });
+                    }
+                    entry = (entry.Index, entry.Unit || unit, entry.Integration || integration, entry.HasTest || hasTest);
+                    seen[key] = entry;
+                    found[entry.Index].Unit = entry.Unit && !entry.Integration;
+                    found[entry.Index].Integration = entry.Integration && !entry.Unit;
                 }
             }
-            return found;
+            var tested = new HashSet<int>(seen.Values.Where(entry => entry.HasTest).Select(entry => entry.Index));
+            return found.Where((item, index) => tested.Contains(index)).ToList();
         }
 
         /// <summary>/*/*/(A*)|(B*)/* over the names in the order given; empty for none.</summary>
