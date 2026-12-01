@@ -211,6 +211,46 @@ public class TestOwnedPtyHostPolicyTests
         fixture.Events.Contains("manifest-unreadable-exited").ShouldBe(scenario.EndsWith("persistent-exited"), "fallback recorded");
     }
 
+    // rc a4f7e6f8 group 69 (Windows Full run under load): the killed host was still exiting when the
+    // three 10 ms manifest retries ran out, so its delete-pending manifest made the disposal
+    // unresolved although the host was dead before cleanup began (cleanup elapsed 0.0004 s). A host
+    // that finishes exiting within the named settle budget is not an unresolved disposal.
+    [Test]
+    [Arguments("read-recovers")]
+    [Arguments("read-stays-denied")]
+    public async Task Capture_waits_a_bounded_settle_for_a_host_still_exiting(string scenario)
+    {
+        using var fixture = new OwnedPolicyFixture();
+        fixture.Manifest = fixture.NewManifest(10);
+        fixture.Manager.Capture(fixture.SessionId, SessionBackends.PtyHost, false);
+        fixture.Manager.Captured.Count.ShouldBe(1, "launch-capture");
+        var exitsAt = fixture.Elapsed + TimeSpan.FromMilliseconds(200); // Later than the three quick retries.
+        fixture.Io.Pause = delay =>
+        {
+            fixture.Clock.Advance(delay);
+            if (fixture.Elapsed >= exitsAt) fixture.Dead.Add(10);
+        };
+        Exception fault = new UnauthorizedAccessException("delete pending");
+        fixture.Io.ReadManifest = path =>
+        {
+            fixture.Reads.Add(path);
+            if (scenario == "read-stays-denied" || !fixture.Dead.Contains(10)) throw fault;
+            return null; // The host exited and its delete completed.
+        };
+        var observed = new RunnerSessionDto(fixture.SessionId, null, DateTime.UtcNow, "Exited", 0, "test", 0);
+        Exception? error = null;
+        try
+        {
+            await fixture.Manager.DisposeAsync(true, () => fixture.Manager.CaptureTracked([observed], []),
+                _ => Task.CompletedTask, () => Task.CompletedTask);
+        }
+        catch (Exception ex) { error = ex; }
+        error.ShouldBeNull("a host that exits within the settle budget is not an unresolved disposal");
+        fixture.Killed.ShouldBeEmpty("dead processes are not killed");
+        fixture.Elapsed.ShouldBeLessThan(exitsAt + ManifestExitSettleBudget, "bounded-settle");
+        fixture.Events.Contains("manifest-unreadable-exited").ShouldBe(scenario == "read-stays-denied", "fallback recorded");
+    }
+
     [Test]
     [Arguments("normal-grace")]
     [Arguments("post-kill-wait")]

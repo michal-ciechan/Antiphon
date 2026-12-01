@@ -40,6 +40,10 @@ internal sealed class TestOwnedPtyHost
     // (UnauthorizedAccessException) rather than file-not-found (group 79, rc run 766e3df5).
     internal const int ManifestReadAttempts = 3;
     internal static readonly TimeSpan ManifestReadRetryDelay = TimeSpan.FromMilliseconds(10);
+    // A loaded host can still be exiting when those retries run out (rc a4f7e6f8 group 69): its
+    // manifest stays unreadable until it is gone. Wait this long, once per session, for it to finish.
+    internal static readonly TimeSpan ManifestExitSettleBudget = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan ManifestExitSettlePoll = TimeSpan.FromMilliseconds(20);
 
     private readonly Operations _io;
     private readonly List<Owned> _owned = [];
