@@ -47,9 +47,9 @@
   "cappedPaths": [
     {
       "path": ".claude/skills/antiphon-delegate/SKILL.md",
-      "classes": 190,
+      "classes": 191,
       "reason": "cap",
-      "owed": 165,
+      "owed": 166,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -224,6 +224,7 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -484,9 +485,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 234,
+      "classes": 235,
       "reason": "cap",
-      "owed": 209,
+      "owed": 210,
       "first": [
         "StandingSpecialistSeatTests",
         "BlockedTaskParkProjectionTests",
@@ -704,6 +705,7 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorkingDirectoryIdentityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
@@ -716,9 +718,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 207,
+      "classes": 208,
       "reason": "cap",
-      "owed": 182,
+      "owed": 183,
       "first": [
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
@@ -909,6 +911,7 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorkingDirectoryIdentityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
@@ -1428,9 +1431,9 @@
     },
     {
       "path": "docs/agent-card-lifecycle.md",
-      "classes": 185,
+      "classes": 186,
       "reason": "cap",
-      "owed": 160,
+      "owed": 161,
       "first": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskPoolTests",
@@ -1600,15 +1603,16 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "docs/ops-http.md",
-      "classes": 188,
+      "classes": 189,
       "reason": "cap",
-      "owed": 163,
+      "owed": 164,
       "first": [
         "AgentTaskLandActiveSourceClaimTests",
         "AgentTaskLandAdmissionControlledTests",
@@ -1781,15 +1785,16 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 199,
+      "classes": 200,
       "reason": "cap",
-      "owed": 174,
+      "owed": 175,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -1973,6 +1978,7 @@
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentTests",
+        "WallRerouteDispatchTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -3666,9 +3672,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -3786,6 +3792,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -3793,9 +3800,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -3913,6 +3920,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -3920,9 +3928,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4040,6 +4048,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -4047,9 +4056,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4167,6 +4176,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -4174,9 +4184,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4294,6 +4304,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -4301,9 +4312,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4421,6 +4432,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -4428,9 +4440,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4548,6 +4560,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -4555,9 +4568,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 135,
+      "classes": 136,
       "reason": "cap",
-      "owed": 110,
+      "owed": 111,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4676,6 +4689,7 @@
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
+        "WallRerouteDispatchTests",
         "WatchdogServiceTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
@@ -8304,9 +8318,9 @@
     },
     {
       "path": "server/Application/Settings/SupervisionSettings.cs",
-      "classes": 181,
+      "classes": 182,
       "reason": "cap",
-      "owed": 156,
+      "owed": 157,
       "first": [
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryPersistenceTests",
@@ -8472,6 +8486,7 @@
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
+        "WallRerouteDispatchTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -15165,9 +15180,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 601,
+      "classes": 602,
       "reason": "cap",
-      "owed": 576,
+      "owed": 577,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -15739,6 +15754,7 @@
         "TranscriptSinceReadTests",
         "TranscriptStreamingClientTests",
         "UnixPtyArgvAdmissionTests",
+        "WallRerouteDispatchTests",
         "WindowsGrokRoutingPolicyTests",
         "WorkflowEngineTests",
         "WorkingTranscriptRecoveryTests",
