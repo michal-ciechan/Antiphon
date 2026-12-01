@@ -13,7 +13,8 @@ public sealed record AbfFinding(
     IReadOnlyList<string> Flags,
     AbfLineRange? Lines,
     string? Suggestion,
-    int Line)
+    int Line,
+    string? Recommendation = null)
 {
     public bool Unprompted => Check.Equals("none", StringComparison.OrdinalIgnoreCase);
 }

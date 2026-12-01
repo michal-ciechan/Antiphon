@@ -112,7 +112,8 @@ internal static class AbfTypeRules
             record.TypedValue<List<string>>("flags") ?? [],
             record.Typed.TryGetValue("lines", out var lines) && lines is AbfLineRange range ? range : null,
             record.TypedValue<string>("suggestion"),
-            record.Line);
+            record.Line,
+            record.TypedValue<string>("recommendation"));
     }
 
     private static void DecisionRequest(AbfDocument document)

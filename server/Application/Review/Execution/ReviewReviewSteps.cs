@@ -251,7 +251,12 @@ public static class ReviewReviewSteps
                 var key = $"{print}|{finding.Check.ToLowerInvariant()}";
                 var candidate = new FindingCandidate("", group, finding.Check, severity, finding.Confidence, finding.File, location.Line,
                     finding.Lines?.End is { } end && end > location.Line ? end : null, location.InDiff, finding.Anchor.Trim(),
-                    finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body), finding.Body, finding.Suggestion,
+                    finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body),
+                    // GitHub #72: the reviewer's recommendation closes the body, so the PR comment and Antiphon show it.
+                    string.IsNullOrWhiteSpace(finding.Recommendation)
+                        ? finding.Body
+                        : finding.Body.TrimEnd() + "\n\n**Recommendation:** " + finding.Recommendation.Trim(),
+                    finding.Suggestion,
                     finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk);
                 // CARD-2202: another check's copy of a defect still open from an earlier round is not posted again.
                 if (ReviewCrossCheckDedupe.OpenTwin(candidate, open, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap) is { } openTwin)

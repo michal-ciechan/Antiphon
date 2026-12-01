@@ -22,6 +22,8 @@ public static class AbfTemplates
         title: <one line>
         --- body
         <what is wrong, why, and what breaks; markdown allowed>
+        --- recommendation
+        <optional: what to change, in one or two sentences>
         --- suggestion
         <optional: replacement code for the anchored line>
         === checks
@@ -35,7 +37,7 @@ public static class AbfTemplates
         body: <one line overall note>
         === end
 
-        Rules: number findings F1, F2, ...; omit `--- suggestion` when you have none; every assigned check gets exactly one
+        Rules: number findings F1, F2, ...; omit `--- recommendation` and `--- suggestion` when you have none; every assigned check gets exactly one
         row in `checks` (`finding` names the finding ids, comma-separated); `context` and `summary` are optional. No findings
         is a valid answer: then `checks` lists every check as pass, n/a or unverified.
         """;
