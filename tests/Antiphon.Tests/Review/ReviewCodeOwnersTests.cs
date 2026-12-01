@@ -28,7 +28,8 @@ public class ReviewCodeOwnersTests
     {
         var stacked = string.Concat(Enumerable.Repeat("**/", 12)) + "Lease.cs";
         var rules = ReviewCodeOwners.Parse("*.cs @acme/backend\n" + stacked + " @acme/leases\n");
-        rules.Select(r => r.Match.MatchTimeout).ShouldAllBe(t => t == TimeSpan.FromMilliseconds(100));
+        var bound = TimeSpan.FromMilliseconds(100);
+        rules.Select(r => r.Match.MatchTimeout).ShouldAllBe(t => t == bound);
 
         var deep = string.Join("/", Enumerable.Repeat("a", 64));
         var total = System.Diagnostics.Stopwatch.StartNew();
