@@ -88,7 +88,7 @@
       ],
       "derive": {
         "patterns": [
-          "MigrateAsync\\s*\\(\\s*[^)\\s]",
+          "MigrateAsync\\s*\\(\\s*(?![\\w.]*(?:ct|[Tt]oken|CancellationToken\\.None)\\s*\\))[^)\\s]",
           "\\bIMigrator\\b",
           "\\bMigration(?:TestDatabase|Database)\\b",
           "\\.Down\\s*\\("
