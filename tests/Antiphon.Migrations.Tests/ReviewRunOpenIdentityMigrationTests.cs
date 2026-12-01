@@ -51,7 +51,10 @@ public sealed class ReviewRunOpenIdentityMigrationTests
 
         await db.Database.MigrateAsync(Target, ct);
 
-        var runs = await db.ReviewRuns.AsNoTracking().ToDictionaryAsync(r => r.Id, ct);
+        // Only the columns this migration touches: the entity has later columns the schema at Target does not.
+        var runs = await db.ReviewRuns.AsNoTracking()
+            .Select(r => new { r.Id, r.Status, r.Stage, r.WaitingOn, r.GitHubRepositoryKey, r.GitHubPrNumber })
+            .ToDictionaryAsync(r => r.Id, ct);
         runs.Count.ShouldBe(9, "every run is kept");
         (await db.ReviewSubjects.CountAsync(ct)).ShouldBe(9);
         runs.Values.Where(r => r.Status != ReviewRunStatus.Closed).Select(r => r.Id).Order()

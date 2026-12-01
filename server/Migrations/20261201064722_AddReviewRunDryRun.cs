@@ -22,7 +22,8 @@ namespace Antiphon.Server.Migrations
                 name: "DryRunWrites",
                 table: "ReviewRuns",
                 type: "text[]",
-                nullable: false);
+                nullable: false,
+                defaultValueSql: "'{}'::text[]");
         }
 
         /// <inheritdoc />
