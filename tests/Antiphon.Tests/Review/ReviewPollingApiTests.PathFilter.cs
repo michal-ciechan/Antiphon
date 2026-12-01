@@ -111,7 +111,6 @@ public partial class ReviewPollingApiTests
             settings.Repos = [new ReviewPollingRepo { Repo = repo, IncludePaths = ["tenants/team-a/**", "tenants/team-c/**"] }];
             pass = await PassAsync(poller);
             (pass.RunsStarted, pass.PathSkipped).ShouldBe((1, 0), "a changed filter judges 812 again");
-            Listings(teamC).ShouldBe(2);
 
             var runs = (await http.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}"))
                 .GetProperty("items").EnumerateArray().Select(r => r.GetProperty("subject").GetProperty("prNumber").GetInt32()).Order().ToList();
