@@ -184,4 +184,36 @@ public class ReviewShippedChangesTests
         section.ShouldContain("1.0.0 -> 1.0.7");
         section.ShouldNotContain("src/1.0.6.cs");
     }
+
+    [Test]
+    public async Task A_values_file_past_the_YAML_depth_or_node_cap_is_skipped_not_walked()
+    {
+        // CARD-2214 (GitHub #95, CARD-2200 cap): acyclic YAML that nests past 64 levels, or whose aliases multiply past
+        // 20,000 nodes, is refused by the walk, so the image-bump path gives no bump for that file and never walks it.
+        var host = ReadingHost();
+        const string deep = "tenants/deep/values.yaml";
+        const string bomb = "tenants/bomb/values.yaml";
+        const string fine = "tenants/fine/values.yaml";
+        var nested = new string('[', 70) + "x" + new string(']', 70);
+        host.FileContents[(Base, deep)] = $"image:\n  tag: 1.0.0\nextra: {nested}\n";
+        host.FileContents[(Head, deep)] = $"image:\n  tag: 1.0.1\nextra: {nested}\n";
+        const string aliases = "a: &a [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n"
+            + "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\ne: [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\n";
+        host.FileContents[(Base, bomb)] = aliases + "image:\n  tag: 1.0.0\n";
+        host.FileContents[(Head, bomb)] = aliases + "image:\n  tag: 1.0.1\n";
+        host.FileContents[(Base, fine)] = "image:\n  tag: 1.0.0\n";
+        host.FileContents[(Head, fine)] = "image:\n  tag: 1.0.1\n";
+
+        Should.Throw<YamlDotNet.Core.YamlException>(() => ReviewSimpleChange.ChangedValues(host.FileContents[(Base, deep)]!, host.FileContents[(Head, deep)]!))
+            .Message.ShouldContain("deeper than 64 levels");
+        Should.Throw<YamlDotNet.Core.YamlException>(() => ReviewSimpleChange.ChangedValues(host.FileContents[(Base, bomb)]!, host.FileContents[(Head, bomb)]!))
+            .Message.ShouldContain("more than 20000 nodes");
+
+        var bumps = await ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head),
+            [new(deep, CodeHostFileStatus.Modified, 1, 1), new(bomb, CodeHostFileStatus.Modified, 1, 1), new(fine, CodeHostFileStatus.Modified, 1, 1)],
+            [Orders], CancellationToken.None);
+
+        bumps.ShouldBe([new ShippedBump(fine, "image.tag", "1.0.0", "1.0.1", "acme/orders", "v1.0.0", "v1.0.1")],
+            "only the file within the cap is read as a bump");
+    }
 }
