@@ -27,6 +27,7 @@ public partial class ReviewEndToEndApiTests
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var capabilities = factory.Host.Capabilities;
         using var client = factory.CreateClient();
+        var details = policy.SummaryOnlyDetails;
         try
         {
             policy.SummaryOnlyDetails = true;
@@ -44,7 +45,44 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
-            policy.SummaryOnlyDetails = false;
+            policy.SummaryOnlyDetails = details;
+            factory.Host.Capabilities = capabilities;
+        }
+    }
+
+    /// <summary>GitHub #92: a major in a file the PR does not touch is posted in full in the summary too.</summary>
+    [Test]
+    public async Task A_major_in_a_file_the_pr_does_not_touch_is_posted_in_full_in_the_summary()
+    {
+        const int number = 2360;
+        const string anchor = "public static int Count;";
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(HeadSha, "src/Other.cs")] = "namespace Leasing;\n\npublic static class Other\n{\n    " + anchor + "\n}\n";
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Other.cs", anchor, "The counter is shared without a lock",
+                "Two leases race on Count."));
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var capabilities = factory.Host.Capabilities;
+        var details = policy.SummaryOnlyDetails;
+        using var client = factory.CreateClient();
+        try
+        {
+            policy.SummaryOnlyDetails = true;
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            var id = await StartAsync(client, "acme/widgets", number);
+            await WaitForAsync(client, id, "AwaitingFixes");
+
+            var review = pr.Read(p => p.Reviews.ShouldHaveSingleItem());
+            review.Comments.ShouldBeEmpty("the file is not in the PR and ProxyAnchor is off");
+            review.Body.ShouldContain("- F1 major · `src/Other.cs:5`: The counter is shared without a lock");
+            review.Body.ShouldContain("<details><summary>Not inline: `src/Other.cs:5` is outside this PR's diff</summary>");
+            review.Body.ShouldContain("  Two leases race on Count.");
+        }
+        finally
+        {
+            policy.SummaryOnlyDetails = details;
             factory.Host.Capabilities = capabilities;
         }
     }
