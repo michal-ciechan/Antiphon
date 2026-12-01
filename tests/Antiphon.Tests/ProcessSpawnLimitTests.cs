@@ -56,9 +56,8 @@ public class ProcessSpawnLimitTests
         typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
         typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseTests),
         typeof(SessionRunnerRuntimeTests),
-        typeof(RawPtyAdapterTests),
-        typeof(CodexAdapterLocalShellTests),
-        typeof(ClaudeAdapterLocalShellTests),
+        // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
+        // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
         typeof(CodexAdapterIntegrationTests),
         typeof(ClaudeAdapterIntegrationTests),
         typeof(RunnerProcessProbeTests),

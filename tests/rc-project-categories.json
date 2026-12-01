@@ -104,6 +104,11 @@
     "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
       "server"
     ],
+    "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "server"
+    ],
     "src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj": [
       "claude-runner",
       "codex-runner",
@@ -189,6 +194,11 @@
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "server"
+    ],
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -228,6 +238,12 @@
     ],
     "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [
       "test-support"
+    ],
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "server",
+      "shared-pty-runner"
     ],
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"

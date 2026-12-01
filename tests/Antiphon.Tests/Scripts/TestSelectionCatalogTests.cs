@@ -41,6 +41,8 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-core", Project: "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj"),
             (Suite: "server-persistence", Project: "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj"),
             (Suite: "server-integrations", Project: "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj"),
+            (Suite: "server-runners", Project: "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj"),
+            (Suite: "tui", Project: "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"),
             (Suite: "antiphon-scripts", Project: "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"),
             (Suite: "invariants", Project: "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();

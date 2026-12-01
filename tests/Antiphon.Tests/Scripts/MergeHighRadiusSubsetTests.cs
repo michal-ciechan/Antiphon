@@ -421,8 +421,10 @@ public sealed class MergeHighRadiusSubsetTests
         var lines = stdout.Replace("\r\n", "\n").Split('\n');
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
         // CARD-2082 follow-up: the invariant project adds an invariant row and the migration range selects the
-        // persistence model checks in Antiphon.Server.Persistence.Tests.
-        Ids(root, "filters").Count.ShouldBe(10);
+        // persistence model checks in Antiphon.Server.Persistence.Tests. CARD-1729 phase 6: the migration range's
+        // AgentTuiSecretMigratorTests is a row of Antiphon.Tests.Tui.
+        Ids(root, "filters").Count.ShouldBe(11);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui").ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());

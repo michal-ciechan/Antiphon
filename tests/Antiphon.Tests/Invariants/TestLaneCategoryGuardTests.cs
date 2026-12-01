@@ -26,7 +26,10 @@ public sealed class TestLaneCategoryGuardTests
         // CARD-2082 follow-up: so do the server-free repository invariants.
         var invariantsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Invariants");
         Directory.Exists(invariantsRoot).ShouldBeTrue("lane-guard-invariants-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot }
+        // CARD-1729 phase 6: so do the agent TUI and adapter classes carved into Antiphon.Tests.Tui.
+        var tuiRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Tui");
+        Directory.Exists(tuiRoot).ShouldBeTrue("lane-guard-tui-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

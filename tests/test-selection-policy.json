@@ -145,6 +145,24 @@
     },
     {
       "partition": "",
+      "pattern": "^(src/Antiphon\\.Server\\.Runners/|tests/Antiphon\\.Server\\.Runners\\.Tests/).*$",
+      "sets": [
+        "server.runners"
+      ],
+      "full": false,
+      "id": "P-SERVER-RUNNERS"
+    },
+    {
+      "partition": "",
+      "pattern": "^(tests/Antiphon\\.Tests\\.Tui/).*$",
+      "sets": [
+        "tests.tui"
+      ],
+      "full": false,
+      "id": "P-ANTIPHON-TESTS-TUI"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Core/|tests/Antiphon\\.Server\\.Core\\.Tests/).*$",
       "sets": [
         "server.core"
@@ -368,7 +386,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs"
       ],
       "sets": [
         "provider.codex.offline"
@@ -378,7 +396,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/GrokSignInPromptDetectorTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/GrokSignInPromptDetectorTests.cs"
       ],
       "sets": [
         "provider.grok.offline"
@@ -388,7 +406,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/GrokTrustPromptDetectorTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/GrokTrustPromptDetectorTests.cs"
       ],
       "sets": [
         "provider.grok.offline"
@@ -449,7 +467,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "sets": [
         "provider.codex.fake-native",
@@ -1627,15 +1645,15 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.CodexResponseAnalyzerTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs"
         }
       ],
       "prerequisites": [],
@@ -1661,21 +1679,21 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/GrokSignInPromptDetectorTests.cs",
-        "tests/Antiphon.Tests/Agents/GrokTrustPromptDetectorTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/GrokSignInPromptDetectorTests.cs",
+        "tests/Antiphon.Tests.Tui/Agents/GrokTrustPromptDetectorTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.GrokSignInPromptDetectorTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/GrokSignInPromptDetectorTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/GrokSignInPromptDetectorTests.cs"
         },
         {
           "class": "Antiphon.Tests.Agents.GrokTrustPromptDetectorTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/GrokTrustPromptDetectorTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/GrokTrustPromptDetectorTests.cs"
         }
       ],
       "prerequisites": [],
@@ -1786,15 +1804,15 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.RunnerCodexAdapterReadyTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
         }
       ],
       "prerequisites": [
@@ -2264,7 +2282,7 @@
         "tests/Antiphon.SessionRunner.Tests/CodexAuthProbeTests.cs",
         "tests/Antiphon.SessionRunner.Tests/CodexTranscriptNormalizerTests.cs",
         "tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs",
-        "tests/Antiphon.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
@@ -2286,8 +2304,8 @@
         },
         {
           "class": "Antiphon.Tests.Agents.RunnerCodexAdapterReadyTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
         }
       ],
       "prerequisites": [],
@@ -3294,6 +3312,62 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 6: edits under the Runners project or its mirror run the mirrored project. Runners sources live under server/ and stay on P-SERVER.",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.runners",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "CARD-1729 phase 6: edits under the agent TUI and adapter test project run it. Its helpers linked from tests/Antiphon.Tests stay on their own rules.",
+      "owner": "CARD-1729",
+      "members": [],
+      "prerequisites": [],
+      "id": "tests.tui",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": true,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"
       ],
       "sourceInputs": [],
@@ -3830,7 +3904,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "dbc5a177ff9a6f8983808d3cab6911d9fee3c7e9536f98208bb202fded37fc5e",
+  "catalogHash": "2542bd8e040517db528248bdd9aaefd92e053023a53ffa7f89b5d58abc2583f7",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

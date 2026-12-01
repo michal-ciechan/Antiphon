@@ -1,8 +1,9 @@
 {
   "schemaVersion": 4,
-  "policyHash": "3e956e02ef47508bb4a8c7fef32fd58ae99156abdbbaa6ea393bf2a823e0eb36",
+  "policyHash": "2be5f584dfb183e5dfbb0db59d605c42b895214ebfe78af1fd2378b944f10983",
   "defaultSuites": [
     "antiphon",
+    "tui",
     "checkpoints",
     "antiphon-scripts",
     "session-runner",
@@ -15,6 +16,7 @@
     "server-core",
     "server-persistence",
     "server-integrations",
+    "server-runners",
     "invariants",
     "server-git",
     "resilience",
@@ -25,6 +27,7 @@
     "nightly": {
       "requiredSuites": [
         "antiphon",
+        "tui",
         "checkpoints",
         "antiphon-scripts",
         "session-runner",
@@ -37,6 +40,7 @@
         "server-core",
         "server-persistence",
         "server-integrations",
+        "server-runners",
         "invariants",
         "server-git",
         "resilience",
@@ -49,6 +53,7 @@
     "rc": {
       "requiredSuites": [
         "antiphon",
+        "tui",
         "checkpoints",
         "antiphon-scripts",
         "session-runner",
@@ -63,6 +68,7 @@
         "server-core",
         "server-persistence",
         "server-integrations",
+        "server-runners",
         "invariants",
         "server-git",
         "resilience",
@@ -1934,6 +1940,8 @@
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
     "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
@@ -2045,6 +2053,20 @@
       "name": "Antiphon.Server.Integrations.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Integrations.Tests",
+      "mode": "unattended"
+    },
+    "server-runners": {
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "name": "Antiphon.Server.Runners.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Runners.Tests",
+      "mode": "unattended"
+    },
+    "tui": {
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "name": "Antiphon.Tests.Tui",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Tui",
       "mode": "unattended"
     },
     "invariants": {
@@ -2297,6 +2319,18 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "reason": "CARD-1729 phase 6 mirrored test assembly for Antiphon.Server.Runners: the classes whose system under test is Runners alone (runner adapters, session-runner clients, transcript readers). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "reason": "CARD-1729 phase 6 carve of the agent TUI and agent adapter tests (AgentTui/, Agents/) out of Antiphon.Tests. Namespaces stay. It shares the PTY ProcessSpawnLimit lane, so the suite runs alone after Antiphon.Tests (D-6)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
     },
@@ -2320,7 +2354,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "dbc5a177ff9a6f8983808d3cab6911d9fee3c7e9536f98208bb202fded37fc5e",
+    "hash": "2542bd8e040517db528248bdd9aaefd92e053023a53ffa7f89b5d58abc2583f7",
     "path": "tests/test-selection-policy.json"
   }
 }
