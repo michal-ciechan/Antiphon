@@ -44,7 +44,12 @@ public sealed record PatchScheduleRequest(
     ScheduleRepeat? Repeat = null,
     CreateAgentTaskRequest? Delegate = null,
     bool? SkipIfPreviousOpen = null,
-    ScheduledReviewRunRequest? ReviewRun = null);
+    ScheduledReviewRunRequest? ReviewRun = null,
+    /// <summary>
+    /// GitHub #98 (CARD-2193): a Delegate schedule whose task request changes, or that is enabled again, starts paid tasks
+    /// under terms the operator has not seen; the patch needs this, or it is 422 <c>spend_unacknowledged</c> with the preview.
+    /// </summary>
+    bool AcceptSpend = false);
 
 public sealed record ScheduleDto(
     Guid Id,

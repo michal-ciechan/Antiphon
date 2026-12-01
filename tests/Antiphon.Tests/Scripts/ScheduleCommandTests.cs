@@ -231,7 +231,7 @@ public sealed class ScheduleCommandTests
             : new(200, RowJson));
         var refused = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--kind", "Codex", "--worktree",
             "--runner", "server2", "--base-ref", "origin/master", "--scope", "server", "--prompt", "Review last week's merges.",
-            "--skip-if-previous-open", "--repeat", "Interval", "--every-minutes", "10080");
+            "--skip-if-previous-open", "--directory", "/srv/repo", "--repeat", "Interval", "--every-minutes", "10080");
         refused.Exit.ShouldBe(1);
         refused.Error.ShouldContain("spend=immediate task");
         using (var preview = JsonDocument.Parse(http.Calls[0].Body!))
@@ -248,11 +248,12 @@ public sealed class ScheduleCommandTests
             task.GetProperty("runnerId").GetString().ShouldBe("server2");
             task.GetProperty("worktreeBaseRequestedRef").GetString().ShouldBe("origin/master");
             task.GetProperty("scope").GetString().ShouldBe("server");
+            task.GetProperty("workingDirectory").GetString().ShouldBe("/srv/repo");
         }
 
         Run(http, null, "new", "--name", "x", "--delegate", "--prompt", "p", "--repeat", "Interval", "--every-minutes", "60").Error
             .ShouldContain("requires --role");
-        var accepted = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--prompt", "p", "--accept-spend",
+        var accepted = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--prompt", "p", "--directory", "/srv/repo", "--accept-spend",
             "--repeat", "Interval", "--every-minutes", "60");
         accepted.Exit.ShouldBe(0, accepted.All);
         using var created = JsonDocument.Parse(http.Calls[^1].Body!);
@@ -273,6 +274,36 @@ public sealed class ScheduleCommandTests
         patch.RootElement.TryGetProperty("repeat", out _).ShouldBeFalse("--repeat was not given");
 
         Run(Api(), null, "edit", "sched-1").Error.ShouldContain("edit changes nothing");
+    }
+
+    [Test]
+    public void A_delegate_schedule_needs_a_directory_and_edit_and_enable_carry_accept_spend()
+    {
+        // GitHub #98 (CARD-2192): a fire has no caller directory to inherit, so --directory is required for --delegate.
+        var http = Api();
+        var noDirectory = Run(http, null, "new", "--name", "Weekly review", "--delegate", "--role", "Review", "--prompt", "p", "--accept-spend",
+            "--repeat", "Interval", "--every-minutes", "60");
+        noDirectory.Exit.ShouldNotBe(0);
+        noDirectory.Error.ShouldContain("requires --directory");
+        http.Calls.ShouldBeEmpty("refused before any request");
+
+        // CARD-2193: a change to the task request or a re-enable needs a fresh acceptance, and edit and enable can give it.
+        var edited = Run(http, null, "edit", "sched-1", "--prompt", "A new goal.", "--accept-spend");
+        edited.Exit.ShouldBe(0, edited.All);
+        using (var patch = JsonDocument.Parse(http.Calls[^1].Body!))
+            patch.RootElement.GetProperty("acceptSpend").GetBoolean().ShouldBeTrue();
+        var enabled = Run(http, null, "enable", "sched-1", "--accept-spend");
+        enabled.Exit.ShouldBe(0, enabled.All);
+        using (var patch = JsonDocument.Parse(http.Calls[^1].Body!))
+        {
+            patch.RootElement.GetProperty("enabled").GetBoolean().ShouldBeTrue();
+            patch.RootElement.GetProperty("acceptSpend").GetBoolean().ShouldBeTrue();
+        }
+
+        var plain = Run(http, null, "enable", "sched-1");
+        plain.Exit.ShouldBe(0, plain.All);
+        using (var patch = JsonDocument.Parse(http.Calls[^1].Body!))
+            patch.RootElement.TryGetProperty("acceptSpend", out _).ShouldBeFalse("acceptance is sent only when given");
     }
 
     // The schedule API as the server answers it: the preview, a schedule row for the create, get and patch, 204 otherwise.

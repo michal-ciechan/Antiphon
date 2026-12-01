@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,8 +18,13 @@ public interface IScheduledDelegates
     Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct);
 }
 
-/// <summary>Delegate schedules over <see cref="AgentTaskService"/>: a fire is a manual (operator) creation, with every cap and refusal.</summary>
-public sealed class ScheduledDelegates(AgentTaskService tasks, AppDbContext db) : IScheduledDelegates
+/// <summary>
+/// Delegate schedules over <see cref="AgentTaskService"/>: a fire is a manual (operator) creation, with every cap and refusal.
+/// CARD-2194: each create runs in its own scope and database context. On the schedule service's context, a create whose save
+/// failed left its task rows queued there, and the Failed fire record's own save then wrote them, outside the admission
+/// transaction and with no <c>CreatedTaskId</c>.
+/// </summary>
+public sealed class ScheduledDelegates(IServiceScopeFactory scopes, AppDbContext db) : IScheduledDelegates
 {
     /// <summary>How a schedule stores its <see cref="CreateAgentTaskRequest"/>.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -26,8 +32,12 @@ public sealed class ScheduledDelegates(AgentTaskService tasks, AppDbContext db) 
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct) =>
-        (await tasks.CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), ct)).Id;
+    public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        return (await tasks.CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), ct)).Id;
+    }
 
     public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AnyAsync(t => t.Id == taskId

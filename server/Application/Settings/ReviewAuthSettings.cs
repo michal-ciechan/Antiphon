@@ -83,12 +83,17 @@ public sealed class ReviewAuthSettings
 
     public Uri Issuer() => new(ResolvedApiBaseUrl().TrimEnd('/') + "/");
 
-    /// <summary>A GitHub permission's rank: none 0, read (and triage) 1, write (and maintain) 2, admin 3.</summary>
+    /// <summary>
+    /// A GitHub permission's rank: read (pull) 1, triage 2, write (push) 3, maintain 4, admin 5; none or anything unknown 0.
+    /// CARD-2196: maintain no longer ranks with write, so requiring maintain refuses a writer.
+    /// </summary>
     public static int Rank(string? permission) => permission?.Trim().ToLowerInvariant() switch
     {
-        "admin" => 3,
-        "write" or "maintain" or "push" => 2,
-        "read" or "triage" or "pull" => 1,
+        "admin" => 5,
+        "maintain" => 4,
+        "write" or "push" => 3,
+        "triage" => 2,
+        "read" or "pull" => 1,
         _ => 0,
     };
 
@@ -104,7 +109,7 @@ public sealed class ReviewAuthSettings
         if (string.IsNullOrWhiteSpace(ClientSecret))
             return $"Review:Auth:Mode is GitHub but the client secret ({ClientSecretConfigKey}) is not set.";
         if (ChecksRepoAccess && Rank(RequiredRepoPermission) == 0)
-            return $"Review:Auth:RequiredRepoPermission '{RequiredRepoPermission}' is not read, write, admin or none.";
+            return $"Review:Auth:RequiredRepoPermission '{RequiredRepoPermission}' is not read, triage, write, maintain, admin or none.";
         if (SessionHours <= 0)
             return "Review:Auth:SessionHours must be positive.";
         return null;

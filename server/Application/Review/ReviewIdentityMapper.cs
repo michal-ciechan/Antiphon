@@ -17,6 +17,9 @@ public sealed record ReviewMappedLogin(string Login, string Source);
 /// GitHub <c>first-last</c>), so author checks, the Mine queue, gate assignment and owners match the right person
 /// (GitHub #97). Steps, first answer wins, cached per identity and host: <c>Review:Identity:Overrides</c>, the
 /// <c>ResolverUrl</c> (a failure falls through and is logged), the declarative <c>Rule</c>, then the identity unchanged.
+/// CARD-2195: an answer reached because the resolver failed is never cached; the last good resolver answer is kept
+/// instead when there is one, and a failed resolver is not asked again for <see cref="ResolverFailureBackoff"/>. The
+/// cache holds at most <see cref="MaxCacheEntries"/> identities and is cleared when the settings change.
 /// </summary>
 public sealed class ReviewIdentityMapper
 {
@@ -25,8 +28,23 @@ public sealed class ReviewIdentityMapper
     private readonly TimeProvider _time;
     private readonly ILogger<ReviewIdentityMapper> _logger;
     private readonly ConcurrentDictionary<(string Identity, string Host), (ReviewMappedLogin Answer, DateTimeOffset Until)> _cache = new();
+    private long _resolverDownUntilTicks;
 
     public const string ResolverClient = "review-identity-resolver";
+
+    /// <summary>How long a failed resolver is left alone before it is asked again (CARD-2195).</summary>
+    public static readonly TimeSpan ResolverFailureBackoff = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The longest a resolver call may take (CARD-2195): the viewer is resolved synchronously on the request, so a slow
+    /// resolver holds every uncached request; <c>ResolverTimeoutSeconds</c> above this is capped.
+    /// </summary>
+    public static readonly TimeSpan MaxResolverTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The cache bound (CARD-2195): the key comes from a header, so it is not left to grow.</summary>
+    internal int MaxCacheEntries { get; init; } = 4096;
+
+    internal int CachedCount => _cache.Count;
 
     public ReviewIdentityMapper(IOptionsMonitor<ReviewSettings> settings, ILogger<ReviewIdentityMapper> logger,
         IHttpClientFactory? http = null, TimeProvider? time = null)
@@ -35,6 +53,8 @@ public sealed class ReviewIdentityMapper
         _logger = logger;
         _http = http;
         _time = time ?? TimeProvider.System;
+        // A changed rule, override or resolver must not keep answering from the old settings for CacheMinutes.
+        settings.OnChange((_, _) => _cache.Clear());
     }
 
     public ReviewMappedLogin Map(string identity, string? host = null)
@@ -46,15 +66,45 @@ public sealed class ReviewIdentityMapper
             return new(identity, "identity");
 
         var now = _time.GetUtcNow();
-        if (_cache.TryGetValue((identity, host), out var cached) && cached.Until > now)
+        var key = (identity, host);
+        var hasCached = _cache.TryGetValue(key, out var cached);
+        if (hasCached && cached.Until > now)
             return cached.Answer;
 
-        var answer = Override(settings, identity, host)
-            ?? Resolve(settings, identity, host)
-            ?? Rule(settings.Rule, identity)
-            ?? new ReviewMappedLogin(identity, "identity");
-        _cache[(identity, host)] = (answer, now + TimeSpan.FromMinutes(Math.Max(0, settings.CacheMinutes)));
+        var answer = Override(settings, identity, host);
+        var resolverFailed = false;
+        if (answer is null)
+        {
+            var resolved = Resolve(settings, identity, host, now);
+            answer = resolved.Answer;
+            resolverFailed = resolved.Failed;
+        }
+
+        if (resolverFailed)
+        {
+            // CARD-2195: never cache a fallback the resolver did not choose: a resolver-mapped author would not match their
+            // own PR until it expired. Keep the last good resolver answer, else fall through uncached.
+            if (hasCached && cached.Answer.Source == "resolver")
+                return cached.Answer;
+            return Rule(settings.Rule, identity) ?? new ReviewMappedLogin(identity, "identity");
+        }
+
+        answer ??= Rule(settings.Rule, identity) ?? new ReviewMappedLogin(identity, "identity");
+        Store(key, answer, now + TimeSpan.FromMinutes(Math.Max(0, settings.CacheMinutes)), now);
         return answer;
+    }
+
+    private void Store((string Identity, string Host) key, ReviewMappedLogin answer, DateTimeOffset until, DateTimeOffset now)
+    {
+        if (_cache.Count >= MaxCacheEntries && !_cache.ContainsKey(key))
+        {
+            foreach (var expired in _cache.Where(entry => entry.Value.Until <= now).Select(entry => entry.Key).ToList())
+                _cache.TryRemove(expired, out _);
+            if (_cache.Count >= MaxCacheEntries)
+                _cache.Clear();
+        }
+
+        _cache[key] = (answer, until);
     }
 
     private static ReviewMappedLogin? Override(ReviewIdentitySettings settings, string identity, string host) =>
@@ -62,14 +112,18 @@ public sealed class ReviewIdentityMapper
             ? new(login.Trim(), "override")
             : null;
 
-    private ReviewMappedLogin? Resolve(ReviewIdentitySettings settings, string identity, string host)
+    /// <summary>The resolver's answer (null: it has none, a 404 or a 200 without a login), or Failed when it could not answer.</summary>
+    private (ReviewMappedLogin? Answer, bool Failed) Resolve(ReviewIdentitySettings settings, string identity, string host, DateTimeOffset now)
     {
         if (string.IsNullOrWhiteSpace(settings.ResolverUrl) || _http is null)
-            return null;
+            return (null, false);
+        if (now.UtcTicks < Interlocked.Read(ref _resolverDownUntilTicks))
+            return (null, true);
         try
         {
             var client = _http.CreateClient(ResolverClient);
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.ResolverTimeoutSeconds, 1, 30));
+            var seconds = TimeSpan.FromSeconds(Math.Max(1, settings.ResolverTimeoutSeconds));
+            client.Timeout = seconds < MaxResolverTimeout ? seconds : MaxResolverTimeout;
             var separator = settings.ResolverUrl.Contains('?') ? '&' : '?';
             using var request = new HttpRequestMessage(HttpMethod.Get,
                 $"{settings.ResolverUrl.Trim()}{separator}identity={Uri.EscapeDataString(identity)}&host={Uri.EscapeDataString(host)}");
@@ -77,20 +131,23 @@ public sealed class ReviewIdentityMapper
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ResolverToken);
             using var response = client.Send(request);
             if (response.StatusCode == HttpStatusCode.NotFound)
-                return null;
+                return (null, false);
             response.EnsureSuccessStatusCode();
             using var stream = response.Content.ReadAsStream();
             using var document = JsonDocument.Parse(stream);
-            return document.RootElement.TryGetProperty("login", out var login) && login.ValueKind == JsonValueKind.String
-                && login.GetString() is { Length: > 0 } value
+            return (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("login", out var login) && login.ValueKind == JsonValueKind.String
+                && login.GetString() is { Length: > 0 } value && value.Trim().Length > 0
                 ? new(value.Trim(), "resolver")
-                : null;
+                : null, false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
-            // Never the URL's secret: the step and the identity only.
-            _logger.LogWarning("Review identity resolver failed for {Identity} on {Host} ({Error}); falling through", identity, host, ex.GetType().Name);
-            return null;
+            Interlocked.Exchange(ref _resolverDownUntilTicks, (now + ResolverFailureBackoff).UtcTicks);
+            // Never the URL's secret or the token (an HttpRequestException message can carry the URL): the step and the identity only.
+            _logger.LogWarning("Review identity resolver failed for {Identity} on {Host} ({Error}); falling through, uncached, for {Seconds} s",
+                identity, host, ex.GetType().Name, (int)ResolverFailureBackoff.TotalSeconds);
+            return (null, true);
         }
     }
 

@@ -854,6 +854,7 @@ public sealed class ScheduleService
             row.MissedGraceMinutes = grace < 0 ? throw new ValidationException(
                 nameof(PatchScheduleRequest.MissedGraceMinutes), "MissedGraceMinutes cannot be negative.") : grace;
 
+        var storedDelegate = row.DelegateRequestJson;
         if (row.Kind == ScheduleKind.ReviewRun && (request.ReviewRun is not null || request.SkipIfPreviousOpen is not null))
         {
             ApplyReviewRunFields(row, request.ReviewRun ?? ReviewRunRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
@@ -862,7 +863,7 @@ public sealed class ScheduleService
         {
             throw new ValidationException(nameof(PatchScheduleRequest.ReviewRun), "Only a ReviewRun schedule has a review run request.");
         }
-        else         if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
+        else if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
         {
             if (row.Kind != ScheduleKind.Delegate)
                 throw new ValidationException(nameof(PatchScheduleRequest.Delegate), "Only a Delegate schedule has a delegate task request.");
@@ -872,6 +873,25 @@ public sealed class ScheduleService
         var enabling = request.Enabled == true && !row.Enabled;
         if (request.Enabled is { } enabled)
             row.Enabled = enabled;
+
+        // GitHub #98 (CARD-2193): a Delegate schedule starts a paid task each fire. A changed task request (role, kind, model,
+        // runner, goal ...) or a re-enable is spend the operator has not accepted yet, so it needs acceptSpend like a create.
+        if (row.Kind == ScheduleKind.Delegate)
+        {
+            var delegateChanged = !string.Equals(storedDelegate, row.DelegateRequestJson, StringComparison.Ordinal);
+            if ((delegateChanged || enabling) && !request.AcceptSpend)
+            {
+                var preview = await BuildPreviewAsync(row, ct);
+                await _db.Entry(row).ReloadAsync(ct); // the refused patch leaves the tracked row as stored
+                throw new SpendUnacknowledgedException(preview);
+            }
+
+            if (request.AcceptSpend)
+            {
+                row.SpendAcceptedAt = now;
+                row.SpendAcceptedBy = "operator";
+            }
+        }
 
         if (enabling || recurrenceChanged)
             row.NextFireAt = ScheduleRecurrence.InitialNextFireAt(row, now);
@@ -988,11 +1008,21 @@ public sealed class ScheduleService
         return row;
     }
 
-    /// <summary>A Delegate schedule's task request: a goal is required; the rest is checked by task creation at fire time.</summary>
+    /// <summary>
+    /// A Delegate schedule's task request: a goal and a working directory are required; the rest is checked by task creation
+    /// at fire time. CARD-2192: a fire creates the task as a caller with no directory of its own to inherit, so a request
+    /// without workingDirectory would be refused (422) at every fire; it is refused here instead.
+    /// </summary>
     private static void ApplyDelegateFields(Schedule row, CreateAgentTaskRequest? request, bool skipIfPreviousOpen)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Goal))
             throw new ValidationException(nameof(CreateScheduleRequest.Delegate), "A Delegate schedule needs delegate.goal (the task prompt).");
+        if (string.IsNullOrWhiteSpace(request.WorkingDirectory))
+        {
+            throw new ValidationException(nameof(CreateScheduleRequest.Delegate),
+                "A Delegate schedule needs delegate.workingDirectory: a fire creates its task with no caller directory to inherit.");
+        }
+
         row.DelegateRequestJson = JsonSerializer.Serialize(request, ScheduledDelegates.Json);
         row.SkipIfPreviousOpen = skipIfPreviousOpen;
     }

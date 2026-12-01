@@ -314,6 +314,30 @@ public class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task A_login_permission_prefers_the_role_name_and_is_null_for_an_unknown_login()
+    {
+        // GitHub #96 (CARD-2196): GitHub's legacy "permission" folds maintain into write and triage into read; role_name keeps them.
+        var handler = new FakeHandler(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repos/acme/widgets" => Json(HttpStatusCode.OK, """{"id":501}"""),
+            "/api/v3/repositories/501/collaborators/keeper/permission" =>
+                Json(HttpStatusCode.OK, """{"permission":"write","role_name":"maintain","user":{"login":"keeper"}}"""),
+            "/api/v3/repositories/501/collaborators/sorter/permission" =>
+                Json(HttpStatusCode.OK, """{"permission":"read","role_name":"triage","user":{"login":"sorter"}}"""),
+            "/api/v3/repositories/501/collaborators/custom/permission" =>
+                Json(HttpStatusCode.OK, """{"permission":"write","role_name":"release-manager","user":{"login":"custom"}}"""),
+            "/api/v3/repositories/501/collaborators/ghost/permission" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        (await host.GetLoginPermissionAsync(Target, "keeper", default)).ShouldBe("maintain");
+        (await host.GetLoginPermissionAsync(Target, "sorter", default)).ShouldBe("triage");
+        (await host.GetLoginPermissionAsync(Target, "custom", default)).ShouldBe("write", "a custom role falls back to the base permission");
+        (await host.GetLoginPermissionAsync(Target, "ghost", default)).ShouldBeNull("a 404 is no permission, not an error");
+    }
+
+    [Test]
     public async Task A_stored_repository_identity_pins_the_provider_target_after_a_rename()
     {
         var repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501);

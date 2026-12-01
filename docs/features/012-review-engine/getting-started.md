@@ -206,7 +206,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `ClientId` | The App's Client ID (`Iv23…`), or an OAuth App's client id |
 | `ClientSecretConfigKey` (`Review:Secrets:GitHubOAuthClientSecret`) | The key that holds the client secret |
 | `AllowedLogins:<n>` (none) | Logins that may sign in and decide gates on every repo |
-| `RequiredRepoPermission` (`write`) | The least access to a reviewed repo that lets someone sign in and decide its gates: `read`, `write` or `admin`. `none` lets anyone with a GitHub account in. |
+| `RequiredRepoPermission` (`write`) | The least access to a reviewed repo that lets someone sign in and decide its gates: `read`, `triage`, `write`, `maintain` or `admin`, in that order (read from GitHub's `role_name`, so `maintain` refuses a writer; CARD-2196). `none` lets anyone with a GitHub account in. |
 | `SessionHours` (168) | How long a session lasts after its last use |
 | `KeyRingPath` (none) | A folder for the keys that protect the sign-in cookies. Absent: the server's own data-protection key ring, which in a Linux container makes no keys without a certificate. Set it in Docker; the review compose file does. |
 | `WebBaseUrl` (`https://github.com`), `ApiBaseUrl` (derived) | For GitHub Enterprise Server: `https://<host>`; the API root then defaults to `https://<host>/api/v3` |
@@ -634,12 +634,18 @@ name. The steps run in order, and the first answer wins:
 1. `Overrides:<identity>:github`, an alias table, for example `Overrides:first.last:github = flast-gh`.
 2. `ResolverUrl`, called as `GET <url>?identity=first.last&host=github`, with `ResolverToken` as a
    bearer token when it is set. It answers `{ "login": "first-last" }`, or 404 for an unknown identity.
-   A failure, or a timeout after `ResolverTimeoutSeconds` (2), is logged and the next step runs.
+   A 200 with no `login` counts as no answer, like a 404. A failure (a 5xx, an error, or a timeout after
+   `ResolverTimeoutSeconds` (2), capped at 5 because the viewer is resolved on the request) is logged,
+   without the URL or the token, and the next step runs.
 3. `Rule`, a declarative transform. It applies `Lowercase`, then `Replace` (for example `{ ".": "-" }`),
    then a `Pattern`/`Replacement` regex, then `Prefix` and `Suffix`.
 4. Otherwise the identity is used unchanged.
 
-Answers are cached for `CacheMinutes` (10). `GET /api/review-me` shows the `identity`, the mapped
+Answers are cached for `CacheMinutes` (10), at most 4096 identities, and the cache is cleared when the
+settings change. An answer reached because the resolver failed is never cached (CARD-2195): the last good
+resolver answer for that identity is used instead when there is one, and otherwise the rule answers for
+that request only. After a failure the resolver is not asked again for 30 seconds, so a dead resolver
+does not slow every request. `GET /api/review-me` shows the `identity`, the mapped
 `login` and its `loginSource` (`override`, `resolver`, `rule`, `identity`, or `code-host sign-in` when
 GitHub sign-in already gives the login), so a mismatch is visible. Not built yet: a login set by
 each user, the reverse mapping, a C# script rule, and an admin view of the identities seen.
@@ -651,9 +657,22 @@ doing OIDC against Keycloak, can name the viewer in a header:
   name and e-mail. A `Viewers` entry's display name wins over the header.
 - Map the identity to a GitHub login with `Review:Identity` (above), not a rewrite at the gateway.
 - Set `Review:HeaderViewerRequiredRepoPermission` (for example `write`) to check repo access as GitHub
-  sign-in does. A header viewer then decides a repo's gates only when the code host reports that
-  permission for their login. The check uses the instance's GitHub token. Without it, any viewer may
-  decide any gate.
+  sign-in does. A header or default viewer then decides a repo's gates only when the code host reports
+  that permission for their mapped login (`Review:Identity`, below the proxy's own name). The check
+  uses the instance's GitHub token. Without it, any viewer may decide any gate. The check fails closed
+  (CARD-2196):
+  - The value must be `read`, `triage`, `write`, `maintain` or `admin`, which rank in that order, so
+    `maintain` refuses a writer. Anything else, `none` included, stops the server at startup. If the value
+    is changed at run time to something else, every decision is refused. To turn the check off, leave the
+    setting unset.
+  - The permission is read from GitHub's `role_name`, so `maintain` and `triage` are told apart from
+    `write` and `read`. A custom role counts as its base permission.
+  - A login GitHub does not know (404), and a permission that cannot be read, are refused.
+  - A Local review has no code host to ask, so its gates cannot be decided while the setting is on.
+  - The gate's `viewerCanDecide` and `viewerCannotDecideReason` carry the same check, so the UI does
+    not offer a decision the server would refuse. That costs one GitHub call per repo per request
+    while the setting is on.
+  - GitHub sign-in (`Review:Auth:Mode` GitHub) skips this check: it checks repo access at sign-in.
 - The proxy must strip a client-sent copy of the header at the edge. Restrict the server's ingress to
   the proxy, because anyone who can reach the server directly can send the header. API clients go
   through the proxy with their bearer token like a browser does.

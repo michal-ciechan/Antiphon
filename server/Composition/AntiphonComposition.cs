@@ -106,6 +106,8 @@ internal static class AntiphonComposition
             if (string.IsNullOrEmpty(s.Auth.ClientSecret) && !string.IsNullOrWhiteSpace(s.Auth.ClientSecretConfigKey))
                 s.Auth.ClientSecret = builder.Configuration[s.Auth.ClientSecretConfigKey];
         }).Validate(s => s.Auth.Problem() is null, "Review:Auth is not valid: set Mode None, or GitHub with ClientId and the client secret (getting-started section 7.1).")
+            // CARD-2196: an unknown HeaderViewerRequiredRepoPermission ranks 0 and would admit everyone; refuse to start instead.
+            .Validate(s => s.Problem() is null, "Review:HeaderViewerRequiredRepoPermission is not read, triage, write, maintain or admin; leave it unset to skip the check (getting-started section 7.1).")
             .ValidateOnStart();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.

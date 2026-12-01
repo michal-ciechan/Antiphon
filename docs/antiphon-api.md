@@ -1107,14 +1107,20 @@ POST   /api/schedules/{id}/fire-now          bypasses grace, does not advance re
 
 `kind: Delegate` (GitHub #98) creates an agent task each fire. `delegate` is the task request, exactly as
 `POST /api/agent-tasks` takes it: goal, title, role, agentKind, model, workspace, runnerId, scope,
-worktreeBaseRequestedRef, and the rest. Create needs `acceptSpend: true`; without it the answer is 422
+worktreeBaseRequestedRef, and the rest. `delegate.goal` and `delegate.workingDirectory` are required at create and
+PATCH (422 otherwise; CARD-2192): a fire creates the task as a caller with no directory of its own to inherit, so a
+request without one would be refused at every fire. Create needs `acceptSpend: true`; without it the answer is 422
 `spend_unacknowledged` and the preview says `spend: immediate task`. A fire is a manual (operator) creation, so
 every pipeline, stage and host cap, quota and model hold applies. A 403, 409 or 422 is a `Refused` fire, which
 raises `ScheduleMisfired`. It is never retried or rerouted, and the next occurrence tries again. A created task is
 `Delegated`, with the task id in the fire's `createdTaskId`. With `skipIfPreviousOpen`, a fire is
 `SkippedPreviousOpen` while the previous fire's task is still open. `PATCH` takes `delegate` and
-`skipIfPreviousOpen`. On the command line:
-`scripts/antiphon schedule new --delegate --role Review [--kind K] [--model M] [--worktree] [--runner r]
+`skipIfPreviousOpen`. A `PATCH` that changes the task request (role, kind, model, runner, goal, anything in it) or
+enables the schedule again needs `acceptSpend: true`, or it is 422 `spend_unacknowledged` with the preview and
+changes nothing (CARD-2193); `schedule edit <id> ... --accept-spend` and `schedule enable <id> --accept-spend` send it.
+A name, recurrence or `skipIfPreviousOpen` change needs none. A fire that throws anything other than a 403, 409 or 422
+is `Failed`. On the command line:
+`scripts/antiphon schedule new --delegate --role Review --directory <repo> [--kind K] [--model M] [--worktree] [--runner r]
 [--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
 `scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a
 Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a keep-six orchestrator previews
@@ -1255,7 +1261,10 @@ Success is HTTP 200 unless shown otherwise. The [sign-in gate](#0-authentication
 routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisions follow
 `Review:Auth:RequiredRepoPermission` and the viewer's access grants. People in
 `Review:Auth:AllowedLogins` have a grant for gate decisions on every review repo. The gate reports
-`viewerCanDecide` and `viewerCannotDecideReason`.
+`viewerCanDecide` and `viewerCannotDecideReason`. With sign-in off and `Review:HeaderViewerRequiredRepoPermission` set (GitHub #96),
+a decision needs that permission for the viewer's mapped login, and `viewerCanDecide` carries the same check; a refusal
+is 403 `review_gate_repo_permission`. An unknown value stops the server at startup and refuses every decision, and a
+Local review's gates are refused while it is set (CARD-2196, getting-started 7.1).
 
 | Method | Route | Request | Response |
 |---|---|---|---|
