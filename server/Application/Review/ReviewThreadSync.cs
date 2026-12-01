@@ -1,0 +1,129 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>What a thread sync changed (GitHub #64).</summary>
+public sealed record ReviewThreadSyncResult(int Threads, int Imported, int Replies, int Resolved)
+{
+    public string Describe() => $"{Threads} PR threads read: {Imported} imported from other reviewers, {Replies} replies recorded, {Resolved} marked resolved";
+}
+
+/// <summary>
+/// GitHub #64: brings a PR's review threads into the run. A thread Antiphon opened (its first comment is a finding's
+/// comment) gets every later comment by someone else recorded as a <c>Reply</c> event on the finding, and a thread resolved or
+/// outdated on the code host moves an open finding to <c>Accepted</c> or <c>Outdated</c>. A thread someone else opened is
+/// imported once as an external finding (flag <c>external</c>, check <c>external:&lt;login&gt;</c>, confidence 0 so it never
+/// blocks a round), keyed by the host comment id, and its state follows the thread. Idempotent: a reply is keyed by its
+/// comment id in the event text.
+/// </summary>
+public static class ReviewThreadSync
+{
+    public const string ExternalFlag = "external";
+    public const string ExternalCheckPrefix = "external:";
+
+    public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
+        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent)
+    {
+        int imported = 0, replies = 0, resolved = 0;
+        var byComment = findings.Where(f => f.ExternalCommentId is not null).ToDictionary(f => f.ExternalCommentId!, StringComparer.Ordinal);
+        var next = findings.Count == 0 ? 1 : findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).Max() + 1;
+        foreach (var thread in threads.Where(t => t.Comments.Count > 0))
+        {
+            var first = thread.Comments[0];
+            if (byComment.TryGetValue(first.CommentId, out var finding))
+            {
+                var external = finding.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase);
+                foreach (var comment in thread.Comments.Skip(1).Where(c => external || !string.Equals(c.AuthorLogin, first.AuthorLogin, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var marker = Marker(comment.CommentId);
+                    if (finding.Events.Any(e => e.Text?.EndsWith(marker, StringComparison.Ordinal) == true))
+                        continue;
+                    addEvent(new ReviewFindingEvent
+                    {
+                        Id = Guid.NewGuid(),
+                        FindingId = finding.Id,
+                        Action = ReviewFindingAction.Reply,
+                        ActorLogin = comment.AuthorLogin,
+                        Text = $"{comment.Body.Trim()}\n\n{marker}",
+                        SyncState = ReviewSyncState.NotApplicable,
+                        CreatedAt = comment.CreatedAt == DateTime.MinValue ? now : comment.CreatedAt,
+                    });
+                    replies++;
+                }
+
+                if (FollowState(finding, thread, external, now))
+                    resolved++;
+                continue;
+            }
+
+            if (string.Equals(first.AuthorLogin, ReviewWalk.BotLogin, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var title = FirstLine(first.Body);
+            var importedFinding = new ReviewFinding
+            {
+                Id = Guid.NewGuid(),
+                RunId = run.Id,
+                Key = $"F{next++}",
+                CheckId = ExternalCheckPrefix + first.AuthorLogin,
+                Severity = ReviewSeverity.Minor,
+                Flags = [ExternalFlag],
+                Confidence = 0,
+                FilePath = thread.Path ?? "",
+                LineStart = thread.Line,
+                Anchor = $"(code host thread {thread.ThreadId})",
+                Title = title.Length <= 1000 ? title : title[..1000],
+                Body = $"Raised by {first.AuthorLogin} on the PR.\n\n{first.Body.Trim()}",
+                Status = ReviewFindingStatus.Open,
+                RoundRaised = run.Round,
+                Posted = true,
+                ExternalCommentId = first.CommentId,
+                ExternalThreadId = thread.ThreadId,
+                ExternalThreadUrl = first.Url,
+                SyncState = ReviewSyncState.NotApplicable,
+                CreatedAt = first.CreatedAt == DateTime.MinValue ? now : first.CreatedAt,
+                UpdatedAt = now,
+            };
+            FollowState(importedFinding, thread, external: true, now);
+            addFinding(importedFinding);
+            byComment[first.CommentId] = importedFinding;
+            imported++;
+        }
+
+        return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved);
+    }
+
+    /// <summary>How many of the run's findings came from other reviewers (the "found by others" count).</summary>
+    public static int FoundByOthers(IEnumerable<ReviewFinding> findings) =>
+        findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase));
+
+    public static string Marker(string commentId) => $"(code host comment {commentId})";
+
+    private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now)
+    {
+        var open = finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix or ReviewFindingStatus.Disputed;
+        if (open && thread.IsResolved)
+        {
+            finding.Status = ReviewFindingStatus.Accepted;
+            finding.UpdatedAt = now;
+            return true;
+        }
+
+        if (open && thread.IsOutdated && external)
+        {
+            finding.Status = ReviewFindingStatus.Outdated;
+            finding.UpdatedAt = now;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string FirstLine(string body)
+    {
+        var line = body.Trim().Split('\n', 2)[0].Trim();
+        return line.Length == 0 ? "(empty comment)" : line;
+    }
+}

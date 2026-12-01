@@ -111,8 +111,9 @@ public sealed class ReviewService(
             ?? throw reads.RunNotFound(id);
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
+        var others = await db.ReviewFindings.CountAsync(f => f.RunId == id && f.Flags.Contains(ReviewThreadSync.ExternalFlag), ct);
         var workflow = run.Gates.Count == 0 ? workflows.Default : await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing);
+        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, others);
     }
 
     /// <summary>
@@ -276,6 +277,9 @@ public sealed class ReviewService(
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
         run.UpdatedAt = now;
+
+        // GitHub #64: the PR's review threads (replies, resolved state, other reviewers' comments), before any terminal state.
+        await SyncThreadsAsync(run, now, ct);
 
         // Merged or closed on the code host: the run ends wherever it stands (design 8.5).
         if (pr.State is CodeHostPullRequestState.Merged or CodeHostPullRequestState.Closed)
@@ -607,6 +611,32 @@ public sealed class ReviewService(
         await PublishAsync(id, ct);
         await reviewTasks.ReconcileSupersededAsync(id, ct);
         return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
+    /// GitHub #64: reads every review thread on the PR and applies it to the run's findings (<see cref="ReviewThreadSync"/>).
+    /// Best effort: a code host that cannot list threads, or fails, leaves the findings as they are. Not for a dry run, whose
+    /// findings have no threads.
+    /// </summary>
+    internal async Task<ReviewThreadSyncResult?> SyncThreadsAsync(ReviewRun run, DateTime now, CancellationToken ct)
+    {
+        if (run.Subject.PrNumber is null || run.DryRun)
+            return null;
+        IReadOnlyList<CodeHostReviewThread> threads;
+        try
+        {
+            var binding = router.Resolve(run.Subject);
+            threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+
+        if (threads.Count == 0)
+            return new ReviewThreadSyncResult(0, 0, 0, 0);
+        var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
+        return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e));
     }
 
     /// <summary>
@@ -1320,7 +1350,7 @@ public sealed class ReviewService(
         DryRun = run.DryRun,
     };
 
-    private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
+    private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, int foundByOthers = 0)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates));
@@ -1346,6 +1376,7 @@ public sealed class ReviewService(
             OpenGate = summary.OpenGate,
             DryRun = summary.DryRun,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
+            FoundByOthers = foundByOthers,
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,

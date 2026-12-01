@@ -73,6 +73,12 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
 
+    /// <summary>Review threads per PR number (GitHub #64); none when not scripted.</summary>
+    public ConcurrentDictionary<int, IReadOnlyList<CodeHostReviewThread>> Threads { get; } = new();
+
+    public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(target.PrNumber is { } n && Threads.TryGetValue(n, out var threads) ? threads : (IReadOnlyList<CodeHostReviewThread>)[]);
+
     /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
     public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
 
