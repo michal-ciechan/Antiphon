@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -7,6 +8,8 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -274,15 +277,14 @@ public class WallRerouteDispatchTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
         var task = await SeedQueuedOpusAsync(schema, workspace.Path);
-        var (service, _, provider) = CapacityRecoveryTestSupport.CreateService(schema);
+        var (service, time, provider) = CapacityRecoveryTestSupport.CreateService(schema);
         await using var services = provider;
         var wait = await service.EnsureWaitAsync(CapacityRecoveryTestSupport.Registration(
             $"task:{task.Id:N}", CapacityWaitConsumerKind.QueuedTask, taskId: task.Id,
             holdAlreadyCleared: true), CancellationToken.None);
         (await service.GrantReadyAsync(CancellationToken.None)).ShouldBe(1);
         var fault = new ThrowOnReceiptSave("40P01");
-        var result = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString, fault)
-            .TickAsync(CancellationToken.None);
+        var result = await CreateGrantClockDispatcher(schema, time, fault).TickAsync(CancellationToken.None);
         fault.Throws.ShouldBe(1);
         result.Dispatched.ShouldBe(0);
         result.Failures.ShouldBe(0);
@@ -299,8 +301,18 @@ public class WallRerouteDispatchTests
         (await verify.CapacityRecoveryProviderStates.SingleAsync(s => s.Kind == AgentKind.ClaudeCode))
             .GrantedWaitId.ShouldBe(wait.Id);
 
-        var launched = await CapacityRecoveryTaskTests.CreateDispatcher(schema.ConnectionString)
-            .TickAsync(CancellationToken.None);
+        // The transient claim fault backs the task off (commit 5d70bb73a0): a tick inside the
+        // backoff leaves it queued; the first tick at the recorded retry time dispatches it.
+        var retry = await verify.AgentTaskAdmissionRetries.AsNoTracking().SingleAsync(r => r.TaskId == task.Id);
+        retry.Attempts.ShouldBe(1);
+        retry.TerminalReason.ShouldBeNull();
+        var backedOff = await CreateGrantClockDispatcher(schema, time).TickAsync(CancellationToken.None);
+        backedOff.Dispatched.ShouldBe(0);
+        backedOff.Failures.ShouldBe(0);
+        (await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).Status
+            .ShouldBe(AgentTaskStatus.Queued);
+        time.Advance(retry.NextAttemptAt - time.GetUtcNow().UtcDateTime);
+        var launched = await CreateGrantClockDispatcher(schema, time).TickAsync(CancellationToken.None);
         launched.Dispatched.ShouldBe(1);
         var dispatched = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
         dispatched.Status.ShouldBe(AgentTaskStatus.Dispatched);
@@ -421,6 +433,23 @@ public class WallRerouteDispatchTests
             progressed.AdmissionCount.ShouldBe(1);
         }
     }
+
+    // The dispatcher reads the clock that stamped the grant, with the grant service's admission
+    // interval, so stepping past a database-fault backoff never expires the grant on wall time.
+    private static AgentTaskDispatcher CreateGrantClockDispatcher(
+        IsolatedTestSchema schema, FakeTimeProvider time, IInterceptor? interceptor = null) =>
+        CapacityRecoveryTaskTests.CreateDispatcherProvider(schema.ConnectionString, interceptor, time,
+                configure: services => services.AddSingleton(Options.Create(new SupervisionSettings
+                {
+                    CapacityRecovery = new CapacityRecoverySettings
+                    {
+                        Enabled = true,
+                        AdmissionIntervalSeconds = 60,
+                        JitterSeconds = 0,
+                        MaxEpisodeAttempts = 3,
+                    },
+                })))
+            .CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
 
     internal sealed class ThrowOnReceiptSave : SaveChangesInterceptor
     {
