@@ -47,6 +47,8 @@ namespace Antiphon.Nightly
         /// <summary>The selector could not name the complete set (complete false): every selected suite runs whole.</summary>
         public bool Whole { get; set; }
         public string[] IncompleteReasons { get; set; } = Array.Empty<string>();
+        /// <summary>Task 90a1d815: the Antiphon.sln rule that fired (the selector's solution.rule); "" when the range left the solution alone.</summary>
+        public string SolutionRule { get; set; } = "";
         /// <summary>Task 6ea4dc38: a restart selection (mode restart, qualification-plan-restart); null for a class selection.</summary>
         public RcRestartSet Restart { get; set; }
     }
@@ -150,6 +152,7 @@ namespace Antiphon.Nightly
                 Entries = entries,
                 Whole = whole,
                 IncompleteReasons = whole ? reasons.Distinct(StringComparer.Ordinal).ToArray() : Array.Empty<string>(),
+                SolutionRule = document["solution"] is JsonObject solution ? Text(solution["rule"]) : "",
                 Rows = Batch(Rows(document["filters"]), limit),
                 WindowsRows = Batch(Rows(document["windowsFilters"]), limit),
             };
