@@ -50,6 +50,8 @@ public static class ReviewRunEndpoints
         evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();
         evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
+        evals.MapPost("/suites/{suite}/import", async (string suite, ReviewEvalImportRequest request, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ImportRunAsync(suite, request, ct))).AllowRepositoryReview();
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
 

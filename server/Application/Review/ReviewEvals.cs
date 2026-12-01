@@ -17,6 +17,9 @@ public sealed class ReviewEvalCase
     public int? PrNumber { get; set; }
     public string? BaseSha { get; set; }
     public string? HeadSha { get; set; }
+
+    /// <summary>The workflow revision the case runs on (#69); absent, the repository's current one.</summary>
+    public Guid? WorkflowRevisionId { get; set; }
     public ReviewEvalExpectations Expect { get; set; } = new();
 }
 
@@ -140,7 +143,50 @@ public static partial class ReviewEvals
         return cases;
     }
 
+    public static bool IsSlug(string name) => Slug().IsMatch(name);
+
     public static ReviewEvalCase Parse(string yaml) => Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
+
+    private static readonly ISerializer YamlOut = new SerializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitEmptyCollections | DefaultValuesHandling.OmitNull)
+        .Build();
+
+    public static string Write(ReviewEvalCase c) =>
+        "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n" + YamlOut.Serialize(new
+        {
+            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.Expect,
+        });
+
+    /// <summary>The window either side of a finding's line that an imported expectation accepts.</summary>
+    public const int ImportLineWindow = 5;
+
+    /// <summary>
+    /// GitHub #94 item 5: a case from a past run's labelled outcomes. A finding the author fixed, will fix or accepted, and
+    /// one another reviewer raised (#64), is a <c>mustFind</c> (file, a line window, its severity); a dismissed finding is a
+    /// <c>mustNotPost</c> (file and a narrow window). Disputed and still-open findings carry no label and are left out.
+    /// </summary>
+    public static ReviewEvalCase FromRun(ReviewHost host, string repo, int? prNumber, string? baseSha, string? headSha,
+        IReadOnlyList<(string File, int? Line, ReviewSeverity Severity, ReviewFindingStatus Status, bool External)> findings)
+    {
+        var c = new ReviewEvalCase { Host = host, Repo = repo, PrNumber = prNumber, BaseSha = prNumber is null ? baseSha : null,
+            HeadSha = prNumber is null ? headSha : null };
+        foreach (var f in findings.Where(f => f.File.Length > 0))
+        {
+            List<int> Window(int width) => f.Line is { } line ? [Math.Max(1, line - width), line + width] : [];
+            var accepted = f.Status is ReviewFindingStatus.Fixed or ReviewFindingStatus.WillFix or ReviewFindingStatus.Accepted;
+            if (accepted || (f.External && f.Status is ReviewFindingStatus.Open))
+                c.Expect.MustFind.Add(new ReviewEvalFindingExpectation
+                {
+                    File = f.File, Lines = Window(ImportLineWindow),
+                    MinSeverity = (f.External ? ReviewSeverity.Minor : f.Severity).ToString().ToLowerInvariant(), Posted = true,
+                });
+            else if (f.Status is ReviewFindingStatus.Dismissed)
+                c.Expect.MustNotPost.Add(new ReviewEvalFindingExpectation { File = f.File, Lines = Window(1), Posted = true });
+        }
+
+        return c;
+    }
 
     public static string Trigger(string evalId, string suite, string caseName) => $"{TriggerPrefix}{evalId}:{suite}/{caseName}";
 

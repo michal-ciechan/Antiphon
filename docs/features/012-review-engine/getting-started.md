@@ -1195,6 +1195,7 @@ expect:
 - `GET /api/review-evals/suites` lists the suites and their cases.
 - `POST /api/review-evals/runs { suite }` starts one dry run (#88) per case and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review.
+- `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

@@ -17,6 +17,11 @@ public sealed record ReviewEvalStarted(string EvalId, string Suite, IReadOnlyLis
 
 public sealed record ReviewEvalSuiteDto(string Suite, IReadOnlyList<string> Cases);
 
+/// <summary>GitHub #94: a case to import from a past run.</summary>
+public sealed record ReviewEvalImportRequest(Guid RunId, string Case, bool Overwrite = false);
+
+public sealed record ReviewEvalImported(string Suite, string Case, int MustFind, int MustNotPost);
+
 /// <summary>
 /// GitHub #94: regression evals. Start replays every case of a suite as a dry run (#88), tagged by its first iteration's
 /// trigger (<c>eval:&lt;id&gt;:&lt;suite&gt;/&lt;case&gt;</c>), so an eval needs no table of its own; scoring reads those runs
@@ -65,12 +70,42 @@ public sealed class ReviewEvalService(
         foreach (var c in cases)
         {
             var run = await reviews.CreateRunAsync(
-                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true),
+                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId),
                 ReviewEvals.Trigger(evalId, suite, c.Name), null, ct);
             started.Add(new(c.Name, run.Id));
         }
 
         return new(evalId, suite, started);
+    }
+
+    /// <summary>
+    /// GitHub #94 item 5: writes a case file from a past run's labelled outcomes (<see cref="ReviewEvals.FromRun"/>) into the
+    /// suite folder, creating the folder. An existing case is replaced only with <paramref name="overwrite"/>.
+    /// </summary>
+    public async Task<ReviewEvalImported> ImportRunAsync(string suite, ReviewEvalImportRequest request, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        suite = (suite ?? "").Trim();
+        var name = (request.Case ?? "").Trim();
+        if (!ReviewEvals.IsSlug(suite) || !ReviewEvals.IsSlug(name) || suite.Length + 1 + name.Length > ReviewEvals.MaxSuiteCaseLength)
+            throw new ValidationException("case", $"Suite and case need short slug names (suite/case at most {ReviewEvals.MaxSuiteCaseLength} characters).");
+        var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == request.RunId, ct)
+            ?? throw new NotFoundException("Review run", request.RunId);
+        var findings = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id)
+            .Select(f => new { f.FilePath, f.LineStart, f.Severity, f.Status, f.Flags })
+            .ToListAsync(ct);
+        var c = ReviewEvals.FromRun(run.Subject.Host, run.Subject.Repo, run.Subject.PrNumber, run.Subject.BaseSha, run.Subject.HeadSha,
+            findings.Select(f => (f.FilePath, f.LineStart, f.Severity, f.Status, f.Flags.Contains(ReviewThreadSync.ExternalFlag))).ToList());
+        if (c.Expect.MustFind.Count + c.Expect.MustNotPost.Count == 0)
+            throw new ValidationException("runId", "The run has no fixed, accepted, dismissed or other-reviewer findings to learn from.");
+
+        var folder = Path.Combine(Root, suite);
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name + ".yaml");
+        if (File.Exists(path) && !request.Overwrite)
+            throw new ConflictException($"Case {suite}/{name} exists; pass overwrite to replace it.", "review_eval_case_exists");
+        await File.WriteAllTextAsync(path, ReviewEvals.Write(c), ct);
+        return new ReviewEvalImported(suite, name, c.Expect.MustFind.Count, c.Expect.MustNotPost.Count);
     }
 
     public async Task<ReviewEvalScore> ScoreAsync(string evalId, string? baselineEvalId, CancellationToken ct)
