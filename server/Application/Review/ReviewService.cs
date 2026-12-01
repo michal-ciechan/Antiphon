@@ -724,7 +724,8 @@ public sealed class ReviewService(
         var now = Now();
         await SyncThreadsAsync(run, now, ct);
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
-        var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true, threadVerdicts: true);
+        var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true, threadVerdicts: true,
+            livePullRequest: pr.State == CodeHostPullRequestState.Open);
         run.UpdatedAt = now;
         // CARD-2220: an overlapping reconcile or finish that saved first has already queued these replies.
         await SaveClaimedAsync(run.Id, requireUnfinished: false, ct);
@@ -878,7 +879,7 @@ public sealed class ReviewService(
     /// The check reads files through the code host; without file reads every open finding is reported as still open.
     /// </summary>
     private async Task<ReviewFinishReport> FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now,
-        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false, bool threadVerdicts = false)
+        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false, bool threadVerdicts = false, bool livePullRequest = false)
     {
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         CodeHostBinding? binding = null;
@@ -901,7 +902,7 @@ public sealed class ReviewService(
         try
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings, ReadAsync, now, e => db.ReviewFindingEvents.Add(e),
-                replyStillPresent);
+                replyStillPresent, livePullRequest);
         }
         catch (CodeHostException ex)
         {

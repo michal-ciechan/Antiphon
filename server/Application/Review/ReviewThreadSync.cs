@@ -14,7 +14,8 @@ public sealed record ReviewThreadSyncResult(int Threads, int Imported, int Repli
 /// <summary>
 /// GitHub #64: brings a PR's review threads into the run. A thread Antiphon opened (its first comment is a finding's
 /// comment) gets every later comment by someone else recorded as a <c>Reply</c> event on the finding, and a thread resolved or
-/// outdated on the code host moves an open finding to <c>Accepted</c> or <c>Outdated</c>. A thread someone else opened is
+/// outdated on the code host moves an open finding to <c>Accepted</c> or <c>Outdated</c>; an open blocker stays open and the
+/// resolution is recorded (CARD-2221). A thread someone else opened is
 /// imported once as an external finding (flag <c>external</c>, check <c>external:&lt;login&gt;</c>, confidence 0 so it never
 /// blocks a round), keyed by the host comment id, and its state follows the thread. Idempotent: a reply is keyed by its
 /// comment id in the event text.
@@ -67,7 +68,7 @@ public static class ReviewThreadSync
                     replies++;
                 }
 
-                if (FollowState(finding, thread, external, now))
+                if (FollowState(finding, thread, external, now, addEvent))
                     resolved++;
                 continue;
             }
@@ -99,7 +100,7 @@ public static class ReviewThreadSync
                 CreatedAt = first.CreatedAt == DateTime.MinValue ? now : first.CreatedAt,
                 UpdatedAt = now,
             };
-            FollowState(importedFinding, thread, external: true, now);
+            FollowState(importedFinding, thread, external: true, now, addEvent);
             addFinding(importedFinding);
             byComment[first.CommentId] = importedFinding;
             imported++;
@@ -144,9 +145,31 @@ public static class ReviewThreadSync
         return ReviewFindingAction.Reply;
     }
 
-    private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now)
+    private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
         var open = finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix or ReviewFindingStatus.Disputed;
+        if (open && thread.IsResolved && !external && finding.Severity == ReviewSeverity.Blocker)
+        {
+            // CARD-2221: resolving the thread never clears a blocker: that takes a fix a round verifies or a NotABlocker reason
+            // (design 11.6, D-21). The resolution is recorded once and the finding stays open.
+            var note = $"The thread was resolved on the code host; a blocker stays open until a round verifies the fix or it is cleared with NotABlocker. (code host thread {thread.ThreadId} resolved)";
+            if (finding.Events.All(e => e.Text != note))
+            {
+                addEvent(new ReviewFindingEvent
+                {
+                    Id = Guid.NewGuid(),
+                    FindingId = finding.Id,
+                    Action = ReviewFindingAction.Reply,
+                    ActorLogin = ReviewWalk.BotLogin,
+                    Text = note,
+                    SyncState = ReviewSyncState.NotApplicable,
+                    CreatedAt = now,
+                });
+            }
+
+            return false;
+        }
+
         if (open && thread.IsResolved)
         {
             finding.Status = ReviewFindingStatus.Accepted;
