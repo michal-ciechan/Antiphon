@@ -91,6 +91,15 @@ public sealed partial class LandGraphEvaluationTests
         repo.AssertUntouched();
     }
 
+    // Projects the land graph may reference although they are not in Antiphon.sln. A solution build
+    // unsets Configuration and Platform on such a reference, so each entry needs a reason. Keep it
+    // empty unless a project is deliberately kept out of the solution; adding a project to the
+    // solution never needs a change here.
+    private static readonly IReadOnlyDictionary<string, string> DeliberatelyOutsideSolution =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // The real repository changes whenever a project joins the solution, so this asserts the
+    // invariant rather than a snapshot: every outside-solution reference is allow-listed with a reason.
     [Test]
     [Timeout(300_000)]
     public async Task C1780_RealRepositoryFlagsReferencesOutsideTheSolution()
@@ -100,14 +109,14 @@ public sealed partial class LandGraphEvaluationTests
         var flags = run.Lines.Where(line => line.StartsWith("outside-solution:", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        flags.ShouldBe(new[]
-        {
-            // Plain ProjectReference from Antiphon.Tests; not a StagedHelper, so nothing calls GetTargetPath with Configuration=$(Configuration).
-            "outside-solution: tests/Antiphon.DockerStack.Fixture/Antiphon.DockerStack.Fixture.csproj configuration=unset platform=unset",
-            // Plain ProjectReference from LandGraphAudit; not a StagedHelper, so a Release solution build leaves it at its own Debug output.
-            "outside-solution: tools/Antiphon.LandGraphAudit.Core/Antiphon.LandGraphAudit.Core.csproj configuration=unset platform=unset",
-            // Plain ProjectReference from Antiphon.Tests. TimeoutAudit.Tests is outside the solution closure. Not a StagedHelper.
-            "outside-solution: tools/Antiphon.TimeoutAudit/Antiphon.TimeoutAudit.csproj configuration=unset platform=unset",
-        });
+        var unexpected = flags
+            .Select(flag => System.Text.RegularExpressions.Regex.Match(flag,
+                "^outside-solution: (?<path>\\S+) configuration=\\S+ platform=\\S+$"))
+            .Where(match => !match.Success || !DeliberatelyOutsideSolution.ContainsKey(match.Groups["path"].Value))
+            .Select(match => match.Value.Length > 0 ? match.Value : "unparsed outside-solution line")
+            .ToArray();
+        unexpected.ShouldBeEmpty(
+            "add each project to Antiphon.sln, or list it in DeliberatelyOutsideSolution with a reason:\n"
+            + string.Join("\n", flags));
     }
 }
