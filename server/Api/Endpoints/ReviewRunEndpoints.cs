@@ -25,6 +25,13 @@ public static class ReviewRunEndpoints
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
 
+        // GitHub #100: the Kafka webhook trigger source's health and counts.
+        review.MapGet("/api/review-triggers", (ReviewTriggerHealth health, ReviewReadScope reads, ReviewViewer viewer) =>
+        {
+            RequireInstance(reads, viewer);
+            return Results.Ok(health.ToDto());
+        }).AllowRepositoryReview();
+
         // GitHub #68: upstream changes to pinned review sources.
         var sourcesGroup = review.MapGroup("/api/review-sources");
         sourcesGroup.MapGet("/", (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer) =>

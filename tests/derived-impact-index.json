@@ -15206,9 +15206,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 608,
+      "classes": 609,
       "reason": "cap",
-      "owed": 583,
+      "owed": 584,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -15666,6 +15666,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
+        "ReviewKafkaTriggerTests",
         "ReviewLoopTests",
         "ReviewMirrorCheckoutTests",
         "ReviewPromptNodeTests",
@@ -21792,6 +21793,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewViewer.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
@@ -21802,6 +21809,12 @@
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewTrustedProxyViewerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewWebhookEvents.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests"
       ]
     },
     {
@@ -28542,6 +28555,7 @@
       "classes": [
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
+        "ReviewKafkaTriggerTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
@@ -28550,6 +28564,12 @@
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewTriggerSettings.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests"
       ]
     },
     {

@@ -1,0 +1,214 @@
+using System.Collections.Concurrent;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>The trigger source's state (GitHub #100), for <c>GET /api/review-triggers</c>.</summary>
+public sealed record ReviewTriggerStatusDto(
+    bool Enabled,
+    bool Healthy,
+    string State,
+    DateTime? LastMessageAt,
+    DateTime? LastConsumeAt,
+    long Lag,
+    string? LastError,
+    int DecodeFailures,
+    IReadOnlyDictionary<string, int> Handled,
+    IReadOnlyDictionary<string, int> Ignored,
+    IReadOnlyDictionary<string, int> Failed,
+    int PollingIntervalSeconds);
+
+/// <summary>
+/// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has
+/// consumed (or found nothing) within the last two minutes, and is not lagging past
+/// <c>MaxLagSecondsBeforePollingFallback</c>. While healthy, polling slows to <c>PollingWhenHealthySeconds</c>.
+/// </summary>
+public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings, IOptions<ReviewPollingSettings> polling, TimeProvider time)
+{
+    private static readonly TimeSpan Heartbeat = TimeSpan.FromMinutes(2);
+
+    private readonly ConcurrentDictionary<string, int> _handled = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> _ignored = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> _failed = new(StringComparer.Ordinal);
+    private int _decodeFailures;
+
+    public DateTime? LastMessageAt { get; private set; }
+    public DateTime? LastMessageTimestamp { get; private set; }
+    public DateTime? LastConsumeAt { get; private set; }
+    public long Lag { get; private set; }
+    public string? LastError { get; private set; }
+    public bool Running { get; private set; }
+
+    private DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    public void Started() => Running = true;
+    public void Stopped(string? error) => (Running, LastError) = (false, error ?? LastError);
+    public void Error(string error) => LastError = error;
+
+    public void Consumed(DateTime? messageTimestamp, long lag)
+    {
+        LastConsumeAt = Now;
+        Lag = lag;
+        if (messageTimestamp is { } at)
+            (LastMessageAt, LastMessageTimestamp, LastError) = (Now, at, null);
+    }
+
+    public void Idle(long lag) => (LastConsumeAt, Lag) = (Now, lag);
+
+    public void DecodeFailed(string error) => (_decodeFailures, LastError) = (_decodeFailures + 1, $"decode: {error}");
+
+    public void Count(ReviewTriggerAction action, bool? ok)
+    {
+        var map = action.Kind == ReviewTriggerKind.Ignore ? _ignored : ok == false ? _failed : _handled;
+        map.AddOrUpdate(action.EventType, 1, (_, n) => n + 1);
+    }
+
+    public bool Healthy
+    {
+        get
+        {
+            var kafka = settings.Value.Kafka;
+            if (!kafka.Enabled || !Running || LastConsumeAt is not { } seen || Now - seen > Heartbeat)
+                return false;
+            return Lag == 0 || LastMessageTimestamp is not { } newest || (Now - newest).TotalSeconds <= kafka.MaxLagSecondsBeforePollingFallback;
+        }
+    }
+
+    /// <summary>How long the poller waits between passes: its interval, or the slow reconciliation while events flow.</summary>
+    public TimeSpan PollingInterval
+    {
+        get
+        {
+            var normal = polling.Value.Interval;
+            return Healthy ? TimeSpan.FromSeconds(Math.Max(normal.TotalSeconds, settings.Value.Kafka.PollingWhenHealthySeconds)) : normal;
+        }
+    }
+
+    public ReviewTriggerStatusDto ToDto() => new(settings.Value.Kafka.Enabled, Healthy,
+        !settings.Value.Kafka.Enabled ? "off" : !Running ? "stopped" : Healthy ? "healthy" : "unhealthy",
+        LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures,
+        new Dictionary<string, int>(_handled), new Dictionary<string, int>(_ignored), new Dictionary<string, int>(_failed),
+        (int)PollingInterval.TotalSeconds);
+}
+
+/// <summary>What the dispatcher does for an action (GitHub #100); the production one drives the poller and Refresh.</summary>
+public interface IReviewTriggerActions
+{
+    /// <summary>The configured polling repo the event is for, or null when it is not allowlisted.</summary>
+    ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId);
+
+    Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct);
+    Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct);
+    Task<int> BaseMovedAsync(ReviewPollingRepo repo, string branch, CancellationToken ct);
+}
+
+/// <summary>
+/// GitHub #100: applies trigger actions. The repo allowlist (<c>Review:Polling:Repos</c>, by name or repository id) is
+/// checked before any code host call. A delivery seen recently is skipped; every action is idempotent anyway, because it
+/// re-reads the code host and comment commands keep the poller's claim rows.
+/// </summary>
+public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health, ILogger<ReviewTriggerDispatcher> logger)
+{
+    private const int MaxRemembered = 10_000;
+    private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _order = new();
+
+    /// <summary>Whether the action was applied (false when ignored, filtered, a duplicate, or failed).</summary>
+    public async Task<bool> HandleAsync(ReviewTriggerAction action, CancellationToken ct)
+    {
+        if (action.Kind == ReviewTriggerKind.Ignore)
+        {
+            health.Count(action, null);
+            return false;
+        }
+
+        if (actions.Allowlisted(action.Repo, action.RepositoryId) is not { } repo)
+        {
+            health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
+            return false;
+        }
+
+        if (!_seen.TryAdd(action.DedupeKey, 0))
+        {
+            health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
+            return false;
+        }
+
+        _order.Enqueue(action.DedupeKey);
+        while (_order.Count > MaxRemembered && _order.TryDequeue(out var old))
+            _seen.TryRemove(old, out _);
+
+        try
+        {
+            switch (action.Kind)
+            {
+                case ReviewTriggerKind.PollRepository:
+                    await actions.PollRepositoryAsync(repo, ct);
+                    break;
+                case ReviewTriggerKind.RefreshPullRequest when action.PrNumber is { } pr:
+                    // A PR with no run yet is new to Antiphon: the poll pass decides whether it gets one.
+                    if (await actions.RefreshPullRequestAsync(repo, pr, ct) == 0)
+                        await actions.PollRepositoryAsync(repo, ct);
+                    break;
+                case ReviewTriggerKind.BaseMoved when action.Branch is { } branch:
+                    await actions.BaseMovedAsync(repo, branch, ct);
+                    break;
+            }
+
+            health.Count(action, true);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The polling fallback reconciles; a failed hint is counted, not retried here.
+            _seen.TryRemove(action.DedupeKey, out _);
+            health.Count(action, false);
+            logger.LogWarning(ex, "Review trigger {EventType} for {Repo} failed: {Reason}", action.EventType, action.Repo, action.Reason);
+            return false;
+        }
+    }
+}
+
+/// <summary>GitHub #100: the production trigger actions: the poller for a repository pass, Refresh for runs.</summary>
+public sealed class ReviewTriggerActions(IServiceScopeFactory scopes, ReviewPoller poller, IOptions<ReviewPollingSettings> polling) : IReviewTriggerActions
+{
+    public ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId) =>
+        ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(r =>
+            (fullName is not null && string.Equals(r.Repo.Trim(), fullName, StringComparison.OrdinalIgnoreCase))
+            || (repositoryId is { } id && poller.KnownRepositoryId(r) == id));
+
+    public Task PollRepositoryAsync(ReviewPollingRepo repo, CancellationToken ct) => poller.PollRepositoryAsync(repo, "event", ct);
+
+    public Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct) =>
+        RefreshAsync(repo, r => r.Subject.PrNumber == prNumber, ct);
+
+    public Task<int> BaseMovedAsync(ReviewPollingRepo repo, string branch, CancellationToken ct) =>
+        RefreshAsync(repo, r => r.Subject.BaseRef == branch, ct);
+
+    private async Task<int> RefreshAsync(ReviewPollingRepo repo, System.Linq.Expressions.Expression<Func<Domain.Entities.ReviewRun, bool>> which,
+        CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var name = repo.Repo.Trim();
+        var ids = await db.ReviewRuns.AsNoTracking()
+            .Where(r => r.Subject.Repo == name && !r.DryRun && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged)
+            .Where(which)
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            await using var runScope = scopes.CreateAsyncScope();
+            var service = ActivatorUtilities.CreateInstance<ReviewService>(runScope.ServiceProvider, new ReviewViewer(ReviewPoller.PollerActor, null, []));
+            await service.RefreshAsync(id, ct);
+        }
+
+        return ids.Count;
+    }
+}

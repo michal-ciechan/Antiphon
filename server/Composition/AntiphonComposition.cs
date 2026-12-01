@@ -1093,7 +1093,12 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<ReviewWorkflowExecutor>();
         // Code host polling (design 8.5, Review:Polling): one singleton serves the timer and POST /api/review-polling/poll.
         builder.Services.AddSingleton<ReviewPollingState>();
+        builder.Services.Configure<ReviewTriggerSettings>(builder.Configuration.GetSection(ReviewTriggerSettings.SectionName));
+        builder.Services.AddSingleton<ReviewTriggerHealth>();
         builder.Services.AddSingleton<ReviewPoller>();
+        builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
+        builder.Services.AddSingleton<ReviewTriggerDispatcher>();
+        builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
