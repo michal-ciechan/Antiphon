@@ -1,4 +1,8 @@
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -100,5 +104,142 @@ public class ReviewWorkflowOverlayTests
         clean.Applied.ShouldBeTrue();
         clean.Effective!.Edges.ShouldNotContain(e => e.From == "record-drift" || e.To == "record-drift");
         clean.Effective.Sections.SelectMany(s => s.NodeIds).ShouldNotContain("record-drift");
+    }
+
+    [Test]
+    public void Add_puts_new_nodes_and_edges_in_and_a_duplicate_id_is_a_conflict()
+    {
+        var result = ReviewWorkflowOverlay.Apply(Default, """
+            extends: pr-review
+            add:
+              nodes:
+                audit-merge: { kind: code, run: RecordBaseDrift, description: "Records the merge for the audit log." }
+              edges: [ "await-merge[merge] -> audit-merge" ]
+            """);
+
+        result.Conflicts.ShouldBeEmpty();
+        var graph = result.Effective!;
+        var added = graph.Node("audit-merge").ShouldNotBeNull();
+        added.Description.ShouldBe("Records the merge for the audit log.");
+        added.StringParam(ReviewWorkflowOverlay.OriginParam).ShouldBe("added");
+        graph.Edges.ShouldContain(e => e.From == "await-merge" && e.Label == "merge" && e.To == "audit-merge");
+        graph.Nodes.Count.ShouldBe(Default.Nodes.Count + 1);
+        graph.Edges.Count.ShouldBe(Default.Edges.Count + 1);
+
+        var duplicate = ReviewWorkflowOverlay.Apply(Default, """
+            extends: pr-review
+            add:
+              nodes:
+                publish: { kind: code, run: RecordBaseDrift }
+            """);
+        duplicate.Applied.ShouldBeFalse();
+        duplicate.Effective.ShouldBeNull();
+        duplicate.Conflicts.ShouldBe(["add: node 'publish' is already in the default."]);
+    }
+
+    /// <summary>A node id that is not a plain name is a conflict (the last good graph stays), never an exception.</summary>
+    [Test]
+    [Arguments("add:\n  nodes:\n    ? [a, b]\n    : { kind: code, run: RecordBaseDrift }\n")]
+    [Arguments("override:\n  ? { publish: x }\n  : { description: y }\n")]
+    public void A_node_id_that_is_not_a_plain_name_is_a_conflict(string operation)
+    {
+        var result = ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\n" + operation);
+
+        result.Applied.ShouldBeFalse();
+        result.Effective.ShouldBeNull();
+        result.Conflicts.ShouldHaveSingleItem().ShouldContain("must be a plain name");
+    }
+
+    /// <summary>
+    /// A real upstream change: the default gains a node after the overlay was written. Applying the overlay to the new
+    /// default keeps both the upstream node and the overlay's changes, and the result is marked rebased.
+    /// </summary>
+    [Test]
+    public void An_overlay_reapplied_to_a_changed_default_keeps_the_upstream_change_and_its_own()
+    {
+        var upstreamResult = ReviewWorkflowOverlay.Apply(Default, """
+            extends: pr-review
+            insert:
+              - node: upstream-check
+                between: "verify -> publish"
+                section: review
+                definition: { kind: code, run: RecordBaseDrift, description: "Added upstream." }
+            """);
+        upstreamResult.Conflicts.ShouldBeEmpty();
+        // The new default as shipped: the same graph with no overlay marks.
+        var upstream = upstreamResult.Effective! with
+        {
+            Nodes = upstreamResult.Effective!.Nodes.Select(n => n with
+            {
+                Params = n.Params.Where(p => p.Key != ReviewWorkflowOverlay.OriginParam).ToDictionary(p => p.Key, p => p.Value),
+            }).ToList(),
+        };
+        upstream.Hash().ShouldNotBe(Default.Hash());
+
+        var overlay = $$"""
+            extends: pr-review@{{Default.Hash()[..12]}}
+            insert:
+              - node: note-drift
+                between: "packs -> review"
+                definition: { kind: code, run: RecordBaseDrift }
+            override:
+              publish: { description: "Publish, as this instance tunes it." }
+            """;
+        ReviewWorkflowOverlay.Apply(Default, overlay).Rebased.ShouldBeFalse("written against this default");
+
+        var result = ReviewWorkflowOverlay.Apply(upstream, overlay);
+
+        result.Conflicts.ShouldBeEmpty();
+        result.Rebased.ShouldBeTrue();
+        result.BaseHash.ShouldBe(upstream.Hash());
+        var graph = result.Effective!;
+        graph.Node("upstream-check").ShouldNotBeNull().StringParam(ReviewWorkflowOverlay.OriginParam).ShouldBeNull("upstream, not overlay");
+        graph.Edges.ShouldContain(e => e.From == "verify" && e.To == "upstream-check");
+        graph.Edges.ShouldContain(e => e.From == "upstream-check" && e.To == "publish");
+        graph.Edges.ShouldContain(e => e.From == "packs" && e.To == "note-drift");
+        graph.Edges.ShouldContain(e => e.From == "note-drift" && e.To == "review");
+        graph.Node("publish")!.Description.ShouldBe("Publish, as this instance tunes it.");
+        var validation = ReviewWorkflowValidator.Validate(graph);
+        validation.Valid.ShouldBeTrue(string.Join("; ", validation.Diagnostics.Select(d => d.Message)));
+    }
+
+    private static ReviewWorkflowService Service(string? overlayPath) => new(
+        Options.Create(new ReviewDecisionSettings()), Options.Create(new ReviewCompletionSettings()), Options.Create(new ReviewPolicySettings()),
+        Options.Create(new ReviewSettings { WorkflowOverlayPath = overlayPath }), NullLogger<ReviewWorkflowService>.Instance);
+
+    [Test]
+    public void An_overlay_that_applies_but_fails_validation_is_a_conflict_and_yields_no_graph()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"antiphon-overlay-{Guid.NewGuid():N}.yaml");
+        try
+        {
+            File.WriteAllText(path, "extends: pr-review\nadd:\n  edges: [ \"publish -> ghost-node\" ]\n");
+            ReviewWorkflowOverlay.Apply(Default, File.ReadAllText(path)).Applied.ShouldBeTrue("no anchor is missing");
+
+            var (workflow, name, overlay) = Service(path).ResolveEffective();
+
+            workflow.ShouldBeNull();
+            name.ShouldStartWith("pr-review+overlay ");
+            overlay.ShouldNotBeNull().Conflicts.ShouldNotBeEmpty();
+            overlay.Conflicts.ShouldContain(c => c.Contains("ghost-node"), string.Join("; ", overlay.Conflicts));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public void An_unreadable_overlay_path_yields_no_graph_and_no_overlay()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"antiphon-overlay-missing-{Guid.NewGuid():N}.yaml");
+
+        var (workflow, name, overlay) = Service(path).ResolveEffective();
+
+        workflow.ShouldBeNull("the caller keeps the last good graph");
+        name.ShouldBe("pr-review+overlay");
+        overlay.ShouldBeNull();
+        var none = Service(null);
+        none.ResolveEffective().Workflow.ShouldBeSameAs(none.Default, "no overlay path: the default itself");
     }
 }

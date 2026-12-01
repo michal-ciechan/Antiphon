@@ -1,6 +1,10 @@
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -60,5 +64,56 @@ public class ReviewCheckLayersTests
             """, "instance:dup.md", "maintainability");
         parsed.Check.ShouldNotBeNull().OwnGroup.ShouldBeTrue();
         parsed.Check.Layer.ShouldBe("instance");
+    }
+
+    private const string InstanceCheck = """
+        ---
+        id: ACME-0001
+        title: Leases are released after the save
+        severity: major
+        ---
+        # @model: Selector
+        Does the change hold a lease across an awaited save, and release it in a finally block?
+        """;
+
+    /// <summary>
+    /// GitHub #73 regression, through <see cref="ReviewCheckCatalogue.LoadAsync"/> itself: seeds stay under an instance
+    /// check by default; <c>IncludeSeeds=false</c> drops them only when another check exists.
+    /// </summary>
+    [Test]
+    [Arguments(true, true, true)]
+    [Arguments(false, true, false)]
+    [Arguments(false, false, true)]
+    public async Task LoadAsync_layers_seeds_under_instance_checks_as_IncludeSeeds_says(bool includeSeeds, bool withInstanceCheck, bool seedsExpected)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-check-layers-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "data"));
+        try
+        {
+            if (withInstanceCheck)
+                File.WriteAllText(Path.Combine(root, "data", "acme-0001.md"), InstanceCheck);
+            var settings = new ReviewSettings { InstanceChecksPath = root, IncludeSeeds = includeSeeds };
+            var catalogue = new ReviewCheckCatalogue(Options.Create(settings), NullLogger<ReviewCheckCatalogue>.Instance);
+            var host = new ScriptedCodeHost(); // reads no files, so there is no repo layer
+            var binding = new CodeHostBinding(host, new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets", 1));
+
+            var set = await catalogue.LoadAsync(binding, new string('a', 40), CancellationToken.None);
+
+            set.Problems.ShouldBeEmpty();
+            var seedCount = catalogue.LoadSeeds([]).Count;
+            seedCount.ShouldBeGreaterThan(0);
+            set.Checks.Count(c => c.Layer == "seed").ShouldBe(seedsExpected ? seedCount : 0);
+            set.Checks.Any(c => c.Id == "ACME-0001" && c.Layer == "instance").ShouldBe(withInstanceCheck);
+            set.Sources.ShouldBe((seedsExpected, withInstanceCheck) switch
+            {
+                (true, true) => $"{seedCount} built-in seed, 1 instance",
+                (true, false) => $"{seedCount} built-in seed",
+                _ => "1 instance",
+            });
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }

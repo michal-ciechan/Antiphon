@@ -34,6 +34,23 @@ public class ReviewCodeOwnersTests
         ReviewCodeOwners.OwnersOf(rules, "tools/server/x.cs").ShouldBe(["@acme/platform"], "/server/ is anchored at the root");
     }
 
+    /// <summary>
+    /// GitHub CODEOWNERS: <c>docs/*</c> matches the files directly in <c>docs/</c> but not further nested files, while
+    /// <c>docs/</c>, <c>/docs/</c>, <c>docs</c> and <c>docs/**</c> cover everything under it.
+    /// </summary>
+    [Test]
+    public void A_single_star_last_segment_stays_in_its_folder_as_GitHub_documents()
+    {
+        var rules = ReviewCodeOwners.Parse("docs/*  @acme/docs\napps/  @acme/apps\n/build/logs/  @acme/build\nlib/**  @acme/lib\n");
+        ReviewCodeOwners.OwnersOf(rules, "docs/getting-started.md").ShouldBe(["@acme/docs"]);
+        ReviewCodeOwners.OwnersOf(rules, "docs/build-app/troubleshooting.md").ShouldBeEmpty("GitHub: docs/* does not match nested files");
+        ReviewCodeOwners.OwnersOf(rules, "docs/a/b.md").ShouldBeEmpty();
+        ReviewCodeOwners.OwnersOf(rules, "src/apps/x/y.cs").ShouldBe(["@acme/apps"], "apps/ matches a folder at any depth");
+        ReviewCodeOwners.OwnersOf(rules, "build/logs/2026/run.log").ShouldBe(["@acme/build"]);
+        ReviewCodeOwners.OwnersOf(rules, "lib/a/b/c.cs").ShouldBe(["@acme/lib"]);
+        ReviewCodeOwners.OwnersOf(ReviewCodeOwners.Parse("*  @acme/all\n"), "a/b/c.cs").ShouldBe(["@acme/all"], "a lone * still matches everything");
+    }
+
     [Test]
     public void Handles_split_into_teams_and_users_and_emails_are_dropped()
     {
@@ -103,5 +120,92 @@ public class ReviewCodeOwnersResolveTests
             new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
         nothing.Any.ShouldBeFalse();
         nothing.Source.ShouldBe("no CODEOWNERS and no fallback configured");
+    }
+
+    [Test]
+    public async Task A_repo_fallback_order_replaces_the_instance_order()
+    {
+        var settings = new Antiphon.Server.Application.Settings.ReviewOwnerSettings
+        {
+            Fallbacks = ["fixed", "catalog"],
+            Repos = { ["acme/widgets"] = new() { Owners = ["dana"], Fallbacks = ["catalog", "fixed"] } },
+        };
+        var (host, binding) = Host();
+        host.FileContents[(Base, "catalog-info.yaml")] = "spec:\n  owner: group:default/payments\n";
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, Changed, settings, CancellationToken.None);
+        resolved.Teams.ShouldBe(["@payments"], "the repo's order puts catalog first");
+        resolved.Users.ShouldBeEmpty();
+        resolved.Source.ShouldBe("no CODEOWNERS; fallback: catalog owner (catalog-info.yaml)",
+            "the instance order (fixed first) would have given dana");
+    }
+
+    [Test]
+    public async Task No_fallback_that_gives_an_owner_says_which_were_tried()
+    {
+        var settings = new Antiphon.Server.Application.Settings.ReviewOwnerSettings { Fallbacks = ["catalog", "fixed"] };
+        var (host, binding) = Host();
+        host.FileContents[(Base, "catalog-info.yaml")] = "spec:\n  type: service\n";
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, Changed, settings, CancellationToken.None);
+        resolved.Any.ShouldBeFalse();
+        resolved.Source.ShouldBe("no CODEOWNERS, and no fallback (catalog, fixed) gave an owner");
+    }
+
+    [Test]
+    [Arguments("CODEOWNERS")]
+    [Arguments("docs/CODEOWNERS")]
+    public async Task A_root_or_docs_CODEOWNERS_alone_is_read(string location)
+    {
+        var (host, binding) = Host();
+        host.FileContents[(Base, location)] = "/server/ @acme/backend\n";
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, Changed,
+            new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
+        resolved.Teams.ShouldBe(["@acme/backend"]);
+        resolved.Source.ShouldBe($"CODEOWNERS ({location})");
+    }
+
+    [Test]
+    public async Task The_first_CODEOWNERS_found_decides_even_when_it_matches_nothing()
+    {
+        var (host, binding) = Host();
+        host.FileContents[(Base, ".github/CODEOWNERS")] = "/client/ @acme/web\n";
+        host.FileContents[(Base, "CODEOWNERS")] = "/server/ @acme/backend\n";
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, Changed,
+            new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
+        resolved.Any.ShouldBeFalse("GitHub uses only the first CODEOWNERS it finds, so the root file is not consulted");
+        resolved.Source.ShouldBe(".github/CODEOWNERS matched none of the changed files and no fallback configured");
+    }
+
+    [Test]
+    public async Task A_code_host_failure_while_reading_counts_as_no_file()
+    {
+        var (host, binding) = Host();
+        host.FileContents[(Base, ".github/CODEOWNERS")] = "/server/ @acme/github-file\n";
+        host.FileContents[(Base, "CODEOWNERS")] = "/server/ @acme/backend\n";
+        host.ReadFailure = path => path == ".github/CODEOWNERS"
+            ? new Antiphon.Server.Application.Interfaces.CodeHostException(
+                Antiphon.Server.Application.Interfaces.CodeHostFailureKind.Unavailable, "502 from the host", 502)
+            : null;
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, Changed,
+            new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
+        resolved.Teams.ShouldBe(["@acme/backend"]);
+        resolved.Source.ShouldBe("CODEOWNERS (CODEOWNERS)");
+    }
+
+    [Test]
+    public async Task A_renamed_file_is_owned_by_its_new_path_only()
+    {
+        var (host, binding) = Host();
+        host.FileContents[(Base, ".github/CODEOWNERS")] = "/server/ @acme/backend\n/client/ @acme/web\n";
+        IReadOnlyList<Antiphon.Server.Application.Interfaces.CodeHostChangedFile> renamed =
+            [new("client/Lease.ts", Antiphon.Server.Application.Interfaces.CodeHostFileStatus.Renamed, 0, 0, "server/Lease.cs")];
+
+        var resolved = await ReviewCodeOwners.ResolveAsync(binding, "acme/widgets", Base, renamed,
+            new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
+        resolved.Teams.ShouldBe(["@acme/web"]);
     }
 }

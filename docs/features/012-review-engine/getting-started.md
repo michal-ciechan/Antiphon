@@ -720,7 +720,8 @@ runs page also has **Check GitHub now**, which runs a poll pass straight away.
 ### 7.6 Code owners (GitHub #75)
 
 Intake reads CODEOWNERS at the base commit: `.github/CODEOWNERS`, then `CODEOWNERS`, then
-`docs/CODEOWNERS`. It matches each changed file, and the last matching line wins. The run header
+`docs/CODEOWNERS`. It matches each changed file as GitHub does (`docs/*` covers only the files directly
+in `docs/`, while `docs/` and `docs/**` cover everything under it), and the last matching line wins. The run header
 shows the owners and where they came from, for example `from CODEOWNERS (.github/CODEOWNERS)`. With
 no owners it says why, for example `none: no CODEOWNERS and no fallback configured`.
 
