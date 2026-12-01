@@ -387,7 +387,9 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         };
         foreach (var (slice, id, floor) in new[] { ("S1", "CP-1", 17), ("S2", "CP-2", 19), ("S3", "CP-3", 3) })
         {
-            (await Antiphon.Checkpoints.Program.RunAsync(["run", "--plan", plan, "--repo-root", root, "--after", slice], runtime)).ShouldBe(0);
+            // --analyzers: without it the run adds the inner-loop RunAnalyzers=false build property (AnalyzerPolicy), which
+            // import does not; this test compares the table resolution, not the analyzer default.
+            (await Antiphon.Checkpoints.Program.RunAsync(["run", "--plan", plan, "--repo-root", root, "--after", slice, "--analyzers"], runtime)).ShouldBe(0);
             var resolved = ManifestLoader.LoadFile(Path.Combine(runDirectory!, "manifest.resolved.yaml"), root);
             resolved.Checkpoints.Single(row => row.Id == id).MinExecuted.ShouldBe(floor);
             ManifestLoader.ToYaml(resolved).ShouldBe(ManifestLoader.ToYaml(imported));

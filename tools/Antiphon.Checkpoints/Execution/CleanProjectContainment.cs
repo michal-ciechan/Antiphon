@@ -28,6 +28,8 @@ internal static class CleanProjectContainment
     private static readonly HashSet<string> RowProperties = new(StringComparer.OrdinalIgnoreCase)
     {
         "Configuration", "TargetFramework", "RuntimeIdentifier", "SelfContained", "UseAppHost",
+        // AnalyzerPolicy: inner-loop rows add RunAnalyzers=false (bd96cc8313); a caller may name it too.
+        AnalyzerPolicy.Property,
     };
     private static readonly Regex SimpleValue = new(@"\A[A-Za-z0-9._+-]+\z", RegexOptions.CultureInvariant);
     private static readonly StringComparer PropertyComparer = StringComparer.OrdinalIgnoreCase;
