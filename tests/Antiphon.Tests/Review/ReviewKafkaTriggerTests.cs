@@ -113,6 +113,7 @@ public class ReviewKafkaTriggerTests
         var health = Health(enabled: true);
         health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(120), "not started");
         health.Started();
+        health.Assignment(1);
         health.Idle(0);
         health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(3600));
         health.Stopped("broker down");
@@ -127,6 +128,7 @@ public class ReviewKafkaTriggerTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
         var health = Health(enabled: true, clock);
         health.Started();
+        health.Assignment(1);
         health.Idle(0);
         health.Healthy.ShouldBeTrue("connected and idle");
 
@@ -143,6 +145,26 @@ public class ReviewKafkaTriggerTests
         health.Healthy.ShouldBeTrue("a message consumed after the error proves the broker is back");
     }
 
+    /// <summary>CARD-2213 B-1: a running consumer with no partition assignment receives no events, so it is not healthy.</summary>
+    [Test]
+    public void A_consumer_with_no_partition_assignment_is_unhealthy()
+    {
+        var health = Health(enabled: true);
+        health.Started();
+        health.Idle(0);
+        health.Healthy.ShouldBeFalse("subscribed but never assigned");
+        health.Assignment(2);
+        health.Idle(0);
+        health.Healthy.ShouldBeTrue();
+        health.Assignment(0);
+        health.Healthy.ShouldBeFalse("the assignment was revoked");
+        health.Assignment(1);
+        health.Stopped(null);
+        health.Started();
+        health.Idle(0);
+        health.Healthy.ShouldBeFalse("a restarted consumer starts unassigned");
+    }
+
     /// <summary>CARD-2213 B-2: the poller re-reads the interval while it waits, so a consumer that stops mid-wait brings the next pass forward.</summary>
     [Test]
     public async Task The_poller_runs_the_next_pass_at_the_normal_interval_when_the_consumer_stops_mid_wait()
@@ -150,6 +172,7 @@ public class ReviewKafkaTriggerTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
         var health = Health(enabled: true, clock);
         health.Started();
+        health.Assignment(1);
         health.Idle(0);
         health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(3600), "healthy when the first wait starts");
         var scopes = new CountingScopes();

@@ -115,7 +115,9 @@ public sealed class ReviewKafkaTriggerConsumer(
     private long Lag(IConsumer<string, string> consumer)
     {
         var perPartition = new Dictionary<int, long>();
-        foreach (var partition in consumer.Assignment)
+        var assignment = consumer.Assignment;
+        health.Assignment(assignment.Count);
+        foreach (var partition in assignment)
         {
             var watermarks = consumer.GetWatermarkOffsets(partition);
             var position = consumer.Position(partition);
