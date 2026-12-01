@@ -114,11 +114,6 @@ public sealed class ReviewPolicySettings
     public string MergeMethod { get; set; } = "rebase";
 
     /// <summary>
-    /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
-    /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
-    /// An exact key wins over a glob; among globs the one with the most literal characters wins.
-    /// </summary>
-    /// <summary>
     /// Simple-change rules (GitHub #86): a PR whose every changed file one rule explains skips categorise,
     /// select and review and goes straight to the approval question. Usually set per repo under <see cref="Repos"/>.
     /// </summary>
@@ -165,6 +160,12 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
 
+    /// <summary>
+    /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
+    /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
+    /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
+    /// list: configuration binding drops <c>[]</c>, so the repo keeps the instance list.
+    /// </summary>
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
@@ -212,7 +213,7 @@ public sealed class ReviewPolicySettings
         "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    public IReadOnlyList<ReviewRoundBarSettings> EffectivePost =>Post is { Count: > 0 } post
+    public IReadOnlyList<ReviewRoundBarSettings> EffectivePost => Post is { Count: > 0 } post
         ? post.OrderBy(p => p.Round).ToList()
         :
         [
@@ -307,7 +308,6 @@ public sealed class ReviewSimpleChangeRule
     public string OnPatternMismatch { get; set; } = "review";
 }
 
-/// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>
 public sealed class ReviewSarifSettings
 {
@@ -339,6 +339,7 @@ public sealed class ReviewApprovalSettings
     public double? BlockMinConfidence { get; set; }
 }
 
+/// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
 public sealed record ReviewEffectivePolicy(ReviewPolicySettings Policy, string Source);
 
 /// <summary>One row of <c>rounds.post</c>: the bar from <see cref="Round"/> on, until the next row.</summary>

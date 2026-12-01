@@ -368,6 +368,31 @@ public class GitHubCodeHostTests
         handler.Requests.ShouldBeEmpty("a write with no captured repository identity never reaches GitHub");
     }
 
+    [Test]
+    public async Task A_source_range_with_slashed_refs_is_compared_and_diffed_at_the_same_path()
+    {
+        // GitHub #95: RefTemplate release/{version} gives refs with a slash; the compare and the diff must name them alike.
+        var paths = new List<string>();
+        var handler = new FakeHandler(r =>
+        {
+            paths.Add(r.RequestUri!.AbsolutePath);
+            return r.RequestUri.AbsolutePath == "/api/v3/repos/acme/orders/compare/release/1.2...release/1.3"
+                ? Json(HttpStatusCode.OK, r.Headers.Accept.Single().MediaType == GitHubCodeHost.DiffMediaType
+                    ? "diff --git a/src/A.cs b/src/A.cs\n"
+                    : """{ "ahead_by": 2, "behind_by": 0, "merge_base_commit": { "sha": "m" }, "files": [] }""")
+                : Json(HttpStatusCode.NotFound, """{"message":"Not Found"}""");
+        });
+        var host = Host(handler);
+        var source = new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/orders", null);
+
+        var comparison = await host.CompareAsync(source, "release/1.2", "release/1.3", CancellationToken.None);
+        var diff = await host.GetDiffAsync(source, new CodeHostRange("release/1.2", "release/1.3"), CancellationToken.None);
+
+        comparison.AheadBy.ShouldBe(2);
+        diff.ShouldStartWith("diff --git a/src/A.cs");
+        paths.Distinct().ShouldHaveSingleItem().ShouldBe("/api/v3/repos/acme/orders/compare/release/1.2...release/1.3");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();

@@ -13,6 +13,9 @@ public sealed record ShippedBump(string File, string Key, string From, string To
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
 public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparison, string? Diff, string? Failure)
 {
+    /// <summary>Past <see cref="ReviewShippedChanges.MaxResolvedBumps"/>: listed, never read from the code host.</summary>
+    public bool OverCap { get; init; }
+
     public string Note => Failure is null
         ? $"reviewed bump {Bump.From} -> {Bump.To} = {Bump.SourceRepo} {Bump.FromRef}..{Bump.ToRef} ({Comparison!.AheadBy} commits, {Comparison.Files.Count} files)"
         : $"bump {Bump.From} -> {Bump.To} in {Bump.File}: source range not resolved ({Failure})";
@@ -52,7 +55,8 @@ public static class ReviewShippedChanges
 
             foreach (var (path, from, to) in changed)
             {
-                if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
+                // A quoting or tag change keeps the version: it ships nothing.
+                if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) || string.Equals(from, to, StringComparison.Ordinal))
                     continue;
                 foreach (var source in matching.Where(s => s.Keys.Any(k => ReviewSimpleChange.KeyMatches(k, path))))
                 {
@@ -66,13 +70,31 @@ public static class ReviewShippedChanges
         return bumps.DistinctBy(b => (b.SourceRepo, b.FromRef, b.ToRef)).ToList();
     }
 
-    /// <summary>The compare range and diff of each bump, through the code host the source repo is bound to.</summary>
+    /// <summary>
+    /// Bumps resolved per PR. Each costs a compare and a diff call and adds up to 100 file lines and at least 2,000 characters
+    /// of diff to every pack, outside <c>PackDiffTokenBudget</c>; the rest are listed by name only.
+    /// </summary>
+    public const int MaxResolvedBumps = 5;
+
+    /// <summary>Most over-cap bumps the section lists one per line.</summary>
+    private const int MaxListedOverCap = 50;
+
+    /// <summary>
+    /// The compare range and diff of each bump, through the code host the source repo is bound to. Bumps past
+    /// <see cref="MaxResolvedBumps"/> are not read: each comes back <see cref="ShippedRange.OverCap"/>.
+    /// </summary>
     public static async Task<IReadOnlyList<ShippedRange>> ResolveAsync(CodeHostRouter router, ReviewHost hostKind,
         IReadOnlyList<ShippedBump> bumps, CancellationToken ct)
     {
         var ranges = new List<ShippedRange>();
         foreach (var bump in bumps)
         {
+            if (ranges.Count >= MaxResolvedBumps)
+            {
+                ranges.Add(new ShippedRange(bump, null, null, $"over the cap of {MaxResolvedBumps} resolved bumps per PR") { OverCap = true });
+                continue;
+            }
+
             try
             {
                 var binding = router.Resolve(hostKind, bump.SourceRepo, null, null, null);
@@ -106,8 +128,9 @@ public static class ReviewShippedChanges
         var text = new StringBuilder().AppendLine().AppendLine("## Shipped changes")
             .AppendLine("This PR changes versions that deploy other code. Review that code as the change this PR ships. Anchor a finding")
             .AppendLine("on the bumped line, and give the real repo, file and line in its body.");
-        var share = Math.Max(2_000, diffBudget / ranges.Count);
-        foreach (var range in ranges)
+        var resolved = ranges.Where(r => !r.OverCap).ToList();
+        var share = Math.Max(2_000, diffBudget / Math.Max(1, resolved.Count));
+        foreach (var range in resolved)
         {
             var bump = range.Bump;
             text.AppendLine().Append("### ").Append(bump.Key).Append(" in ").Append(bump.File).Append(": ").Append(bump.From)
@@ -135,7 +158,29 @@ public static class ReviewShippedChanges
             }
         }
 
+        var over = ranges.Where(r => r.OverCap).ToList();
+        if (over.Count > 0)
+        {
+            text.AppendLine().Append("### Not resolved: over the cap of ").Append(MaxResolvedBumps).AppendLine(" bumps per PR");
+            foreach (var bump in over.Take(MaxListedOverCap).Select(r => r.Bump))
+            {
+                text.Append("- ").Append(bump.Key).Append(" in ").Append(bump.File).Append(": ").Append(bump.From).Append(" -> ").Append(bump.To)
+                    .Append(" (").Append(bump.SourceRepo).Append(' ').Append(bump.FromRef).Append("..").Append(bump.ToRef).AppendLine(")");
+            }
+
+            if (over.Count > MaxListedOverCap)
+                text.Append("... and ").Append(over.Count - MaxListedOverCap).AppendLine(" more bumps");
+        }
+
         return text.ToString();
+    }
+
+    /// <summary>The packs step's summary lines: one note per resolved bump, then one line counting the bumps past the cap.</summary>
+    public static string Notes(IReadOnlyList<ShippedRange> ranges)
+    {
+        var notes = string.Concat(ranges.Where(r => !r.OverCap).Select(r => "\n" + r.Note));
+        var over = ranges.Count(r => r.OverCap);
+        return over == 0 ? notes : notes + $"\n{over} more bumps not resolved (over the cap of {MaxResolvedBumps} per PR)";
     }
 
     internal static bool IsSchemaOrMigration(string path) =>

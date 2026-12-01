@@ -133,4 +133,157 @@ public class ReviewSimpleChangeTests
         KeyMatches("containers.*.image", "containers.0.image").ShouldBeTrue();
         KeyMatches("tag-*", "tag-web").ShouldBeTrue();
     }
+
+    // CARD-2200: each YAML value was stored under its dotted path, so a later value printing as the same path replaced an
+    // earlier one. Every case below was classed simple (and bot-approved) before the fix.
+    private static readonly ReviewSimpleChangeRule TagOnly = new()
+    {
+        Id = "tag-only",
+        Files = ["deploy/**/*.yaml"],
+        AllowedKeys = ["**.image.tag"],
+    };
+
+    [Test]
+    public void A_dotted_key_that_shadows_a_nested_key_is_not_simple()
+    {
+        const string before = "image:\n  repository: registry.example/app\n  tag: v1.2.3\n";
+        const string after = "image:\n  repository: evil.example/app\n  tag: v1.2.4\n\"image.repository\": registry.example/app\n";
+
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, before, after)], [TagOnly]);
+
+        verdict.Simple.ShouldBeFalse("the registry swap hides behind a literal \"image.repository\" key");
+        verdict.Broken.ShouldNotBeNull().ShouldContain("image.repository");
+        Evaluate([new("deploy/a/values.yaml", true, after, after)], [TagOnly]).Simple
+            .ShouldBeFalse("a path that appears twice cannot be read by path, even when nothing changed");
+    }
+
+    [Test]
+    public void A_sequence_that_becomes_a_mapping_with_the_same_paths_is_not_simple()
+    {
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, "a: [x]\nimage:\n  tag: v1\n", "a: {\"0\": x}\nimage:\n  tag: v1\n")], [TagOnly]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key a ");
+
+        var anyChild = new ReviewSimpleChangeRule { Id = "a-children", Files = TagOnly.Files, AllowedKeys = ["a.*"] };
+        Evaluate([new("deploy/a/values.yaml", true, "a: [x]\n", "a: {\"0\": x}\n")], [anyChild]).Simple
+            .ShouldBeFalse("a rule that allows the children does not allow the container's own type to change");
+    }
+
+    [Test]
+    public void A_change_to_only_a_YAML_tag_is_a_change()
+    {
+        var verdict = Evaluate([new("deploy/a/values.yaml", true, "a: !Sub \"x\"\n", "a: \"x\"\n")], [TagOnly]);
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key a is not an allowed key");
+
+        Evaluate([new("deploy/a/values.yaml", true, "a: !Ref {b: 1}\n", "a: {b: 1}\n")], [TagOnly]).Simple
+            .ShouldBeFalse("a container's tag is part of what changed");
+    }
+
+    [Test]
+    public void Changed_values_reports_a_value_a_colliding_path_would_hide()
+    {
+        const string before = "image:\n  repository: registry.example/app\n  tag: v1.2.3\n";
+        const string after = "image:\n  repository: evil.example/app\n  tag: v1.2.4\n\"image.repository\": registry.example/app\n";
+
+        var changed = ChangedValues(before, after);
+
+        changed.ShouldContain(("image.repository", (string?)"registry.example/app", (string?)"evil.example/app"));
+        changed.ShouldContain(("image.tag", (string?)"v1.2.3", (string?)"v1.2.4"));
+        ChangedValues("a: [x]\n", "a: {\"0\": x}\n").Count.ShouldBe(2, "the sequence item went and a mapping value came");
+        ChangedValues("a: !Sub \"x\"\n", "a: \"x\"\n").ShouldBe([("a", (string?)"x", (string?)"x")]);
+    }
+
+    [Test]
+    public void An_invalid_or_slow_value_pattern_takes_the_normal_path_with_a_reason()
+    {
+        // CARD-2200 item 2: a bad ValuePattern used to throw out of the step and fail every PR of the repo.
+        var invalid = new ReviewSimpleChangeRule { Id = "bad-pattern", Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = @"^(\d+" };
+        var bump = Modified("tenants/a/values.yaml", Values.Replace("7.1.275", "7.1.287"));
+
+        var verdict = Evaluate([bump], [invalid]);
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("ValuePattern");
+        Evaluate([bump], [invalid, ImageBump]).Simple.ShouldBeTrue("a later rule can still explain the file");
+
+        var slow = new ReviewSimpleChangeRule { Id = "slow-pattern", Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = "^(a+)+$" };
+        var timedOut = Evaluate([Modified("tenants/a/values.yaml", Values.Replace("7.1.275", new string('a', 40) + "!"))], [slow]);
+        timedOut.Simple.ShouldBeFalse();
+        timedOut.Broken.ShouldNotBeNull().ShouldContain("timed out");
+    }
+
+    [Test]
+    public void A_removed_allowed_key_never_matches_the_value_pattern()
+    {
+        // Only image.tag goes; image.repository stays, so the removal is of an allowed key and reaches the pattern check.
+        var after = new System.Text.RegularExpressions.Regex(@"^  tag: 7\.1\.275\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline).Replace(Values, "", 1);
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], [ImageBump]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key image.tag was removed");
+    }
+
+    [Test]
+    public void Each_document_of_a_multi_document_file_is_compared_with_its_own_counterpart()
+    {
+        const string before = "replicas: 2\n---\nimage:\n  tag: 1.0.0\n";
+
+        var bump = Evaluate([Modified("tenants/a/values.yaml", "replicas: 2\n---\nimage:\n  tag: 1.0.1\n") with { Before = before }], Rules);
+        bump.Simple.ShouldBeTrue(bump.Broken);
+        bump.Files.ShouldHaveSingleItem().Keys.ShouldBe(["image.tag"]);
+
+        var swapped = Evaluate([Modified("tenants/a/values.yaml", "image:\n  tag: 1.0.0\n---\nreplicas: 2\n") with { Before = before }], [ImageBump]);
+        swapped.Simple.ShouldBeFalse("a value that moves to another document is a change");
+    }
+
+    [Test]
+    public void A_file_the_first_rule_refuses_by_pattern_is_simple_when_a_second_rule_explains_it()
+    {
+        // GitHub #99: the first rule's mismatch is discarded once another rule explains the file.
+        var anyTag = new ReviewSimpleChangeRule { Id = "any-tag", Files = ImageBump.Files, AllowedKeys = ["**.image.tag"] };
+        var human = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            OnPatternMismatch = "human",
+        };
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", Values.Replace("7.1.275", "7.1.287-rc.1"))], [human, anyTag]);
+
+        verdict.Simple.ShouldBeTrue(verdict.Broken);
+        verdict.RuleIds.ShouldBe(["any-tag"]);
+        verdict.Mismatches.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_mismatch_in_one_file_is_recorded_when_another_file_breaks_the_rules()
+    {
+        // GitHub #99: every file is read, so file B's refused value still needs a person even though file A broke first.
+        var human = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            OnPatternMismatch = "human",
+        };
+
+        var verdict = Evaluate(
+        [
+            Modified("tenants/a/values.yaml", Values.Replace("registry/app", "registry/other")),
+            Modified("tenants/b/values.yaml", Values.Replace("7.1.275", "7.1.287-feature-x")),
+        ], [human]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldStartWith("tenants/a/values.yaml:");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Path, mismatch.RequiresHuman).ShouldBe(("tenants/b/values.yaml", true));
+    }
+
+    [Test]
+    public void A_renamed_file_is_never_simple()
+    {
+        var verdict = Evaluate([new("tenants/b/values.yaml", false, Values, Values.Replace("7.1.275", "7.1.287"))], Rules);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("added, deleted or renamed");
+    }
 }

@@ -493,6 +493,9 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.GatesOff["merge-gate"] = [AutoMergeRepo];
                 s.Repos[DeploymentsRepo] = new() { SimpleChange = [ImageBumpRule] };
                 s.Repos[StrictDeploymentsRepo] = new() { SimpleChange = [StrictImageBumpRule] };
+                s.Repos[LargeDeploymentsRepo] = new() { SimpleChange = [ImageBumpRule], LargeSizes = ["XS"] };
+                s.Repos[InfraTeamRepo] = new() { HumanRequiredCategories = ["security"] };
+                s.Repos[ShippedDeploymentsRepo] = new() { ShippedSources = [OrdersSource] };
             });
         }
     }
