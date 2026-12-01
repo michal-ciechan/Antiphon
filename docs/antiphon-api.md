@@ -1246,7 +1246,10 @@ Success is HTTP 200 unless shown otherwise. The [sign-in gate](#0-authentication
 routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisions follow
 `Review:Auth:RequiredRepoPermission` and the viewer's access grants. People in
 `Review:Auth:AllowedLogins` have a grant for gate decisions on every review repo. The gate reports
-`viewerCanDecide` and `viewerCannotDecideReason`.
+`viewerCanDecide` and `viewerCannotDecideReason`. With sign-in off and `Review:HeaderViewerRequiredRepoPermission` set (GitHub #96),
+a decision needs that permission for the viewer's mapped login, and `viewerCanDecide` carries the same check; a refusal
+is 403 `review_gate_repo_permission`. An unknown value stops the server at startup and refuses every decision, and a
+Local review's gates are refused while it is set (CARD-2196, getting-started 7.1).
 
 | Method | Route | Request | Response |
 |---|---|---|---|

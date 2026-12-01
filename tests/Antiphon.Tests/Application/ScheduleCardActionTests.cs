@@ -129,13 +129,13 @@ public class ScheduleCardActionTests
             Delegate = new CreateAgentTaskRequest("Review last week's merged changes.", Role: AgentTaskRole.Review),
         };
         var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(noDirectory, CancellationToken.None));
-        refused.Message.ShouldContain("workingDirectory");
+        refused.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("workingDirectory"));
 
         var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
         var patch = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(created.Id,
             new PatchScheduleRequest(created.ConcurrencyToken, Delegate: created.Delegate! with { WorkingDirectory = "  " }, AcceptSpend: true),
             CancellationToken.None));
-        patch.Message.ShouldContain("workingDirectory");
+        patch.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("workingDirectory"));
         (await world.ReloadScheduleAsync(created.Id)).DelegateRequestJson!.ShouldContain(DelegateScriptRunner.RepoRoot.Replace("\\", "\\\\"));
     }
 
@@ -238,7 +238,7 @@ public class ScheduleCardActionTests
         var ex = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(schedule.Id,
             new PatchScheduleRequest(schedule.ConcurrencyToken, Delegate: DelegateSchedule(acceptSpend: true).Delegate, AcceptSpend: true),
             CancellationToken.None));
-        ex.Message.ShouldContain("Only a Delegate schedule");
+        ex.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("Only a Delegate schedule"));
     }
 
     [Test]

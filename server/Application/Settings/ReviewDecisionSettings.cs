@@ -336,11 +336,19 @@ public sealed class ReviewSettings
     /// <summary>
     /// GitHub #96: with sign-in off, the repo permission (read, triage, write, maintain, admin) a header or default viewer's
     /// code-host login needs on a repo to decide its gates, checked with the instance's GitHub token. Null: not checked.
+    /// CARD-2196: any other value is refused at startup and refuses every decision; a non-GitHub (Local) review's gates are
+    /// refused while it is set, because there is no code host to ask.
     /// </summary>
     public string? HeaderViewerRequiredRepoPermission { get; set; }
 
-    /// <summary>Why these settings cannot work, or null (CARD-2196 red stub).</summary>
-    public string? Problem() => null;
+    /// <summary>
+    /// Why the header-viewer settings cannot work, or null (CARD-2196). An unknown required permission (a typo, or none) would
+    /// rank 0 and admit everyone, so it is refused at startup, and at decision time too (ReviewService).
+    /// </summary>
+    public string? Problem() =>
+        !string.IsNullOrWhiteSpace(HeaderViewerRequiredRepoPermission) && ReviewAuthSettings.Rank(HeaderViewerRequiredRepoPermission) == 0
+            ? $"Review:HeaderViewerRequiredRepoPermission '{HeaderViewerRequiredRepoPermission.Trim()}' is not read, triage, write, maintain or admin; leave it unset to skip the check."
+            : null;
 
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);

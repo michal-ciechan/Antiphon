@@ -112,7 +112,10 @@ public sealed class ReviewService(
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
         var workflow = run.Gates.Count == 0 ? workflows.Default : await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing);
+        var gateSubject = run.Gates.Count == 0
+            ? GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin)
+            : await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
+        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject);
     }
 
     /// <summary>
@@ -963,6 +966,10 @@ public sealed class ReviewService(
         var pinned = definitions.ToDictionary(revision => revision.Id, revision => ReviewWorkflowService.FromStoredGraph(revision.GraphJson));
         var gateRuns = runs.ToDictionary(run => run.Id);
         var summaries = (await SummariesAsync(runs, ct)).ToDictionary(s => s.Id);
+        // CARD-2196: each gate's canDecide carries the header-viewer permission check, asked once per repo.
+        var gateSubjects = new Dictionary<Guid, GateSubject>();
+        foreach (var run in runs)
+            gateSubjects[run.Id] = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         var now = Now();
         var items = gates.Where(g => summaries.ContainsKey(g.RunId)).Select(g =>
         {
@@ -970,7 +977,7 @@ public sealed class ReviewService(
             var sla = age >= SlaBreachWorkingMinutes ? "Breached" : age >= SlaWarnWorkingMinutes ? "Warn" : "Ok";
             var run = gateRuns[g.RunId];
             var workflow = run.WorkflowRevisionId is { } revision ? pinned.GetValueOrDefault(revision, workflows.Default) : workflows.Default;
-            return new QueueItemDto(ToDto(g, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin), workflow),
+            return new QueueItemDto(ToDto(g, gateSubjects[run.Id], workflow),
                 summaries[g.RunId], age, SlaBreachWorkingMinutes, sla);
         }).ToList();
         return new ReviewListDto<QueueItemDto>(items, items.Count);
@@ -1014,7 +1021,7 @@ public sealed class ReviewService(
         gate.AssigneeDisplayName = settings.Value.Viewers.TryGetValue(assignee, out var known) ? known.DisplayName : null;
         gate.Status = ReviewQueueItemStatus.Assigned;
         await TouchAndSaveAsync(gate, ct);
-        return ToDto(gate, GateAuthor(subject.Repo, subject.AuthorLogin), workflow);
+        return ToDto(gate, await GateSubjectAsync(subject.Host, subject.Repo, subject.AuthorLogin, ct), workflow);
     }
 
     /// <summary>"Not me": the viewer returns the gate to the team queue with a reason and is skipped by the next pick.</summary>
@@ -1024,10 +1031,10 @@ public sealed class ReviewService(
         if (string.IsNullOrWhiteSpace(reason))
             throw new ValidationException("reason", "Passing a review needs a reason.");
         var subjectOf = await reads.Runs(viewer).Where(r => r.Id == gate.RunId)
-            .Select(r => new { r.Subject.Repo, r.Subject.AuthorLogin, r.WorkflowRevisionId }).SingleOrDefaultAsync(ct)
+            .Select(r => new { r.Subject.Host, r.Subject.Repo, r.Subject.AuthorLogin, r.WorkflowRevisionId }).SingleOrDefaultAsync(ct)
             ?? throw reads.NotFound("Review gate", gateId);
         var workflow = await workflows.LoadPinnedAsync(db, subjectOf.WorkflowRevisionId, ct);
-        var author = GateAuthor(subjectOf.Repo, subjectOf.AuthorLogin);
+        var author = await GateSubjectAsync(subjectOf.Host, subjectOf.Repo, subjectOf.AuthorLogin, ct);
         var pass = new ReviewGatePass { Id = Guid.NewGuid(), GateId = gate.Id, Login = viewer.Login, Reason = reason.Trim(), At = Now() };
         db.Add(pass); // explicit Added: see Apply() on client-set Guid keys
         gate.Passes.Add(pass);
@@ -1038,24 +1045,53 @@ public sealed class ReviewService(
         return ToDto(gate, author, workflow);
     }
 
+    /// <summary>The header-viewer permission answer per host and repo, for this request (CARD-2196: one code-host call per repo).</summary>
+    private readonly Dictionary<(ReviewHost Host, string Repo), string?> _permissionRefusals = [];
+
     /// <summary>
     /// GitHub #96: with sign-in off and <c>Review:HeaderViewerRequiredRepoPermission</c> set, a header or default viewer
     /// decides a GitHub repo's gates only with that permission, checked for their code-host login with the instance token.
-    /// GitHub sign-in checks repo access at sign-in instead.
+    /// GitHub sign-in checks repo access at sign-in instead. CARD-2196: it fails closed. An unknown required value refuses
+    /// everyone, a host there is no code host to ask (a Local review) is refused, and so is a login whose permission cannot
+    /// be read. Returns why the viewer may not decide, or null.
     /// </summary>
-    private async Task RequireHeaderViewerPermissionAsync(ReviewSubject subject, CancellationToken ct)
+    private async Task<string?> HeaderPermissionRefusalAsync(ReviewHost host, string repo, CancellationToken ct)
     {
-        var required = settings.Value.HeaderViewerRequiredRepoPermission;
-        if (settings.Value.Auth.IsGitHub || string.IsNullOrWhiteSpace(required) || subject.Host != ReviewHost.GitHub)
-            return;
-        var permission = repoAccess is null ? null : await repoAccess.GetLoginPermissionAsync(subject.Repo, viewer.Login, ct);
-        if (permission is null || ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank(required))
+        var required = settings.Value.HeaderViewerRequiredRepoPermission?.Trim();
+        if (settings.Value.Auth.IsGitHub || string.IsNullOrEmpty(required))
+            return null;
+        if (ReviewAuthSettings.Rank(required) == 0)
         {
-            throw new ForbiddenException(
-                $"{viewer.Login} needs {required.Trim()} permission on {subject.Repo} to decide its gates (has {permission ?? "none"}).",
-                "review_gate_repo_permission");
+            return $"Review:HeaderViewerRequiredRepoPermission '{required}' is not read, triage, write, maintain or admin, "
+                + "so no one may decide gates until it is corrected.";
         }
+
+        if (host != ReviewHost.GitHub)
+            return $"Review:HeaderViewerRequiredRepoPermission ({required}) cannot be checked for a {host} review, so its gates cannot be decided while it is set.";
+        if (_permissionRefusals.TryGetValue((host, repo), out var known))
+            return known;
+
+        string? refusal;
+        try
+        {
+            var permission = repoAccess is null ? null : await repoAccess.GetLoginPermissionAsync(repo, viewer.Login, ct);
+            refusal = permission is null || ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank(required)
+                ? $"{viewer.Login} needs {required} permission on {repo} to decide its gates (has {permission ?? "none"})."
+                : null;
+        }
+        catch (Exception ex) when (ex is CodeHostException or HttpRequestException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            refusal = $"{viewer.Login}'s permission on {repo} could not be read ({ex.GetType().Name}), so they may not decide its gates.";
+        }
+
+        _permissionRefusals[(host, repo)] = refusal;
+        return refusal;
     }
+
+    /// <summary>The gate subject with the header-viewer permission check (CARD-2196), for canDecide and decisions alike.</summary>
+    private async Task<GateSubject> GateSubjectAsync(ReviewHost host, string repo, string authorLogin, CancellationToken ct) =>
+        GateAuthor(repo, authorLogin) with { PermissionRefusal = await HeaderPermissionRefusalAsync(host, repo, ct) };
 
     /// <summary>
     /// A human gate decision (design 3.3 gates): Approve approves the run; AnotherRound starts the next
@@ -1071,9 +1107,11 @@ public sealed class ReviewService(
             throw new ConflictException($"Review run {run.Id} is {run.Status}.", "review_run_finished");
         var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
         var allowed = AllowedDecisions(gate, workflow);
-        if (CannotDecideReason(gate, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin), allowed.Count > 0) is { } reason)
+        var gateSubject = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
+        if (CannotDecideReason(gate, gateSubject with { PermissionRefusal = null }, allowed.Count > 0) is { } reason)
             throw new ForbiddenException(reason, "review_gate_not_decider");
-        await RequireHeaderViewerPermissionAsync(run.Subject, ct);
+        if (gateSubject.PermissionRefusal is { } refusal)
+            throw new ForbiddenException(refusal, "review_gate_repo_permission");
         if (allowed.FirstOrDefault(rule => rule.Decision == request.Decision) is not { } decision)
             throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
 
@@ -1185,7 +1223,8 @@ public sealed class ReviewService(
     /// A gate's repo and the author it refuses: none where the policy lets the author decide
     /// (<see cref="ReviewPolicySettings.AuthorMayDecideRepos"/>).
     /// </summary>
-    public readonly record struct GateSubject(string Repo, string RefusedAuthor);
+    /// <param name="PermissionRefusal">CARD-2196: why the header-viewer permission check refuses this viewer, or null.</param>
+    public readonly record struct GateSubject(string Repo, string RefusedAuthor, string? PermissionRefusal = null);
 
     private GateSubject GateAuthor(string repo, string authorLogin) => new(repo, policy.Value.AuthorMayDecide(repo) ? "" : authorLogin);
 
@@ -1195,6 +1234,8 @@ public sealed class ReviewService(
             return "Already decided";
         if (subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase))
             return "You are the author";
+        if (hasDecisions && subject.PermissionRefusal is { } refusal)
+            return refusal;
         // TODO(review-engine trust): deciders must also be at or above the gate's trust threshold (design 11.9, 11.10).
         return hasDecisions ? null : "This gate's decisions are not supported yet";
     }
@@ -1302,7 +1343,8 @@ public sealed class ReviewService(
         DryRun = run.DryRun,
     };
 
-    private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
+    private ReviewRunDetailDto ToDetail(
+        ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates));
@@ -1336,7 +1378,7 @@ public sealed class ReviewService(
             Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
                 .Select(ToDto).ToList(),
-            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin), workflow)).ToList(),
+            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
         };
     }
 

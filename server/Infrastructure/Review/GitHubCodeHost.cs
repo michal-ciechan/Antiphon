@@ -734,7 +734,7 @@ public sealed class GitHubCodeHost(
         using var doc = Parse(body, "permission");
         return doc.RootElement.ValueKind == JsonValueKind.Object
             && doc.RootElement.TryGetProperty("user", out var collaborator) && ReadId(collaborator) == user.Id
-            && Text(doc.RootElement, "permission") is { Length: > 0 } permission
+            && PermissionOf(doc.RootElement) is { Length: > 0 } permission
             ? new ReviewRepositoryPermission(repository, permission)
             : null;
     }
@@ -753,13 +753,20 @@ public sealed class GitHubCodeHost(
             var path = FormattableString.Invariant($"repositories/{repository.Id}/collaborators/{Uri.EscapeDataString(login)}/permission");
             var body = await GetAsync(target, path, JsonMediaType, ct);
             using var doc = Parse(body, "permission");
-            return doc.RootElement.ValueKind == JsonValueKind.Object ? Text(doc.RootElement, "permission") : null;
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? PermissionOf(doc.RootElement) : null;
         }
         catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// CARD-2196: GitHub's legacy <c>permission</c> folds maintain into write and triage into read; <c>role_name</c> keeps them.
+    /// A custom role name falls back to the base permission.
+    /// </summary>
+    internal static string? PermissionOf(JsonElement root) =>
+        Text(root, "role_name") is { Length: > 0 } role && ReviewAuthSettings.Rank(role) > 0 ? role : Text(root, "permission");
 
     internal static Uri ApiRoot(string? url) =>
         new((string.IsNullOrWhiteSpace(url) ? DefaultApiRoot : url).TrimEnd('/') + "/");
