@@ -3250,7 +3250,7 @@ public partial class AgentTaskReplyIntegrationTests
         await using (var db = CreateContext())
         {
             var spend = await DelegationUsageRollup.ForSessionAsync(
-                db, sessionId, task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
+                new TranscriptUsageReader(db), sessionId, task.DispatchedAt, DateTime.UtcNow.AddMinutes(1), CancellationToken.None);
             spend.InputTokens.ShouldBe(18_400, "segment ids on text rows have no usage — the TurnEnd is priced once");
             spend.OutputTokens.ShouldBe(12_300);
             spend.CacheReadTokens.ShouldBe(742_000);

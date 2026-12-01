@@ -2,10 +2,9 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner.Contracts;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -17,15 +16,16 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// The one-shot re-pricing of tasks costed before CARD-0023.
 ///
-/// This drives a GLOBAL sweep — it rescans every AgentTask row in the shared database, including
-/// ones other suites left behind — so it must run with nothing else in flight. Hence
-/// <c>[NotInParallel]</c> with NO group key (a key would only serialise it against itself). Every
-/// assertion is still scoped to the rows this test created.
+/// The sweep is global: it rescans every stale task the store holds. Each test owns its own in-memory task store and
+/// transcript (CARD-1729 Phase 9), so it no longer has to run alone against a shared database; the EF store and the
+/// EF transcript reader have their own Postgres tests.
 /// </summary>
-[Category("Integration")]
-[NotInParallel]
+[Category("Unit")]
 public class DelegationCostBackfillTests
 {
+    private readonly InMemoryDelegationCostBackfillStore _tasks = new();
+    private readonly InMemoryTranscriptUsageReader _transcripts = new();
+
     [Test]
     public async Task a_legacy_row_is_repriced_from_its_transcript_and_stamped()
     {
@@ -42,8 +42,7 @@ public class DelegationCostBackfillTests
 
         await RunBackfillAsync();
 
-        await using var verify = CreateContext();
-        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        var settled = _tasks.Tasks.FirstOrDefault(t => t.Id == task.Id).ShouldNotBeNull();
 
         settled.TokensIn.ShouldBe(400, "only this task's own dispatch-to-settle window counts");
         settled.CacheReadTokens.ShouldBe(2_000_000);
@@ -72,16 +71,15 @@ public class DelegationCostBackfillTests
 
         await RunBackfillAsync();
 
-        await using var verify = CreateContext();
-        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        var settled = _tasks.Tasks.FirstOrDefault(t => t.Id == task.Id).ShouldNotBeNull();
         settled.CostUsd.ShouldBe(7.11m);
         settled.CostPricingVersion.ShouldBe(0, "still a legacy estimate — the UI says so");
     }
 
-    private static async Task RunBackfillAsync()
+    private async Task RunBackfillAsync()
     {
         var service = new DelegationCostBackfillService(
-            new BackfillScopeFactory(),
+            new BackfillScopeFactory(_tasks, _transcripts),
             Options.Create(new DelegationSettings()),
             NullLogger<DelegationCostBackfillService>.Instance);
 
@@ -89,7 +87,7 @@ public class DelegationCostBackfillTests
         await service.ExecuteTask!;
     }
 
-    private static async Task<AgentTask> SeedLegacyTaskAsync(
+    private Task<AgentTask> SeedLegacyTaskAsync(
         Guid sessionId, DateTime dispatched, DateTime completed, decimal legacyCost, long tokensIn = 0)
     {
         var id = Guid.NewGuid();
@@ -117,48 +115,25 @@ public class DelegationCostBackfillTests
             CostPricingVersion = 0,
         };
 
-        await using var db = CreateContext();
-        db.AgentTasks.Add(task);
-        await db.SaveChangesAsync();
-        return task;
+        _tasks.Tasks.Insert(task);
+        return Task.FromResult(task);
     }
 
-    private static async Task<Guid> SeedSessionAsync()
-    {
-        var sessionId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        await using var db = CreateContext();
-        db.AgentSessions.Add(new AgentSession
-        {
-            Id = sessionId,
-            CardId = null,
-            DefinitionName = "fake",
-            AgentKind = AgentKind.ClaudeCode,
-            Status = SessionStatus.Running,
-            Cwd = Path.GetTempPath(),
-            Cols = 120,
-            Rows = 30,
-            CreatedAt = now,
-            StartedAt = now,
-            LastSeenAt = now,
-        });
-        await db.SaveChangesAsync();
-        return sessionId;
-    }
+    // The transcript is keyed by session id; the reader needs no session row.
+    private static Task<Guid> SeedSessionAsync() => Task.FromResult(Guid.NewGuid());
 
     /// <summary>Three entries of ONE API call, all repeating its usage — the real JSONL shape.</summary>
-    private static async Task SeedApiCallAsync(
+    private Task SeedApiCallAsync(
         Guid sessionId, DateTime at, int input, int read, int write, int output)
     {
-        await using var db = CreateContext();
-        var seq = await db.TranscriptEntries
+        var seq = _transcripts.Entries.Snapshot()
             .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (long?)t.Sequence) ?? 0;
+            .Max(t => (long?)t.Sequence) ?? 0;
 
         var apiCallId = $"msg_{Guid.NewGuid():N}";
         for (var i = 0; i < 3; i++)
         {
-            db.TranscriptEntries.Add(new TranscriptEntry
+            _transcripts.Entries.Insert(new TranscriptEntry
             {
                 Id = Guid.NewGuid(),
                 AgentSessionId = sessionId,
@@ -174,20 +149,19 @@ public class DelegationCostBackfillTests
                 CreatedAt = DateTime.UtcNow,
             });
         }
-        await db.SaveChangesAsync();
+        return Task.CompletedTask;
     }
 
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
-
-    /// <summary>The backfill resolves exactly one thing per scope: a DbContext.</summary>
+    /// <summary>The backfill resolves exactly two things per scope: its task store and the transcript reader.</summary>
     private sealed class BackfillScopeFactory : IServiceScopeFactory, IServiceScope, IServiceProvider
     {
         private readonly ServiceProvider _provider;
 
-        public BackfillScopeFactory()
+        public BackfillScopeFactory(IDelegationCostBackfillStore tasks, ITranscriptUsageReader transcripts)
         {
             var services = new ServiceCollection();
-            services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString));
+            services.AddSingleton(tasks);
+            services.AddSingleton(transcripts);
             _provider = services.BuildServiceProvider();
         }
 

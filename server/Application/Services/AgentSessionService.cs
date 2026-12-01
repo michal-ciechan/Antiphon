@@ -1723,7 +1723,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var supervisor = scope.ServiceProvider.GetService<AgentSupervisorService>();
             await GrokSignInIncident.RecordAsync(
-                db, supervisor, agentId, sessionId, grokHome, blocked.Block.Reason, ct);
+                new ProviderSignInIncidentStore(db), supervisor, agentId, sessionId, grokHome, blocked.Block.Reason, ct);
             await db.SaveChangesAsync(ct);
         }
         catch (Exception incidentEx) when (incidentEx is not OperationCanceledException)

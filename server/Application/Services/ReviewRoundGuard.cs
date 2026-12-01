@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -18,7 +16,7 @@ public static partial class ReviewRoundGuard
     public const string Code = "review_round_limit";
     public const int MaxRounds = 3;
     /// <summary>The SQL comment on the guard's card query, so a test can fault exactly that query.</summary>
-    public const string QueryTag = "ReviewRoundGuard";
+    public const string QueryTag = ReviewRoundQuery.Tag;
 
     // CARD-1676: briefs write "REVIEW ROUND 2 OF 3 (...)", "Review round 2 (diff-only)" and "Round 2 of 3"
     // as well as "round: 2 of 3", so the colon is optional and the label may follow "REVIEW ". ASCII digits
@@ -51,15 +49,11 @@ public static partial class ReviewRoundGuard
     }
 
     public static async Task<string?> EvaluateAsync(
-        AppDbContext db, Guid? cardId, string? cardIdentifier, string goal, CancellationToken ct)
+        IReviewRoundReader reviews, Guid? cardId, string? cardIdentifier, string goal, CancellationToken ct)
     {
         if (cardId is not Guid card)
             return null;
-        var completed = await db.AgentTasks.AsNoTracking().TagWith(QueryTag)
-            .Where(t => t.CardId == card && t.Role == AgentTaskRole.Review && t.Status == AgentTaskStatus.Succeeded)
-            .OrderBy(t => t.CreatedAt)
-            .Select(t => t.Id)
-            .ToListAsync(ct);
+        var completed = await reviews.CompletedReviewIdsAsync(card, ct);
         return Evaluate(cardIdentifier, goal, completed.Select(DelegationReportFormatter.Short).ToList());
     }
 }

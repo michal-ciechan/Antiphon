@@ -2282,7 +2282,7 @@ public sealed partial class AttentionService
             var closed = new HashSet<Guid>();
             foreach (var row in signIn)
             {
-                if (await GrokSignInIncident.IsClosedAsync(_db, row.CreatedAt, ct))
+                if (await GrokSignInIncident.IsClosedAsync(new ProviderSignInIncidentStore(_db), row.CreatedAt, ct))
                     closed.Add(row.Id);
             }
 

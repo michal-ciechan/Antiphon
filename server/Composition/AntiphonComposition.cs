@@ -1155,6 +1155,9 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<ScheduleFireHostedService>();
         // One-shot: re-prices tasks costed before CARD-0023, so the per-root ceiling stops reading
         // ~10x-inflated history. No-ops once every row carries the current pricing version.
+        // CARD-1729 Phase 9: the backfill resolves its rows and the transcript rollup through these ports.
+        builder.Services.AddScoped<IDelegationCostBackfillStore, DelegationCostBackfillStore>();
+        builder.Services.AddScoped<ITranscriptUsageReader, TranscriptUsageReader>();
         builder.Services.AddHostedService<DelegationCostBackfillService>();
         // CARD-0448 F2: prose-based landing stage backfill is retired.
         builder.Services.AddHostedService<WorkflowFileWatcherHostedService>();

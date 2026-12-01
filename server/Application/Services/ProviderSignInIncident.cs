@@ -1,13 +1,13 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
 internal static class ProviderSignInIncident
 {
     public static async Task RecordAsync(
-        AppDbContext db,
+        IProviderSignInIncidentStore incidents,
         AgentSupervisorService? supervisor,
         Guid? agentId,
         Guid? sessionId,
@@ -23,7 +23,7 @@ internal static class ProviderSignInIncident
             return;
         }
 
-        db.AgentIncidents.Add(new AgentIncident
+        incidents.AddPending(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = agentId,

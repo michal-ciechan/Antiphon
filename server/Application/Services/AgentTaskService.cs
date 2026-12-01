@@ -1434,7 +1434,7 @@ public sealed class AgentTaskService
             string? roundWarning;
             try
             {
-                roundWarning = await ReviewRoundGuard.EvaluateAsync(_db, binding.CardId, binding.Identifier, request.Goal, ct);
+                roundWarning = await ReviewRoundGuard.EvaluateAsync(new ReviewRoundReader(_db), binding.CardId, binding.Identifier, request.Goal, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

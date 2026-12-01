@@ -264,7 +264,7 @@ public sealed class ExternalTrackerSyncService
                 }
             }
 
-            allocator ??= await CardIdentifierAllocator.ForBoardAsync(_db, board.Id, ct);
+            allocator ??= await CardIdentifierAllocator.ForBoardAsync(new CardIdentifierReader(_db), board.Id, ct);
             var author = NormalizeAuthor(issue.Author);
             var authorIsOperator = JudgeAuthorIsOperator(author, config.OperatorLogins);
             var card = new Card

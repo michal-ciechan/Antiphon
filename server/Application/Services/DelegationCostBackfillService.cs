@@ -1,6 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -45,12 +44,10 @@ public sealed class DelegationCostBackfillService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var tasks = scope.ServiceProvider.GetRequiredService<IDelegationCostBackfillStore>();
+            var transcripts = scope.ServiceProvider.GetRequiredService<ITranscriptUsageReader>();
 
-            var stale = await db.AgentTasks
-                .Where(t => t.CostPricingVersion < DelegationCost.PricingVersion && t.AgentSessionId != null)
-                .OrderBy(t => t.CreatedAt)
-                .ToListAsync(ct);
+            var stale = await tasks.ListStaleAsync(DelegationCost.PricingVersion, ct);
             if (stale.Count == 0)
                 return;
 
@@ -70,7 +67,7 @@ public sealed class DelegationCostBackfillService : BackgroundService
                 }
 
                 var spend = await DelegationUsageRollup.ForSessionAsync(
-                    db, task.AgentSessionId!.Value, task.DispatchedAt, at, ct);
+                    transcripts, task.AgentSessionId!.Value, task.DispatchedAt, at, ct);
                 if (spend == TokenSpend.Zero && task.TokensIn == 0 && task.TokensOut == 0)
                 {
                     // Nothing was ever recorded (never dispatched, or transcript purged). A zero
@@ -101,7 +98,7 @@ public sealed class DelegationCostBackfillService : BackgroundService
                 repriced++;
             }
 
-            await db.SaveChangesAsync(ct);
+            await tasks.SaveAsync(stale, ct);
             _logger.LogInformation(
                 "Re-priced {Repriced} delegated task(s) at pricing v{Version}: ${Before:0.00} -> ${After:0.00}"
                     + " ({Unrecoverable} left as legacy estimates — transcript gone)",

@@ -1951,7 +1951,7 @@ public sealed class CardService : IScheduledCardActions
 
     private async Task<string> NextIdentifierAsync(Guid boardId, CancellationToken ct)
     {
-        var allocator = await CardIdentifierAllocator.ForBoardAsync(_db, boardId, ct);
+        var allocator = await CardIdentifierAllocator.ForBoardAsync(new CardIdentifierReader(_db), boardId, ct);
         return allocator.Next();
     }
 

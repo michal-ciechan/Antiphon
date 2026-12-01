@@ -1276,7 +1276,7 @@ public sealed partial class AgentTaskReplyService
             // Bounded to THIS task's window: a warm pool delegate's session outlives its first
             // task, and charging its tokens to the next one would double-count them against the
             // per-root ceiling.
-            var spend = await DelegationUsageRollup.ForSessionAsync(db, sessionId, task.DispatchedAt, now, ct);
+            var spend = await DelegationUsageRollup.ForSessionAsync(new TranscriptUsageReader(db), sessionId, task.DispatchedAt, now, ct);
             task.TokensIn = spend.InputTokens;
             task.CacheReadTokens = spend.CacheReadTokens;
             task.CacheCreationTokens = spend.CacheCreationTokens;

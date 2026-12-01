@@ -8699,9 +8699,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "StandingSessionSwitchConcurrencyTests",
         "TaskProgressStallSweepTests",
@@ -8710,7 +8710,7 @@
         "AgentTaskAutoTitleTests",
         "AgentTaskCheckInterpreterTests",
         "OrchestratorInvestigationSweepTests",
-        "QueuedInputWatchdogTests"
+        "ProviderSignInIncidentStoreTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -8718,6 +8718,7 @@
         "AgentTaskCheckInterpreterTests",
         "AppDbContextModelTests",
         "OrchestratorInvestigationSweepTests",
+        "ProviderSignInIncidentStoreTests",
         "QueuedInputWatchdogTests",
         "RunnerCapacityEndpointTests",
         "StandingRestartEscalationTests",
@@ -8729,9 +8730,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 271,
+      "classes": 270,
       "reason": "cap",
-      "owed": 246,
+      "owed": 245,
       "first": [
         "SessionDeliveryProfileTests",
         "SessionGenerationExitTests",
@@ -8856,7 +8857,6 @@
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
-        "DelegationCostBackfillTests",
         "DelegationPipelineE2ETests",
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
@@ -10285,9 +10285,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 124,
+      "classes": 125,
       "reason": "cap",
-      "owed": 99,
+      "owed": 100,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueServiceTests",
@@ -10392,6 +10392,7 @@
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
         "TranscriptPromptSpanTests",
+        "TranscriptUsageReaderTests",
         "TranscriptWorkingStateQueryTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
@@ -10418,9 +10419,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 616,
+      "classes": 619,
       "reason": "cap",
-      "owed": 591,
+      "owed": 594,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -10613,6 +10614,7 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
         "CardPrivateNotesApiTests",
@@ -10707,7 +10709,7 @@
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
-        "DelegationCostBackfillTests",
+        "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
         "DelegationRetryEventKindTests",
         "DelegationScopeHoldTests",
@@ -10753,7 +10755,6 @@
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokRulesTransactionTests",
-        "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
@@ -10866,6 +10867,7 @@
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
         "ProviderQuotaRefusalAcceptanceTests",
+        "ProviderSignInIncidentStoreTests",
         "ProviderSignInRequiredCreateTests",
         "PublishedCardCompletionTests",
         "QueuedInputWatchdogTests",
@@ -10893,6 +10895,7 @@
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
+        "ReviewRoundReaderTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -10999,6 +11002,7 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
+        "TranscriptUsageReaderTests",
         "VerificationCleanupServiceTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests",
@@ -11027,9 +11031,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 615,
+      "classes": 618,
       "reason": "cap",
-      "owed": 590,
+      "owed": 593,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11222,6 +11226,7 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
         "CardPrivateNotesApiTests",
@@ -11316,7 +11321,7 @@
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
-        "DelegationCostBackfillTests",
+        "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
         "DelegationRetryEventKindTests",
         "DelegationScopeHoldTests",
@@ -11362,7 +11367,6 @@
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokRulesTransactionTests",
-        "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
@@ -11474,6 +11478,7 @@
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
         "ProviderQuotaRefusalAcceptanceTests",
+        "ProviderSignInIncidentStoreTests",
         "ProviderSignInRequiredCreateTests",
         "PublishedCardCompletionTests",
         "QueuedInputWatchdogTests",
@@ -11501,6 +11506,7 @@
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
+        "ReviewRoundReaderTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -11607,6 +11613,7 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
+        "TranscriptUsageReaderTests",
         "VerificationCleanupServiceTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests",
@@ -11635,9 +11642,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 616,
+      "classes": 619,
       "reason": "cap",
-      "owed": 591,
+      "owed": 594,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11830,6 +11837,7 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
         "CardPrivateNotesApiTests",
@@ -11924,7 +11932,7 @@
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
-        "DelegationCostBackfillTests",
+        "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
         "DelegationRetryEventKindTests",
         "DelegationScopeHoldTests",
@@ -11970,7 +11978,6 @@
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
         "GrokRulesTransactionTests",
-        "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
         "HeldModelEscalationTests",
@@ -12083,6 +12090,7 @@
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
         "ProviderQuotaRefusalAcceptanceTests",
+        "ProviderSignInIncidentStoreTests",
         "ProviderSignInRequiredCreateTests",
         "PublishedCardCompletionTests",
         "QueuedInputWatchdogTests",
@@ -12110,6 +12118,7 @@
         "ReviewPollingApiTests",
         "ReviewPromptExecutionApiTests",
         "ReviewReplyDispatcherTests",
+        "ReviewRoundReaderTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
@@ -12216,6 +12225,7 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
+        "TranscriptUsageReaderTests",
         "VerificationCleanupServiceTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests",
@@ -16394,9 +16404,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 522,
+      "classes": 525,
       "reason": "cap",
-      "owed": 497,
+      "owed": 500,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -16555,6 +16565,7 @@
         "CardFilePrivacyConcurrencyTests",
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacySyncAcceptanceTests",
+        "CardIdentifierReaderTests",
         "CardPlatformTests",
         "CardPrivateNotesBoundaryTests",
         "CardRelationshipApiTests",
@@ -16637,7 +16648,7 @@
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
         "DelegationCapabilityTests",
-        "DelegationCostBackfillTests",
+        "DelegationCostBackfillStoreTests",
         "DelegationRetryEventKindTests",
         "DelegationScopeHoldTests",
         "DelegationWorktreeTests",
@@ -16676,7 +16687,6 @@
         "GrokRulesLaunchRefusalTests",
         "GrokRulesReadyOrderingTests",
         "GrokRulesTransactionTests",
-        "GrokSignInIncidentTests",
         "GrokSignInRuntimeTests",
         "GrokStartupReadyOrderingTests",
         "HangfirePostgreSqlStorageTests",
@@ -16771,6 +16781,7 @@
         "PromptSpanOutcomeReadTests",
         "ProviderEndpointSentinelCanaryTests",
         "ProviderQuotaRefusalAcceptanceTests",
+        "ProviderSignInIncidentStoreTests",
         "ProviderSignInRequiredCreateTests",
         "QueuedInputWatchdogTests",
         "QuotaEvidenceWireTests",
@@ -16794,6 +16805,7 @@
         "ReviewLoopTests",
         "ReviewPackDispatchApiTests",
         "ReviewReplyDispatcherTests",
+        "ReviewRoundReaderTests",
         "ReviewSignInApiTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16886,6 +16898,7 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
+        "TranscriptUsageReaderTests",
         "VerificationRoundSettlementTests",
         "WallRerouteDispatchTests",
         "WatchdogServiceTests",
@@ -21314,6 +21327,12 @@
       "path": "server/Application/Interfaces/IReviewIntakeGit.cs",
       "classes": [
         "ReviewIntakeResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IReviewRoundReader.cs",
+      "classes": [
+        "ReviewRoundReaderTests"
       ]
     },
     {
@@ -31064,6 +31083,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/CardIdentifierReader.cs",
+      "classes": [
+        "CardIdentifierReaderTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/ChannelIngressIncidentStore.cs",
       "classes": [
         "ChannelIngressIncidentStoreTests",
@@ -31099,6 +31124,12 @@
         "DbRateEndpointTests",
         "DbRateSamplerTests",
         "DbRateSamplerWiringTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/DelegationCostBackfillStore.cs",
+      "classes": [
+        "DelegationCostBackfillStoreTests"
       ]
     },
     {
@@ -31164,6 +31195,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ProviderSignInIncidentStore.cs",
+      "classes": [
+        "ProviderSignInIncidentStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/RetirementCommandJournal.cs",
       "classes": [
         "TaskWorktreeRetirementTests",
@@ -31198,6 +31235,12 @@
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewRoundReader.cs",
+      "classes": [
+        "ReviewRoundReaderTests"
       ]
     },
     {
@@ -31277,6 +31320,13 @@
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "StandingSpecialistStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TranscriptUsageReader.cs",
+      "classes": [
+        "AgentTaskReplyIntegrationTests",
+        "TranscriptUsageReaderTests"
       ]
     },
     {
@@ -37546,6 +37596,16 @@
       "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
+      "classes": [
+        "CardIdentifierReaderTests",
+        "DelegationCostBackfillStoreTests",
+        "ProviderSignInIncidentStoreTests",
+        "ReviewRoundReaderTests",
+        "TranscriptUsageReaderTests"
       ]
     },
     {
@@ -43927,12 +43987,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDelegationCostBackfillStore.cs",
+      "classes": [
+        "DelegationCostBackfillTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryProviderSignInIncidentStore.cs",
+      "classes": [
+        "GrokSignInIncidentTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistStore.cs",
       "classes": [
         "CheckInterpreterProvisionerTests",
         "DiagnoseProvisionerTests",
         "OutputDistillerProvisionerTests",
         "SpecialistToolPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTranscriptUsageReader.cs",
+      "classes": [
+        "DelegationCostBackfillTests"
       ]
     },
     {
@@ -45178,6 +45256,32 @@
         "SlowTestRegistryMergeTests",
         "TestClassificationGuardTests",
         "TestClassificationPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/TestShell.cs",
+      "classes": [
+        "Card1619LinuxStopIntentTests",
+        "CodexLaunchRefusalTests",
+        "CompactionContinuationStopTests",
+        "FirstWriteRaceTests",
+        "GrokRulesAdoptionTests",
+        "GrokRulesRunnerRefusalTests",
+        "HerdrAdoptionSweepTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "HerdrAttachTests",
+        "HerdrPaneChildKillTests",
+        "HerdrRunnerSessionTests",
+        "PtyBackendSeamTests",
+        "PtyHostAdoptionTests",
+        "RemoteControlConditionalInputTests",
+        "RunnerMultilinePromptDeliveryTests",
+        "RunnerSessionGenerationTests",
+        "RunnerStartupReadinessTests",
+        "SessionBufferBoundsTests",
+        "SessionCpuWatchdogTests",
+        "SessionLivenessTests",
+        "TranscriptAdoptionSafetyTests"
       ]
     },
     {

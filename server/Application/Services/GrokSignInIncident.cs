@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -18,7 +16,7 @@ internal static class GrokSignInIncident
     public static string EpisodeKey(string grokHome) => EpisodeKeyPrefix + grokHome;
 
     public static async Task RecordAsync(
-        AppDbContext db,
+        IProviderSignInIncidentStore incidents,
         AgentSupervisorService? supervisor,
         Guid? agentId,
         Guid? sessionId,
@@ -26,26 +24,20 @@ internal static class GrokSignInIncident
         string reason,
         CancellationToken ct)
     {
-        if (await HasOpenEpisodeAsync(db, grokHome, ct))
+        if (await HasOpenEpisodeAsync(incidents, grokHome, ct))
             return;
 
         await ProviderSignInIncident.RecordAsync(
-            db, supervisor, agentId, sessionId, EpisodeKey(grokHome), reason, ct);
+            incidents, supervisor, agentId, sessionId, EpisodeKey(grokHome), reason, ct);
     }
 
     public static async Task<bool> HasOpenEpisodeAsync(
-        AppDbContext db, string grokHome, CancellationToken ct)
+        IProviderSignInIncidentStore incidents, string grokHome, CancellationToken ct)
     {
-        var key = EpisodeKey(grokHome);
-        var latest = await db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.ProviderSignInRequired
-                && i.FailureReason == key)
-            .OrderByDescending(i => i.CreatedAt)
-            .Select(i => (DateTime?)i.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        var latest = await incidents.LatestEpisodeIncidentAtAsync(EpisodeKey(grokHome), ct);
         if (latest is null)
             return false;
-        return !await IsClosedAsync(db, latest.Value, ct);
+        return !await IsClosedAsync(incidents, latest.Value, ct);
     }
 
     /// <summary>
@@ -54,13 +46,8 @@ internal static class GrokSignInIncident
     /// close a pool-home episode.
     /// </summary>
     public static Task<bool> IsClosedAsync(
-        AppDbContext db, DateTime incidentCreatedAt, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking().AnyAsync(
-            s => s.AgentKind == AgentKind.Grok
-                && s.TuiProfileRevisionId == null
-                && s.Status == SessionStatus.Running
-                && s.CreatedAt > incidentCreatedAt,
-            ct);
+        IProviderSignInIncidentStore incidents, DateTime incidentCreatedAt, CancellationToken ct) =>
+        incidents.RegistryGrokRunningSinceAsync(incidentCreatedAt, ct);
 
     public static SessionLaunchBlock ToSessionBlock(AgentLaunchBlockKind kind) => kind switch
     {

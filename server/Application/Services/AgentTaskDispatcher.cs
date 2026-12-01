@@ -4703,14 +4703,14 @@ public sealed partial class AgentTaskDispatcher
                 {
                     var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                     await GrokSignInIncident.RecordAsync(
-                        scopedDb, supervisor, claimed.AgentId, sessionId: null, grokHome, reason, ct);
+                        new ProviderSignInIncidentStore(scopedDb), supervisor, claimed.AgentId, sessionId: null, grokHome, reason, ct);
                     await scopedDb.SaveChangesAsync(ct);
                 }
             }
 
             if (supervisor is null)
                 await GrokSignInIncident.RecordAsync(
-                    _db, supervisor: null, claimed.AgentId, sessionId: null, grokHome, reason, ct);
+                    new ProviderSignInIncidentStore(_db), supervisor: null, claimed.AgentId, sessionId: null, grokHome, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -4790,7 +4790,7 @@ public sealed partial class AgentTaskDispatcher
                     if (!await scopedDb.AgentIncidents.AsNoTracking().AnyAsync(i =>
                         i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
                     {
-                        await ProviderSignInIncident.RecordAsync(scopedDb, supervisor,
+                        await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(scopedDb), supervisor,
                             claimed.AgentId, sessionId: null, episodeKey, reason, ct);
                         await scopedDb.SaveChangesAsync(ct);
                     }
@@ -4799,7 +4799,7 @@ public sealed partial class AgentTaskDispatcher
 
             if (supervisor is null && !await _db.AgentIncidents.AsNoTracking().AnyAsync(i =>
                 i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
-                await ProviderSignInIncident.RecordAsync(_db, null, claimed.AgentId,
+                await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(_db), null, claimed.AgentId,
                     sessionId: null, episodeKey, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4873,7 +4873,7 @@ public sealed partial class AgentTaskDispatcher
                     if (!await scopedDb.AgentIncidents.AsNoTracking().AnyAsync(i =>
                         i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
                     {
-                        await ProviderSignInIncident.RecordAsync(scopedDb, supervisor,
+                        await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(scopedDb), supervisor,
                             claimed.AgentId, sessionId: null, episodeKey, reason, ct);
                         await scopedDb.SaveChangesAsync(ct);
                     }
@@ -4881,7 +4881,7 @@ public sealed partial class AgentTaskDispatcher
             }
             if (supervisor is null && !await _db.AgentIncidents.AsNoTracking().AnyAsync(i =>
                 i.Kind == AgentIncidentKind.ProviderSignInRequired && i.FailureReason == episodeKey, ct))
-                await ProviderSignInIncident.RecordAsync(_db, null, claimed.AgentId,
+                await ProviderSignInIncident.RecordAsync(new ProviderSignInIncidentStore(_db), null, claimed.AgentId,
                     sessionId: null, episodeKey, reason, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

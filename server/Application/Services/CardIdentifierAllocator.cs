@@ -1,5 +1,4 @@
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -31,16 +30,10 @@ public sealed class CardIdentifierAllocator
     internal CardIdentifierAllocator(int highest) => _highest = highest;
 
     public static async Task<CardIdentifierAllocator> ForBoardAsync(
-        AppDbContext db,
+        ICardIdentifierReader cards,
         Guid boardId,
-        CancellationToken ct)
-    {
-        var identifiers = await db.Cards
-            .Where(c => c.BoardId == boardId)
-            .Select(c => c.Identifier)
-            .ToListAsync(ct);
-        return FromIdentifiers(identifiers);
-    }
+        CancellationToken ct) =>
+        FromIdentifiers(await cards.IdentifiersForBoardAsync(boardId, ct));
 
     public static CardIdentifierAllocator FromIdentifiers(IEnumerable<string> identifiers) =>
         new(HighestFrom(identifiers));
