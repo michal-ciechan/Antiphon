@@ -166,7 +166,9 @@ public sealed class ReviewService(
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
-        var workflow = await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
+        var workflow = request.WorkflowRevisionId is { } chosen
+            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -664,6 +666,20 @@ public sealed class ReviewService(
     /// default with the instance overlay applied, the last good overlay graph while the overlay
     /// conflicts, else the embedded default).
     /// </summary>
+    /// <summary>
+    /// GitHub #69: a run started on a named revision: an instance or system revision, or one saved for this repository.
+    /// </summary>
+    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct)
+    {
+        var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id)
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey }).FirstOrDefaultAsync(ct);
+        if (revision is null)
+            throw new ValidationException("workflowRevisionId", $"Workflow revision {id} does not exist.");
+        if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
+            throw new ValidationException("workflowRevisionId", $"Workflow revision {id} is saved for another repository.");
+        return (revision.Id, revision.Name, revision.Hash);
+    }
+
     private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
     {
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()

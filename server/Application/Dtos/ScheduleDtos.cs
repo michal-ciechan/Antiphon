@@ -24,7 +24,9 @@ public sealed record CreateScheduleRequest(
     /// <summary>Delegate kind (GitHub #98): the task each fire creates, exactly as <c>POST /api/agent-tasks</c> takes it.</summary>
     CreateAgentTaskRequest? Delegate = null,
     /// <summary>Delegate kind: skip a fire while the previous fire's task is still open.</summary>
-    bool SkipIfPreviousOpen = false);
+    bool SkipIfPreviousOpen = false,
+    /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts.</summary>
+    ScheduledReviewRunRequest? ReviewRun = null);
 
 public sealed record PatchScheduleRequest(
     Guid ConcurrencyToken,
@@ -41,7 +43,8 @@ public sealed record PatchScheduleRequest(
     int? MissedGraceMinutes = null,
     ScheduleRepeat? Repeat = null,
     CreateAgentTaskRequest? Delegate = null,
-    bool? SkipIfPreviousOpen = null);
+    bool? SkipIfPreviousOpen = null,
+    ScheduledReviewRunRequest? ReviewRun = null);
 
 public sealed record ScheduleDto(
     Guid Id,
@@ -84,6 +87,9 @@ public sealed record ScheduleDto(
     public CreateAgentTaskRequest? Delegate { get; init; }
 
     public bool SkipIfPreviousOpen { get; init; }
+
+    /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts.</summary>
+    public ScheduledReviewRunRequest? ReviewRun { get; init; }
 }
 
 public sealed record ScheduleFireDto(
@@ -100,7 +106,23 @@ public sealed record ScheduleFireDto(
 {
     /// <summary>Delegate kind: the agent task this fire created (GitHub #98).</summary>
     public Guid? CreatedTaskId { get; init; }
+
+    /// <summary>ReviewRun kind: the review run this fire started (GitHub #69).</summary>
+    public Guid? CreatedReviewRunId { get; init; }
 }
+
+/// <summary>
+/// GitHub #69: the review run a ReviewRun schedule starts each fire: a GitHub PR, or a Local commit pair (refs allowed, for
+/// example <c>main~20</c>..<c>main</c>), optionally on a saved workflow revision and as a dry run.
+/// </summary>
+public sealed record ScheduledReviewRunRequest(
+    ReviewHost Host,
+    string Repo,
+    int? PrNumber = null,
+    string? BaseSha = null,
+    string? HeadSha = null,
+    Guid? WorkflowRevisionId = null,
+    bool DryRun = false);
 
 public sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Schedules);
 

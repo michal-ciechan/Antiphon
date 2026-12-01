@@ -592,6 +592,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTaskCheckService>();
         builder.Services.AddSingleton<ScheduleFireQueue>();
         builder.Services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.IScheduledReviewRuns, Antiphon.Server.Application.Review.ScheduledReviewRuns>();
         builder.Services.AddScoped<ScheduleService>();
         // The standing specialist that interprets a check's bundle (CARD-0047 slice 4). Provisioning is
         // idempotent and self-healing, so it is safe to call at startup and again from any check.

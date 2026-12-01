@@ -1121,6 +1121,15 @@ Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a k
 `spend: possible`, because its prompt may make the orchestrator delegate. There is no schedules page for Delegate
 schedules in the UI yet.
 
+`kind: ReviewRun` (GitHub #69) starts a review-engine run each fire. `reviewRun` is `{ host, repo, prNumber?, baseSha?,
+headSha?, workflowRevisionId?, dryRun? }`. GitHub needs `prNumber`. Local needs `baseSha`, and refs such as `main~20` are
+allowed, so a Local schedule can review a moving range. `workflowRevisionId` runs a saved revision instead of the
+repository's current one. Create needs `acceptSpend: true`, and the preview says `spend: immediate review run`. A
+fire runs as `system:schedule` with the trigger `schedule:<schedule id>`. A started run is `ReviewStarted`, with its
+id in the fire's `createdReviewRunId`. A 403, 404, 409 or 422 is `Refused`. With `skipIfPreviousOpen`, a fire is
+`SkippedPreviousOpen` while the previous fire's run is still queued or running. A GitHub PR with an open live run
+gets that run back. A dry run always starts a new run. `PATCH` takes `reviewRun` and `skipIfPreviousOpen`.
+
 ### Runner profiles and credentials
 
 `AgentTuiEndpoints.cs`, `ApiKeyEndpoints.cs` — see
@@ -1252,7 +1261,7 @@ routes except the four `/api/review-auth/*` routes. In GitHub mode, gate decisio
 |---|---|---|---|
 | GET | `/api/review-runs` | Optional query `status`, `repo`, `stage`, `q` (title, repo, author or PR number), `gate` (a `ReviewGateKind`: only runs with that gate open, GitHub #90) | `{ items: ReviewRunSummaryDto[], total }`, newest update first. Each item has `openGate` `{ id, kind, nodeId, title, assignee, openedAt }` or null: the gate the run is parked on, with a readable title such as `Merge gate`, `Approval gate` or `Human review (bot-round limit)`. The run detail has it too. |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` with counts, rounds, cost and model usage |
-| POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title?, dryRun? }`. `dryRun: true` (GitHub #88) reads the PR and runs every step but sends nothing to the code host: statuses, the review, the approval, replies, branch updates and the merge are kept on the run as `dryRunWrites`, and a gate passes itself, saying who it would have waited for. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for a new run. A GitHub pull request keeps one open (not `Closed`) run: repeated or concurrent intake returns that run as 200 with `existing: true` and changes nothing; after an explicit close the next intake creates a new run and the closed history stays. 403 `review_run_repo_scope` without a grant for the repository, checked before any lookup. |
+| POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title?, dryRun?, workflowRevisionId? }`. `workflowRevisionId` (GitHub #69) pins the run to that saved revision, which must be an instance or system revision or one saved for this repository; otherwise the answer is 422. `dryRun: true` (GitHub #88) reads the PR and runs every step but sends nothing to the code host: statuses, the review, the approval, replies, branch updates and the merge are kept on the run as `dryRunWrites`, and a gate passes itself, saying who it would have waited for. GitHub takes `owner/name` and a positive `prNumber`. Local requires `baseSha` and defaults `headSha` to `HEAD`. | 201 `ReviewRunDetailDto` with a `Location` header for a new run. A GitHub pull request keeps one open (not `Closed`) run: repeated or concurrent intake returns that run as 200 with `existing: true` and changes nothing; after an explicit close the next intake creates a new run and the closed history stays. 403 `review_run_repo_scope` without a grant for the repository, checked before any lookup. |
 | POST | `/api/review-runs/resolve` | `{ text }`: a pull request link, `owner/repo#N`, a folder of a configured local repo, or free text for the `Review:Intake:Chain` model | 200 `ReviewIntakeResolutionDto`: `status` (`Resolved`, `Ambiguous`, `Unresolved`), the `request` to post to `/api/review-runs`, the title and the `steps` that read the text. Creates nothing. Requires instance-wide access. 422 for empty text. |
 | POST | `/api/review-runs/demo` | No body | `{ items: ReviewRunSummaryDto[], total }` for seeded runs. Requires instance-wide access. 404 when `Review:DemoSeedEnabled` is false. |
 | GET | `/api/review-evals/suites` | | GitHub #94. `[{ suite, cases[] }]` from `Review:EvalSuitesPath`. Requires instance-wide access; 404 when the path is not set. |
