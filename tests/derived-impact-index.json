@@ -32905,6 +32905,7 @@
         "CheckpointExecutorLogTests",
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
+        "CheckpointTaskOwnershipTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -32926,6 +32927,7 @@
         "CheckpointOwnedOutputTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointStatePublicationTests",
+        "CheckpointTaskOwnershipTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -40399,6 +40401,7 @@
         "CheckpointExecutorLogTests",
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
+        "CheckpointTaskOwnershipTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "TempRootSweepAnchoredDeleteTests"
