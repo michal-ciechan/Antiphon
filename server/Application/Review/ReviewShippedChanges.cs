@@ -178,11 +178,9 @@ public static class ReviewShippedChanges
     /// <summary>The packs step's summary lines: one note per resolved bump, then one line counting the bumps past the cap.</summary>
     public static string Notes(IReadOnlyList<ShippedRange> ranges)
     {
-        var notes = string.Concat(ranges.Where(r => !r.OverCap).Select(r => "
-" + r.Note));
+        var notes = string.Concat(ranges.Where(r => !r.OverCap).Select(r => "\n" + r.Note));
         var over = ranges.Count(r => r.OverCap);
-        return over == 0 ? notes : notes + $"
-{over} more bumps not resolved (over the cap of {MaxResolvedBumps} per PR)";
+        return over == 0 ? notes : notes + $"\n{over} more bumps not resolved (over the cap of {MaxResolvedBumps} per PR)";
     }
 
     internal static bool IsSchemaOrMigration(string path) =>
