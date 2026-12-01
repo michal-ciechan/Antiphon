@@ -115,7 +115,35 @@ public class ReviewCrossCheckDedupeTests
         ReviewCrossCheckDedupe.OpenTwin(Candidate("B", ReviewSeverity.Minor, 0.9, 41, title), [open], -1, 0.5).ShouldBeNull("-1 turns it off");
     }
 
-    private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null) =>
-        new("", "group", check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
+    /// <summary>
+    /// CARD-2203: a finding raised outside the assigned checks carries check <c>none</c>, so the reviewer group is its source.
+    /// Two such findings from different groups, a line apart with similar titles, are one defect; the kept body names the
+    /// other group. From one group (that reviewer chose to raise two), too far apart or about another defect they stay apart.
+    /// </summary>
+    [Test]
+    public void Two_check_less_findings_from_different_reviewer_groups_merge_but_not_from_one_group_or_far_apart()
+    {
+        const string title = "The doc comment names the wrong default";
+        var dataLoss = Candidate("none", ReviewSeverity.Minor, 0.8, 105, title, group: "data-loss");
+        var mixed = Candidate("none", ReviewSeverity.Minor, 0.7, 107, "Doc comment names the wrong default value", group: "concurrency+errors");
+
+        var (kept, merged) = ReviewCrossCheckDedupe.Merge([dataLoss, mixed], window: 3, minOverlap: 0.5);
+        var one = kept.ShouldHaveSingleItem();
+        one.Group.ShouldBe("data-loss", "the more confident one is kept");
+        one.Body.ShouldEndWith("_Also raised by: concurrency+errors (no check)._");
+        merged.ShouldHaveSingleItem().Reason.ShouldBe(
+            "merged into data-loss (no check) at src/Sync.cs:105 (same file, 2 lines apart, similar title)");
+
+        ReviewCrossCheckDedupe.Merge([dataLoss, mixed with { Group = "data-loss" }], 3, 0.5)
+            .Kept.Count.ShouldBe(2, "one reviewer group raised two: collate's own rule applies");
+        ReviewCrossCheckDedupe.Merge([dataLoss, mixed with { Line = 111, Anchor = "anchor 111" }], 3, 0.5)
+            .Kept.Count.ShouldBe(2, "different anchors 6 lines apart");
+        ReviewCrossCheckDedupe.Merge([dataLoss, mixed with { Title = "Lock is released before the save" }], 3, 0.5)
+            .Kept.Count.ShouldBe(2, "different defects");
+    }
+
+    private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null,
+        string group = "group") =>
+        new("", group, check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
             flags ?? [], null);
 }

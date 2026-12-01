@@ -129,6 +129,48 @@ public partial class ReviewEndToEndApiTests
         dropped[2].Reason.ShouldBe("anchor not found at the reviewed head");
     }
 
+    /// <summary>
+    /// CARD-2212: two checks may each keep an open finding on the same file and anchor (titles too different to merge). A
+    /// re-review must still collate: each check's repeat is dropped as a duplicate of its own open finding, instead of the
+    /// open-finding lookup throwing on the shared fingerprint and failing collate on every later iteration.
+    /// </summary>
+    [Test]
+    public async Task A_re_review_collates_when_two_open_findings_of_different_checks_share_one_anchor()
+    {
+        const int number = 2333;
+        const string swallowTitle = "A failed save is swallowed by the finally";
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2).Yes("still_present_f1", 0.9).Yes("still_present_f2", 0.9);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, LockTitle, "The release runs while the flush is pending."),
+            new ScriptedFinding("SEED-0001", "minor", 0.8, "src/Lease.cs", LeaseAnchor, swallowTitle, "The exception never reaches the caller."));
+        factory.Reviewer.Script(number, 2, MixedGroup,
+            new ScriptedFinding("SEED-0001", "minor", 0.8, "src/Lease.cs", LeaseAnchor, swallowTitle, "Still there."),
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, LockTitle, "Still there."));
+        using var client = factory.CreateClient();
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        await WaitForAsync(client, id, "AwaitingFixes");
+        var round1 = await FindingsAsync(client, id);
+        round1.Count.ShouldBe(2, "different checks on one anchor with unrelated titles are two findings");
+        var keyOf = round1.ToDictionary(f => f.Value.GetProperty("checkId").GetString()!, f => f.Key);
+
+        pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+        (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await WaitForNodeAsync(client, id, 2, "publish");
+
+        (await FindingsAsync(client, id)).Keys.ShouldBe(round1.Keys, ignoreOrder: true, "no new findings for the repeats");
+        var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items").EnumerateArray()
+            .Where(d => d.GetProperty("iteration").GetInt32() == 2)
+            .Select(d => (Check: d.GetProperty("checkId").GetString()!, Reason: d.GetProperty("reason").GetString()!))
+            .ToList();
+        dropped.ShouldBe([("SEED-0001", $"duplicate of open finding {keyOf["SEED-0001"]}"), ("SEED-0004", $"duplicate of open finding {keyOf["SEED-0004"]}")],
+            ignoreOrder: true, "each repeat names its own check's open finding");
+    }
+
     /// <summary>Polls the run until node <paramref name="nodeId"/> of <paramref name="iteration"/> has succeeded.</summary>
     private static async Task<JsonElement> WaitForNodeAsync(HttpClient client, string id, int iteration, string nodeId)
     {
