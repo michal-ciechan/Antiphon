@@ -1177,6 +1177,30 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         return callback.Headers.Location!.ToString();
     }
 
+    [Test]
+    public async Task Eval_routes_refuse_a_repository_scoped_person_with_403()
+    {
+        // CARD-2214 (GitHub #94): evals replay any repository, so they need instance-wide review access.
+        using var restricted = NewClient();
+        await SignInAsync(restricted, "dev-code", "/reviews");
+
+        foreach (var (method, route) in new[]
+        {
+            (HttpMethod.Get, "/api/review-evals/suites"),
+            (HttpMethod.Post, "/api/review-evals/runs"),
+            (HttpMethod.Post, "/api/review-evals/suites/core/import"),
+            (HttpMethod.Get, "/api/review-evals/runs/000000000000"),
+        })
+        {
+            using var request = new HttpRequestMessage(method, route);
+            if (method == HttpMethod.Post)
+                request.Content = JsonContent.Create(new { suite = "core", runId = Guid.NewGuid(), @case = "lease" });
+            using var refused = await restricted.SendAsync(request);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, route);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("review_instance_scope_required", Case.Sensitive, route);
+        }
+    }
+
     public sealed class FakeGitHubSignIn : IGitHubSignIn
     {
         public const string AuthorizePrefix = "https://github.test/authorize?state=";

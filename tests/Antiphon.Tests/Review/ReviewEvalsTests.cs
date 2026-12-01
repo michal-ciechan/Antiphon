@@ -75,4 +75,30 @@ public class ReviewEvalsTests
 
     private static ReviewEvalRunState Run(params ReviewEvalFinding[] findings) =>
         new(Guid.NewGuid(), ReviewRunStatus.AwaitingFixes, ["reliability"], ["SEED-0001"], findings, 0.12m);
+
+    [Test]
+    public void A_misspelt_minSeverity_is_refused_at_load_naming_the_field()
+    {
+        // CARD-2214 (GitHub #94): an unknown severity used to be ignored, so the expectation passed vacuously.
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-evals-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "core"));
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "core", "loop-abort.yaml"), Case);
+            ReviewEvals.Load(root, "core").ShouldHaveSingleItem().Expect.MustFind.ShouldHaveSingleItem().MinSeverity.ShouldBe("major");
+
+            File.WriteAllText(Path.Combine(root, "core", "typo.yaml"), Case.Replace("minSeverity: major", "minSeverity: majr"));
+            var refused = Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core"));
+            refused.ParamName.ShouldBe("typo.expect.mustFind[0].minSeverity");
+            refused.Message.ShouldContain("'majr'");
+
+            File.WriteAllText(Path.Combine(root, "core", "typo.yaml"), Case.Replace("minSeverity: major", "minSeverity: 7"));
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("typo.expect.mustFind[0].minSeverity",
+                "a number is not a severity name");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
