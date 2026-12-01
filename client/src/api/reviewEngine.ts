@@ -578,6 +578,8 @@ export interface ReviewRunFilter {
   repo?: string
   stage?: ReviewStage
   q?: string
+  /** GitHub #90: only runs with an open gate of this kind */
+  gate?: GateKind
 }
 
 export interface CreateReviewRunRequest {
@@ -831,7 +833,7 @@ const enc = encodeURIComponent
 /** The contract routes, through the shared client helpers (Problem Details → `ApiError`). */
 export const httpReviewApi: ReviewApi = {
   listRuns: (filter = {}) =>
-    apiGet(`/review-runs${query({ status: filter.status, repo: filter.repo, stage: filter.stage, q: filter.q })}`),
+    apiGet(`/review-runs${query({ status: filter.status, repo: filter.repo, stage: filter.stage, q: filter.q, gate: filter.gate })}`),
   getKpis: () => apiGet('/review-runs/kpis'),
   createRun: (request) => apiPost('/review-runs', request),
   resolveIntake: (text) => apiPost('/review-runs/resolve', { text }),

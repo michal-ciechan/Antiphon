@@ -2,12 +2,13 @@ import { Badge, Box, Button, Chip, Group, Loader, Paper, SegmentedControl, Selec
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { TbDatabaseImport, TbFilterOff, TbPlus, TbSearch, TbX } from 'react-icons/tb'
-import type { ReviewRunSummaryDto } from '../../api/reviewEngine'
+import { useSearchParams } from 'react-router'
+import type { GateKind, ReviewRunSummaryDto } from '../../api/reviewEngine'
 import { CostText } from './components/CostText'
 import { FakeApiBanner, FakeDataSwitch } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { useReviewLiveUpdates } from './reviewApi'
-import { RUN_STATUS_META, modelShort } from './reviewMeta'
+import { GATE_KIND_META, RUN_STATUS_META, modelShort } from './reviewMeta'
 import { IN_REVIEW_STATUSES, STATUS_ORDER, anyClientFilter, applyRunFilters, hasAllStatuses, toggleStatuses } from './runs/runFilters'
 import { NewReviewModal } from './runs/NewReviewModal'
 import { PollingStrip } from './runs/PollingStrip'
@@ -119,9 +120,23 @@ export function ReviewRunsPage() {
   const setView = useReviewUiStore((s) => s.setRunsView)
   const [q] = useDebouncedValue(filters.q, 250)
   const [intakeOpen, setIntakeOpen] = useState(false)
+  // GitHub #90: the gate filter lives in the URL (?gate=MergeGate), so a link opens the list already filtered.
+  const [params, setParams] = useSearchParams()
+  const gateParam = params.get('gate')
+  const gate = gateParam && Object.prototype.hasOwnProperty.call(GATE_KIND_META, gateParam) ? (gateParam as GateKind) : null
+  const setGate = (next: GateKind | null) =>
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current)
+        if (next) updated.set('gate', next)
+        else updated.delete('gate')
+        return updated
+      },
+      { replace: true },
+    )
 
   const all = useReviewRuns({})
-  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined })
+  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined })
   const kpis = useReviewKpis()
 
   const allRuns: ReviewRunSummaryDto[] = useMemo(() => all.data?.items ?? [], [all.data])
@@ -184,6 +199,17 @@ export function ReviewRunsPage() {
             data={repos}
             value={filters.repo}
             onChange={(repo) => patch({ repo })}
+          />
+          <Select
+            size="xs"
+            w={170}
+            aria-label="Gate"
+            placeholder="Any gate"
+            clearable
+            data={(Object.keys(GATE_KIND_META) as GateKind[]).map((k) => ({ value: k, label: GATE_KIND_META[k].label }))}
+            value={gate}
+            onChange={(v) => setGate(v as GateKind | null)}
+            data-testid="review-runs-gate-filter"
           />
           <SegmentedControl
             size="xs"

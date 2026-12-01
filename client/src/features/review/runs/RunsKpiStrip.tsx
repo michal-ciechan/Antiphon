@@ -4,7 +4,7 @@ import { KpiCard } from '../components/KpiCard'
 import { ModelBadge } from '../components/ReviewBadges'
 import { fmtCost } from '../reviewFormat'
 import { useReviewUiStore } from '../useReviewUiStore'
-import { IN_REVIEW_STATUSES, hasAllStatuses, toggleStatuses } from './runFilters'
+import { IN_REVIEW_STATUSES, gateBreakdown, hasAllStatuses, toggleStatuses } from './runFilters'
 
 /** The KPI cards. "In review", "Waiting on humans", "Avg rounds" and each model row are toggle filters. */
 export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; runs: ReviewRunSummaryDto[] }) {
@@ -12,6 +12,7 @@ export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; 
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
   if (!kpis) return <Skeleton h={96} radius="md" />
   const deep = runs.filter((r) => r.round >= 3).length
+  const gates = gateBreakdown(runs)
   const maxCost = Math.max(...kpis.modelUsage.map((u) => u.costUsd), 0.0001)
   return (
     <Box style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr)) ', gap: 8 }}>
@@ -28,7 +29,13 @@ export function RunsKpiStrip({ kpis, runs }: { kpis: ReviewKpisDto | undefined; 
         label="Waiting on humans"
         value={kpis.waitingOnHumans}
         accent="pink"
-        sub="parked on a gate, no seat held"
+        sub={
+          gates.length > 0 ? (
+            <span data-testid="review-kpi-gates">{gates.map((g) => `${g.count} ${g.title.charAt(0).toLowerCase()}${g.title.slice(1)}`).join(' · ')}</span>
+          ) : (
+            'parked on a gate, no seat held'
+          )
+        }
         selected={filters.humans}
         onToggle={() => patch({ humans: !filters.humans })}
         hint="runs waiting on a human"

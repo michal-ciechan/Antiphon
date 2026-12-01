@@ -37,3 +37,10 @@ export function applyRunFilters(runs: ReviewRunSummaryDto[], filters: RunsFilter
 export function anyClientFilter(filters: RunsFilters): boolean {
   return filters.statuses.length > 0 || filters.humans || filters.deepRounds || filters.models.length > 0
 }
+
+/** GitHub #90: the open gates of the runs waiting on humans, by title, most first ("2 Merge gate", "1 Approval gate"). */
+export function gateBreakdown(runs: ReviewRunSummaryDto[]): { title: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const r of runs) if (r.waitingOn === 'Humans' && r.openGate) counts.set(r.openGate.title, (counts.get(r.openGate.title) ?? 0) + 1)
+  return [...counts].map(([title, count]) => ({ title, count })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title))
+}

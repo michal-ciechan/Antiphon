@@ -12,6 +12,7 @@ import type {
   FindingResponseRequest,
   FindingStatus,
   GateDecisionRequest,
+  GateKind,
   ListResult,
   ModelUsageDto,
   NodeExecutionDto,
@@ -22,6 +23,7 @@ import type {
   ReviewGateDto,
   ReviewIntakeResolutionDto,
   ReviewKpisDto,
+  ReviewOpenGateDto,
   ReviewPollingDto,
   ReviewRoundRequest,
   ReviewRunDetailDto,
@@ -133,6 +135,20 @@ function problem(status: 404 | 409 | 422, detail: string, errors?: Record<string
 const MAX_CLOSE_REASON = 2000
 
 const clone = <T>(value: T): T => structuredClone(value)
+
+/** The gate node each kind parks on in the default workflow (a parked Gate node wins). */
+const FAKE_GATE_NODE: Partial<Record<GateKind, string>> = { ReviewGate: 'human-review', ApprovalGate: 'human-approve', MergeGate: 'merge-gate' }
+
+/** The server's `ReviewOpenGateDto.TitleFor`: a readable name per kind; a custom gate node keeps its id. */
+export function gateTitle(kind: GateKind, nodeId: string | null): string {
+  if (kind === 'MergeGate') return 'Merge gate'
+  if (kind === 'ApprovalGate') return 'Approval gate'
+  if (kind === 'DisputedFindings') return 'Disputed findings'
+  if (kind === 'LearnProposal') return 'Learn proposal'
+  if (nodeId === 'human-review') return 'Human review (bot-round limit)'
+  if (nodeId === 'human-approve') return 'Approval gate'
+  return nodeId ? `Gate ${nodeId}` : 'Human review'
+}
 
 /**
  * Pages text as the server's summary and artifact reads do: `offset` counts Unicode scalars, a page holds at
@@ -287,6 +303,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       startedAt: run.startedAt,
       updatedAt: run.updatedAt,
       waitingOn: run.waitingOn,
+      openGate: openGateOf(run),
     }
   }
 
@@ -367,7 +384,15 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   }
 
   function viewRun(run: ReviewRunDetailDto): ReviewRunDetailDto {
-    return { ...run, gates: run.gates.map((g) => viewGate(run, g)) }
+    return { ...run, gates: run.gates.map((g) => viewGate(run, g)), openGate: openGateOf(run) }
+  }
+
+  /** GitHub #90, as the server's `ReviewOpenGateDto.From`: the newest gate not Done, with its readable title. */
+  function openGateOf(run: ReviewRunDetailDto): ReviewOpenGateDto | null {
+    const gate = run.gates.filter((g) => g.status !== 'Done').sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt))[0]
+    if (!gate) return null
+    const nodeId = gateNodeOf(run)?.nodeId ?? FAKE_GATE_NODE[gate.kind] ?? null
+    return { id: gate.id, kind: gate.kind, nodeId, title: gateTitle(gate.kind, nodeId), assignee: gate.assigneeDisplayName ?? gate.assigneeLogin, openedAt: gate.openedAt }
   }
 
   // ---------------------------------------------------------------- findings
@@ -573,6 +598,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const items = [...runs.values()]
           .filter((r) => !filter.status || r.status === filter.status)
           .filter((r) => !filter.stage || r.stage === filter.stage)
+          .filter((r) => !filter.gate || openGateOf(r)?.kind === filter.gate)
           .filter((r) => !filter.repo || r.subject.repo === filter.repo || r.subject.repo.endsWith(`/${filter.repo}`))
           .filter(
             (r) =>
