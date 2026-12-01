@@ -23,31 +23,25 @@ public class WorkflowEngineTests : TransactionalTestBase
     private readonly MockEventBus _eventBus = new();
     private readonly MockExecutor _mockExecutor = new();
     private readonly MockGitService _gitService = new();
-    private WorkflowEngine _engine = null!;
+    private WorkflowEngine? _engine;
 
     public WorkflowEngineTests(TestDbFixture fixture) : base(fixture)
     {
     }
 
-    // The base [Before(Test)] SetupAsync has already opened DbContext (TUnit runs base-class
-    // Before hooks first). Never hide it with a same-named `new` hook that re-calls
-    // base.SetupAsync(): TUnit then runs the base hooks twice, the second TeardownAsync touches
-    // the disposed context, and every test fails in After(Test) (rc e4e44164 group 89).
-    [Before(Test)]
-    public void CreateEngine()
-    {
-        var gitSettings = Options.Create(new GitSettings());
-        var auditSettings = Options.Create(new AuditSettings());
-        var auditService = new AuditService(DbContext, auditSettings);
-        _engine = new WorkflowEngine(
-            DbContext,
-            _mockExecutor,
-            _eventBus,
-            _gitService,
-            gitSettings,
-            NullLogger<WorkflowEngine>.Instance,
-            auditService);
-    }
+    // No hook of its own: when this class declared a [Before(Test)] (first a `new SetupAsync`
+    // that re-called base.SetupAsync(), then a differently named one), TUnit's reflection hook
+    // discovery ran the TransactionalTestBase hooks twice and the second TeardownAsync touched
+    // the disposed context, so all 15 tests failed in After(Test) (rc e4e44164 group 89). The
+    // engine is built on first use over the base hook's DbContext.
+    private WorkflowEngine Engine => _engine ??= new WorkflowEngine(
+        DbContext,
+        _mockExecutor,
+        _eventBus,
+        _gitService,
+        Options.Create(new GitSettings()),
+        NullLogger<WorkflowEngine>.Instance,
+        new AuditService(DbContext, Options.Create(new AuditSettings())));
 
     private const string TwoStageYaml = """
         name: Test Workflow
@@ -189,7 +183,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(TwoStageYaml);
 
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "initial context", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "initial context", null, null, null), CancellationToken.None);
 
         workflow.Name.ShouldBe("Test Workflow");
         workflow.TemplateId.ShouldBe(templateId);
@@ -214,7 +208,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(TwoStageYaml);
 
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         // Reload to get latest state
         var refreshed = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
@@ -245,7 +239,7 @@ public class WorkflowEngineTests : TransactionalTestBase
         DbContext.Projects.Add(project);
         await DbContext.SaveChangesAsync();
 
-        var act = () => _engine.CreateWorkflowAsync(new CreateWorkflowRequest(Guid.NewGuid(), project.Id, null, "ctx", null, null, null), CancellationToken.None);
+        var act = () => Engine.CreateWorkflowAsync(new CreateWorkflowRequest(Guid.NewGuid(), project.Id, null, "ctx", null, null, null), CancellationToken.None);
 
         await Should.ThrowAsync<NotFoundException>(act);
     }
@@ -259,7 +253,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(TwoStageYaml);
 
-        await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         // Verify stage executions were created
         var executions = await DbContext.StageExecutions
@@ -279,7 +273,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(TwoStageYaml);
 
-        await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         var stageStartedEvents = _eventBus.PublishedEvents
             .Where(e => e.EventName == "StageStarted")
@@ -302,7 +296,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(GatedWorkflowYaml);
 
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         var refreshed = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
         refreshed.Status.ShouldBe(WorkflowStatus.GateWaiting);
@@ -322,7 +316,7 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(GatedWorkflowYaml);
 
-        await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         var gateReadyEvents = _eventBus.PublishedEvents
             .Where(e => e.EventName == "GateReady")
@@ -340,14 +334,14 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(GatedWorkflowYaml);
 
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
         // Should be paused at gate
         var paused = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
         paused.Status.ShouldBe(WorkflowStatus.GateWaiting);
 
         // Resume after gate approval
-        await _engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
+        await Engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
 
         var completed = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
         completed.Status.ShouldBe(WorkflowStatus.Completed);
@@ -368,9 +362,9 @@ public class WorkflowEngineTests : TransactionalTestBase
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(TwoStageYaml);
 
         // This workflow has no gates, so it will complete immediately
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "context", null, null, null), CancellationToken.None);
 
-        var act = () => _engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
+        var act = () => Engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
 
         await Should.ThrowAsync<ConflictException>(act);
     }
@@ -385,7 +379,7 @@ public class WorkflowEngineTests : TransactionalTestBase
         var (templateId, projectId) = await SeedTemplateAndProjectAsync(ThreeStageGatedYaml);
 
         // Create workflow — should execute stage 1 (no gate), execute stage 2 (gate), pause
-        var workflow = await _engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "full cycle test", null, null, null), CancellationToken.None);
+        var workflow = await Engine.CreateWorkflowAsync(new CreateWorkflowRequest(templateId, projectId, null, "full cycle test", null, null, null), CancellationToken.None);
 
         var paused = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
         paused.Status.ShouldBe(WorkflowStatus.GateWaiting);
@@ -403,7 +397,7 @@ public class WorkflowEngineTests : TransactionalTestBase
         _eventBus.Clear();
 
         // Resume after gate
-        await _engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
+        await Engine.ResumeAfterGateAsync(workflow.Id, CancellationToken.None);
 
         var completed = await DbContext.Workflows.FirstAsync(w => w.Id == workflow.Id);
         completed.Status.ShouldBe(WorkflowStatus.Completed);
