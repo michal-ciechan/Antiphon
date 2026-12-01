@@ -105,7 +105,7 @@ public static class ReviewSimpleChange
         if (!file.Modified || file.Before is null || file.After is null)
             return "the file was added, deleted or renamed";
 
-        Dictionary<string, Leaf> before, after;
+        Flat before, after;
         try
         {
             before = Flatten(file.Before);
@@ -113,95 +113,197 @@ public static class ReviewSimpleChange
         }
         catch (YamlException ex)
         {
-            return $"not valid YAML ({ex.Start.Line}:{ex.Start.Column})";
+            return $"not valid YAML ({ex.Start.Line}:{ex.Start.Column}: {ex.Message})";
         }
 
-        var changed = before.Keys.Union(after.Keys, StringComparer.Ordinal)
-            .Where(k => !before.TryGetValue(k, out var b) || !after.TryGetValue(k, out var a) || b.Value != a.Value)
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        var pattern = string.IsNullOrWhiteSpace(rule.ValuePattern) ? null : new Regex(rule.ValuePattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        // CARD-2200: a value is only read by its dotted path when that path names one node on each side.
+        if ((before.Collision ?? after.Collision) is { } collision)
+            return $"key {collision} appears more than once (a dotted key beside a nested one, or keys that differ only by tag)";
+        foreach (var (shapeKey, shape) in before.Shapes)
+        {
+            if (after.Shapes.TryGetValue(shapeKey, out var now) && now != shape && (shape.IsContainer || now.IsContainer))
+                return $"key {shape.Path} changed from {shape.Describe()} to {now.Describe()}";
+        }
+
+        var changed = Changed(before, after);
         var paths = new List<string>();
         foreach (var composite in changed)
         {
-            var path = (before.GetValueOrDefault(composite) ?? after[composite]).Path;
+            var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
             if (!rule.AllowedKeys.Any(k => KeyMatches(k, path)))
                 return $"key {path} is not an allowed key";
             paths.Add(path);
         }
 
         // Every changed key is allowed: only now is a refused value the rule's own decision (GitHub #99).
-        if (pattern is not null)
+        if (!string.IsNullOrWhiteSpace(rule.ValuePattern))
         {
+            Regex pattern;
+            try
+            {
+                pattern = new Regex(rule.ValuePattern, RegexOptions.CultureInvariant, PatternTimeout);
+            }
+            catch (ArgumentException ex)
+            {
+                return $"its ValuePattern {rule.ValuePattern} is not a valid regular expression ({ex.Message})";
+            }
+
             foreach (var composite in changed)
             {
-                var path = (before.GetValueOrDefault(composite) ?? after[composite]).Path;
-                if (!after.TryGetValue(composite, out var value) || value.Value is null)
+                var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
+                if (!after.Leaves.TryGetValue(composite, out var value) || value.Value is null)
                     return $"key {path} was removed";
-                if (!pattern.IsMatch(value.Value))
+                bool matches;
+                try
                 {
-                    mismatch = new SimpleChangeMismatch(rule.Id, file.Path, path, value.Value, rule.ValuePattern!,
+                    matches = pattern.IsMatch(value.Value);
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    return $"its ValuePattern {rule.ValuePattern} timed out on the value of {path}";
+                }
+
+                if (!matches)
+                {
+                    mismatch = new SimpleChangeMismatch(rule.Id, file.Path, path, value.Value, rule.ValuePattern,
                         string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase));
                     return $"key {path} value '{value.Value}' does not match {rule.ValuePattern}";
                 }
             }
         }
 
-        keys = paths;
+        keys = paths.Distinct(StringComparer.Ordinal).ToList();
         return null;
     }
 
-    private sealed record Leaf(string Path, string? Value);
+    private static readonly TimeSpan PatternTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>Deeper YAML (or an alias that contains itself) is not a values file: the file is refused, never walked.</summary>
+    private const int MaxDepth = 64;
+
+    /// <summary>A bound on the nodes walked per file, so aliases cannot multiply a small file into an unbounded walk.</summary>
+    private const int MaxNodes = 20_000;
+
+    /// <summary>
+    /// What a node is at its dotted path: a mapping, a sequence or a value, with its tag. A plain scalar's implicit tag is
+    /// <c>?</c> and a quoted or block scalar's is <c>!</c> (YAML's non-specific tags: <c>3</c> is a number, <c>"3"</c> a string).
+    /// </summary>
+    private sealed record Shape(string Path, string Kind, string Tag)
+    {
+        public bool IsContainer => Kind != "value";
+
+        public string Describe() => (Kind switch { "mapping" => "a mapping", "sequence" => "a sequence", _ => "a value" })
+            + (Tag is "" or "?" or "!" ? "" : $" tagged {Tag}");
+    }
+
+    private sealed record Leaf(string Path, string? Value, Shape Shape);
+
+    /// <summary>
+    /// One file's leaves keyed by document and structure (each step's container kind and tag, and the key with its tag), so
+    /// no value ever replaces another; the shape of every node by document and dotted path; and the first dotted path two
+    /// nodes share (CARD-2200).
+    /// </summary>
+    private sealed class Flat
+    {
+        public Dictionary<string, Leaf> Leaves { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, Shape> Shapes { get; } = new(StringComparer.Ordinal);
+
+        public string? Collision { get; set; }
+    }
 
     /// <summary>
     /// The YAML values that differ between two versions of a file, by dotted path (GitHub #95 reads image bumps with it).
-    /// A value absent on one side is null there. Throws <see cref="YamlException"/> for text that is not YAML.
+    /// A value absent on one side is null there. A value whose tag or container changed is listed even when its text did not,
+    /// and two values that print as the same dotted path are both listed. Throws <see cref="YamlException"/> for text that is
+    /// not YAML.
     /// </summary>
     public static IReadOnlyList<(string Path, string? Before, string? After)> ChangedValues(string before, string after)
     {
         var a = Flatten(before);
         var b = Flatten(after);
-        return a.Keys.Union(b.Keys, StringComparer.Ordinal)
-            .Where(k => !a.TryGetValue(k, out var x) || !b.TryGetValue(k, out var y) || x.Value != y.Value)
-            .Order(StringComparer.Ordinal)
-            .Select(k => ((a.GetValueOrDefault(k) ?? b[k]).Path, a.GetValueOrDefault(k)?.Value, b.GetValueOrDefault(k)?.Value))
+        return Changed(a, b)
+            .Select(k => ((a.Leaves.GetValueOrDefault(k) ?? b.Leaves[k]).Path, a.Leaves.GetValueOrDefault(k)?.Value, b.Leaves.GetValueOrDefault(k)?.Value))
             .ToList();
     }
 
-    /// <summary>Every leaf of every document, keyed by document index and dotted path (sequence items by index).</summary>
-    private static Dictionary<string, Leaf> Flatten(string yaml)
+    /// <summary>The structural keys whose leaf was added, removed, or changed in value, tag or kind, by dotted path.</summary>
+    private static List<string> Changed(Flat before, Flat after) =>
+        before.Leaves.Keys.Union(after.Leaves.Keys, StringComparer.Ordinal)
+            .Where(k => !before.Leaves.TryGetValue(k, out var b) || !after.Leaves.TryGetValue(k, out var a) || b.Value != a.Value || b.Shape != a.Shape)
+            .OrderBy(k => (before.Leaves.GetValueOrDefault(k) ?? after.Leaves[k]).Path, StringComparer.Ordinal)
+            .ThenBy(k => k, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>Every leaf and node of every document (sequence items by index).</summary>
+    private static Flat Flatten(string yaml)
     {
         var stream = new YamlStream();
         stream.Load(new StringReader(yaml));
-        var leaves = new Dictionary<string, Leaf>(StringComparer.Ordinal);
+        var flat = new Flat();
         for (var doc = 0; doc < stream.Documents.Count; doc++)
-            Walk(stream.Documents[doc].RootNode, doc, "", leaves);
-        return leaves;
+            Walk(stream.Documents[doc].RootNode, doc, "", $"{doc}\u0000", flat, 0);
+        return flat;
     }
 
-    private static void Walk(YamlNode node, int doc, string path, Dictionary<string, Leaf> leaves)
+    private static void Walk(YamlNode node, int doc, string path, string structure, Flat flat, int depth)
     {
+        if (depth > MaxDepth)
+            throw new YamlException(node.Start, node.End, $"the YAML nests deeper than {MaxDepth} levels, or an alias contains itself");
+        var shape = node switch
+        {
+            YamlMappingNode => new Shape(path, "mapping", ExplicitTag(node)),
+            YamlSequenceNode => new Shape(path, "sequence", ExplicitTag(node)),
+            YamlScalarNode scalar => new Shape(path, "value", ScalarTag(scalar)),
+            _ => new Shape(path, node.NodeType.ToString(), ExplicitTag(node)),
+        };
+        if (!flat.Shapes.TryAdd($"{doc}\u0000{path}", shape))
+            flat.Collision ??= path.Length == 0 ? "(the document root)" : path;
+        if (flat.Shapes.Count > MaxNodes)
+            throw new YamlException(node.Start, node.End, $"the YAML has more than {MaxNodes} nodes");
+
         switch (node)
         {
             case YamlMappingNode { Children.Count: > 0 } map:
                 foreach (var (key, value) in map.Children)
-                    Walk(value, doc, Join(path, key is YamlScalarNode s ? s.Value ?? "" : key.ToString()), leaves);
+                {
+                    var text = key is YamlScalarNode s ? s.Value ?? "" : key.ToString();
+                    Walk(value, doc, Join(path, text), $"{structure}\u0001m{shape.Tag}\u0002{ExplicitTag(key)}\u0002{text}", flat, depth + 1);
+                }
+
                 break;
             case YamlSequenceNode { Children.Count: > 0 } sequence:
                 for (var i = 0; i < sequence.Children.Count; i++)
-                    Walk(sequence.Children[i], doc, Join(path, i.ToString(System.Globalization.CultureInfo.InvariantCulture)), leaves);
+                {
+                    var index = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    Walk(sequence.Children[i], doc, Join(path, index), $"{structure}\u0001s{shape.Tag}\u0002{index}", flat, depth + 1);
+                }
+
                 break;
             case YamlMappingNode:
-                leaves[$"{doc}\u0000{path}"] = new(path, "{}");
+                Add(flat, structure, new(path, "{}", shape));
                 break;
             case YamlSequenceNode:
-                leaves[$"{doc}\u0000{path}"] = new(path, "[]");
+                Add(flat, structure, new(path, "[]", shape));
                 break;
             case YamlScalarNode scalar:
-                leaves[$"{doc}\u0000{path}"] = new(path, scalar.Value);
+                Add(flat, structure, new(path, scalar.Value, shape));
                 break;
         }
     }
+
+    /// <summary>Two keys that differ only in a way the structure does not show still never overwrite each other.</summary>
+    private static void Add(Flat flat, string structure, Leaf leaf)
+    {
+        var key = structure;
+        for (var n = 1; !flat.Leaves.TryAdd(key, leaf); n++)
+            key = $"{structure}\u0003{n}";
+    }
+
+    private static string ExplicitTag(YamlNode node) => node.Tag.IsEmpty ? "" : node.Tag.Value;
+
+    private static string ScalarTag(YamlScalarNode scalar) =>
+        !scalar.Tag.IsEmpty ? scalar.Tag.Value : scalar.Style is ScalarStyle.Plain or ScalarStyle.Any ? "?" : "!";
 
     private static string Join(string path, string segment) => path.Length == 0 ? segment : path + "." + segment;
 
