@@ -10,7 +10,8 @@ public sealed record ReviewProxyHost(string Path, int Line, string Rule);
 /// line, or a file the PR does not touch) got no thread. A proxy host is the most innocent right-side diff line: in the
 /// finding's file when it is in the diff, else (with <c>any-file</c>) a file in the same folder, else any changed file.
 /// Within a file: a blank line, then a comment or closing bracket, then the file's first line in the diff, then any line;
-/// never a line that already hosts a thread. Rules only, no model.
+/// never a line in <c>taken</c>: publish passes the lines of this publish's threads and of the threads this run posted in
+/// earlier rounds (inline findings and proxy hosts). Threads people opened on the PR are not read. Rules only, no model.
 /// </summary>
 public static partial class ReviewProxyAnchor
 {
@@ -18,10 +19,15 @@ public static partial class ReviewProxyAnchor
     public const string SameFile = "same-file";
     public const string AnyFile = "any-file";
 
-    [GeneratedRegex(@"^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,(?<count>\d+))? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
 
-    /// <summary>Right-side diff lines (added or context) per file: new-file line number and text.</summary>
+    /// <summary>
+    /// Right-side diff lines (added or context) per file: new-file line number and text. An empty line inside a hunk is a blank
+    /// context line whose leading space was stripped, counted as <see cref="ReviewDiffAnchors"/> counts it; the hunk header's
+    /// right-side line count bounds the hunk, and the empty row a section's last newline leaves is never a line, so a proxy
+    /// host is always a line GitHub can comment on.
+    /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<(int Line, string Text)>> RightSideLines(string? diff)
     {
         var lines = new Dictionary<string, IReadOnlyList<(int, string)>>(StringComparer.Ordinal);
@@ -29,21 +35,26 @@ public static partial class ReviewProxyAnchor
         {
             var list = new List<(int, string)>();
             var next = 0;
-            var inHunk = false;
-            foreach (var raw in section.Split('\n'))
+            var left = 0;
+            var rows = section.Split('\n');
+            for (var i = 0; i < rows.Length; i++)
             {
-                var line = raw.TrimEnd('\r');
+                var line = rows[i].TrimEnd('\r');
                 if (HunkHeader().Match(line) is { Success: true } header)
                 {
                     next = int.Parse(header.Groups["start"].Value, System.Globalization.CultureInfo.InvariantCulture);
-                    inHunk = true;
+                    left = header.Groups["count"].Success ? int.Parse(header.Groups["count"].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
                     continue;
                 }
 
-                if (!inHunk || line.Length == 0 || line.StartsWith('\\'))
+                // The section's own last newline leaves an empty last row: not a line, whatever the header counted.
+                if (left <= 0 || line.StartsWith('\\') || line.Length == 0 && i == rows.Length - 1)
                     continue;
-                if (line[0] == '+' || line[0] == ' ')
-                    list.Add((next++, line[1..]));
+                if (line.Length == 0 || line[0] == '+' || line[0] == ' ')
+                {
+                    list.Add((next++, line.Length == 0 ? "" : line[1..]));
+                    left--;
+                }
             }
 
             if (list.Count > 0)

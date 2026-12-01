@@ -61,6 +61,9 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
 {
     /// <summary>GitHub #93: findings posted as threads on a proxy diff line: key, real location, host line and the rule that chose it.</summary>
     public IReadOnlyList<string> Proxied { get; init; } = [];
+
+    /// <summary>GitHub #93: the lines those threads sit on, so a later round does not host another thread there; empty in older outputs.</summary>
+    public IReadOnlyList<ReviewProxyHost> ProxyHosts { get; init; } = [];
 }
 
 /// <summary>The review section (design 4.7 to 4.9): the reviewer fan-out, collate, verify and publish.</summary>
@@ -490,7 +493,17 @@ public static class ReviewReviewSteps
         if (canPost && summaryOnly.Count > 0 && !string.Equals(proxyMode?.Trim(), ReviewProxyAnchor.Off, StringComparison.OrdinalIgnoreCase))
         {
             var diff = await walk.DiffAsync(walk.WholeRange, ct);
+            // Never a line that already hosts one of this run's threads: this publish's inline lines, earlier rounds' inline
+            // findings, and the proxy hosts earlier publishes recorded.
             var taken = inline.Select(i => (i.Finding.FilePath, i.Candidate.Line)).ToHashSet();
+            foreach (var earlier in findings.Where(f => f.Posted && f.ExternalCommentId is not null && f.LineStart is not null))
+                taken.Add((earlier.FilePath, earlier.LineStart!.Value));
+            foreach (var earlier in run.Nodes.Where(n => n.NodeId == execution.NodeId && n.Id != execution.Id && n.Status == ReviewNodeStatus.Succeeded))
+            {
+                foreach (var host in ReviewWalk.Output<PublishOutput>(earlier)?.ProxyHosts ?? [])
+                    taken.Add((host.Path, host.Line));
+            }
+
             foreach (var finding in summaryOnly.ToList())
             {
                 var candidate = created.First(c => c.Finding == finding).Candidate;
@@ -559,7 +572,7 @@ public static class ReviewReviewSteps
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
         return NodeResult.Ok(null, summary, new PublishOutput(inline.Select(i => i.Finding.Key).ToList(), summaryOnly.Select(f => f.Key).ToList(),
-            belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl) { Proxied = proxied });
+            belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl) { Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList() });
     }
 
     public static string HoldsName(string cid) => $"holds_{cid.ToLowerInvariant()}";

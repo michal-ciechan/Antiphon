@@ -74,6 +74,7 @@ public class ReviewProxyAnchorTests
         const string diff = "diff --git a/src/A.cs b/src/A.cs\n--- a/src/A.cs\n+++ b/src/A.cs\n@@ -1,3 +1,4 @@\n one\n\n+three\n four\n";
         ReviewProxyAnchor.RightSideLines(diff)["src/A.cs"].ShouldBe([(1, "one"), (2, ""), (3, "three"), (4, "four")]);
         ReviewDiffAnchors.Locate(diff, "src/A.cs", "four")!.Line.ShouldBe(4, "the anchor resolver numbers it the same way");
+        ReviewProxyAnchor.RightSideLines(diff + "\n")["src/A.cs"].Count.ShouldBe(4, "an empty row after the hunk is not a line");
         ReviewProxyAnchor.Pick(diff, "src/A.cs", ReviewProxyAnchor.SameFile, new HashSet<(string, int)>())
             .ShouldBe(new ReviewProxyHost("src/A.cs", 2, "same file, blank line"));
     }
