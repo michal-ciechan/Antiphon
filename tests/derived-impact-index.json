@@ -2908,9 +2908,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 102,
+      "classes": 103,
       "reason": "cap",
-      "owed": 77,
+      "owed": 78,
       "first": [
         "RoutingPinServiceTests",
         "StartRefAvailabilityTests",
@@ -2981,6 +2981,7 @@
         "RoutingPinServiceTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultSettingsTests",
+        "ScheduleCardActionTests",
         "ScheduleSweepTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "StageOutcomeSummaryTests",
