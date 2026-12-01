@@ -63,7 +63,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
   return (
     <Table.Tr data-testid={`review-queue-row-${run.id}`}>
       <Table.Td style={{ minWidth: 130 }}>
-        <GateKindBadge kind={gate.kind} />
+        <GateKindBadge kind={gate.kind} title={run.openGate?.id === gate.id ? run.openGate.title : null} />
       </Table.Td>
       <Table.Td maw={440}>
         <Anchor component={Link} to={`/reviews/${run.id}`} size="sm" fw={500} c="gray.1" truncate display="block">

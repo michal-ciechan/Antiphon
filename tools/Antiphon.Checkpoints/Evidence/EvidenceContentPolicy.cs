@@ -17,6 +17,15 @@ internal static class EvidenceContentPolicy
         "src", "checkout", "worktree", "secrets", "credentials", ".env", "auth.json",
     };
 
+    // CARD-2191: a scheduled run keeps each build's log at builds/<bin-id>/build.log. That folder is named after the
+    // isolated output, so it is the one bin* folder admitted, and only that single regular file (under the file cap).
+    internal const string BuildLogFolder = "builds";
+    internal const string BuildLogName = "build.log";
+
+    private static bool IsBuildLogFolder(string relative, string name) =>
+        CheckpointOutputNames.IsIsolatedOutputId(name)
+        && string.Equals(Path.GetDirectoryName(relative), BuildLogFolder, StringComparison.Ordinal);
+
     private static readonly HashSet<string> EvidenceExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".json", ".jsonl", ".ndjson", ".trx", ".log", ".md", ".txt", ".yaml", ".yml",
@@ -63,12 +72,13 @@ internal static class EvidenceContentPolicy
         if (io.Stat(root, portable: true).Kind == "symlink")
             throw new IOException("evidence_link: " + Path.GetFileName(root));
 
-        var pending = new Stack<string>();
-        pending.Push(root);
+        var pending = new Stack<(string Path, bool BuildLog)>();
+        pending.Push((root, false));
         long bytes = 0;
         var scanned = 0;
-        while (pending.TryPop(out var parent))
+        while (pending.TryPop(out var next))
         {
+            var (parent, buildLog) = next;
             foreach (var entry in io.ListAnchored(parent))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -80,12 +90,19 @@ internal static class EvidenceContentPolicy
                     continue;
                 if (entry.Kind == "symlink")
                     throw new IOException("evidence_link: " + relative);
+                if (buildLog && !(entry.Kind == "file" && string.Equals(entry.Name, BuildLogName, StringComparison.Ordinal)))
+                    throw new IOException("evidence_forbidden_path: " + relative);
+                if (entry.Kind == "directory" && IsBuildLogFolder(relative, entry.Name))
+                {
+                    pending.Push((path, true));
+                    continue;
+                }
                 if (ForbiddenNames.Contains(entry.Name)
                     || entry.Kind == "directory" && entry.Name.StartsWith("bin", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("evidence_forbidden_path: " + relative);
                 if (entry.Kind == "directory")
                 {
-                    pending.Push(path);
+                    pending.Push((path, false));
                     continue;
                 }
                 if (relative == ".terminal-publication.lock" && entry.Kind == "file" && entry.Size == 0)

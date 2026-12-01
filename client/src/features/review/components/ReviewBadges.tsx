@@ -119,11 +119,12 @@ export function SyncBadge({ state, quietWhenSynced = true }: { state: SyncState;
   )
 }
 
-export function GateKindBadge({ kind }: { kind: GateKind }) {
+/** The gate kind; GitHub #90: `title` (the run's `openGate.title`) names the gate more exactly, e.g. "Human review (bot-round limit)". */
+export function GateKindBadge({ kind, title }: { kind: GateKind; title?: string | null }) {
   const m = GATE_KIND_META[kind]
   return (
     <Badge size="xs" variant="light" color={m.color} radius="sm" tt="none">
-      {m.label}
+      {title ?? m.label}
     </Badge>
   )
 }

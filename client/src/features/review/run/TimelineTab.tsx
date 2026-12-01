@@ -1,6 +1,6 @@
 import { Badge, Box, Group, Paper, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useMemo, useState } from 'react'
-import type { NodeExecutionDto, ReviewGateDto, ReviewIterationTrigger, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import type { NodeExecutionDto, ReviewGateDto, ReviewIterationTrigger, ReviewOpenGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { ModelBadge } from '../components/ReviewBadges'
 import { SectionLabel } from '../components/SectionLabel'
@@ -85,9 +85,11 @@ function decider(g: ReviewGateDto): string {
   return g.decidedBy === g.assigneeLogin && g.assigneeDisplayName ? g.assigneeDisplayName : `@${g.decidedBy}`
 }
 
-function parkText(p: NodeExecutionDto, now: number): string {
+/** GitHub #90: a park on the run's open gate names the gate ("Merge gate"), not just its node id. */
+function parkText(p: NodeExecutionDto, now: number, openGate: ReviewOpenGateDto | null | undefined): string {
   const how = p.status === 'Waiting' ? `parked ${fmtDuration(p.startedAt, null, now)} so far` : `parked ${fmtDuration(p.startedAt, p.completedAt, now)}`
-  return `${how} on ${p.nodeId}${p.summary ? ` → ${p.summary}` : ''}`
+  const on = p.kind === 'Gate' && p.status === 'Waiting' && openGate && openGate.nodeId === p.nodeId ? openGate.title : p.nodeId
+  return `${how} on ${on}${p.summary ? ` → ${p.summary}` : ''}`
 }
 
 /**
@@ -152,7 +154,7 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
                   <Box key={p.id} px={8} style={{ flex: 1, minWidth: 150 }}>
                     <Box mt={10} h={2} style={{ background: `repeating-linear-gradient(90deg, ${p.kind === 'Wait' ? '#ffa92e' : '#f06595'} 0 6px, transparent 6px 10px)` }} />
                     <Text size="10px" ta="center" c={p.kind === 'Wait' ? 'orange.4' : 'pink.4'} mt={2}>
-                      {parkText(p, now)}
+                      {parkText(p, now, run.openGate)}
                     </Text>
                     {t.during.map((d) => (
                       <Text key={d.id} size="10px" ta="center" c="cyan.4">

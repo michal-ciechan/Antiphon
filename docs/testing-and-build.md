@@ -767,6 +767,11 @@ positive integer MiB sizes for the producing and qualifying processes. Refusals 
 `evidence_budget_exceeded` reasons. The guard leaves the pack available to its owner for correction.
 An attachment refusal preserves the parsed TRX outcome and names the rejected path in the receipt.
 The scheduled run checks the exported pack, including the build logs under `builds/`.
+Each build keeps its log at `builds/<bin-id>/build.log`, so that folder is named after the row's
+`bin-*` output (CARD-2191). The guard admits it by an exact rule: a direct child of the pack's
+`builds/` folder that is an isolated `bin-<name>` id may hold one regular file named `build.log`, under
+the per-file limit. Any other entry in that folder (a dll, another file, a subfolder) and any other
+`bin*` folder anywhere in the pack is still `evidence_forbidden_path`.
 When either receipt would exceed its limit, the writer publishes a compact pair with the row counts,
 failure identities and refusal reason. The qualification server runs the pack guard before validating a receipt.
 Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126).
