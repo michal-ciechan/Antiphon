@@ -13,6 +13,7 @@
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />

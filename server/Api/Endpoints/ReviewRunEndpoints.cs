@@ -14,10 +14,37 @@ namespace Antiphon.Server.Api.Endpoints;
 /// </summary>
 public static class ReviewRunEndpoints
 {
+    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer)
+    {
+        if (!reads.HasInstanceScope(viewer))
+            throw new ForbiddenException("Review sources need instance-wide review access.", "review_instance_scope_required");
+    }
+
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
         var review = app.MapGroup("").WithTags("Review engine");
         var runs = review.MapGroup("/api/review-runs");
+
+        // GitHub #68: upstream changes to pinned review sources.
+        var sourcesGroup = review.MapGroup("/api/review-sources");
+        sourcesGroup.MapGet("/", (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer) =>
+        {
+            RequireInstance(reads, viewer);
+            return Results.Ok(watcher.Status);
+        }).AllowRepositoryReview();
+        sourcesGroup.MapPost("/check", async (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            return Results.Ok(await watcher.CheckAsync(ct));
+        }).AllowRepositoryReview();
+
+        // GitHub #94: regression evals: replay a suite of cases as dry runs and score them.
+        var evals = review.MapGroup("/api/review-evals");
+        evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();
+        evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
+            Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
+        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
 
         runs.MapGet("/", async (string? status, string? repo, string? stage, string? q, string? gate, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListRunsAsync(ParseEnum<ReviewRunStatus>("status", status), repo, ParseEnum<ReviewStage>("stage", stage), q, ct,

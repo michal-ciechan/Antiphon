@@ -15,7 +15,7 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 /// else only when there are no other checks), then instance checks, then repo checks, each replacing a check below it
 /// with the same id. A file that does not parse is skipped and reported.
 /// </summary>
-public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger)
+public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger, CodeHostRouter? router = null)
 {
     public const string RepoChecksDirectory = ".antiphon/review/checks";
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
@@ -40,9 +40,13 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             }
         }
 
+        // GitHub #67: checks from pinned external sources, a layer between the seeds and the instance.
+        var external = router is not null && settings.Value.Sources is { Count: > 0 } configured
+            ? await ReviewSources.LoadChecksAsync(router, configured, problems, Add, ct)
+            : [];
         var includeSeeds = settings.Value.IncludeSeeds;
-        var seeds = includeSeeds || instance.Count + repo.Count == 0 ? LoadSeeds(problems) : [];
-        var (checks, sources) = Layer(seeds, instance, repo);
+        var seeds = includeSeeds || instance.Count + repo.Count + external.Count == 0 ? LoadSeeds(problems) : [];
+        var (checks, sources) = Layer(seeds, external, instance, repo);
         return new ReviewCheckSet(checks, sources, problems);
     }
 
@@ -51,16 +55,23 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     /// with the same id. The sources line counts what each layer contributes after the replacements.
     /// </summary>
     internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> instance,
-        IReadOnlyList<ReviewCheck> repo)
+        IReadOnlyList<ReviewCheck> repo) =>
+        Layer(seeds, [], instance, repo);
+
+    /// <summary>The layers with external sources (GitHub #67) between the seeds and the instance.</summary>
+    internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> external,
+        IReadOnlyList<ReviewCheck> instance, IReadOnlyList<ReviewCheck> repo)
     {
         var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
-        foreach (var check in seeds.Concat(instance).Concat(repo))
+        foreach (var check in seeds.Concat(external).Concat(instance).Concat(repo))
             byId[check.Id] = check;
         var checks = byId.Values.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
         var sources = string.Join(", ", new[] { ("seed", "built-in seed"), ("instance", "instance"), ("repo", "repo") }
             .Select(l => (Count: checks.Count(c => c.Layer == l.Item1), Label: l.Item2))
             .Where(l => l.Count > 0)
             .Select(l => $"{l.Count} {l.Label}"));
+        foreach (var source in checks.Where(c => c.Layer.StartsWith("source ", StringComparison.Ordinal)).GroupBy(c => c.Layer))
+            sources += (sources.Length > 0 ? ", " : "") + $"{source.Count()} from {source.Key}";
         return (checks, sources.Length == 0 ? "no checks" : sources);
     }
 

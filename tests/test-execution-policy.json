@@ -1,8 +1,9 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9d3224b7d241f13fc21e2ce5ac0e58fb8ea7981dadad671dae31211821a13ad2",
+  "policyHash": "29cc3a422f50286d1ed4263634f94a4658a8581cf353f0644d9c2bf7dae51cc0",
   "defaultSuites": [
     "antiphon",
+    "tui",
     "checkpoints",
     "antiphon-scripts",
     "session-runner",
@@ -14,6 +15,8 @@
     "observability",
     "server-core",
     "server-persistence",
+    "server-integrations",
+    "server-runners",
     "invariants",
     "server-git",
     "resilience",
@@ -24,6 +27,7 @@
     "nightly": {
       "requiredSuites": [
         "antiphon",
+        "tui",
         "checkpoints",
         "antiphon-scripts",
         "session-runner",
@@ -35,6 +39,8 @@
         "observability",
         "server-core",
         "server-persistence",
+        "server-integrations",
+        "server-runners",
         "invariants",
         "server-git",
         "resilience",
@@ -47,6 +53,7 @@
     "rc": {
       "requiredSuites": [
         "antiphon",
+        "tui",
         "checkpoints",
         "antiphon-scripts",
         "session-runner",
@@ -60,6 +67,8 @@
         "observability",
         "server-core",
         "server-persistence",
+        "server-integrations",
+        "server-runners",
         "invariants",
         "server-git",
         "resilience",
@@ -441,7 +450,8 @@
           "methods": [
             "Real_claude_by_conpty_backend",
             "Real_claude_controls_and_size_sweep",
-            "Real_claude_delivery_envelope"
+            "Real_claude_delivery_envelope",
+            "Real_claude_inbox_envelope_on_current_windows"
           ]
         },
         {
@@ -1930,6 +1940,9 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
     "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"
@@ -2034,6 +2047,27 @@
       "name": "Antiphon.Server.Persistence.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Persistence.Tests",
+      "mode": "unattended"
+    },
+    "server-integrations": {
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "name": "Antiphon.Server.Integrations.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Integrations.Tests",
+      "mode": "unattended"
+    },
+    "server-runners": {
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "name": "Antiphon.Server.Runners.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Runners.Tests",
+      "mode": "unattended"
+    },
+    "tui": {
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "name": "Antiphon.Tests.Tui",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Tui",
       "mode": "unattended"
     },
     "invariants": {
@@ -2280,6 +2314,24 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "reason": "CARD-1729 phase 5 mirrored test assembly for Antiphon.Server.Integrations: the classes whose system under test is Integrations alone (the LLM chat cache, the issue tracker adapters). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+      "reason": "CARD-1729 phase 6 mirrored test assembly for Antiphon.Server.Runners: the classes whose system under test is Runners alone (runner adapters, session-runner clients, transcript readers). Namespaces stay. The mirror is its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "reason": "CARD-1729 phase 6 carve of the agent TUI and agent adapter tests (AgentTui/, Agents/) out of Antiphon.Tests. Namespaces stay. It shares the PTY ProcessSpawnLimit lane, so the suite runs alone after Antiphon.Tests (D-6)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "reason": "CARD-1546 mirrored test assembly for Antiphon.Server.Git. The Git project must not reference the server, and these tests are their own nightly and rc suite."
     },
@@ -2303,7 +2355,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "fc669a65055539ba658e2418195e6e1a00ce6a069b0eb992582ca7e9d967f0c2",
+    "hash": "2542bd8e040517db528248bdd9aaefd92e053023a53ffa7f89b5d58abc2583f7",
     "path": "tests/test-selection-policy.json"
   }
 }

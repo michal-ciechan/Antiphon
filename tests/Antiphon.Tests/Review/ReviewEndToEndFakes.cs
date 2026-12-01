@@ -73,6 +73,12 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
 
+    /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
+    public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
+
+    /// <summary>Diffs of a repo's commit range with no PR (GitHub #68), keyed by (repo, base, head).</summary>
+    public ConcurrentDictionary<(string Repo, string Base, string Head), string> RangeDiffs { get; } = new();
+
     /// <summary>
     /// GitHub #95: source-repo comparisons by (repo, from, to), for a target with no PR; a missing one is not found. Every
     /// such compare and diff read is recorded in <see cref="SourceReads"/>.
@@ -89,6 +95,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (target.PrNumber is null)
         {
             SourceReads.Enqueue(("diff", target.Repo, range.BaseSha, range.HeadSha));
+            if (RangeDiffs.TryGetValue((target.Repo, range.BaseSha, range.HeadSha), out var rangeDiff))
+                return Task.FromResult(rangeDiff);
             return SourceDiffs.TryGetValue((target.Repo, range.BaseSha, range.HeadSha), out var diff)
                 ? Task.FromResult(diff)
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");
@@ -104,6 +112,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (target.PrNumber is null)
         {
             SourceReads.Enqueue(("compare", target.Repo, fromRef, toRef));
+            if (RefComparisons.TryGetValue((target.Repo, fromRef, toRef), out var scripted))
+                return Task.FromResult(scripted);
             return SourceComparisons.TryGetValue((target.Repo, fromRef, toRef), out var comparison)
                 ? Task.FromResult(comparison)
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");

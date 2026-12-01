@@ -1,0 +1,11 @@
+## CARD-1729 phase 6: Slow classes in Antiphon.Tests.Tui (moved from Antiphon.Tests with their CARD-0487 allowances).
+## Repository entries are fully-qualified class names. Adjacent reason comments are required.
+## Tripwire still accepts caller-supplied simple names. No substring or argument matching.
+## Each single-# reason must immediately precede its class; blank lines separate complete pairs.
+
+# CARD-0487: historical allowance, raw PTY adapter cost.
+Antiphon.Tests.Agents.RawPtyAdapterTests
+# CARD-0487: historical allowance, Claude local-shell PTY cost.
+Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests
+# CARD-0487: historical allowance, Codex local-shell PTY cost.
+Antiphon.Tests.Agents.CodexAdapterLocalShellTests

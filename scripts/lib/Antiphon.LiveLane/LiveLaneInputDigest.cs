@@ -112,8 +112,17 @@ namespace Antiphon.LiveLane
         /// policy hashes were resealed.
         /// The CARD-2126 retention land moved it from 2d789aaa to 1dd281f9: the execution policy gained the C2126EvidenceRetentionTests
         /// and C1677TempSweepServerTests Linux-only rows, and the policy hash was resealed.
+        /// CARD-1729 phase 5 moved it from 1dd281f9 to 9ae0eb9d: Antiphon.Server.Integrations.Tests became the server-integrations
+        /// suite (default, nightly and rc) and a primary project, the selection catalog gained server.integrations, and the
+        /// catalog and policy hashes were resealed.
+        /// CARD-1729 phase 6 moved it from 9ae0eb9d to ca04dd7a: Antiphon.Server.Runners.Tests became the server-runners suite and
+        /// Antiphon.Tests.Tui the tui suite (default, nightly and rc) and primary projects, the selection catalog gained
+        /// server.runners and tests.tui and followed the moved classes' paths, and the catalog and policy hashes were resealed.
+        /// The rc run e4e44164 repair (task 663d846c) added Real_claude_inbox_envelope_on_current_windows to the rc
+        /// PtyPasteMarkerExperiments exclusion row; merged onto CARD-1729 phase 6 it moved the pin from ca04dd7a to 0999ec71,
+        /// and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "1dd281f93b90b13defa7a0426b329e508edec7c96c4952c8000c522e2403a6f6";
+        public const string Pinned = "0999ec712b2d7560f20a98136f2b288d2b9ce535218ae563adb6f075988723d5";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

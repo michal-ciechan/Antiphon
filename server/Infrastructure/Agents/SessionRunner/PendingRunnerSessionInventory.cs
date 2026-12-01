@@ -3,6 +3,8 @@ using System.Runtime.ExceptionServices;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 

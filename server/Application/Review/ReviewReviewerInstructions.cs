@@ -22,9 +22,10 @@ public static class ReviewReviewerInstructions
     public const string Heading = "# Reviewer instructions";
 
     public static async Task<ReviewerInstructions> LoadAsync(string? instancePath, ICodeHost host, CodeHostTarget target, string baseSha,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null)
     {
-        var layers = new List<(string Name, string Text)>();
+        // GitHub #67: instructions from pinned external sources come first, under the instance and repo layers.
+        var layers = new List<(string Name, string Text)>(sourceLayers ?? []);
         if (!string.IsNullOrWhiteSpace(instancePath) && File.Exists(instancePath))
         {
             var text = await File.ReadAllTextAsync(instancePath, ct);
@@ -55,7 +56,7 @@ public static class ReviewReviewerInstructions
         var section = new StringBuilder().Append('\n').AppendLine(Heading)
             .AppendLine("These apply to every check above. Where they conflict, the repo layer wins over the instance layer.");
         foreach (var (name, text) in layers)
-            section.AppendLine().Append("## ").Append(name == "repo" ? $"Repo ({RepoPath})" : "Instance").AppendLine().AppendLine(text.Trim());
+            section.AppendLine().Append("## ").Append(name == "repo" ? $"Repo ({RepoPath})" : name == "instance" ? "Instance" : name).AppendLine().AppendLine(text.Trim());
         var content = section.ToString();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
         return new ReviewerInstructions(content, layers.Select(l => l.Name).ToList(), hash);

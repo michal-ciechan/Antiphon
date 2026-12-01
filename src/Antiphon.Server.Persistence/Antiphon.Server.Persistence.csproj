@@ -26,7 +26,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Server.Runners" />
+    <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support.Persistence" />
     <InternalsVisibleTo Include="Antiphon.Server.Persistence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

@@ -44,4 +44,29 @@ public sealed class LiveLaneInventoryInvariantTests
             .ToArray();
         required.ShouldBeEmpty(string.Join('\n', required));
     }
+
+    /// <summary>The gate shapes that skip without a live CLI or headed opt-in (a field, so the gate scan of this test's
+    /// body does not read the shape names as a gate of its own).</summary>
+    static readonly string[] SelfSkippingShapes = ["ANTIPHON_HEADED_TESTS", "SkipIfNotEligible"];
+
+    /// <summary>
+    /// rc run e4e44164 chunk agents-pty/ordinary-all-profile-77: the disposition names a policy-excluded gate by class,
+    /// but an exclusion row with methods excludes only those methods. A self-skipping live gate
+    /// (the eligibility or headed-environment shape) whose method that row leaves out stays rc-required, skips
+    /// without the real CLI, and fails its chunk (Zero tests ran, exit 8). Every such gate's method is excluded.
+    /// </summary>
+    [Test]
+    public void PolicyExcludedSkipGatesAreExcludedByMethod()
+    {
+        var repo = LiveLaneProcess.FindRepo();
+        var exclusions = Antiphon.Nightly.LiveLaneGateScan.RcExclusions(repo);
+        var required = Antiphon.Nightly.LiveLaneGateScan.Scan(repo).Gates
+            .Where(gate => gate.Shapes.Any(SelfSkippingShapes.Contains))
+            .Where(gate => Antiphon.Nightly.LiveLaneGateScan.Disposition(gate, exclusions).Disposition == "policy-excluded")
+            .Where(gate => !exclusions.Any(row => string.Equals(row.Class, gate.Class, StringComparison.OrdinalIgnoreCase)
+                && ((row.Methods ?? []).Length == 0 || (row.Methods ?? []).Contains(gate.Method, StringComparer.Ordinal))))
+            .Select(gate => gate.Key)
+            .ToArray();
+        required.ShouldBeEmpty(string.Join('\n', required));
+    }
 }

@@ -14,4 +14,10 @@ public enum ScheduleKind
     /// paid task, so creating one needs <c>acceptSpend</c>.
     /// </summary>
     Delegate = 2,
+
+    /// <summary>
+    /// Start a review-engine run (GitHub #69): a PR or a Local commit pair, optionally on a named workflow revision and as a
+    /// dry run. Each fire spends model calls, so creating one needs <c>acceptSpend</c>.
+    /// </summary>
+    ReviewRun = 3,
 }

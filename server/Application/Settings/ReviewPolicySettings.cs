@@ -71,6 +71,12 @@ public sealed class ReviewPolicySettings
     public int PackDiffTokenBudget { get; set; } = 24_000;
 
     /// <summary>
+    /// GitHub #71: changed files at most this many characters long are added whole to every pack (read at the head),
+    /// within the diff budget, for reviewers without a checkout. 0 (the default) adds none.
+    /// </summary>
+    public int PackWholeFileMaxChars { get; set; }
+
+    /// <summary>
     /// What a failed step does, by workflow node id, over the workflow's own <c>onFailure</c>:
     /// <c>continue</c> (the run goes on, the step shows failed-continued) or <c>stop</c> (the run fails).
     /// For example <c>Review:Policy:OnFailure:publish = continue</c>.
@@ -151,6 +157,9 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #88: every new run is a dry run (nothing sent to the code host), for shadowing a repo before going live.</summary>
     public bool DryRun { get; set; }
 
+    /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
+    public ReviewSarifSettings? Sarif { get; set; }
+
     /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
@@ -182,6 +191,7 @@ public sealed class ReviewPolicySettings
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.DryRun = entry.DryRun ?? DryRun;
+        policy.Sarif = entry.Sarif ?? Sarif;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -254,6 +264,8 @@ public sealed class ReviewRepoPolicySettings
     public int? CrossCheckDedupeLines { get; set; }
 
     public bool? DryRun { get; set; }
+
+    public ReviewSarifSettings? Sarif { get; set; }
 }
 
 /// <summary>
@@ -294,6 +306,27 @@ public sealed class ReviewSimpleChangeRule
     /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
     /// </summary>
     public string OnPatternMismatch { get; set; } = "review";
+}
+
+/// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>
+public sealed class ReviewSarifSettings
+{
+    /// <summary>A local file per head, e.g. <c>D:sarif{repo}{sha}.sarif</c>; <c>{repo}</c> is owner_name.</summary>
+    public string? PathTemplate { get; set; }
+
+    /// <summary>A SARIF file in the repo, read at the head (when the PathTemplate has none).</summary>
+    public string? RepoPath { get; set; }
+
+    /// <summary>At most this many analyzer findings per run, errors first, so a noisy analyzer cannot flood a PR.</summary>
+    public int MaxFindings { get; set; } = 20;
+
+    /// <summary>SARIF level to finding severity.</summary>
+    public Dictionary<string, string> LevelSeverities { get; set; } = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["error"] = "major",
+        ["warning"] = "minor",
+        ["note"] = "nit",
+    };
 }
 
 /// <summary>GitHub #91: which open findings stop bot approval.</summary>

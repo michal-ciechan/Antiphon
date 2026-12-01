@@ -157,14 +157,18 @@ public sealed class ReviewService(
 
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
         // open run for the captured repository identity and PR number is returned unchanged.
-        var openKey = request.Host == ReviewHost.GitHub ? pr.Repository?.Key : null;
+        // GitHub #88/#94: a dry run is never the PR's open run, so it neither blocks nor replaces a live review.
+        var dryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.DryRun;
+        var openKey = request.Host == ReviewHost.GitHub && !dryRun ? pr.Repository?.Key : null;
         var openNumber = openKey is null ? null : request.PrNumber;
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
             return await GetRunDetailAsync(open, reads.Runs(viewer), ct, existing: true);
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
-        var workflow = await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
+        var workflow = request.WorkflowRevisionId is { } chosen
+            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -197,7 +201,7 @@ public sealed class ReviewService(
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
-            DryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.DryRun,
+            DryRun = dryRun,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -662,6 +666,20 @@ public sealed class ReviewService(
     /// default with the instance overlay applied, the last good overlay graph while the overlay
     /// conflicts, else the embedded default).
     /// </summary>
+    /// <summary>
+    /// GitHub #69: a run started on a named revision: an instance or system revision, or one saved for this repository.
+    /// </summary>
+    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct)
+    {
+        var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id)
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey }).FirstOrDefaultAsync(ct);
+        if (revision is null)
+            throw new ValidationException("workflowRevisionId", $"Workflow revision {id} does not exist.");
+        if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
+            throw new ValidationException("workflowRevisionId", $"Workflow revision {id} is saved for another repository.");
+        return (revision.Id, revision.Name, revision.Hash);
+    }
+
     private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
     {
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
