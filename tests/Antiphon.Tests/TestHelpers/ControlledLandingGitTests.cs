@@ -150,7 +150,14 @@ public sealed class ControlledLandingGitTests
         git.AdminDeleteRenames = Antiphon.Server.Infrastructure.Git.WorktreeRenames.System with
         {
             Windows = true,
-            Pause = pauses.Add,
+            // rc e4e44164 g134: the pause is real, as in production. A Windows scanner holding the freshly
+            // written gitdir refuses the real walk too (32 at its disposition); without the wait every
+            // remaining attempt raced it at once and the refusal escaped after the last one.
+            Pause = pause =>
+            {
+                pauses.Add(pause);
+                Thread.Sleep(pause);
+            },
             DeleteTree = (path, preserve) =>
             {
                 walks.Add(path);
@@ -161,8 +168,14 @@ public sealed class ControlledLandingGitTests
         };
         var result = await git.UnregisterWorktreeAsync(git.Repository, git.Source, git.SourceGitDirectory, default);
         result.Succeeded.ShouldBeTrue(result.Diagnostic);
-        walks.ShouldBe([retired, retired], "the refused walk is run again in full");
-        pauses.ShouldBe([Antiphon.Server.Infrastructure.Git.WorktreeRenames.SharingPause]);
+        // Off Windows nothing else refuses, so exactly the injected walk is repeated. On Windows a real
+        // scanner may refuse a later walk as well; each is then walked again in full after its pause.
+        if (!OperatingSystem.IsWindows())
+            walks.Count.ShouldBe(2, "the refused walk is run again in full");
+        walks.Count.ShouldBeInRange(2, Antiphon.Server.Infrastructure.Git.WorktreeRenames.SharingAttempts);
+        walks.ShouldAllBe(path => path == retired, "the refused walk is run again in full");
+        pauses.Count.ShouldBe(walks.Count - 1, "one pause before each repeated walk");
+        pauses.ShouldAllBe(pause => pause == Antiphon.Server.Infrastructure.Git.WorktreeRenames.SharingPause);
         Directory.Exists(retired).ShouldBeFalse();
         Directory.Exists(git.SourceGitDirectory).ShouldBeFalse();
     }
