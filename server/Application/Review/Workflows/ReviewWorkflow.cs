@@ -24,6 +24,9 @@ public sealed record WorkflowNode(
         return v is IEnumerable<object?> items ? items.Select(i => i?.ToString() ?? "").ToList() : [v.ToString() ?? ""];
     }
 
+    /// <summary>CARD-2214 (GitHub #90): the node's own readable title (<c>title:</c>), or null.</summary>
+    public string? Title => null;
+
     /// <summary>The decisions a gate allows (<c>decisions:</c>).</summary>
     public IReadOnlyList<string> Decisions => ListParam("decisions");
 }

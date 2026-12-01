@@ -78,6 +78,8 @@ public class ReviewRunSummaryDto
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
 {
     /// <summary>The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node keeps its id.</summary>
+    public static string TitleFor(ReviewGateKind kind, string? nodeId, string? nodeTitle) => TitleFor(kind, nodeId);
+
     public static string TitleFor(ReviewGateKind kind, string? nodeId) => (kind, nodeId) switch
     {
         (ReviewGateKind.MergeGate, _) => "Merge gate",
@@ -89,6 +91,8 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
         (_, { Length: > 0 } id) => $"Gate {id}",
         _ => "Human review",
     };
+
+    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates, Workflows.WorkflowDefinition? workflow) => From(gates);
 
     public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates) => gates
         .Where(g => g.Status != ReviewQueueItemStatus.Done)
