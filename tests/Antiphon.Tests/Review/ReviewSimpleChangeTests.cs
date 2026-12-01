@@ -278,6 +278,37 @@ public class ReviewSimpleChangeTests
         (mismatch.Path, mismatch.RequiresHuman).ShouldBe(("tenants/b/values.yaml", true));
     }
 
+    /// <summary>
+    /// GitHub #86 (engine finding R1-F1): the depth and node caps are the only guard against a PR author crashing the
+    /// server with an alias that contains itself or a file nested past the walk. Each such file is not simple, with a
+    /// reason, in both the verdict and <see cref="ChangedValues"/>; without the caps this test overflows the stack.
+    /// </summary>
+    [Test]
+    [Arguments("cycle", "nests deeper than 64 levels, or an alias contains itself")]
+    [Arguments("deep", "nests deeper than 64 levels, or an alias contains itself")]
+    [Arguments("laughs", "more than 20000 nodes")]
+    public void A_self_containing_alias_or_an_over_deep_or_over_large_file_is_not_simple_and_has_a_reason(string shape, string reason)
+    {
+        var extra = shape switch
+        {
+            "cycle" => "loop: &x [1, *x]\n",
+            "deep" => "deep: " + new string('[', 65) + new string(']', 65) + "\n",
+            _ => "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+                + "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n"
+                + "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n"
+                + "d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\n"
+                + "e: [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\n",
+        };
+        var after = Values.Replace("7.1.275", "7.1.287") + "\n" + extra;
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], Rules);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("not valid YAML");
+        verdict.Broken.ShouldContain(reason);
+        Should.Throw<YamlDotNet.Core.YamlException>(() => ChangedValues(Values, after)).Message.ShouldContain(reason);
+    }
+
     [Test]
     public void A_renamed_file_is_never_simple()
     {
