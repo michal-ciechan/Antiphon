@@ -40,6 +40,10 @@ export function DroppedFindings({ runId }: { runId: string }) {
               <Text size="xs" c="dimmed">
                 Loading…
               </Text>
+            ) : dropped.isError ? (
+              <Text size="xs" c="red" role="alert">
+                Could not load the dropped candidates: {dropped.error instanceof Error ? dropped.error.message : 'request failed'}
+              </Text>
             ) : items.length === 0 ? (
               <Text size="xs" c="dimmed">
                 Nothing was dropped.
