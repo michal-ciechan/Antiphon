@@ -145,6 +145,63 @@ public class ReviewKafkaTriggerTests
         health.Healthy.ShouldBeTrue("a message consumed after the error proves the broker is back");
     }
 
+    /// <summary>GitHub #100 (CARD-2213): a failed action is counted as failed and forgets its dedupe key, so a redelivery is handled again.</summary>
+    [Test]
+    public async Task A_failed_action_is_counted_and_its_redelivery_is_handled_again()
+    {
+        var actions = new FakeActions { FailRefreshes = 1 };
+        var health = Health(enabled: true);
+        var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance);
+
+        (await dispatcher.HandleAsync(Map(Synchronize), CancellationToken.None)).ShouldBeFalse("the refresh threw");
+        health.ToDto().Failed["pull_request"].ShouldBe(1);
+        (await dispatcher.HandleAsync(Map(Synchronize), CancellationToken.None)).ShouldBeTrue("the redelivery is not a duplicate");
+        health.ToDto().Handled["pull_request"].ShouldBe(1);
+        actions.Calls.ShouldBe(["refresh example-org/example-repo#42", "refresh example-org/example-repo#42", "poll example-org/example-repo"]);
+    }
+
+    /// <summary>GitHub #100 (CARD-2213): lag past the threshold and an expired heartbeat each make the consumer unhealthy.</summary>
+    [Test]
+    public void Lag_past_the_threshold_and_an_expired_heartbeat_return_polling_to_its_interval()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        var health = Health(enabled: true, clock);
+        health.Started();
+        health.Assignment(1);
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        health.Consumed(now.AddSeconds(-301), lag: 5);
+        health.Healthy.ShouldBeFalse("5 waiting behind a message 301 s old: past the 300 s threshold");
+        health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(120));
+        health.Consumed(now.AddSeconds(-299), lag: 5);
+        health.Healthy.ShouldBeTrue("lagging, but within the threshold");
+        health.Consumed(now.AddHours(-2), lag: 0);
+        health.Healthy.ShouldBeTrue("an old message with nothing waiting is caught up");
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        health.Healthy.ShouldBeTrue("the heartbeat is exactly two minutes old");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        health.Healthy.ShouldBeFalse("no Consume for over two minutes");
+        health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(120));
+        health.Idle(0);
+        health.Healthy.ShouldBeTrue();
+    }
+
+    /// <summary>GitHub #100 (CARD-2213): a committed offset older than the partition's oldest kept message asks for a catch-up poll.</summary>
+    [Test]
+    public void A_committed_offset_that_aged_out_of_retention_asks_for_a_catch_up_poll()
+    {
+        var p0 = new Confluent.Kafka.TopicPartition("events", 0);
+        var p1 = new Confluent.Kafka.TopicPartition("events", 1);
+        var low = new Dictionary<int, long> { [0] = 100, [1] = 40 };
+        Confluent.Kafka.WatermarkOffsets Watermarks(Confluent.Kafka.TopicPartition p) => new(low[p.Partition.Value], 500);
+
+        ReviewKafkaTriggerConsumer.AgedOut(
+            [new(p0, Confluent.Kafka.Offset.Unset), new(p1, 40)], Watermarks).ShouldBeNull("never committed, and exactly the oldest kept");
+        ReviewKafkaTriggerConsumer.AgedOut([new(p0, 120), new(p1, 39)], Watermarks)
+            .ShouldBe("the committed offset 39 on partition 1 aged out (oldest kept is 40)");
+    }
+
     /// <summary>CARD-2213 B-1: a running consumer with no partition assignment receives no events, so it is not healthy.</summary>
     [Test]
     public void A_consumer_with_no_partition_assignment_is_unhealthy()
@@ -246,6 +303,7 @@ public class ReviewKafkaTriggerTests
     {
         private readonly ReviewPollingRepo _repo = new() { Repo = "example-org/example-repo" };
         public List<string> Calls { get; } = [];
+        public int FailRefreshes { get; set; }
 
         public ReviewPollingRepo? Allowlisted(string? fullName, long? repositoryId) =>
             string.Equals(fullName, _repo.Repo, StringComparison.OrdinalIgnoreCase) ? _repo : null;
@@ -259,6 +317,12 @@ public class ReviewKafkaTriggerTests
         public Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct)
         {
             Calls.Add($"refresh {repo.Repo}#{prNumber}");
+            if (FailRefreshes > 0)
+            {
+                FailRefreshes--;
+                throw new InvalidOperationException("the code host is down");
+            }
+
             return Task.FromResult(0);
         }
 

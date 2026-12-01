@@ -137,18 +137,25 @@ public sealed class ReviewKafkaTriggerConsumer(
     {
         try
         {
-            foreach (var committed in consumer.Committed(partitions, TimeSpan.FromSeconds(10)))
-            {
-                if (committed.Offset == Offset.Unset)
-                    continue;
-                var watermarks = consumer.QueryWatermarkOffsets(committed.TopicPartition, TimeSpan.FromSeconds(10));
-                if (committed.Offset.Value < watermarks.Low.Value)
-                    return $"the committed offset {committed.Offset.Value} on partition {committed.Partition.Value} aged out (oldest kept is {watermarks.Low.Value})";
-            }
+            return AgedOut(consumer.Committed(partitions, TimeSpan.FromSeconds(10)),
+                partition => consumer.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(10)));
         }
         catch (KafkaException ex)
         {
             return $"the committed offsets could not be read ({ex.Error.Reason})";
+        }
+    }
+
+    /// <summary>The catch-up decision over committed offsets and each partition's watermarks; a partition never committed is skipped.</summary>
+    internal static string? AgedOut(IEnumerable<TopicPartitionOffset> committed, Func<TopicPartition, WatermarkOffsets> watermarksOf)
+    {
+        foreach (var offset in committed)
+        {
+            if (offset.Offset == Offset.Unset)
+                continue;
+            var watermarks = watermarksOf(offset.TopicPartition);
+            if (offset.Offset.Value < watermarks.Low.Value)
+                return $"the committed offset {offset.Offset.Value} on partition {offset.Partition.Value} aged out (oldest kept is {watermarks.Low.Value})";
         }
 
         return null;
