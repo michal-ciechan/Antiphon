@@ -116,7 +116,7 @@ public partial class ReviewEndToEndApiTests
         await WaitForNodeAsync(client, id, 2, "publish");
 
         var findings = await FindingsAsync(client, id);
-        findings.Keys.ShouldBe(["F1"], "SEED-0001's copy of F1 is not a new finding");
+        findings.Keys.ToList().ShouldBe(new List<string> { "F1" }, "SEED-0001's copy of F1 is not a new finding");
         findings["F1"].GetProperty("status").GetString().ShouldBe("Open");
         pr.Read(p => p.Reviews.Sum(r => r.Comments.Count)).ShouldBe(1, "no second thread for the same defect");
 
