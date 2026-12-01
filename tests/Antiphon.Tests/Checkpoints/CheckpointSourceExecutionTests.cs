@@ -72,6 +72,55 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task C2191_bin_output_row_publishes_green_with_its_retained_build_log()
+    {
+        // red: the publication guard refuses the run's own builds/bin-c2191 log folder as evidence_forbidden_path.
+        var source = Observe(Sha, 0);
+        var repo = TempDir();
+        CheckpointFixtureProcess.Git(repo, "init", "-b", "card2191");
+        Directory.CreateDirectory(Path.Combine(repo, "sample"));
+        File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var manifest = new CheckpointManifest
+        {
+            Builds = [new BuildSpec { Id = "bin-c2191", Project = "sample", OutputPath = "bin-c2191/" }],
+            Checkpoints = [new CheckpointSpec
+            {
+                Id = "CP-1", After = ["all"], Build = "bin-c2191",
+                Filter = "/*/*/ExampleSurfaceTests/*", MinExecuted = 1,
+                Expect = ["ExampleSurfaceTests"], EstimatedMinutes = 1,
+            }],
+        };
+        var run = CheckpointApp.CreateRun(manifest, new RunRequest
+        {
+            Commit = Sha, Branch = "fixture", KeepOutputs = false, Slots = "off",
+        }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (request, _) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(request.LogPath!)!);
+            File.WriteAllText(request.LogPath!, "Build succeeded.\n");
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request),
+                ("Antiphon.Tests.ExampleSurfaceTests.case", "Passed"));
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+
+        var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(driver, _ => source));
+        var report = Read(run);
+        Console.WriteLine("C2191 nested receipt: " + ReportWriter.JsonText(report));
+        exit.ShouldBe(0, report.Reason);
+        report.Verdict.ShouldBe("GREEN");
+        report.CleanupRefusals.ShouldBeEmpty();
+        File.ReadAllText(Path.Combine(run, "builds", "bin-c2191", "build.log")).ShouldBe("Build succeeded.\n");
+        var guard = new StringWriter();
+        (await Antiphon.Checkpoints.Program.RunAsync(["guard-evidence", "--evidence", run, "--repo-root", repo],
+            new CheckpointApp.Runtime { Output = guard })).ShouldBe(0, guard.ToString());
+    }
+
+    [Test]
     public async Task clean_and_dirty_runs_publish_bound_source()
     {
         foreach (var dirty in new[] { false, true })
