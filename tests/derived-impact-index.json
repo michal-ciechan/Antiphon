@@ -15208,9 +15208,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 607,
+      "classes": 608,
       "reason": "cap",
-      "owed": 582,
+      "owed": 583,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -15674,6 +15674,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSourceWatcherTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowOverlayTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21557,6 +21558,7 @@
       "classes": [
         "ReviewCliFailureWorkflowTests",
         "ReviewCrossCheckDedupeTests",
+        "ReviewDiffWindowTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewPromptInputTests",
@@ -21577,7 +21579,8 @@
       "path": "server/Application/Review/Execution/ReviewSummaryRenderer.cs",
       "classes": [
         "ReviewEndToEndApiTests",
-        "ReviewPublishSummaryTests"
+        "ReviewPublishSummaryTests",
+        "ReviewSummaryDetailsTests"
       ]
     },
     {
@@ -21590,6 +21593,7 @@
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests"
       ]
     },
@@ -21625,6 +21629,7 @@
     {
       "path": "server/Application/Review/ReviewDiffAnchors.cs",
       "classes": [
+        "ReviewProxyAnchorTests",
         "ReviewRoundsPolicyTests"
       ]
     },
@@ -21842,6 +21847,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
         "ReviewPromptNodeTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowRoutingTests",
         "ReviewWorkflowValidatorTests"
       ]
@@ -21882,6 +21888,7 @@
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowValidatorTests"
@@ -28527,6 +28534,7 @@
         "ReviewSarifTests",
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests"
       ]
@@ -29990,6 +29998,7 @@
         "LegacyMigrationChainTests",
         "ReviewApprovalBarTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCrossCheckDedupeTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
@@ -30005,6 +30014,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSignInApiTests",
+        "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests"
       ]
     },
