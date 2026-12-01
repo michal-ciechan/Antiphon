@@ -36,7 +36,7 @@ public static partial class ReviewCrossCheckDedupe
 
         var kept = new List<FindingCandidate>();
         var merged = new List<CrossCheckMerge>();
-        var also = new Dictionary<int, List<string>>();
+        var also = new Dictionary<int, List<FindingCandidate>>();
         foreach (var candidate in candidates.OrderByDescending(c => c.Severity).ThenByDescending(c => c.Confidence))
         {
             var at = kept.FindIndex(k => Same(k, candidate, window, minOverlap));
@@ -48,17 +48,18 @@ public static partial class ReviewCrossCheckDedupe
 
             var into = kept[at];
             kept[at] = into with { Flags = into.Flags.Union(candidate.Flags).ToList() };
-            (also.TryGetValue(at, out var list) ? list : also[at] = []).Add(candidate.Check);
+            (also.TryGetValue(at, out var list) ? list : also[at] = []).Add(candidate);
             merged.Add(new CrossCheckMerge(candidate, into,
-                $"merged into {into.Check} at {into.File}:{into.Line} (same file, {Math.Abs(into.Line - candidate.Line)} lines apart, similar title)"));
+                $"merged into {Source(into)} at {into.File}:{into.Line} (same file, {Math.Abs(into.Line - candidate.Line)} lines apart, similar title)"));
         }
 
         for (var i = 0; i < kept.Count; i++)
         {
-            if (also.TryGetValue(i, out var checks))
+            if (also.TryGetValue(i, out var folded))
             {
-                var names = checks.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                kept[i] = kept[i] with { Body = kept[i].Body.TrimEnd() + "\n\n" + AlsoRaisedBy + string.Join(", ", names) + "._", AlsoChecks = names };
+                var names = folded.Select(Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var checks = folded.Select(c => c.Check).Where(c => !IsNone(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                kept[i] = kept[i] with { Body = kept[i].Body.TrimEnd() + "\n\n" + AlsoRaisedBy + string.Join(", ", names) + "._", AlsoChecks = checks };
             }
         }
 
@@ -76,15 +77,27 @@ public static partial class ReviewCrossCheckDedupe
         window < 0 ? null : open.FirstOrDefault(f => f.LineStart is { } line && Same(f.FilePath, f.CheckId ?? "none", line, f.Title,
             candidate.File, candidate.Check, candidate.Line, candidate.Title, window, minOverlap));
 
+    /// <summary>
+    /// CARD-2203: a check-less (<c>none</c>) finding is identified by its reviewer group, so two from different groups can
+    /// merge; two from one group, like two of one check, are left to collate's exact-anchor rule.
+    /// </summary>
     private static bool Same(FindingCandidate a, FindingCandidate b, int window, double minOverlap) =>
-        Same(a.File, a.Check, a.Line, a.Title, b.File, b.Check, b.Line, b.Title, window, minOverlap);
+        (!string.Equals(a.Check, b.Check, StringComparison.OrdinalIgnoreCase) || IsNone(a.Check) && !string.Equals(a.Group, b.Group, StringComparison.Ordinal))
+        && Near(a.File, a.Line, a.Title, b.File, b.Line, b.Title, window, minOverlap);
 
     private static bool Same(string fileA, string checkA, int lineA, string titleA, string fileB, string checkB, int lineB, string titleB,
         int window, double minOverlap) =>
+        !string.Equals(checkA, checkB, StringComparison.OrdinalIgnoreCase) && Near(fileA, lineA, titleA, fileB, lineB, titleB, window, minOverlap);
+
+    private static bool Near(string fileA, int lineA, string titleA, string fileB, int lineB, string titleB, int window, double minOverlap) =>
         string.Equals(fileA, fileB, StringComparison.Ordinal)
-        && !string.Equals(checkA, checkB, StringComparison.OrdinalIgnoreCase)
         && Math.Abs(lineA - lineB) <= window
         && Overlap(titleA, titleB) >= minOverlap;
+
+    private static bool IsNone(string check) => string.Equals(check, "none", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The check a candidate came from, or for a check-less one its reviewer group (CARD-2203).</summary>
+    private static string Source(FindingCandidate c) => IsNone(c.Check) ? $"{c.Group} (no check)" : c.Check;
 
     /// <summary>Shared words over the smaller title's words, ignoring stop words and case.</summary>
     public static double Overlap(string a, string b)

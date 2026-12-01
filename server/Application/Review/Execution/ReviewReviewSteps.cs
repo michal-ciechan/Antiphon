@@ -210,7 +210,8 @@ public static class ReviewReviewSteps
             outputs.Add((ReviewSarif.Group, analysis));
         var diff = await walk.DiffAsync(walk.WholeRange, ct);
         var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
-        var openKeys = open.ToDictionary(f => Fingerprint(f.FilePath, f.Anchor), f => f.Key);
+        // CARD-2212: two checks can each keep an open finding on one file and anchor, so the lookup holds every one of them.
+        var openByPrint = open.GroupBy(f => Fingerprint(f.FilePath, f.Anchor)).ToDictionary(g => g.Key, g => g.ToList());
         var dropped = new List<DroppedFinding>();
         var kept = new Dictionary<string, FindingCandidate>(StringComparer.Ordinal);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -224,8 +225,11 @@ public static class ReviewReviewSteps
             foreach (var finding in output.Findings)
             {
                 var print = Fingerprint(finding.File, finding.Anchor);
-                if (openKeys.TryGetValue(print, out var existing))
+                if (openByPrint.TryGetValue(print, out var sharing))
                 {
+                    // The same check's open finding first, else the oldest on that anchor.
+                    var existing = (sharing.FirstOrDefault(f => string.Equals(f.CheckId ?? "none", finding.Check, StringComparison.OrdinalIgnoreCase))
+                        ?? sharing[0]).Key;
                     dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor, $"duplicate of open finding {existing}",
                         finding.Severity, finding.Confidence, finding.Title));
                     continue;
