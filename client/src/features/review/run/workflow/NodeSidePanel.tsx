@@ -9,6 +9,7 @@ import { ModelBadge } from '../../components/ReviewBadges'
 import { NODE_KIND_META, NODE_STATUS_META, tolerant } from '../../reviewMeta'
 import { fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
+import { CopyOutputButton } from './CopyOutputButton'
 import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
 import { ServerPagedText } from './ServerPagedText'
@@ -81,14 +82,18 @@ function ServerSummaryOutput({ runId, execution, preview }: { runId: string; exe
       ) : (
         <Text component="pre" m={0} size="xs" ff="monospace" style={WRAP_OUTPUT}>{preview}</Text>
       )}
-      <Button variant="subtle" size="compact-xs" mt={4} onClick={() => setFull(!full)}>
-        {full ? 'Show preview' : 'Show full output'}
-      </Button>
+      <Group gap={4}>
+        <Button variant="subtle" size="compact-xs" mt={4} onClick={() => setFull(!full)}>
+          {full ? 'Show preview' : 'Show full output'}
+        </Button>
+        {!full && <CopyOutputButton value={preview} label="Copy preview" />}
+      </Group>
     </>
   )
 }
 
-function SummaryOutput({ preview, length, readPage }: { preview: string; length: number; readPage: (page: number) => string }) {
+function SummaryOutput({ text, preview, readPage }: { text: string; preview: string; readPage: (page: number) => string }) {
+  const length = text.length
   const [page, setPage] = useState<number | null>(null)
   const pages = Math.ceil(length / OUTPUT_PAGE_SIZE)
   const shownPage = Math.min(page ?? 0, pages - 1)
@@ -113,6 +118,7 @@ function SummaryOutput({ preview, length, readPage }: { preview: string; length:
           )}
         </Stack>
       )}
+      <CopyOutputButton value={text} label="Copy output" />
     </>
   )
 }
@@ -280,7 +286,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
       )}
       {hasBody && (runId && execution.summaryTruncated
         ? <ServerSummaryOutput runId={runId} execution={execution} preview={summaryPreview(body)} />
-        : <SummaryOutput preview={summaryPreview(body)} length={body.length} readPage={(page) => outputPage(body, page)} />)}
+        : <SummaryOutput text={body} preview={summaryPreview(body)} readPage={(page) => outputPage(body, page)} />)}
       {warnings.length > 0 && (
         <Box mt={hasBody ? 'xs' : 0} className={classes.warnings}>
           <Group gap={4} mb={2}>

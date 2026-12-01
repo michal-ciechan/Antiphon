@@ -1,6 +1,7 @@
 // The review engine's operator commands (unit 42 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md; feature 012):
 // review-standalone, review-github-setup and review-live-github. Each replaced the scripts/<name>.ps1 of the same name (deleted
-// 2026-11-24; nothing started them by path), with the same parameters in kebab case. The behaviour is Antiphon.Nightly's
+// 2026-11-24; nothing started them by path), with the same parameters in kebab case. review-run close (GH-56) posts an explicit
+// close through ANTIPHON_API (ReviewRunClose), sending ANTIPHON_TASK_TOKEN as a header when it is set. The behaviour is Antiphon.Nightly's
 // (ReviewStandalone, ReviewGitHubSetup, ReviewLiveGitHub, ReviewAppVault) on the production host, the real file system and
 // ReviewEngineOs. This file passes in the checkout the CLI was built in (else the current directory's), the home directory (~ for
 // .bw-session) and TEMP (else the system temp path), and binds review-live-github's build slot with Ctrl+C and SIGTERM as its
@@ -20,8 +21,10 @@ namespace Antiphon.Scripts
         internal const string Standalone = "review-standalone";
         internal const string GitHubSetup = "review-github-setup";
         internal const string LiveGitHub = "review-live-github";
+        internal const string ReviewRun = "review-run";
 
-        internal const string Usage = ReviewStandaloneOptions.Usage + " | " + ReviewGitHubSetupOptions.Usage + " | " + ReviewLiveGitHubOptions.Usage;
+        internal const string Usage = ReviewStandaloneOptions.Usage + " | " + ReviewGitHubSetupOptions.Usage + " | " + ReviewLiveGitHubOptions.Usage
+            + " | " + ReviewRunCloseOptions.Usage;
 
         private static string Checkout => SourceCheckout.Root() ?? Environment.CurrentDirectory;
 
@@ -52,6 +55,12 @@ namespace Antiphon.Scripts
             var host = NightlyHost.Production(Console.Out, Console.Error);
             return ReviewLiveGitHub.Run(options, host, new FileSystem(), Seams(host));
         }
+
+        // GH-56: exit 0 closed; 1 refused or failed (one stderr line); 2 usage.
+        internal static int RunReviewRun(string[] args) =>
+            ReviewRunClose.Run(ReviewRunCloseOptions.Parse(args.Skip(1).ToArray(), Environment.GetEnvironmentVariable("ANTIPHON_API"),
+                    Environment.GetEnvironmentVariable("ANTIPHON_TASK_TOKEN")),
+                NightlyHost.Production(Console.Out, Console.Error), new FileSystem(), NightlyReport.HttpTransport(timeout: ReviewRunClose.Deadline));
 
         private static ReviewEngineOs Seams(NightlyHost host) => new ReviewEngineOs(host.Qualification, Slot, host.Variables);
 

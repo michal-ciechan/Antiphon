@@ -1,7 +1,7 @@
 import { Badge, Box, Group, Paper, Stack, Text } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReviewFindingDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
 import { BlastPanel } from '../../components/Blast'
 import { SectionLabel } from '../../components/SectionLabel'
@@ -20,10 +20,32 @@ import { SubmitBar } from './SubmitBar'
  * The PR review split view (design §11.2): findings list, the selected finding with its composer,
  * and a rail with the gate panel (the open gate, else the last decided one) and blast radius.
  * Drafts collect across findings and post together. The viewer comes from `GET /api/review-me`.
+ * `initialFindingKey` (the page's `?finding=`) selects that finding and scrolls it into view once; an unknown key
+ * keeps the default selection.
  */
-export function FindingsTab({ run, findings, viewer, now }: { run: ReviewRunDetailDto; findings: ReviewFindingDto[]; viewer: ReviewViewerDto; now: number }) {
+export function FindingsTab({
+  run,
+  findings,
+  viewer,
+  now,
+  initialFindingKey = null,
+}: {
+  run: ReviewRunDetailDto
+  findings: ReviewFindingDto[]
+  viewer: ReviewViewerDto
+  now: number
+  initialFindingKey?: string | null
+}) {
   const [drafts, setDrafts] = useState<Drafts>({})
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [linkedId] = useState(() => findings.find((f) => f.key === initialFindingKey)?.id ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(linkedId)
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!linkedId || !initialFindingKey) return
+    const testId = `review-finding-${initialFindingKey}`
+    const items = listRef.current?.querySelectorAll<HTMLElement>('[data-testid^="review-finding-"]') ?? []
+    Array.from(items).find((el) => el.dataset.testid === testId)?.scrollIntoView({ block: 'center' })
+  }, [linkedId, initialFindingKey])
   const wide = useMediaQuery('(min-width: 1200px)', true)
   const respond = useRespondToFindings(run.id)
   const refresh = useRefreshReviewRun(run.id)
@@ -64,7 +86,9 @@ export function FindingsTab({ run, findings, viewer, now }: { run: ReviewRunDeta
           alignItems: 'start',
         }}
       >
-        <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={setSelectedId} />
+        <Box ref={listRef}>
+          <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={setSelectedId} />
+        </Box>
         <Paper withBorder radius="md" p="sm">
           {selected ? (
             <FindingDetail

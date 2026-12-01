@@ -189,6 +189,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public string? PublicRunLink =>
         ReviewRunUrl.Link(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
 
+    /// <summary>The recipient backlink to one finding of this run, or null without a valid public base URL.</summary>
+    public string? PublicFindingLink(string findingKey) =>
+        ReviewRunUrl.FindingLink(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id, findingKey);
+
     /// <summary>The head the run accepts now: the pinned head, moved forward by a base-only branch update.</summary>
     public string HeadSha => Run.Subject.HeadSha.Length > 0 ? Run.Subject.HeadSha : Iteration.HeadSha ?? "";
 

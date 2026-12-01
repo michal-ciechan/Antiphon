@@ -144,7 +144,7 @@ public partial class ReviewEndToEndApiTests
         var runLink = FixtureRunLink(id);
         receipt.Review.Body.ShouldStartWith($"**Antiphon review**, round 1 (iteration 1)\n\n{runLink}\n");
         receipt.Review.Body.Split(runLink, StringSplitOptions.None).Length.ShouldBe(2);
-        receipt.Review.Comments.ShouldHaveSingleItem().Body.ShouldEndWith(runLink + Environment.NewLine);
+        receipt.Review.Comments.ShouldHaveSingleItem().Body.ShouldEndWith(FixtureFindingLink(id, "F1") + Environment.NewLine);
     }
 
     [Test]
@@ -418,6 +418,9 @@ public partial class ReviewEndToEndApiTests
             var note = status == ReviewNodeStatus.Succeeded ? "1 findings were disproved by the verifier and dropped."
                 : "_These findings were not verified: no verifier is configured._";
             string[] backlink = configured ? [link, ""] : [];
+            string[] findingLink = configured
+                ? [$"[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{runId:D}?tab=findings&finding=F1>)", ""]
+                : [];
             review.Body.ShouldBe(Lines(["**Antiphon review**, round 1 (iteration 1)", "", ..backlink, "Findings:",
                 "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", "Listed here only:",
                 "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk", "",
@@ -426,7 +429,7 @@ public partial class ReviewEndToEndApiTests
             (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
             var fence = new string('\x60', 3);
             comment.Body.ShouldBe(Lines(["**F1 · major** Inline <literal>", "", "Body for A", "", fence + "suggestion",
-                "replacement", fence, "", "_Check SEED-0004_", "", ..backlink]), status.ToString());
+                "replacement", fence, "", "_Check SEED-0004_", "", ..findingLink]), status.ToString());
         }
     }
 
@@ -460,12 +463,28 @@ public partial class ReviewEndToEndApiTests
             var reply = fixture.Pr.Read(p => p.Replies.ShouldHaveSingleItem());
             reply.CommentId.ShouldBe(commentId);
             reply.Body.ShouldBe(configured
-                ? $"{legacy}\n\n[View this review in Antiphon](<https://antiphon.test/review-base/reviews/{fixture.RunId:D}>)"
+                ? $"{legacy}\n\n[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{fixture.RunId:D}?tab=findings&finding=F1>)"
                 : legacy, "an absent or invalid (loopback) base keeps the legacy reply bytes");
         }
         finally
         {
             settings.PublicBaseUrl = publicBaseUrl;
+        }
+    }
+
+    [Test]
+    public async Task GH59_Inline_comment_links_its_finding()
+    {
+        var fixture = await PostFixtureAsync(21150, PublishGraph(new Dictionary<string, object?>()),
+            [PublishCandidate("A", "First inline", 13), PublishCandidate("B", "Second inline", 14)]);
+        fixture.Output.Inline.ShouldBe(["F1", "F2"]);
+        var review = Receipt(fixture.Pr, fixture.Output).Review;
+        review.Body.Split(FixtureRunLink(fixture.RunId), StringSplitOptions.None).Length.ShouldBe(2, "the summary keeps the run link");
+        review.Comments.Count.ShouldBe(2);
+        foreach (var (comment, key) in review.Comments.OrderBy(c => c.Line).Zip(["F1", "F2"]))
+        {
+            comment.Body.ShouldEndWith(Environment.NewLine + FixtureFindingLink(fixture.RunId, key) + Environment.NewLine);
+            comment.Body.Contains(FixtureRunLink(fixture.RunId), StringComparison.Ordinal).ShouldBeFalse(key);
         }
     }
 
@@ -502,6 +521,9 @@ public partial class ReviewEndToEndApiTests
     }
 
     private static string FixtureRunLink(Guid id) => $"[View this review in Antiphon](<https://antiphon.test/reviews/{id:D}>)";
+
+    private static string FixtureFindingLink(Guid id, string key) =>
+        $"[View this finding in Antiphon](<https://antiphon.test/reviews/{id:D}?tab=findings&finding={key}>)";
 
     private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
 

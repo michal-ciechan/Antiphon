@@ -15,7 +15,7 @@ namespace Antiphon.Server.Application.Review;
 /// finding and the host can resolve threads, and the response is marked Synced. A finding with no
 /// thread (a local host, a summary-only finding) marks it NotApplicable. A transient failure keeps
 /// it Pending for the next pass; a rejected one is marked Failed. With a valid
-/// <c>Review:PublicBaseUrl</c> the reply ends with the run's backlink (GH-59); without one it is unchanged.
+/// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
 /// </summary>
 public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IEventBus events, TimeProvider time,
     IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger)
@@ -47,7 +47,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
         var publicBaseUrl = settings.Value.PublicBaseUrl;
         foreach (var finding in findings)
         {
-            var runLink = ReviewRunUrl.Link(publicBaseUrl, finding.RunId);
+            var findingLink = ReviewRunUrl.FindingLink(publicBaseUrl, finding.RunId, finding.Key);
             var subject = subjects[finding.RunId];
             CodeHostBinding? binding = null;
             try
@@ -70,7 +70,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
 
                 try
                 {
-                    await binding.Host.ReplyToThreadAsync(binding.Target, finding.ExternalCommentId, ReplyText(evt, runLink), ct);
+                    await binding.Host.ReplyToThreadAsync(binding.Target, finding.ExternalCommentId, ReplyText(evt, findingLink), ct);
                     var resolves = Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && evt.ActorLogin == Execution.ReviewWalk.BotLogin);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
@@ -102,8 +102,8 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
         return handled;
     }
 
-    /// <summary>The reply posted for a response: who did what, their text, then the run's backlink when there is one.</summary>
-    public static string ReplyText(ReviewFindingEvent evt, string? runLink = null)
+    /// <summary>The reply posted for a response: who did what, their text, then the finding's backlink when there is one.</summary>
+    public static string ReplyText(ReviewFindingEvent evt, string? findingLink = null)
     {
         var who = evt.ActorDisplayName ?? evt.ActorLogin;
         var reason = evt.ReasonCategory is { } r ? $" ({r})" : "";
@@ -119,6 +119,6 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
             _ => $"{who}:",
         };
         var reply = string.IsNullOrWhiteSpace(evt.Text) ? head : $"{head}\n\n{evt.Text}";
-        return runLink is null ? reply : $"{reply}\n\n{runLink}";
+        return findingLink is null ? reply : $"{reply}\n\n{findingLink}";
     }
 }

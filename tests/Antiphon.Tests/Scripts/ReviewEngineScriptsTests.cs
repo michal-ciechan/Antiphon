@@ -395,6 +395,88 @@ public sealed class ReviewEngineScriptsTests
         machine.Stopped.ShouldBeEmpty();
     }
 
+    // ---- review-run close (GH-56) ----
+
+    private const string CloseRunId = "0b6c2f6e-8f41-4c55-9d43-5f0f8a0a1c2d";
+
+    [Test]
+    public void Review_run_close_posts_the_reason_once()
+    {
+        var files = new MockFileSystem();
+        var reasonFile = Path.Combine(Temp, "close-reason.md");
+        files.AddFile(reasonFile, new MockFileData("Superseded by #613.\n"));
+        var http = new RecordingOperatorHttp(_ => new(200, """{ "id": "x", "status": "Closed" }"""));
+
+        var run = CloseRun(http, files, "task-secret", "close", CloseRunId.ToUpperInvariant(), "--reason-file", reasonFile);
+
+        run.Exit.ShouldBe(0, run.Error);
+        run.Output.ShouldBe("""{"id":"x","status":"Closed"}""" + Environment.NewLine);
+        var call = http.Calls.ShouldHaveSingleItem();
+        call.Method.ShouldBe("POST");
+        call.Uri.ShouldBe("http://127.0.0.1:17202/api/review-runs/" + CloseRunId + "/close");
+        call.Body.ShouldBe("""{"reason":"Superseded by #613."}""");
+        call.Headers["X-Antiphon-Task-Token"].ShouldBe("task-secret");
+        (run.Output + run.Error).ShouldNotContain("task-secret");
+
+        var inline = CloseRun(http, files, null, "close", CloseRunId, "--reason", "  Duplicate run.  ");
+        inline.Exit.ShouldBe(0, inline.Error);
+        http.Calls[^1].Body.ShouldBe("""{"reason":"Duplicate run."}""");
+        http.Calls[^1].Headers.ShouldNotContainKey("X-Antiphon-Task-Token");
+
+        var bare = CloseRun(http, files, null, "close", CloseRunId);
+        bare.Exit.ShouldBe(0, bare.Error);
+        http.Calls[^1].Body.ShouldBe("{}", "no reason: the server records 'closed by <viewer>'");
+        http.Calls.Count.ShouldBe(3);
+    }
+
+    [Test]
+    public void Review_run_close_refuses_before_any_request_and_passes_a_server_refusal_on()
+    {
+        var files = new MockFileSystem();
+        var http = new RecordingOperatorHttp(_ => new(409, """{"error":"review_run_merged"}"""));
+
+        Should.Throw<NightlyUsageException>(() => ReviewRunCloseOptions.Parse(["open", CloseRunId], null, null)).Message
+            .ShouldBe("the first argument is the verb: close, not 'open'");
+        Should.Throw<NightlyUsageException>(() => ReviewRunCloseOptions.Parse(["close"], null, null)).Message
+            .ShouldBe("close needs the run id: review-run close <runId>");
+        Should.Throw<NightlyUsageException>(() => ReviewRunCloseOptions.Parse(["close", "not-a-guid"], null, null)).Message
+            .ShouldBe("the run id must be a GUID, not 'not-a-guid'");
+        Should.Throw<NightlyUsageException>(() => ReviewRunCloseOptions.Parse(["close", CloseRunId, "--reason", "a", "--reason-file", "b"], null, null)).Message
+            .ShouldBe("use --reason or --reason-file, not both");
+
+        var missing = CloseRun(http, files, null, "close", CloseRunId, "--reason-file", Path.Combine(Temp, "absent.md"));
+        missing.Exit.ShouldBe(1);
+        missing.Error.Trim().ShouldBe("review-run: --reason-file " + Path.Combine(Temp, "absent.md") + " does not exist.");
+        var tooLong = CloseRun(http, files, null, "close", CloseRunId, "--reason", new string('r', 2001));
+        tooLong.Exit.ShouldBe(1);
+        tooLong.Error.Trim().ShouldBe("review-run: a close reason is at most 2000 characters.");
+        http.Calls.ShouldBeEmpty();
+
+        var merged = CloseRun(http, files, null, "close", CloseRunId, "--reason", "done");
+        merged.Exit.ShouldBe(1);
+        merged.Output.ShouldBeEmpty();
+        merged.Error.Trim().ShouldBe("Antiphon POST /api/review-runs/" + CloseRunId + """/close failed: HTTP 409 {"error":"review_run_merged"}""");
+    }
+
+    private static (int Exit, string Output, string Error) CloseRun(RecordingOperatorHttp http, MockFileSystem files, string? taskToken, params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var host = new NightlyHost
+        {
+            Clock = new FakeTimeProvider(),
+            Git = new FakeGit().Run,
+            Launcher = new RecordingLauncher(),
+            Processes = new FakeProcessTable(),
+            Probe = new FakeHostProbe(),
+            Out = output,
+            Error = error,
+            Trace = TextWriter.Null,
+        };
+        var exit = ReviewRunClose.Run(ReviewRunCloseOptions.Parse(args, "http://127.0.0.1:17202/", taskToken), host, files, http.Transport);
+        return (exit, output.ToString(), error.ToString());
+    }
+
     // ---- review-github-setup ----
 
     [Test]
