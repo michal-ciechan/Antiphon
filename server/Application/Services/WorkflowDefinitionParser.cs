@@ -73,9 +73,7 @@ public static class WorkflowDefinitionParser
 
     private static YamlMappingNode LoadRootMapping(string yaml)
     {
-        var yamlStream = new YamlStream();
-        using var reader = new StringReader(yaml);
-        yamlStream.Load(reader);
+        var yamlStream = SafeYaml.Load(yaml);
 
         if (yamlStream.Documents.Count == 0)
             throw new ValidationException(new Dictionary<string, string[]>

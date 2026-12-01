@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -33,10 +34,10 @@ public static class ReviewWorkflowYaml
 
     public static WorkflowDefinition Parse(string yaml)
     {
-        var stream = new YamlStream();
+        YamlStream stream;
         try
         {
-            stream.Load(new StringReader(yaml));
+            stream = SafeYaml.Load(yaml);
         }
         catch (YamlException ex)
         {

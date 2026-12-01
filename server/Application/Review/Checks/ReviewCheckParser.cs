@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -36,8 +37,7 @@ public static partial class ReviewCheckParser
         YamlMappingNode front;
         try
         {
-            var stream = new YamlStream();
-            stream.Load(new StringReader(string.Join('\n', lines[1..close])));
+            var stream = SafeYaml.Load(string.Join('\n', lines[1..close]));
             if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode mapping)
                 return Fail($"{source}: the front matter must be a mapping.");
             front = mapping;

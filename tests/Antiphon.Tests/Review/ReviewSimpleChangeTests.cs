@@ -284,7 +284,7 @@ public class ReviewSimpleChangeTests
     /// reason, in both the verdict and <see cref="ChangedValues"/>; without the caps this test overflows the stack.
     /// </summary>
     [Test]
-    [Arguments("cycle", "nests deeper than 64 levels, or an alias contains itself")]
+    [Arguments("cycle", "an alias that contains itself")]
     [Arguments("deep", "nests deeper than 64 levels, or an alias contains itself")]
     [Arguments("laughs", "more than 20000 nodes")]
     public void A_self_containing_alias_or_an_over_deep_or_over_large_file_is_not_simple_and_has_a_reason(string shape, string reason)
