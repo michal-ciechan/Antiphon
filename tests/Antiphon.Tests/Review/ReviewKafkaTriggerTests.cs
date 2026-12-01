@@ -1,7 +1,9 @@
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -118,9 +120,104 @@ public class ReviewKafkaTriggerTests
         Health(enabled: false).ToDto().State.ShouldBe("off");
     }
 
-    private static ReviewTriggerHealth Health(bool enabled) => new(
+    /// <summary>CARD-2213 B-1: a broker error after the last consumed message keeps the consumer unhealthy while empty polls continue.</summary>
+    [Test]
+    public void A_broker_error_with_no_message_since_is_unhealthy_and_keeps_the_normal_interval()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        var health = Health(enabled: true, clock);
+        health.Started();
+        health.Idle(0);
+        health.Healthy.ShouldBeTrue("connected and idle");
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        health.Error("1/1 brokers are down");
+        clock.Advance(TimeSpan.FromSeconds(5));
+        health.Idle(0);
+        health.Healthy.ShouldBeFalse("an empty Consume after a broker error proves nothing");
+        health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(120));
+        health.ToDto().State.ShouldBe("unhealthy");
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        health.Consumed(clock.GetUtcNow().UtcDateTime, 0);
+        health.Healthy.ShouldBeTrue("a message consumed after the error proves the broker is back");
+    }
+
+    /// <summary>CARD-2213 B-2: the poller re-reads the interval while it waits, so a consumer that stops mid-wait brings the next pass forward.</summary>
+    [Test]
+    public async Task The_poller_runs_the_next_pass_at_the_normal_interval_when_the_consumer_stops_mid_wait()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        var health = Health(enabled: true, clock);
+        health.Started();
+        health.Idle(0);
+        health.PollingInterval.ShouldBe(TimeSpan.FromSeconds(3600), "healthy when the first wait starts");
+        var scopes = new CountingScopes();
+        var polling = Options.Create(new ReviewPollingSettings { Enabled = true, Repos = [new ReviewPollingRepo { Repo = "example-org/example-repo" }] });
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, health);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await poller.StartAsync(stop.Token);
+        try
+        {
+            while (scopes.Passes < 1)
+                await Task.Delay(10, stop.Token);
+            // Let the first wait start while the consumer is still healthy.
+            await Task.Delay(300, stop.Token);
+            health.Stopped("broker down");
+
+            var advanced = TimeSpan.Zero;
+            while (scopes.Passes < 2 && advanced < TimeSpan.FromSeconds(600))
+            {
+                clock.Advance(TimeSpan.FromSeconds(10));
+                advanced += TimeSpan.FromSeconds(10);
+                await Task.Delay(30, stop.Token);
+            }
+
+            scopes.Passes.ShouldBe(2, $"the second pass is due {health.PollingInterval} after the first, not after the hour read when the wait began");
+            advanced.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(150));
+        }
+        finally
+        {
+            await poller.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>CARD-2213: a repeated edit of one comment, or a thread resolved again, is a new hint, not a duplicate of the first.</summary>
+    [Test]
+    public void A_repeated_comment_edit_or_thread_re_resolve_gets_a_new_dedupe_key()
+    {
+        const string edited = """
+            {"eventType":"pull_request_review_comment","payload":{"action":"edited","comment":{"id":9102,"updated_at":"2026-12-01T10:00:00Z"},
+             "pull_request":{"number":44,"updated_at":"2026-12-01T09:00:00Z"},"repository":{"id":1001,"full_name":"example-org/example-repo"}}}
+            """;
+        var first = Map(edited);
+        first.Kind.ShouldBe(ReviewTriggerKind.RefreshPullRequest);
+        Map(edited.Replace("10:00:00Z", "10:05:00Z")).DedupeKey.ShouldNotBe(first.DedupeKey, "the comment's updated_at moved");
+        Map(edited).DedupeKey.ShouldBe(first.DedupeKey, "a true redelivery still dedupes");
+
+        const string resolved = """
+            {"eventType":"pull_request_review_thread","payload":{"action":"resolved","thread":{"node_id":"PRRT_1"},
+             "pull_request":{"number":44,"updated_at":"2026-12-01T09:00:00Z"},"repository":{"id":1001,"full_name":"example-org/example-repo"}}}
+            """;
+        Map(resolved.Replace("09:00:00Z", "11:00:00Z")).DedupeKey.ShouldNotBe(Map(resolved).DedupeKey, "resolve, unresolve, resolve again");
+    }
+
+    private static ReviewTriggerHealth Health(bool enabled, TimeProvider? time = null) => new(
         Options.Create(new ReviewTriggerSettings { Kafka = new ReviewKafkaTriggerSettings { Enabled = enabled } }),
-        Options.Create(new ReviewPollingSettings()), TimeProvider.System);
+        Options.Create(new ReviewPollingSettings()), time ?? TimeProvider.System);
+
+    /// <summary>Counts poll passes: each repository pass opens one scope, which fails, so a pass records an error and ends.</summary>
+    private sealed class CountingScopes : IServiceScopeFactory
+    {
+        private int _passes;
+        public int Passes => Volatile.Read(ref _passes);
+
+        public IServiceScope CreateScope()
+        {
+            Interlocked.Increment(ref _passes);
+            throw new InvalidOperationException("no services in this test");
+        }
+    }
 
     private sealed class FakeActions : IReviewTriggerActions
     {
