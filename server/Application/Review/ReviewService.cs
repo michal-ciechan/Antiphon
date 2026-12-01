@@ -1722,8 +1722,24 @@ public sealed class ReviewService(
                 .ToListAsync(ct))
             .GroupBy(m => m.RunId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Model!).Order(StringComparer.Ordinal).ToList());
-        var gates = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
-            .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => ReviewOpenGateDto.From(g));
+        var open = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
+            .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => g.ToList());
+        var gates = new Dictionary<Guid, ReviewOpenGateDto?>();
+        var pinned = new Dictionary<Guid, WorkflowDefinition>();
+        foreach (var run in runs.Where(r => open.ContainsKey(r.Id)))
+        {
+            // CARD-2214 (GitHub #90): a custom gate is named by its node title in the run's pinned workflow, read once per revision.
+            WorkflowDefinition? workflow = null;
+            if (open[run.Id].Any(g => ReviewOpenGateDto.IsCustom(g.Kind, g.NodeId)))
+            {
+                var key = run.WorkflowRevisionId ?? Guid.Empty;
+                if (!pinned.TryGetValue(key, out workflow))
+                    pinned[key] = workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+            }
+
+            gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow);
+        }
+
         return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
                 gates.GetValueOrDefault(r.Id)))
             .ToList();
@@ -1760,7 +1776,7 @@ public sealed class ReviewService(
         int foundByOthers = 0)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
-        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates));
+        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow));
         return new ReviewRunDetailDto
         {
             Id = summary.Id,

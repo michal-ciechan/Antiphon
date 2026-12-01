@@ -140,8 +140,32 @@ public static partial class ReviewEvals
 
         foreach (var c in cases.Where(c => !Slug().IsMatch(c.Name) || suite.Length + 1 + c.Name.Length > MaxSuiteCaseLength))
             throw new ArgumentException($"Case '{suite}/{c.Name}' needs a short slug name (suite/case at most {MaxSuiteCaseLength} characters).");
+        foreach (var c in cases)
+            RefuseUnknownSeverity(suite, c);
         return cases;
     }
+
+    /// <summary>
+    /// CARD-2214: a <c>minSeverity</c> that names no severity (a typo such as <c>majr</c>, or a number) would be ignored and the
+    /// expectation pass vacuously, so the case is refused; <see cref="ArgumentException.ParamName"/> is the field's path.
+    /// </summary>
+    private static void RefuseUnknownSeverity(string suite, ReviewEvalCase c)
+    {
+        foreach (var (list, name) in new[] { (c.Expect.MustFind, "mustFind"), (c.Expect.MustNotPost, "mustNotPost") })
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (list[i].MinSeverity is not { } raw || IsSeverity(raw))
+                    continue;
+                throw new ArgumentException(
+                    $"Case '{suite}/{c.Name}': minSeverity '{raw}' is not one of {string.Join(", ", Enum.GetNames<ReviewSeverity>().Select(n => n.ToLowerInvariant()))}.",
+                    $"{c.Name}.expect.{name}[{i}].minSeverity");
+            }
+        }
+    }
+
+    private static bool IsSeverity(string raw) =>
+        Enum.GetNames<ReviewSeverity>().Any(n => string.Equals(n, raw.Trim(), StringComparison.OrdinalIgnoreCase));
 
     public static bool IsSlug(string name) => Slug().IsMatch(name);
 

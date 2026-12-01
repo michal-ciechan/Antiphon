@@ -317,4 +317,62 @@ public class ReviewSimpleChangeTests
         verdict.Simple.ShouldBeFalse();
         verdict.Broken.ShouldNotBeNull().ShouldContain("added, deleted or renamed");
     }
+
+    private static ReviewSimpleChangeRule WithMismatch(string onMismatch, string pattern) => new()
+    {
+        Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = pattern,
+        OnPatternMismatch = onMismatch,
+    };
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void A_removed_allowed_value_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): deleting image.tag leaves no release tag, so a human rule must not let it fail open.
+        var removed = ReplaceFirst(Values, "  tag: 7.1.275\n", "");
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", removed)], [WithMismatch(onMismatch, ImageBump.ValuePattern!)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key image.tag was removed");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: the value of image.tag in tenants/a/values.yaml was removed");
+    }
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void A_pattern_timeout_on_the_PR_value_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): the value comes from the PR author, so a pattern that times out on it must not fail open.
+        const string slow = @"^(\d+|\d+\.?)+$";
+        var after = ReplaceFirst(Values, "tag: 7.1.275", "tag: " + new string('1', 40) + "x");
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], [WithMismatch(onMismatch, slow)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("timed out on the value of image.tag");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: pattern {slow} timed out on the value of image.tag in tenants/a/values.yaml");
+    }
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void An_invalid_pattern_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): an operator's broken pattern is never silently downgraded under a human rule.
+        const string invalid = @"^(\d+";
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", ReplaceFirst(Values, "7.1.275", "7.1.287"))], [WithMismatch(onMismatch, invalid)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("is not a valid regular expression");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: pattern {invalid} is invalid, so the value of image.tag in tenants/a/values.yaml was not checked");
+    }
 }
