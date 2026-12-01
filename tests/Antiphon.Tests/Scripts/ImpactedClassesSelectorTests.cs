@@ -235,14 +235,10 @@ public sealed partial class ImpactedClassesSelectorTests
         var files = Names(selected, "files").ToHashSet(StringComparer.Ordinal);
         var repair = Git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", RepairFilesCommit);
         repair.Count.ShouldBe(37, "the host-load downgrade repair edited 37 files");
+        // The repair touched seven downgrade callers; after the squash only RunnerDefaultTests.cs still holds one,
+        // so it is the only repaired file the migrations row selects.
         repair.Where(files.Contains).ShouldBe([
-            "tests/Antiphon.Tests/Application/AgentTaskLandHeldNotificationTests.cs",
-            "tests/Antiphon.Tests/Application/DispatchBaseNotificationTests.Coverage.cs",
-            "tests/Antiphon.Tests/Application/LandRequestWriteDiagnosticTests.cs",
             "tests/Antiphon.Tests/Application/RunnerDefaultTests.cs",
-            "tests/Antiphon.Tests/Application/SessionRuntimeActionRoutingTests.cs",
-            "tests/Antiphon.Tests/Application/StandingRestartEscalationTests.Boundaries.cs",
-            "tests/Antiphon.Tests/Application/WorktreeBaseSelectionTests.cs",
         ]);
         var classes = string.Join("\n", Names(selected, "classes"));
         foreach (var name in new[]

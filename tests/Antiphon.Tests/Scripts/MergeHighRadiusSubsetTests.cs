@@ -423,7 +423,9 @@ public sealed class MergeHighRadiusSubsetTests
         // CARD-2082 follow-up: the invariant project adds an invariant row and the migration range selects the
         // persistence model checks in Antiphon.Server.Persistence.Tests. The migrations derive pattern skips
         // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no Tui row.
-        Ids(root, "filters").Count.ShouldBe(10);
+        // Nine rows: e2e, messaging, migrations, persistence, tests, land-1, land-2, checkpoints and the census pair.
+        // The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
+        Ids(root, "filters").Count.ShouldBe(9);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui").ShouldBe(0);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
