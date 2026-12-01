@@ -235,8 +235,12 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
 
     public event Action<string>? OnTextDelta;
 
+    /// <summary>The Herdr placement of the last StartAsync call, recorded even when the start throws.</summary>
+    public HerdrLaunchOptions? AttemptedHerdr { get; private set; }
+
     public async Task StartAsync(AgentLaunchSpec spec, CancellationToken ct)
     {
+        AttemptedHerdr = spec.Herdr;
         if (ThrowOnStartFactory?.Invoke() is { } refusal)
             throw refusal;
         if (StartGate is not null)
