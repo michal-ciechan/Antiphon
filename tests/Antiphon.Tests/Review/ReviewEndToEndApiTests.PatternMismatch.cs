@@ -26,11 +26,12 @@ public partial class ReviewEndToEndApiTests
     public async Task A_pre_release_tag_under_OnPatternMismatch_human_is_reviewed_and_needs_a_person_by_rule()
     {
         const int number = 111;
-        factory.Host.Open(number, "Bump web to a branch build", "dana", BaseSha, HeadSha,
+        var (baseSha, headSha) = ShasFor(number);
+        factory.Host.Open(number, "Bump web to a branch build", "dana", baseSha, headSha,
             [new(ValuesPath, CodeHostFileStatus.Modified, 1, 1)],
             $"diff --git a/{ValuesPath} b/{ValuesPath}\n--- a/{ValuesPath}\n+++ b/{ValuesPath}\n@@ -1 +1 @@\n-  tag: 7.1.275\n+  tag: 7.1.287-feature-x\n");
-        factory.Host.FileContents[(BaseSha, ValuesPath)] = "image:\n  tag: 7.1.275\n";
-        factory.Host.FileContents[(HeadSha, ValuesPath)] = "image:\n  tag: 7.1.287-feature-x\n";
+        factory.Host.FileContents[(baseSha, ValuesPath)] = "image:\n  tag: 7.1.275\n";
+        factory.Host.FileContents[(headSha, ValuesPath)] = "image:\n  tag: 7.1.287-feature-x\n";
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
         using var client = factory.CreateClient();

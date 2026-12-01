@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -63,5 +64,124 @@ public class ReviewShippedChangesTests
         resolved.Note.ShouldBe("reviewed bump 1.2.100 -> 1.2.150 = acme/orders v1.2.100..v1.2.150 (12 commits, 2 files)");
         missing.Note.ShouldContain("source range not resolved (Not Found)");
         ReviewShippedChanges.Section([], 24_000).ShouldBe("");
+    }
+
+    private static readonly CodeHostTarget Deployments = new("github", ReviewHost.GitHub, "acme/deployments", 7);
+
+    private static ScriptedCodeHost ReadingHost()
+    {
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        return host;
+    }
+
+    private static CodeHostRouter Router(ScriptedCodeHost host, bool configured = true)
+    {
+        var settings = new ReviewCodeHostSettings();
+        if (configured)
+            settings.Hosts[ReviewCodeHostSettings.DefaultGitHubHostId] = new ReviewCodeHost { Kind = ReviewHost.GitHub };
+        return new CodeHostRouter([host], Options.Create(settings));
+    }
+
+    private static ShippedBump Bump(string from, string to, string template = "release/{version}") =>
+        new("tenants/orders/values.yaml", "image.tag", from, to, "acme/orders", template.Replace("{version}", from), template.Replace("{version}", to));
+
+    private static Task<IReadOnlyList<ShippedBump>> Detect(ScriptedCodeHost host, params CodeHostChangedFile[] files) =>
+        ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head), files, [Orders], CancellationToken.None);
+
+    [Test]
+    public async Task Only_a_modified_readable_YAML_file_with_both_values_set_gives_a_bump()
+    {
+        var host = ReadingHost();
+        const string added = "tenants/new/values.yaml", unreadable = "tenants/gone/values.yaml", text = "tenants/text/values.yaml";
+        const string keyAdded = "tenants/keyadded/values.yaml", keyRemoved = "tenants/keyremoved/values.yaml", nulled = "tenants/null/values.yaml";
+        const string retagged = "tenants/retagged/values.yaml";
+        host.FileContents[(Head, added)] = "image:\n  tag: 1.2.150\n";
+        host.FileContents[(Base, text)] = "image: [unclosed";
+        host.FileContents[(Head, text)] = "image:\n  tag: 1.2.150\n";
+        host.FileContents[(Base, keyAdded)] = "image:\n  repository: registry/orders\n";
+        host.FileContents[(Head, keyAdded)] = "image:\n  repository: registry/orders\n  tag: 1.2.150\n";
+        host.FileContents[(Base, keyRemoved)] = "image:\n  repository: registry/orders\n  tag: 1.2.100\n";
+        host.FileContents[(Head, keyRemoved)] = "image:\n  repository: registry/orders\n";
+        host.FileContents[(Base, nulled)] = "image:\n  tag: 1.2.100\n";
+        host.FileContents[(Head, nulled)] = "image:\n  tag:\n";
+        host.FileContents[(Base, retagged)] = "image:\n  tag: 1.2.100\n";
+        host.FileContents[(Head, retagged)] = "image:\n  tag: \"1.2.100\"\n";
+
+        var bumps = await Detect(host,
+            new(added, CodeHostFileStatus.Added, 2, 0), new(unreadable, CodeHostFileStatus.Modified, 1, 1), new(text, CodeHostFileStatus.Modified, 1, 1),
+            new(keyAdded, CodeHostFileStatus.Modified, 1, 0), new(keyRemoved, CodeHostFileStatus.Modified, 0, 1), new(nulled, CodeHostFileStatus.Modified, 1, 1),
+            new(retagged, CodeHostFileStatus.Modified, 1, 1));
+
+        bumps.ShouldBeEmpty("an added, unreadable or non-YAML file, a value set on one side only, and a quoting-only change are no bump");
+    }
+
+    [Test]
+    public async Task The_same_bump_in_two_tenant_files_is_one_range()
+    {
+        var host = ReadingHost();
+        foreach (var path in new[] { "tenants/orders/eu/values.yaml", "tenants/orders/us/values.yaml" })
+        {
+            host.FileContents[(Base, path)] = "image:\n  tag: 1.2.100\n";
+            host.FileContents[(Head, path)] = "image:\n  tag: 1.2.150\n";
+        }
+
+        var bumps = await Detect(host,
+            new("tenants/orders/eu/values.yaml", CodeHostFileStatus.Modified, 1, 1), new("tenants/orders/us/values.yaml", CodeHostFileStatus.Modified, 1, 1));
+
+        bumps.ShouldHaveSingleItem().File.ShouldBe("tenants/orders/eu/values.yaml");
+    }
+
+    [Test]
+    public async Task Resolve_reports_an_unrouted_repo_or_a_missing_range_and_keeps_the_file_list_without_a_diff()
+    {
+        var host = new ScriptedCodeHost();
+        var comparison = new CodeHostComparison("release/1.2.100", "release/1.2.150", "", 3, 0, [new("src/Orders/Publisher.cs", CodeHostFileStatus.Modified, 2, 1)]);
+        host.SourceComparisons[("acme/orders", "release/1.2.100", "release/1.2.150")] = comparison;
+
+        var unrouted = (await ReviewShippedChanges.ResolveAsync(Router(host, configured: false), ReviewHost.GitHub, [Bump("1.2.100", "1.2.150")],
+            CancellationToken.None)).ShouldHaveSingleItem();
+        unrouted.Failure.ShouldNotBeNull().ShouldContain("not configured");
+        host.SourceReads.ShouldBeEmpty("an unrouted repo is never read");
+
+        var ranges = await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, [Bump("1.2.100", "1.2.150"), Bump("1.2.100", "9.9.9")],
+            CancellationToken.None);
+
+        var kept = ranges[0];
+        kept.Comparison.ShouldBeSameAs(comparison);
+        kept.Diff.ShouldBeNull("a diff the host will not render still leaves the file list");
+        kept.Failure.ShouldBeNull();
+        ranges[1].Failure.ShouldBe("Not Found");
+        ranges[1].Note.ShouldBe("bump 1.2.100 -> 9.9.9 in tenants/orders/values.yaml: source range not resolved (Not Found)");
+        host.SourceReads.ToList().ShouldBe(
+        [
+            ("compare", "acme/orders", "release/1.2.100", "release/1.2.150"), ("diff", "acme/orders", "release/1.2.100", "release/1.2.150"),
+            ("compare", "acme/orders", "release/1.2.100", "release/9.9.9"),
+        ], "a release/{version} ref reaches the code host unchanged");
+    }
+
+    [Test]
+    public async Task At_most_five_bumps_are_resolved_and_the_rest_are_listed()
+    {
+        // Each resolved bump costs two code-host calls and adds up to 2,000 characters and 100 file lines to every pack.
+        var host = new ScriptedCodeHost();
+        var bumps = Enumerable.Range(1, 7).Select(i => Bump("1.0.0", $"1.0.{i}")).ToList();
+        foreach (var bump in bumps)
+        {
+            host.SourceComparisons[(bump.SourceRepo, bump.FromRef, bump.ToRef)] =
+                new CodeHostComparison(bump.FromRef, bump.ToRef, "", 1, 0, [new($"src/{bump.To}.cs", CodeHostFileStatus.Modified, 1, 1)]);
+            host.SourceDiffs[(bump.SourceRepo, bump.FromRef, bump.ToRef)] = $"diff --git a/src/{bump.To}.cs b/src/{bump.To}.cs\n";
+        }
+
+        var ranges = await ReviewShippedChanges.ResolveAsync(Router(host), ReviewHost.GitHub, bumps, CancellationToken.None);
+
+        ranges.Count.ShouldBe(7);
+        host.SourceReads.Count(r => r.Kind == "compare").ShouldBe(5);
+        ranges.Take(5).ShouldAllBe(r => r.Failure == null);
+        ranges.Skip(5).ShouldAllBe(r => r.Comparison == null && r.Failure!.Contains("over the cap of 5"));
+        var section = ReviewShippedChanges.Section(ranges, 24_000);
+        section.ShouldContain("1.0.0 -> 1.0.6");
+        section.ShouldContain("1.0.0 -> 1.0.7");
+        section.ShouldNotContain("src/1.0.6.cs");
     }
 }

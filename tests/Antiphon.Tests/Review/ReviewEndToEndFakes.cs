@@ -73,8 +73,27 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
 
+    /// <summary>
+    /// GitHub #95: source-repo comparisons by (repo, from, to), for a target with no PR; a missing one is not found. Every
+    /// such compare and diff read is recorded in <see cref="SourceReads"/>.
+    /// </summary>
+    public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> SourceComparisons { get; } = new();
+
+    /// <summary>GitHub #95: source-repo diffs by (repo, from, to); a missing one is not found.</summary>
+    public ConcurrentDictionary<(string Repo, string From, string To), string> SourceDiffs { get; } = new();
+
+    public ConcurrentQueue<(string Kind, string Repo, string From, string To)> SourceReads { get; } = new();
+
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
+        if (target.PrNumber is null)
+        {
+            SourceReads.Enqueue(("diff", target.Repo, range.BaseSha, range.HeadSha));
+            return SourceDiffs.TryGetValue((target.Repo, range.BaseSha, range.HeadSha), out var diff)
+                ? Task.FromResult(diff)
+                : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");
+        }
+
         var pr = Of(target);
         lock (pr)
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Diff : pr.Diff);
@@ -82,6 +101,14 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {
+        if (target.PrNumber is null)
+        {
+            SourceReads.Enqueue(("compare", target.Repo, fromRef, toRef));
+            return SourceComparisons.TryGetValue((target.Repo, fromRef, toRef), out var comparison)
+                ? Task.FromResult(comparison)
+                : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");
+        }
+
         var pr = Of(target);
         lock (pr)
         {

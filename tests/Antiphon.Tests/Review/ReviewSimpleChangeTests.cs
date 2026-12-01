@@ -194,4 +194,96 @@ public class ReviewSimpleChangeTests
         ChangedValues("a: [x]\n", "a: {\"0\": x}\n").Count.ShouldBe(2, "the sequence item went and a mapping value came");
         ChangedValues("a: !Sub \"x\"\n", "a: \"x\"\n").ShouldBe([("a", (string?)"x", (string?)"x")]);
     }
+
+    [Test]
+    public void An_invalid_or_slow_value_pattern_takes_the_normal_path_with_a_reason()
+    {
+        // CARD-2200 item 2: a bad ValuePattern used to throw out of the step and fail every PR of the repo.
+        var invalid = new ReviewSimpleChangeRule { Id = "bad-pattern", Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = @"^(\d+" };
+        var bump = Modified("tenants/a/values.yaml", Values.Replace("7.1.275", "7.1.287"));
+
+        var verdict = Evaluate([bump], [invalid]);
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("ValuePattern");
+        Evaluate([bump], [invalid, ImageBump]).Simple.ShouldBeTrue("a later rule can still explain the file");
+
+        var slow = new ReviewSimpleChangeRule { Id = "slow-pattern", Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = "^(a+)+$" };
+        var timedOut = Evaluate([Modified("tenants/a/values.yaml", Values.Replace("7.1.275", new string('a', 40) + "!"))], [slow]);
+        timedOut.Simple.ShouldBeFalse();
+        timedOut.Broken.ShouldNotBeNull().ShouldContain("timed out");
+    }
+
+    [Test]
+    public void A_removed_allowed_key_never_matches_the_value_pattern()
+    {
+        // Only image.tag goes; image.repository stays, so the removal is of an allowed key and reaches the pattern check.
+        var after = new System.Text.RegularExpressions.Regex(@"^  tag: 7\.1\.275\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline).Replace(Values, "", 1);
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], [ImageBump]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key image.tag was removed");
+    }
+
+    [Test]
+    public void Each_document_of_a_multi_document_file_is_compared_with_its_own_counterpart()
+    {
+        const string before = "replicas: 2\n---\nimage:\n  tag: 1.0.0\n";
+
+        var bump = Evaluate([Modified("tenants/a/values.yaml", "replicas: 2\n---\nimage:\n  tag: 1.0.1\n") with { Before = before }], Rules);
+        bump.Simple.ShouldBeTrue(bump.Broken);
+        bump.Files.ShouldHaveSingleItem().Keys.ShouldBe(["image.tag"]);
+
+        var swapped = Evaluate([Modified("tenants/a/values.yaml", "image:\n  tag: 1.0.0\n---\nreplicas: 2\n") with { Before = before }], [ImageBump]);
+        swapped.Simple.ShouldBeFalse("a value that moves to another document is a change");
+    }
+
+    [Test]
+    public void A_file_the_first_rule_refuses_by_pattern_is_simple_when_a_second_rule_explains_it()
+    {
+        // GitHub #99: the first rule's mismatch is discarded once another rule explains the file.
+        var anyTag = new ReviewSimpleChangeRule { Id = "any-tag", Files = ImageBump.Files, AllowedKeys = ["**.image.tag"] };
+        var human = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            OnPatternMismatch = "human",
+        };
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", Values.Replace("7.1.275", "7.1.287-rc.1"))], [human, anyTag]);
+
+        verdict.Simple.ShouldBeTrue(verdict.Broken);
+        verdict.RuleIds.ShouldBe(["any-tag"]);
+        verdict.Mismatches.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_mismatch_in_one_file_is_recorded_when_another_file_breaks_the_rules()
+    {
+        // GitHub #99: every file is read, so file B's refused value still needs a person even though file A broke first.
+        var human = new ReviewSimpleChangeRule
+        {
+            Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = ImageBump.ValuePattern,
+            OnPatternMismatch = "human",
+        };
+
+        var verdict = Evaluate(
+        [
+            Modified("tenants/a/values.yaml", Values.Replace("registry/app", "registry/other")),
+            Modified("tenants/b/values.yaml", Values.Replace("7.1.275", "7.1.287-feature-x")),
+        ], [human]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldStartWith("tenants/a/values.yaml:");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Path, mismatch.RequiresHuman).ShouldBe(("tenants/b/values.yaml", true));
+    }
+
+    [Test]
+    public void A_renamed_file_is_never_simple()
+    {
+        var verdict = Evaluate([new("tenants/b/values.yaml", false, Values, Values.Replace("7.1.275", "7.1.287"))], Rules);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("added, deleted or renamed");
+    }
 }
