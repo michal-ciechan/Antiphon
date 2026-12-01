@@ -34,9 +34,13 @@ public class HostStatsProbeParseTests
             .Where(line => line.StartsWith("SessionRunner__HostStats__Volumes", StringComparison.Ordinal))
             .Select(line => line.Split(':', 2))
             .ToDictionary(parts => parts[0], parts => parts[1].Trim().Trim('"'), StringComparer.Ordinal);
-        entries.Count.ShouldBe(2);
+        // CARD-0718 binds /work and /state; the automatic retention slice (86ca5d4de8) added /tmp
+        // (the runner-tmp volume) and / (the container root) so per-volume disk alerts can watch them.
+        entries.Count.ShouldBe(4);
         entries["SessionRunner__HostStats__Volumes__0"].ShouldBe("/work");
         entries["SessionRunner__HostStats__Volumes__1"].ShouldBe("/state");
+        entries["SessionRunner__HostStats__Volumes__2"].ShouldBe("/tmp");
+        entries["SessionRunner__HostStats__Volumes__3"].ShouldBe("/");
 
         var prefix = $"C718_{Guid.NewGuid():N}_";
         try
@@ -47,7 +51,7 @@ public class HostStatsProbeParseTests
             var services = new ServiceCollection();
             services.AddHostStats(configuration, startSampler: false);
             using var provider = services.BuildServiceProvider();
-            provider.GetRequiredService<IOptions<HostStatsSettings>>().Value.Volumes.ShouldBe(["/work", "/state"]);
+            provider.GetRequiredService<IOptions<HostStatsSettings>>().Value.Volumes.ShouldBe(["/work", "/state", "/tmp", "/"]);
         }
         finally
         {
