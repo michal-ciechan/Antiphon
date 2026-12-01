@@ -74,19 +74,26 @@ public sealed class ReviewSourceWatcher(
         await using var scope = scopes.CreateAsyncScope();
         var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
         var configured = settings.Value.Sources;
+        // GitHub #68: accepted and rejected upstream commits.
+        var names = configured.Select(s => s.Name).ToList();
+        var events = scope.ServiceProvider.GetService<Infrastructure.Data.AppDbContext>() is { } db && names.Count > 0
+            ? await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(db.ReviewSourcePinEvents).Where(e => names.Contains(e.SourceName)), ct)
+            : [];
         foreach (var gone in _status.Keys.Where(k => configured.All(s => s.Name != k)).ToList())
             _status.TryRemove(gone, out _);
         foreach (var source in configured.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
-            _status[source.Name] = await CheckOneAsync(router, source, ct);
+            _status[source.Name] = await CheckOneAsync(router, source, events, ct);
         return Status;
     }
 
-    private async Task<ReviewSourceStatusDto> CheckOneAsync(CodeHostRouter router, ReviewSourceSettings source, CancellationToken ct)
+    private async Task<ReviewSourceStatusDto> CheckOneAsync(CodeHostRouter router, ReviewSourceSettings source,
+        IReadOnlyList<Domain.Entities.ReviewSourcePinEvent> events, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         ReviewSourceStatusDto Status(string state, string? upstream = null, int ahead = 0, IReadOnlyList<string>? paths = null, string? diff = null,
             string? detail = null) =>
-            new(source.Name, source.Repo, source.Path, source.Mode, source.Sha, source.Ref, state, upstream, ahead, paths ?? [], diff, detail, now);
+            new(source.Name, source.Repo, source.Path, source.Mode, ReviewSourcePins.Effective(source, events), source.Ref, state, upstream, ahead, paths ?? [], diff, detail, now);
 
         if (string.IsNullOrWhiteSpace(source.Sha) || string.IsNullOrWhiteSpace(source.Ref))
             return Status("not-watched", detail: "set both Sha (the pin) and Ref (what to follow) to watch a source");
@@ -94,8 +101,9 @@ public sealed class ReviewSourceWatcher(
         try
         {
             var binding = router.Resolve(source.Host, source.Repo.Trim(), null, null, null);
-            var comparison = await binding.Host.CompareAsync(binding.Target, source.Sha.Trim(), source.Ref.Trim(), ct);
-            if (comparison.AheadBy == 0 || string.Equals(comparison.ToSha, source.Sha.Trim(), StringComparison.OrdinalIgnoreCase))
+            var pin = ReviewSourcePins.Effective(source, events)!;
+            var comparison = await binding.Host.CompareAsync(binding.Target, pin, source.Ref.Trim(), ct);
+            if (comparison.AheadBy == 0 || string.Equals(comparison.ToSha, pin, StringComparison.OrdinalIgnoreCase))
                 return Status("current", comparison.ToSha);
 
             var root = (source.Path ?? "").Trim().Trim('/');
@@ -109,7 +117,7 @@ public sealed class ReviewSourceWatcher(
             string? diff = null;
             try
             {
-                var full = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(source.Sha.Trim(), comparison.ToSha), ct);
+                var full = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(pin, comparison.ToSha), ct);
                 var kept = string.Concat(ReviewDiffAnchors.Sections(full).Where(s => paths.Contains(s.Key)).Select(s => s.Value));
                 diff = kept.Length <= MaxDiffChars ? kept : kept[..MaxDiffChars] + "\n[diff truncated]";
             }
@@ -118,12 +126,16 @@ public sealed class ReviewSourceWatcher(
                 diff = $"(diff unavailable: {ex.Message})";
             }
 
+            if (ReviewSourcePins.IsRejected(source, pin, comparison.ToSha, events))
+                return Status("rejected", comparison.ToSha, comparison.AheadBy, paths, diff,
+                    $"{comparison.ToSha} was rejected (GET /api/review-sources/{source.Name}/history); a newer upstream commit is reported again");
+
             if (_reported.TryAdd($"{source.Name}|{comparison.ToSha}", 0))
                 logger.LogWarning(
-                    "Review source {Source} ({Repo}:{Path}) moved upstream: {Ref} is {Upstream}, {Ahead} commits after the pin {Pin}; {Count} files changed. Pin the new commit in Review:Sources to take it",
-                    source.Name, source.Repo, root, source.Ref, comparison.ToSha, comparison.AheadBy, source.Sha, paths.Count);
+                    "Review source {Source} ({Repo}:{Path}) moved upstream: {Ref} is {Upstream}, {Ahead} commits after the pin {Pin}; {Count} files changed. Accept it with POST /api/review-sources/{Source}/accept, or pin it in Review:Sources",
+                    source.Name, source.Repo, root, source.Ref, comparison.ToSha, comparison.AheadBy, pin, paths.Count, source.Name);
             return Status("moved", comparison.ToSha, comparison.AheadBy, paths, diff,
-                $"{paths.Count} files changed under {(root.Length == 0 ? "the repo" : root)}; set Sha to {comparison.ToSha} to take them");
+                $"{paths.Count} files changed under {(root.Length == 0 ? "the repo" : root)}; accept {comparison.ToSha} (POST /api/review-sources/{source.Name}/accept) or set Sha to it");
         }
         catch (CodeHostException ex)
         {

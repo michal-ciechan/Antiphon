@@ -54,7 +54,7 @@ public class ReviewSourceWatcherTests
         moved.ChangedPaths.ShouldBe(["review/checks/sql.md"]);
         moved.Diff.ShouldNotBeNull().ShouldContain("+new");
         moved.Diff.ShouldNotContain("README.md");
-        moved.Detail.ShouldNotBeNull().ShouldContain($"set Sha to {Tip}");
+        moved.Detail.ShouldNotBeNull().ShouldContain($"accept {Tip} (POST /api/review-sources/prompts/accept)");
         status.Single(s => s.Name == "floating").State.ShouldBe("not-watched");
         watcher.Status.Count.ShouldBe(2);
     }

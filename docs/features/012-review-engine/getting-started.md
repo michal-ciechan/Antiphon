@@ -983,9 +983,12 @@ server reads checks from four places:
    Every `Review:SourceWatchMinutes` (0, the default, checks only on request) the server compares the pin with the
    ref's tip. `GET /api/review-sources` lists each source's state: `current`, `moved`, `not-watched` or `error`. For
    a moved source it gives the upstream commit, the files changed under the source's path and their diff. `POST
-   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied: to take
-   the change, set `sha` to the commit the status names. Drafting the merge with an agent, and gating it, are not
-   built yet.
+   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied on its own. To take
+   the change, a person reads the diff and accepts the commit (`POST /api/review-sources/<name>/accept { toSha, note }`):
+   the source's effective pin moves there while its configured `sha` is unchanged, and new runs read it. Rejecting the
+   commit (`.../reject`) shows it as `rejected` until a newer one arrives. `GET .../history` is the audit trail: who
+   decided, when, from which commit to which, the changed paths and the note. Editing the configured `sha` starts
+   afresh. Drafting the merge with an agent and auto-applying it are not built yet.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`

@@ -20,9 +20,24 @@ public partial class AppDbContext
     public DbSet<ReviewWorkflowRevision> ReviewWorkflowRevisions => Set<ReviewWorkflowRevision>();
     public DbSet<ReviewContextPack> ReviewContextPacks => Set<ReviewContextPack>();
     public DbSet<ReviewPackLedgerEntry> ReviewPackLedgerEntries => Set<ReviewPackLedgerEntry>();
+    public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
 
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
+        model.Entity<ReviewSourcePinEvent>(e =>
+        {
+            e.ToTable("ReviewSourcePinEvents");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.SourceName).HasMaxLength(200);
+            e.Property(p => p.ConfigSha).HasMaxLength(64);
+            e.Property(p => p.FromSha).HasMaxLength(64);
+            e.Property(p => p.ToSha).HasMaxLength(64);
+            e.Property(p => p.Action).HasMaxLength(32);
+            e.Property(p => p.Actor).HasMaxLength(200);
+            e.Property(p => p.Note).HasMaxLength(2000);
+            e.HasIndex(p => new { p.SourceName, p.At });
+        });
+
         model.Entity<ReviewPollingCommandClaim>(e =>
         {
             e.ToTable("ReviewPollingCommandClaims");

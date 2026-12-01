@@ -359,3 +359,22 @@ public sealed class ReviewGatePass
     public string Reason { get; set; } = "";
     public DateTime At { get; set; }
 }
+
+/// <summary>
+/// GitHub #68: a decision on a watched review source's upstream commit: Accepted moves the source's effective pin from
+/// <see cref="FromSha"/> to <see cref="ToSha"/> while the configured pin is still <see cref="ConfigSha"/>; Rejected records
+/// that the commit was looked at and not taken. The rows are the audit trail.
+/// </summary>
+public sealed class ReviewSourcePinEvent
+{
+    public Guid Id { get; set; }
+    public string SourceName { get; set; } = "";
+    public string ConfigSha { get; set; } = "";
+    public string FromSha { get; set; } = "";
+    public string ToSha { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Actor { get; set; } = "";
+    public string? Note { get; set; }
+    public List<string> ChangedPaths { get; set; } = [];
+    public DateTime At { get; set; }
+}

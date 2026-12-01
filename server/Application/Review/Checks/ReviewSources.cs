@@ -23,7 +23,7 @@ public static class ReviewSources
     public const string SourcePrefix = "source:";
 
     public static async Task<ResolvedReviewSource?> ResolveAsync(CodeHostRouter router, ReviewSourceSettings source, List<string> problems,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyDictionary<string, string>? pins = null)
     {
         if (string.IsNullOrWhiteSpace(source.Repo) || string.IsNullOrWhiteSpace(source.Name))
         {
@@ -40,8 +40,9 @@ public static class ReviewSources
                 return null;
             }
 
+            // GitHub #68: an accepted upstream commit moves the effective pin.
             if (!string.IsNullOrWhiteSpace(source.Sha))
-                return new ResolvedReviewSource(source, binding, source.Sha.Trim(), true);
+                return new ResolvedReviewSource(source, binding, pins?.GetValueOrDefault(source.Name) ?? source.Sha.Trim(), true);
             if (string.IsNullOrWhiteSpace(source.Ref))
             {
                 problems.Add($"Source {source.Name}: set Sha (a pin) or Ref.");
@@ -59,12 +60,12 @@ public static class ReviewSources
     }
 
     public static async Task<List<ReviewCheck>> LoadChecksAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources, List<string> problems,
-        Func<ReviewCheckParseResult, List<string>, ReviewCheck?> add, CancellationToken ct)
+        Func<ReviewCheckParseResult, List<string>, ReviewCheck?> add, CancellationToken ct, IReadOnlyDictionary<string, string>? pins = null)
     {
         var checks = new List<ReviewCheck>();
         foreach (var source in sources.Where(s => string.Equals(s.Mode, ChecksMode, StringComparison.OrdinalIgnoreCase)))
         {
-            if (await ResolveAsync(router, source, problems, ct) is not { } resolved)
+            if (await ResolveAsync(router, source, problems, ct, pins) is not { } resolved)
                 continue;
             var root = (source.Path ?? "").Trim().Trim('/');
             try
@@ -92,12 +93,12 @@ public static class ReviewSources
 
     /// <summary>The instructions-mode sources' texts, each named by its label, for the reviewer instructions layer.</summary>
     public static async Task<List<(string Name, string Text)>> LoadInstructionsAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources,
-        List<string> problems, CancellationToken ct)
+        List<string> problems, CancellationToken ct, IReadOnlyDictionary<string, string>? pins = null)
     {
         var layers = new List<(string, string)>();
         foreach (var source in sources.Where(s => string.Equals(s.Mode, InstructionsMode, StringComparison.OrdinalIgnoreCase)))
         {
-            if (await ResolveAsync(router, source, problems, ct) is not { } resolved)
+            if (await ResolveAsync(router, source, problems, ct, pins) is not { } resolved)
                 continue;
             try
             {
