@@ -1,13 +1,15 @@
 # Release gates: Interim rounds, RC profile and published releases
 
 Owner document for CARD-0599. It covers the credit split between the nightly master lane
-and the release-candidate lane, the RC coverage profile including automated E2E, CalVer
-tags and GitHub Releases, and the dormant Interim activation configuration.
+and the release-candidate lane, the RC coverage profile including automated E2E, release
+versions and GitHub Releases, major-version upgrades, and the dormant Interim activation
+configuration.
 
 > **Deployment status.** Annotated tags `v2026.10.15.1` (peels to
 > `067b47e2dc903247f1a7c8aa539032cc4266e4ad`) and `v2026.10.15.2` (peels to
-> `6ca859d006b0a3cac9a88dc6bd551c37e98b2217`) exist. Both are historical direct finals;
-> do not invent `-rc.K` parents for them. The Windmill RC job is not registered, its
+> `6ca859d006b0a3cac9a88dc6bd551c37e98b2217`) exist. Both are historical direct finals in
+> the legacy CalVer spelling; do not invent `-rc.K` parents for them. New tags use the
+> semantic version spelling in [Release versions](#release-versions). The Windmill RC job is not registered, its
 > schedule stays disabled, and the scheduled lane is not qualified. There is no
 > qualification receipt and no Interim pilot. `InterimVerification.Enabled` ships
 > `false`. CARD-0599's operating acceptance stays open until the S5 and S6 receipts
@@ -26,8 +28,10 @@ is merged to master with a merge commit. That merge commit is an explicit
 exception to rebase-only landing, and `land` does not create it.
 
 Releases are cut from the rc line. `scripts\antiphon.cmd publish-release` writes
-`vYYYY.MM.DD.N-rc.K` and a GitHub pre-release. `scripts\antiphon.cmd promote-release`
-writes the final `vYYYY.MM.DD.N` at that same peeled SHA. Tags are immutable:
+`vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release. `scripts\antiphon.cmd promote-release`
+writes the final `vMAJOR.YYYYMMDD.PATCH` at that same peeled SHA (see
+[Release versions](#release-versions); tags cut before 2026-12-01 are the legacy
+`vYYYY.MM.DD.N-rc.K` / `vYYYY.MM.DD.N`). Tags are immutable:
 they are never deleted or moved. Legacy `release/rc-YYYYMMDDTHHMMSSZ` refs remain
 valid until a later card removes them. New cuts do not allocate a stamp.
 
@@ -539,14 +543,72 @@ CARD-1525's temporary USER opt-out is incident cleanup owned by its repair task.
 That owner removes it only after repaired rc source and required restarts are
 verified. A probe with opt-out `1` cannot count as native policy coverage.
 
+## Release versions
+
+Release tags are semantic versions `vMAJOR.MINOR.PATCH[-rc.K]` (operator steer, 2026-12-01).
+Only MINOR is a date:
+
+| Part | Meaning |
+|---|---|
+| MAJOR | A positive integer, bumped only on demand for a breaking change (an explicit operator commit, never automatic). The first major is `1`. |
+| MINOR | The UTC cut date as `YYYYMMDD`, for example `20261201`. It is a plain SemVer integer, so dates order numerically. |
+| PATCH | A positive counter per MAJOR and MINOR (the old daily `N`): the first release cut on a UTC date is `1`, and the next date starts at `1` again. |
+| `-rc.K` | Pre-release `K` of that PATCH, a positive integer. Promotion drops it. |
+
+Examples: `v1.20261201.1-rc.1`, `v1.20261201.1-rc.2`, final `v1.20261201.1`, then
+`v1.20261201.2-rc.1` the same day and `v1.20261202.1-rc.1` the next. SemVer precedence
+orders them `v1.20261201.1-rc.2 < v1.20261201.1 < v1.20261201.2-rc.1 < v1.20261202.1-rc.1 < v2.20260105.1`.
+
+**Legacy tags.** Tags cut before the change (`v2026.10.15.1`, `v2026.10.15.2`) keep the
+CalVer spelling `vYYYY.MM.DD.N[-rc.K]`. They still parse, they are never renamed, and
+they order before every semantic version: read `vYYYY.MM.DD.N` as `0.YYYYMMDD.N`.
+`ReleaseGateTags.Compare` implements this order. A legacy tag occupies no PATCH of a
+semantic version on the same date, and a legacy pre-release promotes to its legacy final.
+
+The current major is `ReleaseGateTags.CurrentMajor` in `scripts/lib/Antiphon.Nightly/ReleaseGateTags.cs`.
+Bumping it is the operator's explicit decision. It lands together with that major's
+release note (next section).
+
+## Major versions and upgrades
+
+**Contract.** Before upgrading to a new MAJOR, run the **highest release of the previous
+major** at least once against every existing installation: each database, and each
+restored backup you may start later. That release applies every migration and one-time
+data conversion the previous major still carries. The new major may delete them.
+
+Each major's release note (under `docs/release-notes/`) names the minimum version to run
+first, for example "before `v2.*`, run `v1.20270310.2`". Minor and patch releases within a
+major need no such step. The first precedent is the migration baseline
+([release note](release-notes/2026-11-28-ef-migration-baseline.md),
+[Baseline and legacy chain](database-migrations.md#baseline-and-legacy-chain)): the squashed
+build refuses a partial migration history and names the minimum version to run first.
+
+**Machine-readable minimum: follow-up.** Only that baseline refusal is enforced today.
+The database records no Antiphon release version, so the server cannot tell which major
+last ran against it. Recording the running release at startup, and refusing a start
+whose recorded major is older than the previous major, is follow-up work. Until then
+the release note is the contract.
+
+### Removed in the next major
+
+Run the last release of the current major (`v1.*`) first. These one-time conversions run
+in that release and are deleted in the next major:
+
+| Conversion | Where it runs | Why it is not an EF migration | Card |
+|---|---|---|---|
+| `AgentTuiSecretMigrator` (`server/Application/Services/AgentTuiSecretMigrator.cs`) converts the TUI secrets of profiles in `ManagedEnvironment` mode into global API keys | Server startup (`server/Program.cs`), on every start | It decrypts and re-encrypts with the application's DataProtection keys, which a migration cannot reach | CARD-0114 |
+
+Add an entry here when a new one-time conversion needs the running application, and
+delete the code and its entry when the next major is cut.
+
 ## Cutting, testing and publishing a candidate
 
 | Script | Job |
 |---|---|
 | `scripts\antiphon.cmd release-candidate --ref <ref>` | Journal an existing `rc/YYYY-MM-DD` tip, or keep today's create-only push for a legacy stamp ref. An omitted `--ref` refuses. |
 | `scripts/release-cut.ps1` (`scripts\antiphon.cmd release-cut --ref <rc/YYYY-MM-DD>`) | The lane entrypoint: journal the named rc ref, run the `rc` profile on it and publish only on RC complete-green. The script is the launcher Windmill starts; the lane is the `release-cut` command, which runs the candidate, the rc run and the publisher in one process. |
-| `scripts\antiphon.cmd publish-release --candidate-id <id> [--what-if]` | On a long-lived id, write `vYYYY.MM.DD.N-rc.K` and a GitHub pre-release at the tested SHA. A legacy stamp id still publishes a final tag directly. |
-| `scripts\antiphon.cmd promote-release --tag <vYYYY.MM.DD.N-rc.K> --candidate-id <id> [--what-if]` | Write final `vYYYY.MM.DD.N` at the same peeled SHA. It does not delete the pre-release tag. |
+| `scripts\antiphon.cmd publish-release --candidate-id <id> [--what-if]` | On a long-lived id, write `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release at the tested SHA. A legacy stamp id still publishes a final tag directly. |
+| `scripts\antiphon.cmd promote-release --tag <vMAJOR.YYYYMMDD.PATCH-rc.K> --candidate-id <id> [--what-if]` | Write final `vMAJOR.YYYYMMDD.PATCH` at the same peeled SHA. It does not delete the pre-release tag. A legacy `vYYYY.MM.DD.N-rc.K` promotes to `vYYYY.MM.DD.N`. |
 | `scripts\antiphon.cmd release-status` | Is the running build a published release? Read-only. |
 | `scripts\antiphon.cmd register-release-gates` | Idempotent Windmill registration front door. |
 
@@ -617,7 +679,8 @@ policy is never reused.
 **Publish.** Only on RC complete-green, and only after the gate re-validates the candidate
 journal, profile/policy hash, every required suite result, report delivery and the remote
 candidate SHA. Diagnostic, `-NoReport` and seam-driven runs are refused outright. For a
-long-lived candidate id the reserved name is `vYYYY.MM.DD.N-rc.K`, dated by the
+long-lived candidate id the reserved name is `vMAJOR.YYYYMMDD.PATCH-rc.K` (`N` below is
+PATCH), dated by the
 publisher's UTC clock sampled once per attempt. The branch-derived candidate id
 and `cutUtc` remain unchanged. Fresh remote tag inventory and journal reservations
 jointly occupy numbers; a remote final closes its `N`, including hand-published
@@ -625,12 +688,14 @@ and lightweight finals. While the UTC day
 matches, the next new SHA on that day uses the same `N` and the next `K`. After a final
 tag exists for that `N`, or the UTC day changes, the next pre-release starts the next free
 `N` at `K=1`. The same candidate/SHA reuses its reservation across midnight and
-refuses conflicts without renumbering. A legacy stamp id still uses its stamp date for a
-final `vYYYY.MM.DD.N` and publishes it directly, without `--prerelease`.
+refuses conflicts without renumbering. Numbers are counted per MAJOR and date: a legacy
+`vYYYY.MM.DD.N` tag on the same date occupies no PATCH. A legacy stamp id still uses its
+stamp date for a final `vMAJOR.YYYYMMDD.PATCH` and publishes it directly, without
+`--prerelease`.
 
 The pre-release sequence, each transition journalled **before** the next begins:
 
-1. reserve `vYYYY.MM.DD.N-rc.K` in the publication journal
+1. reserve `vMAJOR.YYYYMMDD.PATCH-rc.K` in the publication journal
 2. create the local annotated tag at that SHA
 3. push that tag alone, never with `--force`
 4. verify the peeled remote target equals the tested SHA
@@ -639,7 +704,7 @@ The pre-release sequence, each transition journalled **before** the next begins:
 7. read tag and asset digests back
 8. publish the draft, then persist the release id and URL
 
-`scripts\antiphon.cmd promote-release` then writes `vYYYY.MM.DD.N` at that same peeled SHA. It
+`scripts\antiphon.cmd promote-release` then writes `vMAJOR.YYYYMMDD.PATCH` at that same peeled SHA. It
 revalidates the pinned authority, Full ledger, script and source-tree hashes and release-card
 readback on every attempt, including an already-matching final. Its explicit
 `--repository` and `--antiphon-api-url` inputs follow the publisher's defaults.

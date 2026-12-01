@@ -292,7 +292,7 @@ namespace Antiphon.Nightly
                 var parsedTag = ReleaseGateTags.Tag(tag);
                 if (parsedTag.Prerelease)
                 {
-                    var final = remote.Tag(checkout, ReleaseGateTags.NewTag(parsedTag.Date, parsedTag.Sequence));
+                    var final = remote.Tag(checkout, ReleaseGateTags.FinalTag(parsedTag));
                     if (final.Status != Absent && (final.Status != Found || !string.Equals(final.Sha, sha, StringComparison.Ordinal)))
                         return Refuse("final-tag-conflict", 3, null);
                 }

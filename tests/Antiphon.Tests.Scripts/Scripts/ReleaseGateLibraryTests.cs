@@ -43,14 +43,14 @@ public sealed class ReleaseGateLibraryTests
     {
         using var fx = Root();
         var rows = new NightlyCaseRows();
-        var accepted = ReleaseGateTags.Tag("v2026.10.15.2-rc.1");
-        var bareRc = ReleaseGateTags.Tag("v2026.10.15.2-rc");
+        var accepted = ReleaseGateTags.Tag("v1.20261015.2-rc.1");
+        var bareRc = ReleaseGateTags.Tag("v1.20261015.2-rc");
         rows.Check(accepted.Ok && accepted.Prerelease && accepted.Rc == 1 && accepted.Sequence == 2 && !bareRc.Ok && bareRc.Reason == "tag-shape",
-            "C1311 PreReleaseTag v2026.10.15.2-rc.1 is accepted", accepted.Reason + "/" + bareRc.Reason);
-        var finalOnly = ReleaseGateTags.Tag("v2026.10.15.2");
-        rows.Check(finalOnly.Ok && !finalOnly.Prerelease && finalOnly.Sequence == 2, "C1311 PreReleaseTag v2026.10.15.2 is accepted", finalOnly.Reason);
-        var zero = ReleaseGateTags.Tag("v2026.10.15.2-rc.0");
-        rows.Check(!zero.Ok && zero.Reason == "tag-shape", "C1311 PreReleaseTag v2026.10.15.2-rc.0 refuses tag-shape", zero.Reason);
+            "C1311 PreReleaseTag v1.20261015.2-rc.1 is accepted", accepted.Reason + "/" + bareRc.Reason);
+        var finalOnly = ReleaseGateTags.Tag("v1.20261015.2");
+        rows.Check(finalOnly.Ok && !finalOnly.Prerelease && finalOnly.Sequence == 2, "C1311 PreReleaseTag v1.20261015.2 is accepted", finalOnly.Reason);
+        var zero = ReleaseGateTags.Tag("v1.20261015.2-rc.0");
+        rows.Check(!zero.Ok && zero.Reason == "tag-shape", "C1311 PreReleaseTag v1.20261015.2-rc.0 refuses tag-shape", zero.Reason);
 
         var journal = fx.PathOf("publications.json");
         var journals = Journals();
@@ -62,7 +62,7 @@ public sealed class ReleaseGateLibraryTests
         var p2 = journals.Proposal(journal, Id("2026-10-15", C), C, cut, []);
         journals.Reserve(journal, Id("2026-10-15", C), C, cut, []);
         journals.MarkPublished(journal, Id("2026-10-15", B), "fixture-pre", "https://example.invalid/pre");
-        var closed = journals.RecordFinalTag(journal, Id("2026-10-15", B), B, p1.Tag, "v2026.10.15.1");
+        var closed = journals.RecordFinalTag(journal, Id("2026-10-15", B), B, p1.Tag, "v1.20261015.1");
         var p3 = journals.Proposal(journal, Id("2026-10-15", shaD), shaD, cut, []);
         var p4 = journals.Proposal(journal, Id("2026-10-16", shaE), shaE, new DateTime(2026, 10, 16, 0, 0, 0, DateTimeKind.Utc), []);
         var stampJournal = fx.PathOf("stamp.json");
@@ -71,8 +71,8 @@ public sealed class ReleaseGateLibraryTests
         journals.Reserve(stampJournal, Stamp, B, stampCut, []);
         var reused = journals.Proposal(stampJournal, Stamp, B, stampCut, []);
         var threw = Should.Throw<NightlyRefusal>(() => journals.Proposal(stampJournal, Stamp, C, stampCut, [])).Message;
-        rows.Check(p1.Tag == "v2026.10.15.1-rc.1" && p2.Tag == "v2026.10.15.1-rc.2" && closed && p3.Tag == "v2026.10.15.2-rc.1" && p4.Tag == "v2026.10.16.1-rc.1"
-                && stamp.Tag == "v2026.09.23.1" && reused.Reused && reused.Tag == "v2026.09.23.1" && threw.Contains("already reserved", StringComparison.Ordinal),
+        rows.Check(p1.Tag == "v1.20261015.1-rc.1" && p2.Tag == "v1.20261015.1-rc.2" && closed && p3.Tag == "v1.20261015.2-rc.1" && p4.Tag == "v1.20261016.1-rc.1"
+                && stamp.Tag == "v1.20260923.1" && reused.Reused && reused.Tag == "v1.20260923.1" && threw.Contains("already reserved", StringComparison.Ordinal),
             "C1311 PreReleaseTag a long-lived proposal is vYYYY.MM.DD.N-rc.K",
             $"p1={p1.Tag} p2={p2.Tag} closed={closed} p3={p3.Tag} p4={p4.Tag} stamp={stamp.Tag} reused={reused.Tag} threw={threw}");
         rows.ShouldAllPass(4);
@@ -82,16 +82,68 @@ public sealed class ReleaseGateLibraryTests
     public void Tags_refuse_empty_and_impossible_dates_and_spell_canonically()
     {
         ReleaseGateTags.Tag("").Reason.ShouldBe("empty-tag");
-        ReleaseGateTags.Tag("v2026.02.30.1").Reason.ShouldBe("tag-date");
-        ReleaseGateTags.Tag("v2026.13.01.1").Reason.ShouldBe("tag-date");
-        ReleaseGateTags.Tag("v2026.10.15.01").Reason.ShouldBe("tag-shape");
-        ReleaseGateTags.Canonical(ReleaseGateTags.Tag("V2026.10.15.3-RC.2")).ShouldBe("v2026.10.15.3-rc.2");
-        ReleaseGateTags.Tag("v2026.10.15.3").Date.ShouldBe(new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc));
+        ReleaseGateTags.Tag("v1.20260230.1").Reason.ShouldBe("tag-date");
+        ReleaseGateTags.Tag("v1.20261301.1").Reason.ShouldBe("tag-date");
+        ReleaseGateTags.Tag("v1.20261015.01").Reason.ShouldBe("tag-shape");
+        ReleaseGateTags.Canonical(ReleaseGateTags.Tag("V1.20261015.3-RC.2")).ShouldBe("v1.20261015.3-rc.2");
+        ReleaseGateTags.Tag("v1.20261015.3").Date.ShouldBe(new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc));
         Should.Throw<NightlyRefusal>(() => ReleaseGateTags.NewTag(Day, 0));
         Should.Throw<NightlyRefusal>(() => ReleaseGateTags.NewPreReleaseTag(Day, 1, 0));
         ReleaseGateTags.LongLivedCandidateId(LongLived).ShouldBeTrue();
         ReleaseGateTags.LongLivedCandidateId(Stamp).ShouldBeFalse();
         ReleaseGateTags.LongLivedCandidateId("rc-2026-10-15-" + Head[..12].ToUpperInvariant().Replace('1', 'A')).ShouldBeFalse();
+    }
+
+    // ---- semantic versions (2026-12-01 steer): vMAJOR.yyyyMMdd.PATCH[-rc.K]; legacy vYYYY.MM.DD.N is history -----
+
+    [Test]
+    public void Semver_tags_spell_major_date_minor_and_counter_patch()
+    {
+        var cut = new DateTime(2026, 12, 1, 23, 59, 0, DateTimeKind.Utc);
+        ReleaseGateTags.NewTag(cut, 3).ShouldBe("v1.20261201.3");
+        ReleaseGateTags.NewPreReleaseTag(cut, 3, 2).ShouldBe("v1.20261201.3-rc.2");
+        var final = ReleaseGateTags.Tag("v1.20261201.3");
+        final.Ok.ShouldBeTrue(final.Reason);
+        final.Prerelease.ShouldBeFalse();
+        final.Sequence.ShouldBe(3);
+        final.Date.ShouldBe(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        var pre = ReleaseGateTags.Tag("v1.20261201.3-rc.2");
+        (pre.Ok && pre.Prerelease && pre.Rc == 2 && pre.Sequence == 3).ShouldBeTrue(pre.Reason);
+        ReleaseGateTags.Canonical(ReleaseGateTags.Tag("V1.20261201.3-RC.2")).ShouldBe("v1.20261201.3-rc.2");
+        ReleaseGateTags.Tag("v1.20260230.1").Reason.ShouldBe("tag-date");
+        ReleaseGateTags.Tag("v1.20261301.1").Reason.ShouldBe("tag-date");
+        foreach (var bad in new[] { "v0.20261201.1", "v01.20261201.1", "v1.2026121.1", "v1.20261201.0", "v1.20261201.01", "v1.20261201", "v1.20261201.1-rc.0" })
+            ReleaseGateTags.Tag(bad).Reason.ShouldBe("tag-shape", bad);
+        // PATCH is a counter per MAJOR and MINOR (the cut date): the next UTC day restarts at 1.
+        ReleaseGateTags.Allocation([("v1.20261201.1", ""), ("v1.20261201.2-rc.1", "v1.20261201.2")], cut).ShouldBe(new ReleaseGateAllocation(3, 1));
+        ReleaseGateTags.Allocation([("v1.20261201.1", "")], cut.AddDays(1)).ShouldBe(new ReleaseGateAllocation(1, 1));
+    }
+
+    [Test]
+    public void Legacy_calver_tags_parse_keep_their_spelling_and_occupy_no_semver_patch()
+    {
+        var legacy = ReleaseGateTags.Tag("v2026.10.15.2");
+        (legacy.Ok && !legacy.Prerelease && legacy.Sequence == 2).ShouldBeTrue(legacy.Reason);
+        ReleaseGateTags.Canonical(legacy).ShouldBe("v2026.10.15.2");
+        // A legacy final on the same UTC day is another version line: the semver allocator starts at PATCH 1.
+        var day = new DateTime(2026, 10, 15, 12, 0, 0, DateTimeKind.Utc);
+        ReleaseGateTags.Allocation([("v2026.10.15.1", ""), ("v2026.10.15.2", "")], day).ShouldBe(new ReleaseGateAllocation(1, 1));
+        ReleaseGateTags.FinalTag(ReleaseGateTags.Tag("v2026.10.15.2-rc.3")).ShouldBe("v2026.10.15.2");
+        ReleaseGateTags.FinalTag(ReleaseGateTags.Tag("v1.20261015.2-rc.3")).ShouldBe("v1.20261015.2");
+    }
+
+    [Test]
+    public void Release_tags_order_by_semver_precedence_with_legacy_first()
+    {
+        string[] ordered =
+        [
+            "v2026.10.15.1", "v2026.10.15.2", "v1.20261015.1-rc.1", "v1.20261015.1-rc.2", "v1.20261015.1-rc.10", "v1.20261015.1",
+            "v1.20261015.2-rc.1", "v1.20261201.1", "v1.20261201.12", "v1.20270101.1", "v2.20260105.1-rc.1", "v2.20260105.1",
+        ];
+        var shuffled = Enumerable.Reverse(ordered).Select(ReleaseGateTags.Tag).ToList();
+        shuffled.Sort(ReleaseGateTags.Compare);
+        shuffled.Select(tag => tag.Tag).ToArray().ShouldBe(ordered);
+        Should.Throw<ArgumentException>(() => ReleaseGateTags.Compare(ReleaseGateTags.Tag("v1.20261201.1"), ReleaseGateTags.Tag("v1")));
     }
 
     // ---- the exact remote-ref parser (CARD-1339 G-1..G-6) -----------------------------------------------------
@@ -100,7 +152,7 @@ public sealed class ReleaseGateLibraryTests
     public void C1339_ExactRemoteRefs_parser()
     {
         var rows = new NightlyCaseRows();
-        const string preTag = "v2026.10.15.1-rc.1", candidateRef = "rc/2026-10-15";
+        const string preTag = "v1.20261015.1-rc.1", candidateRef = "rc/2026-10-15";
         var reference = "refs/tags/" + preTag + "^{}";
         var nestedLine = B + "\trefs/tags/refs/tags/" + preTag + "^{}";
         var exactLine = Head + "\t" + reference;
@@ -158,7 +210,7 @@ public sealed class ReleaseGateLibraryTests
     [Test]
     public void Remote_tag_is_found_only_with_both_the_peeled_and_the_direct_record()
     {
-        const string tag = "v2026.10.15.1-rc.1";
+        const string tag = "v1.20261015.1-rc.1";
         const string objectSha = "2222222222222222222222222222222222222222";
         ReleaseGateRemoteTag Read(string? peeled, string? direct, int exit = 0)
         {
@@ -178,15 +230,15 @@ public sealed class ReleaseGateLibraryTests
     public void Exact_tag_push_maps_one_private_ref_and_removes_it_with_a_compare_and_swap()
     {
         var git = new FakeGit(output: Head);
-        var push = new ReleaseGateRemote(git.Run, null, null).PushExactTag("wd", "v2026.10.15.1");
+        var push = new ReleaseGateRemote(git.Run, null, null).PushExactTag("wd", "v1.20261015.1");
         push.ExitCode.ShouldBe(0);
         var calls = git.Calls.Select(c => c.Arguments.ToArray()).ToArray();
         calls.Length.ShouldBe(4);
-        calls[0].ShouldBe(["show-ref", "--verify", "--hash", "refs/tags/v2026.10.15.1"]);
+        calls[0].ShouldBe(["show-ref", "--verify", "--hash", "refs/tags/v1.20261015.1"]);
         calls[1][0].ShouldBe("update-ref");
-        calls[1][1].ShouldMatch("^refs/antiphon-release-push/[0-9a-f]{32}/v2026\\.10\\.15\\.1$");
+        calls[1][1].ShouldMatch("^refs/antiphon-release-push/[0-9a-f]{32}/v1\\.20261015\\.1$");
         calls[1][2..].ShouldBe([Head, new string('0', 40)]);
-        var prefix = calls[1][1][..^"v2026.10.15.1".Length];
+        var prefix = calls[1][1][..^"v1.20261015.1".Length];
         calls[2].ShouldBe(["push", "origin", prefix + "*:refs/tags/*"]);
         calls[3].ShouldBe(["update-ref", "-d", calls[1][1], Head]);
         git.Lines.ShouldAllBe(line => !line.Contains("--force") && !line.Contains(" +") && !line.Contains("--delete"));
@@ -219,19 +271,19 @@ public sealed class ReleaseGateLibraryTests
         }
         // G-21: a nested tag, an irrelevant tag and a non-canonical spelling are skipped; the peeled records of a plain
         // ls-remote --tags answer are not tags either.
-        var refs = B + "\trefs/tags/refs/tags/v2026.10.15.1\n" + B + "\trefs/tags/irrelevant\n" + Head + "\trefs/tags/v2026.10.15.3\n"
-            + Head + "\trefs/tags/v2026.10.15.03\n" + Head + "\trefs/tags/V2026.10.15.4\n";
+        var refs = B + "\trefs/tags/refs/tags/v1.20261015.1\n" + B + "\trefs/tags/irrelevant\n" + Head + "\trefs/tags/v1.20261015.3\n"
+            + Head + "\trefs/tags/v1.20261015.03\n" + Head + "\trefs/tags/V1.20261015.4\n";
         var inventory = Read(refs);
         inventory.Ok.ShouldBeTrue();
-        inventory.Tags.ShouldBe(["v2026.10.15.3"]);
-        var withPeels = Read(refs + C + "\trefs/tags/v2026.10.15.3^{}\n" + C + "\trefs/tags/refs/tags/v2026.10.15.1^{}\n");
+        inventory.Tags.ShouldBe(["v1.20261015.3"]);
+        var withPeels = Read(refs + C + "\trefs/tags/v1.20261015.3^{}\n" + C + "\trefs/tags/refs/tags/v1.20261015.1^{}\n");
         withPeels.Ok.ShouldBeTrue();
-        withPeels.Tags.ShouldBe(["v2026.10.15.3"]);
-        Read(Head + "\trefs/tags/v2026.10.15.3-rc.2\n" + Head + "\trefs/tags/v2026.10.15.3-rc.2\n" + Head + "\trefs/heads/master\n").Tags.ShouldBe(["v2026.10.15.3-rc.2"]);
+        withPeels.Tags.ShouldBe(["v1.20261015.3"]);
+        Read(Head + "\trefs/tags/v1.20261015.3-rc.2\n" + Head + "\trefs/tags/v1.20261015.3-rc.2\n" + Head + "\trefs/heads/master\n").Tags.ShouldBe(["v1.20261015.3-rc.2"]);
         // G-25: an unusable inventory is no inventory.
         Read("", exit: 1).Ok.ShouldBeFalse();
-        Read("short\trefs/tags/v2026.10.15.1").Ok.ShouldBeFalse();
-        Read(Head + "\trefs/tags/v2026.10.15.1\n" + B + "\trefs/tags/v2026.10.15.1").Ok.ShouldBeFalse();
+        Read("short\trefs/tags/v1.20261015.1").Ok.ShouldBeFalse();
+        Read(Head + "\trefs/tags/v1.20261015.1\n" + B + "\trefs/tags/v1.20261015.1").Ok.ShouldBeFalse();
         Read("malformed").Ok.ShouldBeFalse();
         Read("").Tags.ShouldBeEmpty();
     }
@@ -249,18 +301,18 @@ public sealed class ReleaseGateLibraryTests
         File.WriteAllText(journal, new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["reservations"] = new JsonArray(ReleaseGateJournal.Entry("journal-candidate", B, "v2026.10.15.2-rc.7", 2, "", false, "", "", "", 7, "")),
+            ["reservations"] = new JsonArray(ReleaseGateJournal.Entry("journal-candidate", B, "v1.20261015.2-rc.7", 2, "", false, "", "", "", 7, "")),
         }.ToJsonString());
-        var r = journals.Proposal(journal, LongLived, Head, Day, ["v2026.10.15.1"]);
-        rows.Check(r.Tag == "v2026.10.15.2-rc.8" && ReleaseGateJournal.Rows(r.Journal).Count == 1, "C1339 G-22 journal-union", r.Tag);
+        var r = journals.Proposal(journal, LongLived, Head, Day, ["v1.20261015.1"]);
+        rows.Check(r.Tag == "v1.20261015.2-rc.8" && ReleaseGateJournal.Rows(r.Journal).Count == 1, "C1339 G-22 journal-union", r.Tag);
         // This extra final closes a journal-only open sequence too.
-        var closedJournal = journals.Proposal(journal, LongLived, Head, Day, ["v2026.10.15.1", "v2026.10.15.2", "v2026.10.15.3"]).Tag == "v2026.10.15.4-rc.1";
+        var closedJournal = journals.Proposal(journal, LongLived, Head, Day, ["v1.20261015.1", "v1.20261015.2", "v1.20261015.3"]).Tag == "v1.20261015.4-rc.1";
         var empty = fx.PathOf("empty", "publications.json");
-        r = journals.Proposal(empty, LongLived, Head, Day, ["v2026.10.15.1", "v2026.10.15.3"]);
-        rows.Check(r.Tag == "v2026.10.15.2-rc.1" && closedJournal, "C1339 G-23 smallest-free", r.Tag);
-        var legacy = journals.Proposal(empty, Stamp, Head, Day, ["v2026.10.15.1", "v2026.10.15.2-rc.4"]);
-        var legacyJournal = journals.Proposal(journal, Stamp, Head, Day, ["v2026.10.15.1"]);
-        rows.Check(legacy.Tag == "v2026.10.15.3" && legacyJournal.Tag == "v2026.10.15.3", "C1339 G-24 legacy-occupancy", legacy.Tag + "/" + legacyJournal.Tag);
+        r = journals.Proposal(empty, LongLived, Head, Day, ["v1.20261015.1", "v1.20261015.3"]);
+        rows.Check(r.Tag == "v1.20261015.2-rc.1" && closedJournal, "C1339 G-23 smallest-free", r.Tag);
+        var legacy = journals.Proposal(empty, Stamp, Head, Day, ["v1.20261015.1", "v1.20261015.2-rc.4"]);
+        var legacyJournal = journals.Proposal(journal, Stamp, Head, Day, ["v1.20261015.1"]);
+        rows.Check(legacy.Tag == "v1.20261015.3" && legacyJournal.Tag == "v1.20261015.3", "C1339 G-24 legacy-occupancy", legacy.Tag + "/" + legacyJournal.Tag);
 
         var reserved = fx.PathOf("reserved", "publications.json");
         journals.Reserve(reserved, LongLived, Head, Day, []);
@@ -272,7 +324,7 @@ public sealed class ReleaseGateLibraryTests
         rows.Check(candidateConflict.Contains("already reserved under candidate", StringComparison.Ordinal) && File.ReadAllText(reserved) == before,
             "C1339 G-28 sha-candidate-conflict", candidateConflict);
 
-        var open = new[] { "v2026.10.15.2-rc.9", "v2026.10.15.3-rc.2", "v2026.10.15.3-rc.4" };
+        var open = new[] { "v1.20261015.2-rc.9", "v1.20261015.3-rc.2", "v1.20261015.3-rc.4" };
         var greatest = new List<ReleaseGateProposal>();
         foreach (var order in new[] { open, Enumerable.Reverse(open).ToArray() })
             greatest.Add(journals.Proposal(fx.PathOf("open", "publications.json"), LongLived, Head, Day, order));
@@ -284,8 +336,8 @@ public sealed class ReleaseGateLibraryTests
         implicitChecks.Add(Should.Throw<ArgumentNullException>(() => journals.Proposal(none, LongLived, Head, Day, null!)).ParamName == "remoteTags");
         implicitChecks.Add(Should.Throw<ArgumentNullException>(() => journals.Reserve(none, LongLived, Head, Day, null!)).ParamName == "remoteTags");
         implicitChecks.Add(!File.Exists(none));
-        implicitChecks.Add(journals.Proposal(none, LongLived, Head, Day, []).Tag == "v2026.10.15.1-rc.1");
-        implicitChecks.Add(journals.Reserve(none, LongLived, Head, Day, []).Tag == "v2026.10.15.1-rc.1");
+        implicitChecks.Add(journals.Proposal(none, LongLived, Head, Day, []).Tag == "v1.20261015.1-rc.1");
+        implicitChecks.Add(journals.Reserve(none, LongLived, Head, Day, []).Tag == "v1.20261015.1-rc.1");
         rows.Check(implicitChecks.All(c => c), "C1339 G-70 no-implicit-inventory", string.Join(",", implicitChecks));
         rows.ShouldAllPass(8);
     }
@@ -297,8 +349,8 @@ public sealed class ReleaseGateLibraryTests
         var journals = Journals();
         var path = fx.PathOf("publications.json");
         var local = new DateTimeOffset(2026, 10, 20, 1, 59, 59, TimeSpan.FromHours(2)).UtcDateTime;
-        journals.Proposal(path, LongLived, Head, local, []).Tag.ShouldBe("v2026.10.19.1-rc.1");
-        journals.Proposal(path, LongLived, Head, DateTime.MinValue, []).Tag.ShouldBe("v2026.11.23.1-rc.1");
+        journals.Proposal(path, LongLived, Head, local, []).Tag.ShouldBe("v1.20261019.1-rc.1");
+        journals.Proposal(path, LongLived, Head, DateTime.MinValue, []).Tag.ShouldBe("v1.20261123.1-rc.1");
         Should.Throw<NightlyRefusal>(() => journals.Proposal(path, LongLived, Head[..12], Day, [])).Message.ShouldContain("full sha");
     }
 
@@ -323,19 +375,19 @@ public sealed class ReleaseGateLibraryTests
         ReleaseGateJournal.Rows(ReleaseGateJournal.Read(path)).Count.ShouldBe(1);
 
         var stampRow = journals.Reserve(path, Stamp, B, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), []);
-        stampRow.Tag.ShouldBe("v2026.09.23.1");
+        stampRow.Tag.ShouldBe("v1.20260923.1");
         ReleaseGateJournal.Rows(ReleaseGateJournal.Read(path))[1].ContainsKey("rc").ShouldBeFalse();
         ReleaseGateJournal.PreviousPublishedTag(path, LongLived).ShouldBeEmpty();
-        journals.MarkPublished(path, Stamp, "R1", "https://example/releases/tag/v2026.09.23.1");
-        ReleaseGateJournal.PreviousPublishedTag(path, LongLived).ShouldBe("v2026.09.23.1");
+        journals.MarkPublished(path, Stamp, "R1", "https://example/releases/tag/v1.20260923.1");
+        ReleaseGateJournal.PreviousPublishedTag(path, LongLived).ShouldBe("v1.20260923.1");
         ReleaseGateJournal.PreviousPublishedTag(path, Stamp).ShouldBeEmpty();
         journals.MarkPublished(path, LongLived, "R2", "https://example/releases/tag/" + first.Tag);
-        journals.RecordFinalTag(path, LongLived, Head, first.Tag, "v2026.10.15.1").ShouldBeTrue();
+        journals.RecordFinalTag(path, LongLived, Head, first.Tag, "v1.20261015.1").ShouldBeTrue();
         journals.MarkPublished(path, LongLived, "R3", "https://example/r3");
         var published = ReleaseGateJournal.Rows(ReleaseGateJournal.Read(path))[0];
         published.Select(p => p.Key).ShouldBe(["candidateId", "sha", "tag", "sequence", "reservedAt", "published", "releaseId", "releaseUrl", "publishedAt", "rc", "finalTag"]);
         ReleaseGateJournal.Str(published["releaseId"]).ShouldBe("R3");
-        ReleaseGateJournal.Str(published["finalTag"]).ShouldBe("v2026.10.15.1");
+        ReleaseGateJournal.Str(published["finalTag"]).ShouldBe("v1.20261015.1");
         ReleaseGateJournal.Str(published["reservedAt"]).ShouldBe("2026-11-23T10:00:00.0000000Z");
         Should.Throw<NightlyRefusal>(() => journals.MarkPublished(path, "rc-unknown", "R", "U")).Message.ShouldBe("no reservation for candidate rc-unknown");
 
@@ -353,7 +405,7 @@ public sealed class ReleaseGateLibraryTests
     public void Promotion_consumes_exactly_one_published_typed_reservation()
     {
         using var fx = Root();
-        const string pre = "v2026.10.15.1-rc.1", final = "v2026.10.15.1";
+        const string pre = "v1.20261015.1-rc.1", final = "v1.20261015.1";
         var path = fx.PathOf("publications.json");
         string Check(Action<JsonObject>? edit = null, string? raw = null, string finalTag = final, string preTag = pre)
         {
@@ -393,13 +445,13 @@ public sealed class ReleaseGateLibraryTests
         var lettered = "abcdef" + Head[6..];
         File.WriteAllText(path, ValidJournal(LongLived, lettered.ToUpperInvariant(), pre).ToJsonString());
         ReleaseGateJournal.PromotionReservation(path, LongLived, lettered, pre, final).Reason.ShouldBe("promotion-reservation-sha-mismatch");
-        Check(j => Row(j)["tag"] = "v2026.10.15.2-rc.1").ShouldBe("tag-mismatch");
+        Check(j => Row(j)["tag"] = "v1.20261015.2-rc.1").ShouldBe("tag-mismatch");
         Check(j => Row(j)["tag"] = pre.ToUpperInvariant()).ShouldBe("tag-mismatch");
         Check(j => Row(j)["published"] = false).ShouldBe("unpublished");
         Check(j => Row(j)["releaseId"] = "").ShouldBe("release-identity");
         Check(j => Row(j)["releaseUrl"] = " ").ShouldBe("release-identity");
-        Check(j => Row(j)["finalTag"] = "v2026.10.15.2").ShouldBe("final-conflict");
-        Check(finalTag: "v2026.10.15.2").ShouldBe("final-conflict");
+        Check(j => Row(j)["finalTag"] = "v1.20261015.2").ShouldBe("final-conflict");
+        Check(finalTag: "v1.20261015.2").ShouldBe("final-conflict");
         Check(j => Row(j)["finalTag"] = final).ShouldBe("ok");
         Check(j => Row(j)["tag"] = final, preTag: final).ShouldBe("final-conflict");
     }
@@ -408,10 +460,10 @@ public sealed class ReleaseGateLibraryTests
     public void Recording_the_final_tag_rechecks_before_and_after_the_write()
     {
         using var fx = Root();
-        const string pre = "v2026.10.15.1-rc.1", final = "v2026.10.15.1";
+        const string pre = "v1.20261015.1-rc.1", final = "v1.20261015.1";
         var path = fx.PathOf("publications.json");
         var journal = ValidJournal(LongLived, Head, pre);
-        journal["reservations"]!.AsArray().Add(ReleaseGateJournal.Entry("rc-2026-10-15-" + C[..12], C, "v2026.10.15.1-rc.2", 1, "x", false, "", "", "", 2, ""));
+        journal["reservations"]!.AsArray().Add(ReleaseGateJournal.Entry("rc-2026-10-15-" + C[..12], C, "v1.20261015.1-rc.2", 1, "x", false, "", "", "", 2, ""));
         journal["extra"] = new JsonObject { ["kept"] = true };
         File.WriteAllText(path, journal.ToJsonString());
         var unrelated = JsonNode.Parse(File.ReadAllText(path))!["reservations"]![1]!.ToJsonString();
@@ -424,7 +476,7 @@ public sealed class ReleaseGateLibraryTests
         after["reservations"]![1]!.ToJsonString().ShouldBe(unrelated);
         ((bool?)after["extra"]!["kept"]).ShouldBe(true);
         Journals().RecordFinalTag(path, LongLived, Head, pre, final).ShouldBeTrue();
-        Journals().RecordFinalTag(path, LongLived, Head, pre, "v2026.10.15.2").ShouldBeFalse();
+        Journals().RecordFinalTag(path, LongLived, Head, pre, "v1.20261015.2").ShouldBeFalse();
 
         File.WriteAllText(path, ValidJournal(LongLived, Head, pre).ToJsonString());
         var before = File.ReadAllText(path);
@@ -441,7 +493,7 @@ public sealed class ReleaseGateLibraryTests
         var journals = Journals();
         var path = fx.PathOf("candidate", "publish-journal.json");
         ReleaseGateJournal.HasStep(path, "intent").ShouldBeFalse();
-        journals.WriteStep(path, "intent", new Hashtable { ["tag"] = "v2026.10.15.1-rc.1", ["sha"] = Head });
+        journals.WriteStep(path, "intent", new Hashtable { ["tag"] = "v1.20261015.1-rc.1", ["sha"] = Head });
         journals.WriteStep(path, "tag-local", null);
         journals.WriteStep(path, "TAG-LOCAL", null);
         journals.WriteStep(path, "asset:release-manifest.json", new Hashtable { ["asset:release-manifest.json:digest"] = "d1" });

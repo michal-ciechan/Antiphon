@@ -105,9 +105,9 @@ public sealed class ReleasePromoteTests
         rows.Check(Regex.IsMatch(preTag, "-rc\\.[1-9][0-9]*$") && preLeft == happy.Head && ghLeft?.TagName == preTag && finalSha == happy.Head,
             "C1311 PreReleaseTag promote leaves the pre-release tag in place", "pre=" + preTag + "/" + preLeft + " gh=" + ghLeft?.TagName);
 
-        const string pre = "v2026.10.15.1-rc.1";
+        const string pre = "v1.20261015.1-rc.1";
         var b = ReleaseGateFixture.ShaB;
-        var conflict = Unreserved(pre, b, b, b, false, [("refs/tags/v2026.10.15.1", ReleaseGateFixture.ShaA)], out var conflictFx);
+        var conflict = Unreserved(pre, b, b, b, false, [("refs/tags/v1.20261015.1", ReleaseGateFixture.ShaA)], out var conflictFx);
         var missing = Unreserved(pre, b, b, b, true, [], out var missingFx);
         var shortPeel = Unreserved(pre, "abcd", b, b, false, [], out var shortFx);
         var mismatch = Unreserved(pre, b, ReleaseGateFixture.ShaC, b, false, [], out var mismatchFx);
@@ -118,11 +118,11 @@ public sealed class ReleasePromoteTests
         {
             var conflictTrace = conflictFx.Remote.Trace;
             rows.Check(conflict.Result.Refusal == "final-tag-conflict" && conflict.Result.ExitCode == 3
-                    && conflictFx.Remote.Read("refs/tags/v2026.10.15.1") == ReleaseGateFixture.ShaA && conflictFx.Remote.Read("refs/tags/" + pre) == b
+                    && conflictFx.Remote.Read("refs/tags/v1.20261015.1") == ReleaseGateFixture.ShaA && conflictFx.Remote.Read("refs/tags/" + pre) == b
                     && !conflictTrace.Any(l => l.StartsWith("GIT push", StringComparison.Ordinal) || l.Contains("--force"))
                     && missing.Result.Refusal == "prerelease-missing" && shortPeel.Result.Refusal == "tag-peel" && mismatch.Result.Refusal == "credited-sha-mismatch"
-                    && missingFx.Remote.Read("refs/tags/v2026.10.15.1") == "" && shortFx.Remote.Read("refs/tags/v2026.10.15.1") == ""
-                    && mismatchFx.Remote.Read("refs/tags/v2026.10.15.1") == "",
+                    && missingFx.Remote.Read("refs/tags/v1.20261015.1") == "" && shortFx.Remote.Read("refs/tags/v1.20261015.1") == ""
+                    && mismatchFx.Remote.Read("refs/tags/v1.20261015.1") == "",
                 "C1311 PreReleaseTag promote refuses a final tag at another sha",
                 "conflict=" + conflict.Result.Refusal + " missing=" + missing.Result.Refusal + " short=" + shortPeel.Result.Refusal + " mismatch=" + mismatch.Result.Refusal);
         }
@@ -133,7 +133,7 @@ public sealed class ReleasePromoteTests
         using (var stamp = ReleaseGateFixture.Create())
         {
             var published = stamp.Publish().Result;
-            stampPublished = published.ExitCode == 0 && published.Published && published.Tag == "v2026.09.23.1";
+            stampPublished = published.ExitCode == 0 && published.Published && published.Tag == "v1.20260923.1";
             var creates = stamp.GitHub.Trace.Where(l => l.StartsWith("GH release-create", StringComparison.Ordinal)).ToArray();
             stampCreates = creates.Length;
             stampPre = creates.Count(l => l.Contains("--prerelease"));
@@ -158,8 +158,8 @@ public sealed class ReleasePromoteTests
         rows.Check(stampPublished && stampCreates >= 1 && stampPre == 0 && TraceClean(stampTrace) && stampTrace.Any(l => l.StartsWith("GIT push", StringComparison.Ordinal))
                 && longPublished && longTagOk && longCreates >= 1 && longPre == longCreates && TraceClean(longTrace) && longTrace.Any(l => l.StartsWith("GIT push", StringComparison.Ordinal))
                 && TraceClean(promoteTrace) && promoteTrace.Any(l => l.StartsWith("GIT push", StringComparison.Ordinal)) && promoteQuiet
-                && !TraceClean(["GIT push origin :refs/tags/v2026.10.15.1"]) && !TraceClean(["GIT push origin --delete refs/tags/v2026.10.15.1"])
-                && !TraceClean(["GIT push origin --force refs/tags/v2026.10.15.1"]) && !TraceClean(["GIT push origin +refs/tags/v2026.10.15.1:refs/tags/v2026.10.15.1"]),
+                && !TraceClean(["GIT push origin :refs/tags/v1.20261015.1"]) && !TraceClean(["GIT push origin --delete refs/tags/v1.20261015.1"])
+                && !TraceClean(["GIT push origin --force refs/tags/v1.20261015.1"]) && !TraceClean(["GIT push origin +refs/tags/v1.20261015.1:refs/tags/v1.20261015.1"]),
             "C1311 PreReleaseTag no tag delete and no force push",
             "stamp=" + stampPublished + "/" + stampCreates + "/" + stampPre + " long=" + longPublished + "/" + longTagOk + "/" + longCreates + "/" + longPre + " quiet=" + promoteQuiet);
         rows.ShouldAllPass(4,
@@ -259,19 +259,19 @@ public sealed class ReleasePromoteTests
     public void Promote_options_read_kebab_flags_and_the_api_variable()
     {
         var scripts = ReleaseGateFixture.ScriptsRoot;
-        var options = ReleasePromoteOptions.Parse(["--tag", "v2026.10.15.1-rc.1", "--candidate-id", "rc-2026-10-15-bbbbbbbbbbbb", "--what-if"], scripts,
+        var options = ReleasePromoteOptions.Parse(["--tag", "v1.20261015.1-rc.1", "--candidate-id", "rc-2026-10-15-bbbbbbbbbbbb", "--what-if"], scripts,
             name => name == "ANTIPHON_API" ? "http://api.invalid" : null);
         (options.Tag, options.CandidateId, options.WhatIf, options.AntiphonApiUrl, options.Repository, options.ReleaseRoot, options.TestMode)
-            .ShouldBe(("v2026.10.15.1-rc.1", "rc-2026-10-15-bbbbbbbbbbbb", true, "http://api.invalid", "michal-ciechan/Antiphon", @"C:\Antiphon\releases", false));
+            .ShouldBe(("v1.20261015.1-rc.1", "rc-2026-10-15-bbbbbbbbbbbb", true, "http://api.invalid", "michal-ciechan/Antiphon", @"C:\Antiphon\releases", false));
         Should.Throw<NightlyUsageException>(() => ReleasePromoteOptions.Parse(["--expected-policy-hash", "h"], scripts, _ => null));
         // A tag that is not a pre-release refuses its shape before anything remote is read.
         using var fx = ReleaseGateFixture.Create(noAuthority: true, longLived: true);
-        foreach (var (tag, reason) in new[] { ("v2026.10.15.1", "tag-shape"), ("v2026.02.30.1-rc.1", "tag-date"), ("", "empty-tag") })
+        foreach (var (tag, reason) in new[] { ("v1.20261015.1", "tag-shape"), ("v1.20260230.1-rc.1", "tag-date"), ("", "empty-tag") })
         {
             var r = fx.Promote(tag).Result;
             (r.ExitCode, r.Refusal).ShouldBe((3, reason), tag);
         }
         fx.Remote.Trace.ShouldBeEmpty();
-        fx.Promote("v2026.10.15.1-rc.1", candidateId: "").Result.Refusal.ShouldBe("missing-candidate");
+        fx.Promote("v1.20261015.1-rc.1", candidateId: "").Result.Refusal.ShouldBe("missing-candidate");
     }
 }

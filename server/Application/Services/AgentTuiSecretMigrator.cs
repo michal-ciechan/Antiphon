@@ -12,6 +12,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// One-way in-process conversion from profile-bound TUI secrets to global API keys. Ciphertexts
 /// cannot be copied because the two protectors deliberately have different purpose chains.
+/// Scheduled for removal in the next major release (CARD-0114): operators run the last release
+/// of the current major first. See docs/release-gates.md, "Removed in the next major".
 /// </summary>
 public sealed class AgentTuiSecretMigrator
 {

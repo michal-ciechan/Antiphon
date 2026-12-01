@@ -237,8 +237,8 @@ namespace Antiphon.Nightly
         /// candidate (or this SHA), or the next free daily sequence. It never writes, so a publish -WhatIf reports the
         /// proposed tag without reserving it. The same candidate id at another SHA, or the same SHA under another
         /// candidate, refuses (D-3 immutability). A long-lived candidate (rc-YYYY-MM-DD-&lt;sha12&gt;) is proposed
-        /// vYYYY.MM.DD.N-rc.K (ReleaseGateTags.Allocation over the journal and the remote tags); a legacy stamp candidate the
-        /// smallest N free that UTC day. cutUtc MinValue is now. remoteTags is required: the caller passes the remote
+        /// vMAJOR.YYYYMMDD.PATCH-rc.K (ReleaseGateTags.Allocation over the journal and the remote tags); a legacy stamp
+        /// candidate the smallest PATCH free that UTC day under ReleaseGateTags.CurrentMajor. cutUtc MinValue is now. remoteTags is required: the caller passes the remote
         /// inventory (empty is explicit), never nothing.
         /// </summary>
         public ReleaseGateProposal Proposal(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags)
@@ -285,7 +285,7 @@ namespace Antiphon.Nightly
             foreach (var text in tags)
             {
                 var parsed = ReleaseGateTags.Tag(text);
-                if (parsed.Ok && ReleaseGateTags.SameDay(parsed, day)) used.Add(parsed.Sequence);
+                if (parsed.Ok && ReleaseGateTags.SameLine(parsed, ReleaseGateTags.CurrentMajor, day)) used.Add(parsed.Sequence);
             }
             var next = 1;
             while (used.Contains(next)) next++;
@@ -391,7 +391,7 @@ namespace Antiphon.Nightly
             if (string.IsNullOrWhiteSpace(Str(admitted["releaseId"])) || string.IsNullOrWhiteSpace(Str(admitted["releaseUrl"]))) return Fail("release-identity");
             var parsed = ReleaseGateTags.Tag(preReleaseTag);
             var recorded = Str(admitted["finalTag"]);
-            if (!parsed.Ok || !parsed.Prerelease || !string.Equals(finalTag ?? "", ReleaseGateTags.NewTag(parsed.Date, parsed.Sequence), StringComparison.Ordinal)
+            if (!parsed.Ok || !parsed.Prerelease || !string.Equals(finalTag ?? "", ReleaseGateTags.FinalTag(parsed), StringComparison.Ordinal)
                 || (!string.IsNullOrEmpty(recorded) && !string.Equals(recorded, finalTag, StringComparison.Ordinal)))
                 return Fail("final-conflict");
             return new ReleaseGatePromotionCheck { Ok = true, Journal = journal, Row = admitted };

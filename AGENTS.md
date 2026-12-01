@@ -30,7 +30,7 @@ AGENTS.md is the universal index and mandatory safety core for this repository. 
 | Antiphon rc qualification: watchers, failure repair, integration and rerun obligations | [.claude/skills/antiphon-rc-qualification/SKILL.md](.claude/skills/antiphon-rc-qualification/SKILL.md) |
 | Test performance, timeouts, setup sharing, observability | [docs/test-performance-standards.md](docs/test-performance-standards.md) |
 | Nightly backstop, watchdog and qualification | [docs/nightly-watchdog.md](docs/nightly-watchdog.md), [docs/testing-and-build.md](docs/testing-and-build.md) (Nightly) |
-| Long-lived `rc/YYYY-MM-DD` line, `vYYYY.MM.DD.N-rc.K` pre-release tags, final CalVer tags, RC coverage, Interim activation | [docs/release-gates.md](docs/release-gates.md) |
+| Long-lived `rc/YYYY-MM-DD` line, `vMAJOR.YYYYMMDD.PATCH-rc.K` release tags (legacy `vYYYY.MM.DD.N`), major upgrades, RC coverage, Interim activation | [docs/release-gates.md](docs/release-gates.md) |
 | Real browser, vault relay, per-site notes, and Outlook work | [docs/external-site-operations.md](docs/external-site-operations.md) |
 
 ## Essential front doors

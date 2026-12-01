@@ -29,7 +29,7 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReleasePublishTests
 {
-    private const string StampTag = "v2026.09.23.1";
+    private const string StampTag = "v1.20260923.1";
 
     [Test]
     public void C599_PublicationGate()

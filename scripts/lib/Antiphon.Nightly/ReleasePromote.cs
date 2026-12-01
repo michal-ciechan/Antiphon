@@ -185,7 +185,7 @@ namespace Antiphon.Nightly
                 var reason = !parsed.Ok && !Blank(parsed.Reason) && parsed.Reason != "tag-shape" ? parsed.Reason : "tag-shape";
                 return Refuse(reason, 3, "REFUSED: " + preTag + " is not a pre-release tag (" + reason + ").");
             }
-            var finalName = ReleaseGateTags.NewTag(parsed.Date, parsed.Sequence);
+            var finalName = ReleaseGateTags.FinalTag(parsed);
             result.Tag = finalName;
 
             var pre = remote.Tag(checkout, preTag);

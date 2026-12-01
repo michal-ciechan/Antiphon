@@ -109,10 +109,10 @@ public sealed class ReleaseGateGitFixture : IDisposable
     public string C { get; private set; } = "";
 
     /// <summary>The long-lived candidate's first pre-release tag.</summary>
-    public string PreTag { get; } = "v2026.10.15.1-rc.1";
+    public string PreTag { get; } = "v1.20261015.1-rc.1";
 
     /// <summary>PreTag's final spelling.</summary>
-    public string FinalTag { get; } = "v2026.10.15.1";
+    public string FinalTag { get; } = "v1.20261015.1";
 
     public string Checkout => Fx.Checkout;
     public string ReleaseRoot => Fx.ReleaseRoot;

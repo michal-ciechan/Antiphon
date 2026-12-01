@@ -21,6 +21,7 @@ public sealed class ReleaseBranchModelDocumentationTests
     {
         var text = Read(ReleaseGatesPath);
         text.ShouldContain("rc/YYYY-MM-DD", Case.Sensitive);
+        text.ShouldContain("vMAJOR.YYYYMMDD.PATCH-rc.K", Case.Sensitive);
         text.ShouldContain("vYYYY.MM.DD.N-rc.K", Case.Sensitive);
         text.ShouldContain("merge commit", Case.Sensitive);
         text.ShouldContain("rc tip", Case.Sensitive);
@@ -29,6 +30,20 @@ public sealed class ReleaseBranchModelDocumentationTests
             StringComparison.Ordinal).ShouldBe(-1);
         text.IndexOf("The candidate ref is exactly", StringComparison.Ordinal).ShouldBe(-1);
         text.IndexOf("S2-S4 have not changed the scripts yet.", StringComparison.Ordinal).ShouldBe(-1);
+    }
+
+    [Test]
+    public void Major_upgrade_contract_lists_the_conversions_removed_in_the_next_major()
+    {
+        var text = Read(ReleaseGatesPath);
+        text.ShouldContain("## Major versions and upgrades", Case.Sensitive);
+        text.ShouldContain("run the **highest release of the previous", Case.Sensitive);
+        var removed = text.IndexOf("### Removed in the next major", StringComparison.Ordinal);
+        removed.ShouldBeGreaterThan(0);
+        var list = text[removed..];
+        list.ShouldContain("`AgentTuiSecretMigrator`", Case.Sensitive);
+        list.ShouldContain("CARD-0114", Case.Sensitive);
+        Read("server", "Application", "Services", "AgentTuiSecretMigrator.cs").ShouldContain("Removed in the next major", Case.Sensitive);
     }
 
     [Test]

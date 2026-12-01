@@ -1,5 +1,10 @@
 # CARD-1339: remote-aware release tag allocation and promotion
 
+> **Superseded spelling (2026-12-01).** Tags are now `vMAJOR.YYYYMMDD.PATCH[-rc.K]`; this
+> plan's daily `N` is PATCH, counted per MAJOR and date, and `vYYYY.MM.DD.N` is the legacy
+> spelling that still parses and orders first. The allocation rules below are unchanged.
+> See [Release versions](../../release-gates.md#release-versions).
+
 Plan against `6ec71d427574f3a1b74bfbe2042e0ea9a819d191`, card revision 1,
 for task `d5452b67` on `feat/card-task-d5452b67`. All implementation slices
 target **master only**. This dispatch produces documentation, not release changes.

@@ -656,6 +656,32 @@ libgit2's view is the right one; only a value the child sets itself has to agree
 value that matches how the data was produced instead of refusing; do not leave the choice as an open note."
 
 ---
+## 2026-12-01 - Semantic versions with a date-only MINOR; one-time conversions end at a major
+
+**Context:** Releases were tagged `vYYYY.MM.DD.N[-rc.K]` (CalVer: the date in three parts plus a daily
+sequence). The server still carries one-time data conversions such as `AgentTuiSecretMigrator`, which runs on
+every start because it needs the app's DataProtection keys and so cannot be an EF migration.
+
+**What the agent did:** It kept the date-shaped tag and treated in-process conversions as permanent startup code,
+with no rule for when one may be deleted.
+
+**Why the agent picked it:** The tag format and its allocator were settled (CARD-1339), and a conversion that is
+a no-op on an already-converted database looked harmless to keep.
+
+**What the owner preferred:** Releases move to semantic versioning `MAJOR.MINOR.PATCH` where only one part is a
+date: MINOR is the UTC cut date as `yyyyMMdd`, PATCH is an incrementing counter (today's daily N), and MAJOR is
+bumped only occasionally, on demand, for breaking changes. Upgrading to a new major requires running the last
+release of the previous major first; one-time data conversions are dropped at majors.
+
+**Principle (the agent's reading):** A version should say which upgrade path it needs. A major is the point
+where history is cut: the previous major's last release applies every conversion it still carries, its release
+notes name that minimum, and the new major deletes the conversions instead of carrying them forever.
+
+**Candidate guidance:** "A one-time data conversion that cannot be a migration is scheduled for removal at the
+next major (docs/release-gates.md, Major versions and upgrades); do not keep it indefinitely and do not delete it
+before that major."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

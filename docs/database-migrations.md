@@ -55,6 +55,12 @@ pre-squash snapshot can still be restored under retention.
 The deployment report accepts the frozen IDs as known history and still requires each current
 assembly migration, including the baseline, to be recorded.
 
+The baseline is the first instance of the general major-version contract: before a new
+major, run the last release of the previous major, and that major's release note names the
+minimum version. One-time conversions that need the running application, and so cannot be
+migrations, are listed for removal at the next major. See
+[Major versions and upgrades](release-gates.md#major-versions-and-upgrades).
+
 ## How the current test database works
 
 1. `TestDbFixture` starts one isolated PostgreSQL container per test process that needs the shared database. Selections that never request the database can run without a container.
