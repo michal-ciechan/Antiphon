@@ -41032,6 +41032,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Review/ScriptedRepoAccess.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/AppHostWorld.cs",
       "classes": [
         "AppHostCommonTests",
