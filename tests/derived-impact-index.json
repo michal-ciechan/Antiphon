@@ -21579,6 +21579,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewEvals.cs",
+      "classes": [
+        "ReviewEvalsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewFindingSync.cs",
       "classes": [
         "ReviewCliFailureWorkflowTests"
