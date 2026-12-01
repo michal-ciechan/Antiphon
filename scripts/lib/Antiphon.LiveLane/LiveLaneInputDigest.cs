@@ -112,8 +112,10 @@ namespace Antiphon.LiveLane
         /// policy hashes were resealed.
         /// The CARD-2126 retention land moved it from 2d789aaa to 1dd281f9: the execution policy gained the C2126EvidenceRetentionTests
         /// and C1677TempSweepServerTests Linux-only rows, and the policy hash was resealed.
+        /// The rc run e4e44164 repair moved it from 1dd281f9 to 866be7f2: the rc PtyPasteMarkerExperiments exclusion row gained
+        /// Real_claude_inbox_envelope_on_current_windows, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "1dd281f93b90b13defa7a0426b329e508edec7c96c4952c8000c522e2403a6f6";
+        public const string Pinned = "866be7f2ad37413dd085261fee620b366f01033d4dd3546434571207f9ebbf93";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

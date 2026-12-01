@@ -66,8 +66,9 @@ public static class NativeLinuxPolicyWitness
     // Both remain required on Windows. The other 103 legacy records keep their order and content.
     // CARD-1729 P1 moves the Checkpoints-folder records from suite antiphon to suite checkpoints (the classes now compile
     // into Antiphon.Tests.Checkpoints), and 192cd1042 adds the two inbox-conhost methods to the Linux PtyDeliveryCeilingsTests
-    // record. Record count, order and every other field are unchanged (rc run 7f01f9b0 repair).
-    public const string LegacyExclusionDigest = "27c3257bc9f558f887e4538ef1fd1f2bcef8ee0ff7353d1aa4cd0460694c3579";
+    // record. Record count, order and every other field are unchanged (rc run 7f01f9b0 repair). rc run e4e44164 repair: the
+    // PtyPasteMarkerExperiments record gains Real_claude_inbox_envelope_on_current_windows; nothing else changes.
+    public const string LegacyExclusionDigest = "663eba5eb67715908d86896f20d77786fd16616984456f36f3082ab5280eec69";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
