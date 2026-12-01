@@ -312,11 +312,17 @@ public sealed class ReviewSimpleChangeRule
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>
 public sealed class ReviewSarifSettings
 {
-    /// <summary>A local file per head, e.g. <c>D:sarif{repo}{sha}.sarif</c>; <c>{repo}</c> is owner_name.</summary>
+    /// <summary>A local file per head, e.g. <c>D:\sarif\{repo}\{sha}.sarif</c>; <c>{repo}</c> is owner_name.</summary>
     public string? PathTemplate { get; set; }
 
     /// <summary>A SARIF file in the repo, read at the head (when the PathTemplate has none).</summary>
     public string? RepoPath { get; set; }
+
+    /// <summary>GitHub #80: when no file has it, read the code host's code scanning analysis for the head (GitHub code scanning).</summary>
+    public bool CodeScanning { get; set; }
+
+    /// <summary>GitHub #80: <c>inline</c> (default) posts analyzer findings like any other; <c>summary</c> lists them in the summary only.</summary>
+    public string Placement { get; set; } = "inline";
 
     /// <summary>At most this many analyzer findings per run, errors first, so a noisy analyzer cannot flood a PR.</summary>
     public int MaxFindings { get; set; } = 20;

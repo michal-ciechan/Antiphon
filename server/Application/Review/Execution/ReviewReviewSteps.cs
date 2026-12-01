@@ -482,7 +482,10 @@ public static class ReviewReviewSteps
         var belowBar = new List<ReviewFinding>();
         foreach (var (finding, candidate) in created.Where(c => !c.Finding.Posted))
         {
-            switch (ReviewRoundsPolicy.Place(finding.Severity, finding.Confidence, finding.BypassesRoundBar, candidate.InDiff, bar, ref nits))
+            // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
+            var placeInline = candidate.InDiff && !(candidate.Group == ReviewSarif.Group
+                && string.Equals(policy.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase));
+            switch (ReviewRoundsPolicy.Place(finding.Severity, finding.Confidence, finding.BypassesRoundBar, placeInline, bar, ref nits))
             {
                 case ReviewPlacement.Inline:
                     inline.Add((finding, candidate));

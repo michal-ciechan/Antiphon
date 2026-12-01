@@ -82,6 +82,12 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
 
+    /// <summary>Code scanning SARIF per head SHA (GitHub #80); none when not scripted.</summary>
+    public ConcurrentDictionary<string, string> CodeScanning { get; } = new();
+
+    public Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
+        Task.FromResult(CodeScanning.TryGetValue(sha, out var sarif) ? sarif : null);
+
     /// <summary>Review threads per PR number (GitHub #64); none when not scripted.</summary>
     public ConcurrentDictionary<int, IReadOnlyList<CodeHostReviewThread>> Threads { get; } = new();
 

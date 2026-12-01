@@ -210,6 +210,27 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// GitHub #80: the newest code scanning analysis for the commit, as SARIF (<c>code-scanning/analyses?sha=</c>, then the
+    /// analysis with <c>application/sarif+json</c>), or null when there is none or code scanning is off or not permitted.
+    /// </summary>
+    public async Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct)
+    {
+        try
+        {
+            using var list = Parse(await GetAsync(target, $"{RepoPath(target)}/code-scanning/analyses?sha={Uri.EscapeDataString(sha)}&per_page=1",
+                JsonMediaType, ct), "code scanning analyses");
+            if (list.RootElement.ValueKind != JsonValueKind.Array || list.RootElement.GetArrayLength() == 0
+                || !list.RootElement[0].TryGetProperty("id", out var id))
+                return null;
+            return await GetAsync(target, $"{RepoPath(target)}/code-scanning/analyses/{id.GetRawText()}", "application/sarif+json", ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// <c>POST pulls/{n}/reviews</c> with event <c>COMMENT</c>, then <c>GET pulls/{n}/reviews/{id}/comments</c>
     /// for the comment ids (the create response does not carry them), matched by path and line in order.
     /// </summary>

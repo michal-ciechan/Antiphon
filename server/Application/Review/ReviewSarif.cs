@@ -138,6 +138,12 @@ public static class ReviewSarif
             source = sarif is null ? null : $"{repoPath} at {ReviewIntake.Short(head)}";
         }
 
+        if (sarif is null && settings?.CodeScanning == true)
+        {
+            sarif = await walk.Host.GetCodeScanningSarifAsync(walk.Binding.Target, head, ct);
+            source = sarif is null ? null : $"code scanning at {ReviewIntake.Short(head)}";
+        }
+
         if (sarif is null)
             return NodeResult.Ok(null, "Not run: no SARIF for this head (Review:Policy:Sarif)", new ReviewerOutput([], [], "no SARIF", []));
 
@@ -146,6 +152,8 @@ public static class ReviewSarif
         var (findings, offDiff, overCap) = ToFindings(diagnostics, diff, settings!);
         var summary = $"{findings.Count} static-analysis findings on changed lines from {source}; {offDiff} off the diff"
             + (overCap > 0 ? $", {overCap} over the cap of {settings!.MaxFindings}" : "");
+        if (ConfigGaps(diagnostics) is { Count: > 0 } gaps)
+            summary += "\nConfiguration gaps (rules the repo reports only as notes; raise them to catch these every build): " + string.Join("; ", gaps);
         var checks = findings.Select(f => f.Check).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(c => new AbfCheckStatus(c, "ran", null, findings.Where(f => f.Check == c).Select(f => f.Id).ToList(), 0)).ToList();
         return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, []));
@@ -158,4 +166,18 @@ public static class ReviewSarif
         var end = message.IndexOf(". ", StringComparison.Ordinal);
         return (end > 0 ? message[..end] : message).Trim().TrimEnd('.');
     }
+
+    /// <summary>
+    /// GitHub #80 item 3: rules the analyzer reported only at <c>note</c> (or <c>none</c>) level, with the setting that makes
+    /// the build raise them: .NET rules (CA, IDE, CS) as <c>dotnet_diagnostic.&lt;rule&gt;.severity = warning</c> in
+    /// <c>.editorconfig</c>, other tools as "raise &lt;rule&gt; to warning in the tool's configuration".
+    /// </summary>
+    public static IReadOnlyList<string> ConfigGaps(IReadOnlyList<SarifDiagnostic> diagnostics) =>
+        diagnostics.Where(d => d.RuleId.Length > 0 && d.Level is "note" or "none")
+            .Select(d => d.RuleId).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)
+            .Select(rule => rule.StartsWith("CA", StringComparison.OrdinalIgnoreCase) || rule.StartsWith("IDE", StringComparison.OrdinalIgnoreCase)
+                    || rule.StartsWith("CS", StringComparison.OrdinalIgnoreCase)
+                ? $"{rule}: dotnet_diagnostic.{rule}.severity = warning in .editorconfig"
+                : $"{rule}: raise it to warning in the tool's configuration")
+            .ToList();
 }
