@@ -180,7 +180,8 @@ public class ReviewWorkflowOverlayTests
 
         result.Applied.ShouldBeFalse();
         result.Effective.ShouldBeNull();
-        result.Conflicts.ShouldContain(c => c.Contains("nests deeper than"), string.Join("; ", result.Conflicts));
+        // CARD-2222: SafeYaml refuses the cycle before YamlStream.Load, so the reason names the alias.
+        result.Conflicts.ShouldContain(c => c.Contains("an alias that contains itself"), string.Join("; ", result.Conflicts));
     }
 
     /// <summary>
