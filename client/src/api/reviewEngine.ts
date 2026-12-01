@@ -141,6 +141,8 @@ export interface ReviewRunSummaryDto {
   waitingOn: WaitingOn | null
   /** GitHub #90: the gate the run is parked on, or null */
   openGate?: ReviewOpenGateDto | null
+  /** GitHub #88: a dry run sends nothing to the code host */
+  dryRun?: boolean
 }
 
 /** GitHub #90: which gate a parked run waits on, with a readable title. */
@@ -151,6 +153,16 @@ export interface ReviewOpenGateDto {
   title: string
   assignee: string | null
   openedAt: string
+}
+
+/** GitHub #88: one write a dry run would have sent to the code host. */
+export interface DryRunWriteDto {
+  at: string
+  kind: string
+  sha: string | null
+  summary: string
+  body?: string | null
+  comments?: { path: string; line: number; body: string }[] | null
 }
 
 export interface NodeExecutionDto {
@@ -307,6 +319,8 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   /** every execution across iterations */
   nodes: NodeExecutionDto[]
   gates: ReviewGateDto[]
+  /** GitHub #88: what a dry run would have sent, in order */
+  dryRunWrites?: DryRunWriteDto[]
 }
 
 export interface FindingEventDto {
@@ -571,6 +585,8 @@ export interface CreateReviewRunRequest {
   baseSha?: string
   headSha?: string
   title?: string
+  /** GitHub #88: run every step but send nothing to the code host */
+  dryRun?: boolean
 }
 
 // ---------------------------------------------------------------- intake from text

@@ -47,6 +47,13 @@ public sealed class ReviewSubject
 public sealed class ReviewRun
 {
     public Guid Id { get; set; }
+
+    /// <summary>GitHub #88: a dry run reads the PR and runs every step but sends nothing to the code host; writes are recorded in <see cref="DryRunWrites"/>.</summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>GitHub #88: what a dry run would have sent, one JSON <c>DryRunWriteDto</c> per write, in order.</summary>
+    public List<string> DryRunWrites { get; set; } = [];
+
     public Guid SubjectId { get; set; }
     public ReviewSubject Subject { get; set; } = null!;
     public ReviewRunStatus Status { get; set; }

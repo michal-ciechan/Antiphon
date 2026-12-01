@@ -58,6 +58,23 @@ export function RunHeader({
             )}
             <RunStatusBadge status={run.status} />
             <StageText stage={run.stage} openGate={run.openGate} />
+            {run.dryRun && (
+              <Tooltip
+                multiline
+                w={420}
+                withArrow
+                label={
+                  (run.dryRunWrites ?? []).length === 0
+                    ? 'Nothing sent to the code host, and nothing recorded yet.'
+                    : (run.dryRunWrites ?? []).map((w) => `${w.kind}: ${w.summary}`).join('\n')
+                }
+                style={{ whiteSpace: 'pre-line' }}
+              >
+                <Badge size="sm" variant="outline" color="yellow" data-testid="review-run-dry-run">
+                  dry run · {(run.dryRunWrites ?? []).length} writes held
+                </Badge>
+              </Tooltip>
+            )}
             {run.waitingOn && (
               <Badge size="sm" variant="light" color={WAITING_ON_META[run.waitingOn].color}>
                 waiting on {WAITING_ON_META[run.waitingOn].label.toLowerCase()}

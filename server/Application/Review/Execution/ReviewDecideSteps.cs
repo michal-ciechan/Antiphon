@@ -165,6 +165,9 @@ public static class ReviewDecideSteps
             return NodeResult.Ok(ApproveOutcome, $"Gate off for {repo} (Review:Policy:GatesOff:{node.Id}): passed without a person", new GateSkipped(node.Id, repo));
 
         var kind = GateKindOf(node);
+        if (walk.Run.DryRun)
+            return NodeResult.Ok(ApproveOutcome, $"Dry run: would wait for a person at {node.Id} ({kind}): {string.Join("; ", GateReasons(walk, execution))}; passed without one (GitHub #88)",
+                new GateSkipped(node.Id, repo));
         if (CanSkipMergeGate(kind) && (!walk.Host.Capabilities.CanMerge || walk.Run.Subject.PrNumber is null))
             return NodeResult.Ok(ApproveOutcome, "Nothing for Antiphon to merge here (no PR, or the code host cannot merge): passed, the merge is left to the author",
                 new GateSkipped(node.Id, repo));

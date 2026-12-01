@@ -197,6 +197,7 @@ public sealed class ReviewService(
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,
+            DryRun = request.DryRun || policy.Value.ForRepo(repo).Policy.DryRun,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -611,7 +612,7 @@ public sealed class ReviewService(
     /// </summary>
     private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
     {
-        if (run.Subject.Host != ReviewHost.GitHub || run.Subject.HeadSha.Length == 0)
+        if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
             return;
         try
         {
@@ -1298,6 +1299,7 @@ public sealed class ReviewService(
         UpdatedAt = run.UpdatedAt,
         WaitingOn = run.WaitingOn,
         OpenGate = openGate,
+        DryRun = run.DryRun,
     };
 
     private ReviewRunDetailDto ToDetail(ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing)
@@ -1324,6 +1326,8 @@ public sealed class ReviewService(
             UpdatedAt = summary.UpdatedAt,
             WaitingOn = summary.WaitingOn,
             OpenGate = summary.OpenGate,
+            DryRun = summary.DryRun,
+            DryRunWrites = ReviewDryRunCodeHost.Read(run),
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,

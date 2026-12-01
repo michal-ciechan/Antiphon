@@ -1,0 +1,116 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>One write a dry run would have sent to the code host (GitHub #88).</summary>
+public sealed record DryRunWriteDto(
+    DateTime At,
+    string Kind,
+    string? Sha,
+    string Summary,
+    string? Body = null,
+    IReadOnlyList<CodeHostReviewComment>? Comments = null);
+
+/// <summary>
+/// GitHub #88: the code host of a dry run. Reads go to the real host; every write is recorded on the run
+/// (<see cref="ReviewRun.DryRunWrites"/>) and answered as if it had been accepted, without ids, so nothing
+/// later tries to reply to or resolve a thread that does not exist. Capabilities are the real host's, so the
+/// run takes the same path it would live.
+/// </summary>
+public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<DateTime> now) : ICodeHost
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public bool Serves(ReviewHost kind) => inner.Serves(kind);
+
+    public CodeHostCapabilities Capabilities => inner.Capabilities;
+
+    public static IReadOnlyList<DryRunWriteDto> Read(ReviewRun run) =>
+        run.DryRunWrites.Select(w => JsonSerializer.Deserialize<DryRunWriteDto>(w, Json)).OfType<DryRunWriteDto>().ToList();
+
+    private void Record(DryRunWriteDto write) => run.DryRunWrites = [.. run.DryRunWrites, JsonSerializer.Serialize(write, Json)];
+
+    public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
+
+    public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.GetRepositoryIdentityAsync(target, ct);
+
+    public Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
+        inner.ListChangedFilesAsync(target, range, ct);
+
+    public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) => inner.GetDiffAsync(target, range, ct);
+
+    public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct) =>
+        inner.CompareAsync(target, fromRef, toRef, ct);
+
+    public Task<CodeHostBranchState> GetBranchStateAsync(CodeHostTarget target, string baseRef, string headSha, CancellationToken ct) =>
+        inner.GetBranchStateAsync(target, baseRef, headSha, ct);
+
+    public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
+        inner.ListFilesAsync(target, sha, directory, ct);
+
+    public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) => inner.ReadFileAsync(target, sha, path, ct);
+
+    public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListOpenPullRequestsAsync(target, ct);
+
+    public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        inner.ListConversationCommentsAsync(target, since, ct);
+
+    public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
+    {
+        Record(new(now(), "review", review.CommitSha, $"review with {review.Comments.Count} inline comments", review.Body, review.Comments));
+        return Task.FromResult(new CodeHostPostedReview("dry-run", null, []));
+    }
+
+    public Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
+    {
+        Record(new(now(), "reply", null, $"reply to comment {commentId}", body));
+        return Task.FromResult(new CodeHostThreadReply("dry-run", null));
+    }
+
+    public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct)
+    {
+        Record(new(now(), "resolve", null, $"resolve thread {threadId}"));
+        return Task.CompletedTask;
+    }
+
+    public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
+    {
+        Record(new(now(), "status", sha, $"{status.Context}: {status.State.ToString().ToLowerInvariant()} ({status.Description})"));
+        return Task.CompletedTask;
+    }
+
+    public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)
+    {
+        Record(new(now(), "approve", headSha, "approval review", body));
+        return Task.CompletedTask;
+    }
+
+    public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct)
+    {
+        Record(new(now(), "update-branch", expectedHeadSha, "bring the branch up to date with the base"));
+        return Task.FromResult(new CodeHostBranchUpdate(false, expectedHeadSha, "dry run: not sent"));
+    }
+
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct)
+    {
+        Record(new(now(), "merge", expectedHeadSha, $"merge by {method}"));
+        return Task.FromResult(new CodeHostMerge(false, null, "dry run: not merged"));
+    }
+
+    public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
+    {
+        Record(new(now(), "comment", null, "PR conversation comment", body));
+        return Task.FromResult(new CodeHostThreadReply("dry-run", null));
+    }
+
+    public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
+    {
+        Record(new(now(), "reaction", null, $"{reaction} on comment {commentId}"));
+        return Task.CompletedTask;
+    }
+}

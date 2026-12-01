@@ -4,6 +4,7 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   Code,
   Group,
   Loader,
@@ -446,6 +447,7 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
   const [baseRef, setBaseRef] = useState(initial.baseRef)
   const [headRef, setHeadRef] = useState(initial.headRef)
   const [title, setTitle] = useState(initial.title)
+  const [dryRun, setDryRun] = useState(false)
   const fields = getApiFieldErrors(create.error)
 
   const pr = typeof prNumber === 'number' ? prNumber : Number.parseInt(prNumber, 10)
@@ -455,6 +457,7 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
     repo: repo.trim(),
     ...(host === 'GitHub' ? { prNumber: pr } : { baseSha: baseRef.trim(), ...(headRef.trim() ? { headSha: headRef.trim() } : {}) }),
     ...(title.trim() ? { title: title.trim() } : {}),
+    ...(dryRun ? { dryRun } : {}),
   }
 
   return (
@@ -548,6 +551,7 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
             </Group>
           </Anchor>
           <Group gap="xs">
+            <DryRunCheckbox checked={dryRun} onChange={setDryRun} />
             <Button size="xs" variant="subtle" color="gray" onClick={onDone}>
               Cancel
             </Button>
@@ -595,6 +599,7 @@ function Intake({ onDone }: { onDone: () => void }) {
   /** the last answer, and the text it was for */
   const [read, setRead] = useState<{ text: string; result: ReviewIntakeResolutionDto } | null>(null)
   const [title, setTitle] = useState('')
+  const [dryRun, setDryRun] = useState(false)
   const slow = useSlow(resolve.isPending)
 
   const current = text.trim()
@@ -618,7 +623,7 @@ function Intake({ onDone }: { onDone: () => void }) {
     const typed = title.trim()
     // the request already carries an AI or head-commit title; a pull request's own title is the server's default
     const keepDefault = result.titleSource === 'PullRequest' && typed === (result.title ?? '')
-    const request: CreateReviewRunRequest = { ...result.request, title: typed && !keepDefault ? typed : undefined }
+    const request: CreateReviewRunRequest = { ...result.request, title: typed && !keepDefault ? typed : undefined, ...(dryRun ? { dryRun } : {}) }
     create.mutate(request, {
       onSuccess: (run) => {
         onDone()
@@ -714,6 +719,7 @@ function Intake({ onDone }: { onDone: () => void }) {
             Fill in the fields yourself
           </Anchor>
           <Group gap="xs">
+            <DryRunCheckbox checked={dryRun} onChange={setDryRun} />
             <Button size="xs" variant="subtle" color="gray" onClick={onDone}>
               Cancel
             </Button>
@@ -731,6 +737,21 @@ function Intake({ onDone }: { onDone: () => void }) {
         </Group>
       </Stack>
     </form>
+  )
+}
+
+/** GitHub #88: run every step against the real change, but send nothing to the code host. */
+function DryRunCheckbox({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <Tooltip label="Runs every step but posts no review, status or approval; what it would send is kept on the run." withArrow openDelay={300}>
+      <Checkbox
+        size="xs"
+        label="Dry run"
+        checked={checked}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+        data-testid="review-intake-dry-run"
+      />
+    </Tooltip>
   )
 }
 
