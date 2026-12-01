@@ -4,6 +4,8 @@
     "ExitCode": 0,
     "Selected": [
       "antiphon",
+      "checkpoints",
+      "antiphon-scripts",
       "session-runner",
       "pty-host",
       "agents-pty",
@@ -13,6 +15,9 @@
       "e2e",
       "markdown-pdf",
       "observability",
+      "server-core",
+      "server-persistence",
+      "invariants",
       "server-git",
       "resilience",
       "git-in-process",
