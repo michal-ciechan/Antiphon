@@ -73,7 +73,49 @@ namespace Antiphon.Nightly
         /// <summary>Posts the close once: the answer on host.Out and exit 0, or 1 after one line on host.Error.</summary>
         public static int Run(ReviewRunCloseOptions options, NightlyHost host, IFileSystem files, NightlyReportHttp http)
         {
-            return Refuse(host, "review-run: close is not implemented yet.");
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            if (files == null) throw new ArgumentNullException(nameof(files));
+            if (http == null) throw new ArgumentNullException(nameof(http));
+
+            var reason = options.Reason ?? "";
+            if (options.ReasonFile.Length > 0)
+            {
+                var file = files.Path.GetFullPath(options.ReasonFile);
+                if (!files.File.Exists(file)) return Refuse(host, "review-run: --reason-file " + options.ReasonFile + " does not exist.");
+                reason = files.File.ReadAllText(file);
+            }
+            reason = reason.Trim();
+            if (reason.Length > MaxReasonLength) return Refuse(host, "review-run: a close reason is at most " + MaxReasonLength + " characters.");
+
+            var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(options.TaskToken)) headers[OperatorApi.TaskTokenHeader] = options.TaskToken;
+            var body = new JsonObject();
+            if (reason.Length > 0) body["reason"] = reason;
+            var path = "/api/review-runs/" + options.RunId.ToString("D") + "/close";
+
+            NightlyReportHttpResponse answer;
+            try
+            {
+                answer = http("POST", options.Api + path, headers, OperatorApi.Json(body));
+            }
+            catch (Exception e)
+            {
+                // A transport failure: no status. The exception text names the address, never a header.
+                return Refuse(host, "Antiphon POST " + path + " failed: " + e.Message);
+            }
+            if (!OperatorApi.Succeeded(answer)) return Refuse(host, "Antiphon POST " + path + " failed: " + OperatorApi.Failure(answer));
+            JsonNode parsed;
+            try
+            {
+                parsed = string.IsNullOrWhiteSpace(answer.Body) ? null : JsonNode.Parse(answer.Body);
+            }
+            catch (System.Text.Json.JsonException e)
+            {
+                return Refuse(host, "Antiphon POST " + path + " answered with a body that is not JSON: " + e.Message);
+            }
+            host.Out.WriteLine(OperatorApi.Json(parsed));
+            return 0;
         }
 
         private static int Refuse(NightlyHost host, string message)
