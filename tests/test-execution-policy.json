@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9d3224b7d241f13fc21e2ce5ac0e58fb8ea7981dadad671dae31211821a13ad2",
+  "policyHash": "24222b9b49d3bbcbd3bb394b701d4444172d67a8b2c9c9ba286c5ca2ba88e26d",
   "defaultSuites": [
     "antiphon",
     "checkpoints",
@@ -441,7 +441,8 @@
           "methods": [
             "Real_claude_by_conpty_backend",
             "Real_claude_controls_and_size_sweep",
-            "Real_claude_delivery_envelope"
+            "Real_claude_delivery_envelope",
+            "Real_claude_inbox_envelope_on_current_windows"
           ]
         },
         {
