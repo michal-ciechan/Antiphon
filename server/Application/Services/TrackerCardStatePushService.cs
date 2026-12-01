@@ -89,6 +89,7 @@ public sealed class TrackerCardStatePushService
             timeout.CancelAfter(TimeSpan.FromSeconds(_settings.CardStatePushTimeoutSeconds));
 
             var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+            var cardChangeWatermark = issueRef.LastOutboundSyncedAt;
             var changes = new List<TrackerSyncChange>();
             var state = await PushStateAsync(tracker, config, issueRef, utcNow, changes, timeout.Token);
             if (state.Failure is not null)
@@ -103,7 +104,8 @@ public sealed class TrackerCardStatePushService
                     if (currentIssues.Count > 0)
                     {
                         await SyncLabelsAsync(
-                            tracker, config, issueRef, currentIssues[0], utcNow, changes, timeout.Token);
+                            tracker, config, issueRef, currentIssues[0], cardChangeWatermark,
+                            utcNow, changes, timeout.Token);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -203,12 +205,13 @@ public sealed class TrackerCardStatePushService
         IssueTrackerConfig config,
         ExternalIssueRef issueRef,
         TrackedIssue current,
+        DateTime? cardChangeWatermark,
         DateTime utcNow,
         List<TrackerSyncChange> changes,
         CancellationToken ct)
     {
         var card = issueRef.Card;
-        var desiredStatus = TrackerSyncMarkers.StatusLabel(card.Status);
+        var desiredStatus = ResolveDesiredStatusLabel(issueRef, current, cardChangeWatermark);
         // Export-origin always mirrors importance. Import-origin only once a human has rated
         // the card (CARD-0327 decision 9); while Auto the issue keeps its own labels.
         var desiredPriority = issueRef.Origin == ExternalIssueOrigin.AntiphonExport
@@ -288,6 +291,55 @@ public sealed class TrackerCardStatePushService
 
         return changed;
     }
+
+    /// <summary>
+    /// The <c>status:*</c> label this pass should leave on the issue. Normally the card's own label,
+    /// but the sync never moves an issue BACKWARDS in <c>backlog -> in-progress -> review -> done</c>
+    /// on its own (operator 2026-12-01: issues worked directly on GitHub were reset to
+    /// <c>status:backlog</c> by the 3-hourly sync). When the issue's furthest status label is ahead of
+    /// the card's and the card has not changed column since <paramref name="cardChangeWatermark"/>
+    /// (the ref's <c>LastOutboundSyncedAt</c> read before this pass wrote anything), the issue's label
+    /// is kept and the hold is logged once per process. A card move or reopen made after the
+    /// watermark by anyone other than the tracker sync is card-originated and still wins.
+    /// </summary>
+    internal string ResolveDesiredStatusLabel(
+        ExternalIssueRef issueRef,
+        TrackedIssue current,
+        DateTime? cardChangeWatermark)
+    {
+        var card = issueRef.Card;
+        var cardLabel = TrackerSyncMarkers.StatusLabel(card.Status);
+        if (TrackerSyncMarkers.StatusProgressRank(cardLabel) is not int cardRank)
+            return cardLabel;
+
+        var ahead = current.Labels
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => (Label: l.Trim(), Rank: TrackerSyncMarkers.StatusProgressRank(l)))
+            .Where(x => x.Rank is int rank && rank > cardRank)
+            .OrderByDescending(x => x.Rank)
+            .Select(x => x.Label.ToLowerInvariant())
+            .FirstOrDefault();
+        if (ahead is null)
+            return cardLabel;
+
+        var cardChanged = card.Revisions.Any(r =>
+            r.Kind is CardRevisionKind.Move or CardRevisionKind.Reopen
+            && !string.Equals(r.EditedBy, TrackerActor, StringComparison.Ordinal)
+            && (cardChangeWatermark is null || r.CreatedAt > cardChangeWatermark));
+        if (cardChanged)
+            return cardLabel;
+
+        if (HeldIssueLabels.TryAdd($"{card.Id:N}|{ahead}|{cardLabel}", 0))
+        {
+            _logger.LogInformation(
+                "Tracker label sync left {ExternalKey} at {IssueLabel}: the issue is ahead of card {CardIdentifier} ({CardLabel}) and the card has not moved since the last sync",
+                issueRef.ExternalKey, ahead, card.Identifier, cardLabel);
+        }
+
+        return ahead;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> HeldIssueLabels = new();
 
     public static string BuildCloseComment(Card card)
     {
