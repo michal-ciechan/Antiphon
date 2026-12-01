@@ -91,6 +91,22 @@ public static partial class TrackerSyncMarkers
             _ => status.ToString().ToLowerInvariant()
         };
 
+    /// <summary>
+    /// The position of a <c>status:*</c> label in the forward order
+    /// <c>backlog -> in-progress -> review -> done</c>, or null for a label outside that order
+    /// (<c>status:needs-decision</c>, <c>status:canceled</c>, anything unknown). The label sync never
+    /// moves an issue backwards in this order on its own: see <c>TrackerCardStatePushService.SyncLabelsAsync</c>.
+    /// </summary>
+    public static int? StatusProgressRank(string label) =>
+        label.Trim().ToLowerInvariant() switch
+        {
+            "status:backlog" => 0,
+            "status:in-progress" => 1,
+            "status:review" => 2,
+            "status:done" => 3,
+            _ => null
+        };
+
     public static string? PriorityLabel(CardImportance importance) =>
         importance == CardImportance.Normal
             ? null

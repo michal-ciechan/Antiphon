@@ -359,6 +359,10 @@ public sealed class TrackerBidirectionalSyncService
             if (card.ArchivedAt is not null)
                 continue;
 
+            // Read before this pass stamps LastOutboundSyncedAt: a card move or reopen after it is a
+            // card-originated change that may move the issue's status label backwards.
+            var cardChangeWatermark = issueRef.LastOutboundSyncedAt;
+
             commentsOut += await PushDiscussionCommentsAsync(tracker, config, issueRef, utcNow, changes, ct);
 
             // CARD-0198/CARD-0199: state before labels and content-edit comments. Either stamps
@@ -371,7 +375,7 @@ public sealed class TrackerBidirectionalSyncService
 
             if (issuesByExternalId.TryGetValue(issueRef.ExternalId, out var current))
                 labelsChanged += await _cardStatePush.SyncLabelsAsync(
-                    tracker, config, issueRef, current, utcNow, changes, ct);
+                    tracker, config, issueRef, current, cardChangeWatermark, utcNow, changes, ct);
 
             if (issueRef.Origin == ExternalIssueOrigin.AntiphonExport
                 && (issueRef.LastOutboundSyncedAt is null || card.UpdatedAt > issueRef.LastOutboundSyncedAt)

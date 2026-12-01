@@ -49,8 +49,16 @@ How it behaves:
 - **One status at a time.** On each sync Antiphon removes stale `status:*` labels and adds the
   current one. It uses GitHub's add and remove label calls, never a full replace, so other labels a
   person added are left alone.
-- **Antiphon wins.** If you change a `status:*` label on GitHub, the next sync puts it back to match
-  the card. GitHub has no board columns, so the label is only a read-out of the card.
+- **Never backwards on its own.** The sync never moves an issue backwards in the order
+  `status:backlog` -> `status:in-progress` -> `status:review` -> `status:done`. If you move an
+  issue's label ahead of its card on GitHub (say to `status:review` while the card is still in
+  Backlog), the sync leaves your label alone and logs it once. It only writes a label that is behind
+  the issue's when the card itself moved (or was reopened) on the board since the last sync: that is
+  a deliberate change and it wins. A label ahead of its card is not copied onto the card; move the
+  card on the board to bring them back in step.
+- **Otherwise Antiphon wins.** A card that is ahead of its issue, and the labels outside that order
+  (`status:needs-decision`, `status:canceled`), are written from the card, and the next sync puts
+  a hand edit of them back to match the card.
 - **Closing and reopening.** When a card moves to Done or Canceled, or to any terminal column,
   Antiphon posts a closing comment and closes the issue. When a closed card is reopened on the board,
   Antiphon posts a comment and reopens the issue.
