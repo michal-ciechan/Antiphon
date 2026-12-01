@@ -14381,16 +14381,17 @@
       "reason": "cap",
       "owed": 14,
       "first": [
+        "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcStoppedRunSeedTests",
-        "ReleaseStatusTests",
-        "ReviewEngineScriptsTests"
+        "ReleaseStatusTests"
       ],
       "owedClasses": [
+        "LinuxCompilerMeasureTests",
         "MeasureSessionStateCacheScriptTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
@@ -14398,7 +14399,6 @@
         "QualificationEtaTests",
         "RcStoppedRunSeedTests",
         "ReleaseStatusTests",
-        "ReviewEngineScriptsTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
         "TestDataPruneCommandTests",
@@ -14413,20 +14413,21 @@
       "reason": "cap",
       "owed": 21,
       "first": [
+        "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcRunEvidenceTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
         "ReleaseGateRunTests",
-        "RepositoryChildRecoveryCommandTests",
-        "ReviewEngineScriptsTests"
+        "RepositoryChildRecoveryCommandTests"
       ],
       "owedClasses": [
         "BuildSlotScriptTests",
         "LandGraphCommandTests",
         "NightlyTestHelpersTests",
         "NightlyTestsParityTests",
+        "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcRunEvidenceTests",
@@ -14434,7 +14435,6 @@
         "ReleaseGatePlatformTests",
         "ReleaseGateRunTests",
         "RepositoryChildRecoveryCommandTests",
-        "ReviewEngineScriptsTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
         "StageValueReportTests",
@@ -14572,16 +14572,17 @@
       "reason": "cap",
       "owed": 37,
       "first": [
+        "BootstrapCheckTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
         "ClientChecksTests",
         "ClientModeTests",
         "DaemonBuildCheckTests",
-        "DesktopPostgresTests",
-        "ExpectedDurationSyncTests"
+        "DesktopPostgresTests"
       ],
       "owedClasses": [
+        "BootstrapCheckTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
@@ -14610,7 +14611,6 @@
         "ReleaseGatePlatformTests",
         "ReleaseStatusTests",
         "RepositoryChildRecoveryCommandTests",
-        "ReviewEngineScriptsTests",
         "Server2RollingWitnessTests",
         "ServerDockerInputsTests",
         "StageValueReportTests",
@@ -14623,10 +14623,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
         "RoutingPinScriptTests",
         "DelegateScriptInterruptSwitchTests",
@@ -14635,6 +14636,7 @@
       "owedClasses": [
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests",
+        "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
         "RoutingPinScriptTests"
       ]
@@ -41402,12 +41404,12 @@
         "DesktopPostgresTests",
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
-        "LinuxCompilerMeasureTests",
         "NightlyRunTests",
         "NightlyTestHelpersTests",
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "ReleaseGateLibraryTests",
+        "ReviewEngineScriptsTests",
         "StageValueReportTests",
         "VerifyDindRunnerScriptTests"
       ]
@@ -41439,7 +41441,7 @@
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
         "PgQpsTests",
-        "PostgresJitWindowTests"
+        "ReviewEngineScriptsTests"
       ]
     },
     {
@@ -41611,7 +41613,6 @@
         "AntiphonLogsTests",
         "AppHostWorktreeGuardTests",
         "AutostartInstallTests",
-        "BootstrapCheckTests",
         "C1744G3PhoneHomeSupervisionTests",
         "Card0490BootDiskTests",
         "DaemonSupervisorTests",
@@ -41628,6 +41629,7 @@
         "RegisterPostgresSnapshotTests",
         "ReleaseCutTests",
         "ReleaseGateLibraryTests",
+        "ReviewEngineScriptsTests",
         "RunnerRestartOsTests",
         "ServerRepositoryMirrorsTests"
       ]
@@ -41849,10 +41851,10 @@
         "KeepSixCommandTests",
         "ModelAvailabilityScriptTests",
         "OrchestrationWatcherTests",
-        "OrchestratorWorkspaceCommandTests",
         "PipelineDefinitionScriptTests",
         "ProjectCommandTests",
         "RegisteredCallerScriptTests",
+        "ReviewEngineScriptsTests",
         "RunnerDrainScriptTests",
         "RunnerSlotsCommandTests",
         "ScheduleCommandTests",
