@@ -21,7 +21,11 @@ public sealed record ReviewerOutput(
     string? Handle = null,
     int Attempts = 1);
 
-/// <summary>A collated finding, before it is verified and published. <see cref="Cid"/> is its candidate id.</summary>
+/// <summary>
+/// A collated finding, before it is verified and published. <see cref="Cid"/> is its candidate id. <see cref="AlsoChecks"/>
+/// names the checks the cross-check dedupe folded into it (GitHub #89), whose check-level flags publish keeps; null in outputs
+/// stored before it existed.
+/// </summary>
 public sealed record FindingCandidate(
     string Cid,
     string Group,
@@ -37,7 +41,8 @@ public sealed record FindingCandidate(
     string Body,
     string? Suggestion,
     IReadOnlyList<string> Flags,
-    string? Hunk);
+    string? Hunk,
+    IReadOnlyList<string>? AlsoChecks = null);
 
 /// <summary>
 /// A candidate that collate or the verifier dropped, and why (GitHub #79): what the reviewer said (severity,
@@ -204,6 +209,7 @@ public static class ReviewReviewSteps
         var kept = new Dictionary<string, FindingCandidate>(StringComparer.Ordinal);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
 
         foreach (var (group, output) in outputs)
         {
@@ -241,6 +247,16 @@ public static class ReviewReviewSteps
                     finding.Lines?.End is { } end && end > location.Line ? end : null, location.InDiff, finding.Anchor.Trim(),
                     finding.Title is { Length: > 0 } title ? title : FirstLine(finding.Body), finding.Body, finding.Suggestion,
                     finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk);
+                // CARD-2202: another check's copy of a defect still open from an earlier round is not posted again.
+                if (ReviewCrossCheckDedupe.OpenTwin(candidate, open, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap) is { } openTwin)
+                {
+                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                        $"duplicate of open finding {openTwin.Key} (cross-check: {openTwin.CheckId ?? "none"} at {openTwin.FilePath}:{openTwin.LineStart}, "
+                        + $"{Math.Abs(openTwin.LineStart!.Value - candidate.Line)} lines apart, similar title)",
+                        finding.Severity, finding.Confidence, candidate.Title, candidate.Line));
+                    continue;
+                }
+
                 if (kept.TryGetValue(key, out var twin))
                 {
                     var better = (candidate.Severity, candidate.Confidence).CompareTo((twin.Severity, twin.Confidence)) > 0 ? candidate : twin;
@@ -255,7 +271,6 @@ public static class ReviewReviewSteps
         }
 
         // GitHub #89: the same defect found by two checks a few lines apart is posted once, noting both checks.
-        var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap);
         foreach (var fold in folds)
             dropped.Add(new DroppedFinding(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
@@ -410,7 +425,10 @@ public static class ReviewReviewSteps
             }
 
             var check = checks.GetValueOrDefault(candidate.Check);
-            var flags = candidate.Flags.Union(check?.Flags ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // GitHub #89: a finding merged from several checks keeps every one's check-level flags, not only the kept check's.
+            var flags = candidate.Flags.Union((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
+                    .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var finding = new ReviewFinding
             {
                 Id = Guid.NewGuid(),

@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -97,6 +98,21 @@ public class ReviewCrossCheckDedupeTests
             Candidate("Z", ReviewSeverity.Nit, 0.9, 100, "Rename the variable")], 3, 0.5);
         kept.Select(k => k.Check).ShouldBe(["X", "Y2", "Z"]);
         merged.ShouldHaveSingleItem().Folded.Check.ShouldBe("Y");
+    }
+
+    [Test]
+    public void A_merged_candidate_names_the_folded_checks_and_an_open_finding_of_another_check_is_a_twin()
+    {
+        const string title = "One failed external call aborts the whole loop";
+        var (kept, _) = ReviewCrossCheckDedupe.Merge([Candidate("A", ReviewSeverity.Major, 0.9, 40, title), Candidate("B", ReviewSeverity.Minor, 0.9, 41, title)], 3, 0.5);
+        kept.ShouldHaveSingleItem().AlsoChecks.ShouldBe(["B"]);
+
+        var open = new ReviewFinding { Key = "F1", FilePath = "src/Sync.cs", LineStart = 42, CheckId = "A", Title = title };
+        ReviewCrossCheckDedupe.OpenTwin(Candidate("B", ReviewSeverity.Minor, 0.9, 40, title), [open], 3, 0.5).ShouldBeSameAs(open);
+        ReviewCrossCheckDedupe.OpenTwin(Candidate("A", ReviewSeverity.Minor, 0.9, 40, title), [open], 3, 0.5).ShouldBeNull("same check: collate's exact-anchor rule");
+        ReviewCrossCheckDedupe.OpenTwin(Candidate("B", ReviewSeverity.Minor, 0.9, 46, title), [open], 3, 0.5).ShouldBeNull("4 lines apart");
+        ReviewCrossCheckDedupe.OpenTwin(Candidate("B", ReviewSeverity.Minor, 0.9, 41, "Rename the variable"), [open], 3, 0.5).ShouldBeNull("another defect");
+        ReviewCrossCheckDedupe.OpenTwin(Candidate("B", ReviewSeverity.Minor, 0.9, 41, title), [open], -1, 0.5).ShouldBeNull("-1 turns it off");
     }
 
     private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null) =>
