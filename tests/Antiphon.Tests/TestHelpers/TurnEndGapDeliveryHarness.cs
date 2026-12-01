@@ -248,9 +248,8 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
                     noHints = !(bool)recovery.GetType().GetField("_sweep", flags)!.GetValue(recovery)!
                         && ((HashSet<Guid>)recovery.GetType().GetField("_tasks", flags)!.GetValue(recovery)!).Count == 0
                         && ((Dictionary<Guid, DateTime>)recovery.GetType().GetField("_sessions", flags)!.GetValue(recovery)!).Count == 0;
-                var discovery = Clock.Events.LastOrDefault(e => e.Action == "create" && e.DueTime == TimeSpan.FromSeconds(1));
                 var actionsQuiet = _gapActionsLoop is null || (owners.IsEmpty && hints.Reader.Count == 0
-                    && discovery is not null && Clock.TimerStates[discovery.TimerId] == "create");
+                    && DiscoveryParked());
                 return pending.Count == 0 && noHints && actionsQuiet && recoveryWaiting
                     && (_pump is null || _handler.Stream?.Quiescent == true);
             }
@@ -273,9 +272,9 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
                             .MinAsync(a => (DateTime?)a.DueAt, Token);
                         if (due is not null)
                         {
-                            var discovery = Clock.Events.Last(e => e.Action == "create" && e.DueTime == TimeSpan.FromSeconds(1));
                             var deadline = new DateTimeOffset(due.Value, TimeSpan.Zero);
-                            if (deadline < discovery.Deadline) deadline = discovery.Deadline;
+                            var tick = NextDiscoveryTick();
+                            if (deadline < tick) deadline = tick;
                             if (deadline > Clock.GetUtcNow()) Clock.AdvanceTo(deadline);
                             continue;
                         }
@@ -285,6 +284,31 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
                 await _continuations.WaitForProgressAsync(observation.Sequence, Token);
             }
         }
+    }
+
+    // Action discovery waits on one retained 1 s PeriodicTimer (32045158ff), which this clock
+    // records as one "create" followed by "fire" events, never a fresh timer per scan. The loop
+    // is parked only while that timer holds an active, unsignalled WaitForNextTickAsync: a fired
+    // tick clears the wait until the next scan has finished and re-armed it.
+    private ControlledTimeProvider.TimerEvent? DiscoveryTimer() => Clock.Events.LastOrDefault(e => e.Action == "create"
+        && e.DueTime == TimeSpan.FromSeconds(1) && e.Period == TimeSpan.FromSeconds(1));
+
+    private bool DiscoveryParked()
+    {
+        if (DiscoveryTimer() is not { } timer || Clock.TimerStates[timer.TimerId] == "dispose") return false;
+        var wait = Clock.CallbackState(timer.TimerId)
+            ?? throw new InvalidOperationException("The action discovery timer carries no PeriodicTimer wait state.");
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        lock (wait)
+            return (bool)wait.GetType().GetField("_activeWait", flags)!.GetValue(wait)!
+                && !(bool)wait.GetType().GetField("_signaled", flags)!.GetValue(wait)!;
+    }
+
+    private DateTimeOffset NextDiscoveryTick()
+    {
+        var timer = DiscoveryTimer() ?? throw new InvalidOperationException("No action discovery timer is registered.");
+        var last = Clock.Events.Last(e => e.TimerId == timer.TimerId && e.Action is "create" or "fire");
+        return last.Action == "create" ? timer.Deadline : last.RegisteredAt + timer.Period;
     }
 
     public async Task StartGapAsync()

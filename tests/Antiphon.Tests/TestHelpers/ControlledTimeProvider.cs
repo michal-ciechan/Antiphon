@@ -9,6 +9,7 @@ internal sealed class ControlledTimeProvider : TimeProvider
     private readonly object _gate = new();
     private readonly List<TimerEvent> _events = [];
     private readonly Dictionary<int, string> _timerStates = [];
+    private readonly Dictionary<int, object?> _callbackStates = [];
     private TaskCompletionSource _changed = NewSignal();
     private int _nextId;
 
@@ -28,6 +29,12 @@ internal sealed class ControlledTimeProvider : TimeProvider
     public IReadOnlyDictionary<int, string> TimerStates
     {
         get { lock (_gate) return new Dictionary<int, string>(_timerStates); }
+    }
+
+    /// <summary>The state object a timer's owner passed to CreateTimer (a PeriodicTimer passes its wait state).</summary>
+    public object? CallbackState(int timerId)
+    {
+        lock (_gate) return _callbackStates.GetValueOrDefault(timerId);
     }
 
     public void AdvanceTo(DateTimeOffset target)
@@ -59,6 +66,7 @@ internal sealed class ControlledTimeProvider : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var id = Interlocked.Increment(ref _nextId);
+        lock (_gate) _callbackStates[id] = state;
         var timer = _inner.CreateTimer(value =>
         {
             Record(id, "fire", TimeSpan.Zero, period);
