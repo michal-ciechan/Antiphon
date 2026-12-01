@@ -18,6 +18,29 @@ public class ReviewCodeOwnersTests
         /server/Generated.cs
         """;
 
+    /// <summary>
+    /// GitHub #75: CODEOWNERS is repository text, so stacked <c>**</c> segments must not let one intake backtrack without
+    /// bound. Each rule matches under a 100 ms timeout, and a rule that times out counts as no match: an earlier rule
+    /// that does match still decides the owners.
+    /// </summary>
+    [Test]
+    public void GH75_Stacked_double_star_patterns_time_out_as_no_match()
+    {
+        var stacked = string.Concat(Enumerable.Repeat("**/", 12)) + "Lease.cs";
+        var rules = ReviewCodeOwners.Parse("*.cs @acme/backend\n" + stacked + " @acme/leases\n");
+        rules.Select(r => r.Match.MatchTimeout).ShouldAllBe(t => t == TimeSpan.FromMilliseconds(100));
+
+        var deep = string.Join("/", Enumerable.Repeat("a", 64));
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        ReviewCodeOwners.OwnersOf(rules, "src/Lease.cs").ShouldBe(["@acme/leases"], "the stacked rule still matches its own file");
+        ReviewCodeOwners.OwnersOf(rules, deep + "/Other.cx").ShouldBeEmpty("neither rule matches a .cx file");
+        var timed = System.Diagnostics.Stopwatch.StartNew();
+        ReviewCodeOwners.OwnersOf(rules, deep + "/Other.cs").ShouldBe(["@acme/backend"],
+            "the stacked rule times out as no match, so the earlier rule decides");
+        timed.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(90), "the stacked rule ran into its timeout");
+        total.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+    }
+
     [Test]
     public void The_last_matching_line_wins_and_a_line_without_owners_clears()
     {
