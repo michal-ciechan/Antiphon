@@ -20,7 +20,8 @@ public sealed record RunnerDefaultSnapshot(
 
 /// <summary>
 /// CARD-0710 D-9/D-11. Runtime runner defaults. The legacy <c>Delegation:DefaultRunnerId</c> key
-/// is imported once into revision 1 and is not read again after a row exists.
+/// is imported once into revision 1 and is not read again after a row exists. That import is removed in the next
+/// major (operators run the last release of the current major first); see docs/release-gates.md, "Removed in the next major".
 /// </summary>
 public sealed class RunnerDefaultSettingsService
 {

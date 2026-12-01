@@ -256,6 +256,8 @@ public sealed class AgentTuiProfileImporter
         return plans.Count;
     }
 
+    // One-time conversion of agents created before TUI profiles. Removed in the next major: operators run the last
+    // release of the current major first. See docs/release-gates.md, "Removed in the next major".
     private async Task<int> BackfillAgentsAsync(
         AgentTuiProfile installationDefault,
         CancellationToken cancellationToken)

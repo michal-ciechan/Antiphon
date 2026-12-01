@@ -155,7 +155,7 @@ All AI agents and developers MUST follow these 13 rules:
 
 ### EF Core migrations
 
-Operator rule (2026-11-07, reaffirmed 2026-11-08): "Migrations should be additive; Down must fail safely." Each new migration is also sorted after master's latest migration. The rule, its fixture guidance and the downgrade selector have one owner: [Additive migrations](testing-and-build.md#additive-migrations-operator-rule-2026-11-07).
+Operator rule (2026-11-07, reaffirmed 2026-11-08): "Migrations expand within a major and contract only at a major cut." Each new migration is also sorted after master's latest migration. The rule, its fixture guidance and the downgrade selector have one owner: [Additive migrations](testing-and-build.md#additive-migrations-operator-rule-2026-11-07).
 
 ## SignalR -> Query Invalidation Mapping
 

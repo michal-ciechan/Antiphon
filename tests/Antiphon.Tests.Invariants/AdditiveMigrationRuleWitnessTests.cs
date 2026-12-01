@@ -18,7 +18,8 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class AdditiveMigrationRuleWitnessTests
 {
-    private const string Rule = "Migrations should be additive; Down must fail safely.";
+    // Restated 2026-12-01 for the major upgrade contract (docs/release-gates.md "Major versions and upgrades").
+    private const string Rule = "Migrations expand within a major and contract only at a major cut.";
 
     // CARD-1789 A-1: operator rule 2026-11-07, reaffirmed 2026-11-08.
     private const string SortClause = "sorted after master's latest migration";
@@ -39,7 +40,7 @@ public sealed class AdditiveMigrationRuleWitnessTests
         "migrations, public DTOs/routes, operation labels, remote script functions and statement budgets";
 
     private const string CodeLine =
-        "MIGRATION: additive, sorted after master's latest; Down fails safely. Run migrations row (downgrade selector, model classes); report red/green counts";
+        "MIGRATION: expand only (contract at a major cut), sorted after master's latest. Run migrations row (downgrade selector, model classes); report red/green counts";
 
     private const string ReviewLine = "MIGRATION: run downgrade selector; report its count.";
 

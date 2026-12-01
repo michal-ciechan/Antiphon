@@ -13,9 +13,11 @@ scripts/antiphon build-slot --label migration-scaffold -- dotnet ef migrations a
 
 Keep the generated `yyyyMMddHHmmss_Name` ID, migration, designer and updated `AppDbContextModelSnapshot.cs` together in `server/Migrations`. The migrations assembly is `Antiphon.Server.Persistence` (CARD-1729 phase 3), which compiles `server/Migrations` by link, so the EF CLI takes that project, the server as startup project, and `--output-dir ../../server/Migrations`. Review the generated operations and any data SQL. Every new ID must sort after master’s latest migration. If master lands a newer migration first, remove and re-scaffold the unpublished migration on the updated base. Keep published history intact.
 
-## Keep upgrades additive
+## Expand within a major, contract at a major cut
 
-Add schema without removing existing data or breaking the previous server during a rollout. Introduce new storage alongside existing storage and backfill where needed. Review generated drops, renames and constraints for compatibility with existing rows and writers. Reverse changes in `Down` only where reversal preserves data. Where reversal would discard durable data, make `Down` fail safely with a clear exception before making changes.
+Within a major, add schema without removing existing data or breaking the previous server during a rollout: minor releases roll out and roll back against one database, so the previous build must keep working on the new schema. Introduce new storage alongside existing storage and backfill where needed. Review generated drops, renames and constraints for compatibility with existing rows and writers. Drops and renames of old shapes (the contract step) wait for the next major cut, where the [major upgrade contract](release-gates.md#major-versions-and-upgrades) guarantees every installation first ran the last release of the previous major; list them in that major's release note.
+
+"Down must fail safely" is guidance, not an enforced rule. Production never runs `Down`, no check reads `Down` bodies, and some current migrations' `Down` drops populated columns. Prefer a `Down` that reverses only where reversal preserves data and otherwise throws a clear exception before making changes.
 
 `AdditiveMigrationRuleWitnessTests` pins the written rule, ordering requirement and verification instructions in the guides and stage briefs. Code and Review inspect the actual operations and run the affected checks. Migration-specific tests can exercise a safe reversal or a refusal where that behavior matters. See the [additive rule and downgrade selector](testing-and-build.md#additive-migrations-operator-rule-2026-11-07).
 
