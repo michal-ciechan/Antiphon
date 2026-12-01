@@ -293,7 +293,9 @@ public sealed class ReviewService(
                 Complete(parked, merged ? "merge" : "close", merged ? "merged on the code host" : "closed on the code host", now);
             await SupersedeGatesAsync(run, merged ? "the PR was merged" : "the PR was closed", now, ct);
             // GitHub #65: check the open findings against the final head, and record what is left, before the run ends.
-            await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct);
+            var finished = await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct);
+            if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+                await FinishCommentAsync(run, finished, ct);
             ReviewWorkflowExecutor.Finish(run, merged ? ReviewRunStatus.Merged : ReviewRunStatus.Closed, now);
             await db.SaveChangesAsync(ct);
             await PublishAsync(id, ct);
@@ -721,6 +723,82 @@ public sealed class ReviewService(
         return report;
     }
 
+    /// <summary>GitHub #65: the finish report as a PR comment (Review:Policy:FinishComment). Best effort.</summary>
+    private async Task FinishCommentAsync(ReviewRun run, ReviewFinishReport report, CancellationToken ct)
+    {
+        try
+        {
+            var binding = router.Resolve(run.Subject);
+            if (binding.Host.Capabilities.CanPostConversation)
+                await binding.Host.PostConversationCommentAsync(binding.Target, "**Antiphon review finished**\n\n" + report.Summary(), ct);
+        }
+        catch (CodeHostException)
+        {
+            // The run keeps the report on its finish node.
+        }
+    }
+
+    /// <summary>
+    /// GitHub #65: asks <c>still_present</c> of the findings the anchor rule kept open, on the diff from the last reviewed head
+    /// to the final one. A confident no (p below 0.5) fixes the finding with a bot Fixed event; a refusal or failure keeps it.
+    /// </summary>
+    private async Task<ReviewFinishReport> FinishModelCheckAsync(ReviewFinishReport report, List<ReviewFinding> findings, CodeHostBinding binding,
+        ReviewPolicySettings repoPolicy, DateTime now, CancellationToken ct)
+    {
+        var keys = report.Verdicts.Where(v => v.Verdict == "still-present").Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        var asked = findings.Where(f => keys.Contains(f.Key) && f.Anchor.Trim().Length > 0).ToList();
+        if (asked.Count == 0)
+            return report;
+        string? diff;
+        try
+        {
+            diff = await binding.Host.GetDiffAsync(binding.Target, new CodeHostRange(report.ReviewedHead, report.FinalHead), ct);
+        }
+        catch (CodeHostException)
+        {
+            return report;
+        }
+
+        var questions = asked.Select(f => DecisionQuestion.Noul(ReviewIntakeSteps.StillPresentName(f.Key),
+            $"Is finding {f.Key} ({f.Title}, at {f.FilePath}: `{f.Anchor.Trim()}`) still present after the change below?")).ToList();
+        Decisions.DecisionChainResult decided;
+        try
+        {
+            decided = await decisions!.DecideAsync(repoPolicy.ThreadVerdictChain,
+                new DecisionRequest(ReviewIntakeSteps.StillPresentState(asked, diff, repoPolicy.DiffWindowChars), questions), ct);
+        }
+        catch (Decisions.DecisionChainException)
+        {
+            return report;
+        }
+
+        var verdicts = report.Verdicts.ToList();
+        foreach (var finding in asked)
+        {
+            if (!decided.Answers.TryGetValue(ReviewIntakeSteps.StillPresentName(finding.Key), out var answer) || answer.Refused)
+                continue;
+            var p = ReviewIntakeSteps.YesProbability(answer);
+            if (p >= ReviewIntakeSteps.StillPresentThreshold)
+                continue;
+            finding.Status = ReviewFindingStatus.Fixed;
+            finding.UpdatedAt = now;
+            db.ReviewFindingEvents.Add(new ReviewFindingEvent
+            {
+                Id = Guid.NewGuid(),
+                FindingId = finding.Id,
+                Action = ReviewFindingAction.Fixed,
+                ActorLogin = ReviewWalk.BotLogin,
+                Text = $"Fixed in {ReviewIntake.Short(report.FinalHead)}: no longer present after the change (still_present p={p:0.00}).",
+                SyncState = finding.ExternalCommentId is null ? ReviewSyncState.NotApplicable : ReviewSyncState.Pending,
+                CreatedAt = now,
+            });
+            var at = verdicts.FindIndex(v => v.Key == finding.Key);
+            verdicts[at] = new ReviewFinishVerdict(finding.Key, "fixed", $"model: no longer present (p={p:0.00})");
+        }
+
+        return report with { Verdicts = verdicts };
+    }
+
     /// <summary>
     /// GitHub #65: before a run ends on merge or close, its open findings are checked against the final head
     /// (<see cref="ReviewFinishCheck"/>) and a <see cref="FinishReportNode"/> node records the verdicts and what is left open.
@@ -768,6 +846,11 @@ public sealed class ReviewService(
                 now, e => db.ReviewFindingEvents.Add(e), ct);
             report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
+
+        // GitHub #65: a model still_present check of what the anchor rule kept open, on the change since the last review.
+        var repoPolicy = policy.Value.ForRepo(run.Subject.Repo).Policy;
+        if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
+            report = await FinishModelCheckAsync(report, findings, binding, repoPolicy, now, ct);
 
         var sequence = run.Nodes.Count == 0 ? 0 : run.Nodes.Max(n => n.Sequence);
         db.ReviewNodeExecutions.Add(new ReviewNodeExecution

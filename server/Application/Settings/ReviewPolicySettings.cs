@@ -171,6 +171,15 @@ public sealed class ReviewPolicySettings
     public string ThreadVerdictChain { get; set; } = "decisions-default";
 
     /// <summary>
+    /// GitHub #65: when a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked
+    /// <c>still_present</c> on the change since the last review (the thread-verdict chain); a confident no fixes them.
+    /// </summary>
+    public bool FinishModelCheck { get; set; }
+
+    /// <summary>GitHub #65: post the finish report (what was fixed and what is left) as a PR comment on merge or close.</summary>
+    public bool FinishComment { get; set; }
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty

@@ -217,7 +217,7 @@ public static class ReviewIntakeSteps
     private static int? PreviousIteration(ReviewWalk walk) =>
         walk.Run.Iterations.Where(i => i.Iteration < walk.Iteration.Iteration).Select(i => (int?)i.Iteration).Max();
 
-    private static string StillPresentState(IReadOnlyList<ReviewFinding> findings, string? diff, int budget)
+    internal static string StillPresentState(IReadOnlyList<ReviewFinding> findings, string? diff, int budget)
     {
         var state = new StringBuilder("Open review findings, each anchored on one line of code:\n");
         foreach (var finding in findings)
