@@ -1151,6 +1151,7 @@ public class AgentTaskCheckInterpreterTests
             services.AddScoped<DelegateCheckProbe>();
             // No AgentControlService: the provisioner's start is best-effort and optional, and this
             // harness never launches anything.
+            services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<CheckInterpreterProvisioner>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
@@ -1214,7 +1215,7 @@ public class AgentTaskCheckInterpreterTests
                 NullLogger<AgentTaskCheckService>.Instance,
                 ptyProfile: null,
                 interpreter: new CheckInterpreterProvisioner(
-                    dead, Options.Create(_settings), Clock,
+                    new StandingSpecialistStore(dead), Options.Create(_settings), Clock,
                     NullLogger<CheckInterpreterProvisioner>.Instance),
                 alerts: _provider.CreateScope().ServiceProvider.GetRequiredService<IAlertService>());
         }

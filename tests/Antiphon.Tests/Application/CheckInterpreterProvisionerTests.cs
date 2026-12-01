@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -25,11 +23,11 @@ namespace Antiphon.Tests.Application;
 /// Claude transcript root, which is the CARD-0006 hazard removed by construction), and the contract
 /// being reconciled from the constant rather than trusted from the row.</para>
 ///
-/// <para>Every test uses its own slug, its own scratch directory, and its own cloned database:
-/// the standing-seat fallback cannot adopt another Check owner, and <see cref="Agent.Slug"/>
-/// remains uniquely indexed.</para>
+/// <para>Every test uses its own slug, its own scratch directory, and its own in-memory agent store
+/// (CARD-1729 Phase 9; the EF store has its own Postgres test): the standing-seat fallback cannot
+/// adopt another Check owner, and <see cref="Agent.Slug"/> remains unique.</para>
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public class CheckInterpreterProvisionerTests
 {
     [Test]
@@ -91,8 +89,7 @@ public class CheckInterpreterProvisionerTests
         second.ShouldNotBeNull();
         second.Id.ShouldBe(first.Id, "found by slug, not created again");
         (await ReloadAsync(scratch, first.Id)).UpdatedAt.ShouldBe(stampAfterCreate, "and not written to either");
-        await using var verify = CreateContext(scratch);
-        (await verify.Agents.CountAsync(a => a.Slug == settings.CheckInterpreterAgentSlug)).ShouldBe(1);
+        scratch.Store.Agents.Snapshot().Count(a => a.Slug == settings.CheckInterpreterAgentSlug).ShouldBe(1);
     }
 
     [Test]
@@ -105,11 +102,7 @@ public class CheckInterpreterProvisionerTests
         var first = await EnsureAsync(settings, scratch);
         first.ShouldNotBeNull();
 
-        await using (var db = CreateContext(scratch))
-        {
-            db.Agents.Remove(await db.Agents.SingleAsync(a => a.Id == first.Id));
-            await db.SaveChangesAsync();
-        }
+        scratch.Store.Agents.Delete(first.Id).ShouldBeTrue();
 
         var recreated = await EnsureAsync(settings, scratch);
 
@@ -129,12 +122,8 @@ public class CheckInterpreterProvisionerTests
         var agent = await EnsureAsync(settings, scratch);
         agent.ShouldNotBeNull();
 
-        await using (var db = CreateContext(scratch))
-        {
-            var row = await db.Agents.SingleAsync(a => a.Id == agent.Id);
-            row.SystemPromptAppend = "You are a helpful assistant. Feel free to investigate.";
-            await db.SaveChangesAsync();
-        }
+        scratch.Store.Agents.Edit(agent.Id,
+            row => row.SystemPromptAppend = "You are a helpful assistant. Feel free to investigate.");
 
         await EnsureAsync(settings, scratch);
 
@@ -171,8 +160,7 @@ public class CheckInterpreterProvisionerTests
 
         (await EnsureAsync(settings, scratch)).ShouldBeNull();
 
-        await using var verify = CreateContext(scratch);
-        (await verify.Agents.AnyAsync(a => a.Slug == settings.CheckInterpreterAgentSlug)).ShouldBeFalse();
+        scratch.Store.Agents.Any(a => a.Slug == settings.CheckInterpreterAgentSlug).ShouldBeFalse();
         Directory.Exists(Path.Combine(scratch.Path, ".claude")).ShouldBeFalse("not even the hook file");
     }
 
@@ -265,9 +253,8 @@ public class CheckInterpreterProvisionerTests
         await using var scratch = await TempWorkspace.CreateAsync();
         var settings = SettingsFor(scratch.Path);
         settings.SpecialistClaudeConfigPath = scratch.ClaudeConfigPath;
-        await using var db = CreateContext(scratch);
         var provisioner = new CheckInterpreterProvisioner(
-            db, Options.Create(settings), TimeProvider.System, NullLogger<CheckInterpreterProvisioner>.Instance);
+            scratch.Store, Options.Create(settings), TimeProvider.System, NullLogger<CheckInterpreterProvisioner>.Instance);
 
         (await provisioner.EnsureAsync(CancellationToken.None)).ShouldNotBeNull();
 
@@ -278,7 +265,7 @@ public class CheckInterpreterProvisionerTests
 
     private static DelegationSettings SettingsFor(string directory) => new()
     {
-        // Unique per test: the database is now per test; unique slug still documents the unique index.
+        // Unique per test: the store is per test; unique slug still documents the unique index.
         CheckInterpreterAgentSlug = $"check-interp-{Guid.NewGuid():N}"[..24],
         CheckInterpreterWorkingDirectory = directory,
     };
@@ -288,22 +275,15 @@ public class CheckInterpreterProvisionerTests
         TempWorkspace scratch,
         ILogger<CheckInterpreterProvisioner>? logger = null)
     {
-        await using var db = CreateContext(scratch);
         var provisioner = new CheckInterpreterProvisioner(
-            db, Options.Create(settings), TimeProvider.System,
+            scratch.Store, Options.Create(settings), TimeProvider.System,
             logger ?? NullLogger<CheckInterpreterProvisioner>.Instance,
             claudeConfigJsonPath: scratch.ClaudeConfigPath);
         return await provisioner.EnsureAsync(CancellationToken.None);
     }
 
-    private static async Task<Agent> ReloadAsync(TempWorkspace scratch, Guid agentId)
-    {
-        await using var db = CreateContext(scratch);
-        return await db.Agents.AsNoTracking().SingleAsync(a => a.Id == agentId);
-    }
-
-    private static AppDbContext CreateContext(TempWorkspace scratch) =>
-        new(TestDbFixture.CreateDbContextOptions(scratch.Schema.ConnectionString));
+    private static Task<Agent> ReloadAsync(TempWorkspace scratch, Guid agentId) =>
+        Task.FromResult(scratch.Store.Reload(agentId));
 
     private sealed class ListLogger<T>(List<string> sink) : ILogger<T>
     {
@@ -323,27 +303,15 @@ public class CheckInterpreterProvisionerTests
     {
         private readonly string _configDir;
 
-        public IsolatedTestSchema Schema { get; }
+        public InMemoryStandingSpecialistStore Store { get; } = new();
         public string Path { get; }
         public string ClaudeConfigPath { get; }
 
-        public static async Task<TempWorkspace> CreateAsync(bool writeClaudeConfig = true)
-        {
-            var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            try
-            {
-                return new TempWorkspace(schema, writeClaudeConfig);
-            }
-            catch
-            {
-                await schema.DisposeAsync();
-                throw;
-            }
-        }
+        public static Task<TempWorkspace> CreateAsync(bool writeClaudeConfig = true) =>
+            Task.FromResult(new TempWorkspace(writeClaudeConfig));
 
-        private TempWorkspace(IsolatedTestSchema schema, bool writeClaudeConfig)
+        private TempWorkspace(bool writeClaudeConfig)
         {
-            Schema = schema;
             Path = Directory.CreateTempSubdirectory("antiphon-interp-test").FullName;
             _configDir = Directory.CreateTempSubdirectory("antiphon-claude-cfg").FullName;
             ClaudeConfigPath = System.IO.Path.Combine(_configDir, ".claude.json");
@@ -351,13 +319,13 @@ public class CheckInterpreterProvisionerTests
                 File.WriteAllText(ClaudeConfigPath, """{"projects":{}}""");
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            await Schema.DisposeAsync();
             try { Directory.Delete(Path, recursive: true); }
             catch (IOException) { }
             try { Directory.Delete(_configDir, recursive: true); }
             catch (IOException) { }
+            return ValueTask.CompletedTask;
         }
     }
 }

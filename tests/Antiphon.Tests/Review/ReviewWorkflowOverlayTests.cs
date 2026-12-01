@@ -151,6 +151,39 @@ public class ReviewWorkflowOverlayTests
     }
 
     /// <summary>
+    /// CARD-2218: a malformed overlay that is not a YAML error is still a conflict (the last good graph stays), never an
+    /// exception that fails every new run at creation: a non-scalar param key, a non-scalar key nested in a param value,
+    /// a param value nested past the depth cap, and a chain where <c>between</c> needs one edge.
+    /// </summary>
+    [Test]
+    [Arguments("override:\n  publish:\n    ? [a]\n    : x\n", "plain name")]
+    [Arguments("override:\n  publish:\n    extra: { ? [a] : x }\n", "plain name")]
+    [Arguments("deep", "nests deeper than")]
+    [Arguments("insert:\n  - { node: x, between: \"packs -> review -> publish\", definition: { kind: code, run: RecordBaseDrift } }\n", "one edge")]
+    public void A_malformed_overlay_that_is_not_a_yaml_error_is_a_conflict_not_an_exception(string operation, string conflict)
+    {
+        if (operation == "deep")
+            operation = "override:\n  publish:\n    extra: " + new string('[', 70) + new string(']', 70) + "\n";
+
+        var result = ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\n" + operation);
+
+        result.Applied.ShouldBeFalse();
+        result.Effective.ShouldBeNull();
+        result.Conflicts.ShouldContain(c => c.Contains(conflict), string.Join("; ", result.Conflicts));
+    }
+
+    /// <summary>CARD-2218: a param value whose alias contains itself is a conflict, not a stack overflow that ends the server.</summary>
+    [Test]
+    public void A_param_alias_that_contains_itself_is_a_conflict()
+    {
+        var result = ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\noverride:\n  publish:\n    extra: &x [1, *x]\n");
+
+        result.Applied.ShouldBeFalse();
+        result.Effective.ShouldBeNull();
+        result.Conflicts.ShouldContain(c => c.Contains("nests deeper than"), string.Join("; ", result.Conflicts));
+    }
+
+    /// <summary>
     /// A real upstream change: the default gains a node after the overlay was written. Applying the overlay to the new
     /// default keeps both the upstream node and the overlay's changes, and the result is marked rebased.
     /// </summary>

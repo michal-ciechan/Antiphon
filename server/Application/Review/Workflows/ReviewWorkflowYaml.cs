@@ -94,19 +94,40 @@ public static class ReviewWorkflowYaml
         return new WorkflowNode(id, kind, Scalar(body, "run"), Scalar(body, "description"), ParseParams(body));
     }
 
-    /// <summary>A node mapping's keys other than kind, run and description.</summary>
+    /// <summary>
+    /// A node mapping's keys other than kind, run and description. A key that is not a plain name, or a value nested
+    /// past <see cref="MaxValueDepth"/> or larger than <see cref="MaxValueNodes"/> (an alias that contains itself, or
+    /// aliases that multiply), throws <see cref="WorkflowYamlException"/> (CARD-2218).
+    /// </summary>
     internal static Dictionary<string, object?> ParseParams(YamlMappingNode body)
     {
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var budget = new ValueBudget();
         foreach (var (paramKey, paramValue) in body.Children)
         {
-            var keyText = ((YamlScalarNode)paramKey).Value ?? "";
+            var keyText = KeyText(paramKey);
             if (!NodeKeys.Contains(keyText))
-                parameters[keyText] = ToValue(paramValue);
+                parameters[keyText] = ToValue(paramValue, 0, budget);
         }
 
         return parameters;
     }
+
+    /// <summary>Deeper param values (or an alias that contains itself) are refused, never walked.</summary>
+    internal const int MaxValueDepth = 64;
+
+    /// <summary>A bound on the nodes read from one node's params, so aliases cannot multiply a small file into an unbounded walk.</summary>
+    internal const int MaxValueNodes = 20_000;
+
+    private sealed class ValueBudget
+    {
+        public int Nodes;
+    }
+
+    private static string KeyText(YamlNode key) =>
+        key is YamlScalarNode scalar
+            ? scalar.Value ?? ""
+            : throw new WorkflowYamlException($"A param name must be a plain name, not {key.NodeType.ToString().ToLowerInvariant()} {key}.");
 
     /// <summary>One <c>edges</c> item: an arrow chain, or a mapping with <c>edge</c> and its options.</summary>
     internal static IEnumerable<WorkflowEdge> ParseEdgeItem(YamlNode item)
@@ -159,19 +180,38 @@ public static class ReviewWorkflowYaml
 
     private static string? Scalar(YamlMappingNode mapping, string key) => (Child(mapping, key) as YamlScalarNode)?.Value;
 
-    /// <summary>Scalars become int, bool or string; sequences lists; mappings dictionaries.</summary>
-    private static object? ToValue(YamlNode node) => node switch
+    /// <summary>Scalars become int, bool or string; sequences lists; mappings dictionaries (a repeated key keeps the last).</summary>
+    private static object? ToValue(YamlNode node, int depth, ValueBudget budget)
     {
-        YamlScalarNode { Value: null } => null,
-        YamlScalarNode scalar when scalar.Style is ScalarStyle.Plain
-            && long.TryParse(scalar.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) => number,
-        YamlScalarNode scalar when scalar.Style is ScalarStyle.Plain && scalar.Value is "true" or "false" => scalar.Value == "true",
-        YamlScalarNode scalar => scalar.Value,
-        YamlSequenceNode sequence => sequence.Children.Select(ToValue).ToList(),
-        YamlMappingNode mapping => mapping.Children.ToDictionary(
-            p => ((YamlScalarNode)p.Key).Value ?? "", p => ToValue(p.Value), StringComparer.Ordinal),
-        _ => null,
-    };
+        if (depth > MaxValueDepth)
+            throw new WorkflowYamlException($"A param value nests deeper than {MaxValueDepth} levels, or an alias contains itself.");
+        if (++budget.Nodes > MaxValueNodes)
+            throw new WorkflowYamlException($"A node's params have more than {MaxValueNodes} values.");
+        switch (node)
+        {
+            case YamlScalarNode { Value: null }:
+                return null;
+            case YamlScalarNode scalar when scalar.Style is ScalarStyle.Plain
+                && long.TryParse(scalar.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number):
+                return number;
+            case YamlScalarNode scalar when scalar.Style is ScalarStyle.Plain && scalar.Value is "true" or "false":
+                return scalar.Value == "true";
+            case YamlScalarNode scalar:
+                return scalar.Value;
+            case YamlSequenceNode sequence:
+                var items = new List<object?>(sequence.Children.Count);
+                foreach (var child in sequence.Children)
+                    items.Add(ToValue(child, depth + 1, budget));
+                return items;
+            case YamlMappingNode mapping:
+                var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (var (key, value) in mapping.Children)
+                    values[KeyText(key)] = ToValue(value, depth + 1, budget);
+                return values;
+            default:
+                return null;
+        }
+    }
 }
 
 public sealed class WorkflowYamlException(string message) : Exception(message);

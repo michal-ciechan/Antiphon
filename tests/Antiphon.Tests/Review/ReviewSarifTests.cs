@@ -36,4 +36,39 @@ public class ReviewSarifTests
         ReviewSarif.ToFindings(diagnostics, Diff, new ReviewSarifSettings { MaxFindings = 0 }).OverCap.ShouldBe(1);
         ReviewSarif.PackSection(findings).ShouldContain("- src/Lease.cs:13 CA2016:");
     }
+
+    /// <summary>The <see cref="Sarif"/> fixture's first result with one malformed part.</summary>
+    public const string NonNumericStartLine = """
+        { "version": "2.1.0", "runs": [ { "tool": { "driver": { "name": "Microsoft.CodeAnalysis" } }, "results": [
+          { "ruleId": "CA2016", "level": "warning", "message": { "text": "Forward the CancellationToken parameter to methods." },
+            "locations": [ { "physicalLocation": { "artifactLocation": { "uri": "src/Lease.cs" }, "region": { "startLine": "13" } } } ] } ] } ] }
+        """;
+
+    private const string NonStringRuleId = """
+        { "version": "2.1.0", "runs": [ { "tool": { "driver": { "name": "Microsoft.CodeAnalysis" } }, "results": [
+          { "ruleId": 2016, "level": "warning", "message": { "text": "Forward the CancellationToken parameter to methods." },
+            "locations": [ { "physicalLocation": { "artifactLocation": { "uri": "src/Lease.cs" }, "region": { "startLine": 13 } } } ] } ] } ] }
+        """;
+
+    /// <summary>
+    /// GitHub #80: malformed SARIF (bad JSON, a non-numeric startLine, a non-string ruleId) throws a parse error at once,
+    /// which the executor turns into a failed node (onFailure: continue keeps the walk going); it never hangs.
+    /// </summary>
+    [Test]
+    [Arguments("bad-json")]
+    [Arguments("start-line")]
+    [Arguments("rule-id")]
+    public void GH80_Malformed_sarif_fails_the_parse_cleanly(string malformed)
+    {
+        var sarif = malformed switch
+        {
+            "bad-json" => """{ "version": "2.1.0", "runs": [ { "results": [ """,
+            "start-line" => NonNumericStartLine,
+            _ => NonStringRuleId,
+        };
+
+        var failure = Should.Throw<Exception>(() => ReviewSarif.Parse(sarif));
+
+        (failure is System.Text.Json.JsonException or InvalidOperationException).ShouldBeTrue(failure.GetType().FullName);
+    }
 }

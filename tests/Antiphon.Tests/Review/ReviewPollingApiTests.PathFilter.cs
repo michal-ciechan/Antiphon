@@ -139,6 +139,48 @@ public partial class ReviewPollingApiTests
                 factory.Host.Pr(number).Close();
         }
     }
+
+    /// <summary>
+    /// GitHub #85 acceptance: a comment command starts a run whatever the path filter says. The filter only decides which
+    /// PRs get a run on their own; a trusted <c>/antiphon review</c> on a PR the filter skipped still starts one.
+    /// </summary>
+    [Test]
+    public async Task A_review_comment_starts_a_run_on_a_pr_the_path_filter_skipped()
+    {
+        const string repo = "acme/deployments-comment";
+        const int teamC = 821;
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        var original = settings.Repos;
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 8087);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
+        factory.Host.ContainsPullRequest = (target, number) => target.Repo == repo && number == teamC;
+        factory.Host.Open(teamC, "Bump team-c", "erin", BaseSha, HeadSha, [new("tenants/team-c/prod-eu/values.yaml", CodeHostFileStatus.Modified, 1, 1)], Diff);
+        using var http = factory.CreateClient();
+        try
+        {
+            settings.Repos = [new ReviewPollingRepo { Repo = repo, IncludePaths = ["tenants/team-a/**"] }];
+            var poller = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
+
+            var pass = await PassAsync(poller);
+            (pass.OpenPullRequests, pass.RunsStarted, pass.PathSkipped).ShouldBe((1, 0, 1), "821 touches only team-c");
+
+            factory.Host.Comment(teamC, "8211", "lee", "COLLABORATOR", "/antiphon review");
+            pass = await PassAsync(poller);
+            (pass.CommandsHandled, pass.RunsStarted, pass.PathSkipped).ShouldBe((1, 1, 0), "the command starts a run; the PR then has one, so it is not judged");
+
+            var runs = (await http.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}"))
+                .GetProperty("items").EnumerateArray().Select(r => r.GetProperty("subject").GetProperty("prNumber").GetInt32()).ToList();
+            runs.ShouldBe([teamC]);
+        }
+        finally
+        {
+            settings.Repos = original;
+            factory.Host.ContainsPullRequest = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.Pr(teamC).Close();
+        }
+    }
 }
 
 /// <summary>GitHub #85: the path filter matcher on its own.</summary>

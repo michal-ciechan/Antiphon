@@ -70,7 +70,7 @@ internal sealed class OutputDistillationHarness : IDisposable
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton(Options.Create(_settings));
-        services.AddScoped(p => new OutputDistillerProvisioner(p.GetRequiredService<AppDbContext>(),
+        services.AddScoped(p => new OutputDistillerProvisioner(new StandingSpecialistStore(p.GetRequiredService<AppDbContext>()),
             Options.Create(_settings), Clock, NullLogger<OutputDistillerProvisioner>.Instance,
             claudeConfigJsonPath: Path.Combine(_scratch, "claude-test.json")));
         services.AddSingleton(Options.Create(new AgentSessionSettings()));

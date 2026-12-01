@@ -358,7 +358,7 @@ public class AgentWorkspaceProvisionerTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var provisioner = new CheckInterpreterProvisioner(
-            db, Options.Create(settings), TimeProvider.System,
+            new StandingSpecialistStore(db), Options.Create(settings), TimeProvider.System,
             NullLogger<CheckInterpreterProvisioner>.Instance,
             control: null,
             workspace: NewProvisioner());

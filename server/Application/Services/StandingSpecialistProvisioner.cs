@@ -1,10 +1,9 @@
 ﻿using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -34,7 +33,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class StandingSpecialistProvisioner
 {
-    private readonly AppDbContext _db;
+    private readonly IStandingSpecialistStore _store;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
     private readonly AgentControlService? _control;
@@ -42,14 +41,14 @@ public sealed class StandingSpecialistProvisioner
     private readonly string? _claudeConfigJsonPath;
 
     public StandingSpecialistProvisioner(
-        AppDbContext db,
+        IStandingSpecialistStore store,
         TimeProvider timeProvider,
         ILogger logger,
         AgentControlService? control = null,
         AgentWorkspaceProvisioner? workspace = null,
         string? claudeConfigJsonPath = null)
     {
-        _db = db;
+        _store = store;
         _timeProvider = timeProvider;
         _logger = logger;
         _control = control;
@@ -63,10 +62,9 @@ public sealed class StandingSpecialistProvisioner
     /// </summary>
     public async Task<Agent> EnsureAsync(SpecialistSpec spec, CancellationToken ct)
     {
-        var existing = await _db.Agents.FirstOrDefaultAsync(a => a.Slug == spec.Slug, ct);
+        var existing = await _store.FindBySlugAsync(spec.Slug, ct);
         if (existing is null && spec.OwnsStandingSeat)
-            existing = await _db.Agents.FirstOrDefaultAsync(a => a.StandingSpecialistRole == spec.Role
-                && a.StandingSpecialistOwnerId == a.Id, ct);
+            existing = await _store.FindSeatOwnerAsync(spec.Role, ct);
         if (existing is not null)
         {
             await ReconcileAsync(existing, spec, ct);
@@ -97,8 +95,7 @@ public sealed class StandingSpecialistProvisioner
             agent.StandingSpecialistOwnerId = agent.Id;
             agent.StandingSpecialistRole = spec.Role;
         }
-        _db.Agents.Add(agent);
-        await _db.SaveChangesAsync(ct);
+        await _store.AddAsync(agent, ct);
 
         _workspace?.Provision(agent);
 
@@ -130,7 +127,7 @@ public sealed class StandingSpecialistProvisioner
         {
             agent.StandingSpecialistOwnerId = agent.Id;
             agent.StandingSpecialistRole = spec.Role;
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(agent, ct);
         }
         PrepareWorkspace(spec with { WorkingDirectory = agent.WorkingDirectory });
         _workspace?.Provision(agent);
@@ -143,7 +140,7 @@ public sealed class StandingSpecialistProvisioner
             spec.DisplayName, agent.Slug, spec.ContractVersion);
         agent.SystemPromptAppend = spec.Contract;
         agent.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(agent, ct);
     }
 
     private void PrepareWorkspace(SpecialistSpec spec)

@@ -1118,7 +1118,7 @@ public class AgentTaskCheckSweepTests
                 TimeProvider.System,
                 NullLogger<AgentTaskCheckService>.Instance,
                 interpreter: new CheckInterpreterProvisioner(
-                    db, Options.Create(_settings), TimeProvider.System,
+                    new StandingSpecialistStore(db), Options.Create(_settings), TimeProvider.System,
                     NullLogger<CheckInterpreterProvisioner>.Instance));
         }
 
@@ -1126,7 +1126,7 @@ public class AgentTaskCheckSweepTests
         {
             await using var db = CreateContext();
             var agent = await new CheckInterpreterProvisioner(
-                    db, Options.Create(_settings), TimeProvider.System,
+                    new StandingSpecialistStore(db), Options.Create(_settings), TimeProvider.System,
                     NullLogger<CheckInterpreterProvisioner>.Instance)
                 .EnsureAsync(CancellationToken.None);
             agent.ShouldNotBeNull();

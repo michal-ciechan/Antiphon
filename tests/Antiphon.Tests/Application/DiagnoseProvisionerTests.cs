@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -18,10 +16,13 @@ namespace Antiphon.Tests.Application;
 /// CARD-0352 S2 — the standing diagnose seat exists, is supervised, and carries a contract
 /// that lives in code. Mirrors <see cref="CheckInterpreterProvisionerTests"/> against the
 /// diagnose spec.
+/// The agent rows live in an in-memory store per test (CARD-1729 Phase 9); the EF store has its own Postgres test.
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public class DiagnoseProvisionerTests
 {
+    private readonly InMemoryStandingSpecialistStore _store = new();
+
     [Test]
     public async Task the_first_call_creates_the_specialist_with_the_shape_the_design_depends_on()
     {
@@ -80,8 +81,7 @@ public class DiagnoseProvisionerTests
         second.ShouldNotBeNull();
         second.Id.ShouldBe(first.Id, "found by slug, not created again");
         (await ReloadAsync(first.Id)).UpdatedAt.ShouldBe(stampAfterCreate, "and not written to either");
-        await using var verify = CreateContext();
-        (await verify.Agents.CountAsync(a => a.Slug == settings.DiagnoseAgentSlug)).ShouldBe(1);
+        _store.Agents.Snapshot().Count(a => a.Slug == settings.DiagnoseAgentSlug).ShouldBe(1);
     }
 
     [Test]
@@ -92,11 +92,7 @@ public class DiagnoseProvisionerTests
         var first = await EnsureAsync(settings, scratch);
         first.ShouldNotBeNull();
 
-        await using (var db = CreateContext())
-        {
-            db.Agents.Remove(await db.Agents.SingleAsync(a => a.Id == first.Id));
-            await db.SaveChangesAsync();
-        }
+        _store.Agents.Delete(first.Id).ShouldBeTrue();
 
         var recreated = await EnsureAsync(settings, scratch);
 
@@ -114,12 +110,7 @@ public class DiagnoseProvisionerTests
         var agent = await EnsureAsync(settings, scratch);
         agent.ShouldNotBeNull();
 
-        await using (var db = CreateContext())
-        {
-            var row = await db.Agents.SingleAsync(a => a.Id == agent.Id);
-            row.SystemPromptAppend = "You are a helpful assistant. Feel free to investigate.";
-            await db.SaveChangesAsync();
-        }
+        _store.Agents.Edit(agent.Id, row => row.SystemPromptAppend = "You are a helpful assistant. Feel free to investigate.");
 
         await EnsureAsync(settings, scratch);
 
@@ -153,8 +144,7 @@ public class DiagnoseProvisionerTests
 
         (await EnsureAsync(settings, scratch)).ShouldBeNull();
 
-        await using var verify = CreateContext();
-        (await verify.Agents.AnyAsync(a => a.Slug == settings.DiagnoseAgentSlug)).ShouldBeFalse();
+        _store.Agents.Any(a => a.Slug == settings.DiagnoseAgentSlug).ShouldBeFalse();
         Directory.Exists(Path.Combine(scratch.Path, ".claude")).ShouldBeFalse("not even the hook file");
     }
 
@@ -231,9 +221,8 @@ public class DiagnoseProvisionerTests
         using var scratch = new TempWorkspace();
         var settings = SettingsFor(scratch.Path);
         settings.SpecialistClaudeConfigPath = scratch.ClaudeConfigPath;
-        await using var db = CreateContext();
         var provisioner = new DiagnoseProvisioner(
-            db, Options.Create(settings), TimeProvider.System, NullLogger<DiagnoseProvisioner>.Instance);
+            _store, Options.Create(settings), TimeProvider.System, NullLogger<DiagnoseProvisioner>.Instance);
 
         (await provisioner.EnsureAsync(CancellationToken.None)).ShouldNotBeNull();
 
@@ -246,26 +235,19 @@ public class DiagnoseProvisionerTests
         DiagnoseWorkingDirectory = directory,
     };
 
-    private static async Task<Agent?> EnsureAsync(
+    private async Task<Agent?> EnsureAsync(
         DelegationSettings settings,
         TempWorkspace scratch,
         ILogger<DiagnoseProvisioner>? logger = null)
     {
-        await using var db = CreateContext();
         var provisioner = new DiagnoseProvisioner(
-            db, Options.Create(settings), TimeProvider.System,
+            _store, Options.Create(settings), TimeProvider.System,
             logger ?? NullLogger<DiagnoseProvisioner>.Instance,
             claudeConfigJsonPath: scratch.ClaudeConfigPath);
         return await provisioner.EnsureAsync(CancellationToken.None);
     }
 
-    private static async Task<Agent> ReloadAsync(Guid agentId)
-    {
-        await using var db = CreateContext();
-        return await db.Agents.AsNoTracking().SingleAsync(a => a.Id == agentId);
-    }
-
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+    private Task<Agent> ReloadAsync(Guid agentId) => Task.FromResult(_store.Reload(agentId));
 
     private sealed class ListLogger<T>(List<string> sink) : ILogger<T>
     {
