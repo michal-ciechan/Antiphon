@@ -296,6 +296,116 @@ public sealed class GitHubCodeHost(
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub did not report thread {id} as resolved.");
     }
 
+    private const string ThreadDetail = """
+        nodes {
+          id isResolved isOutdated path line originalLine
+          comments(first: 50) { nodes { databaseId body createdAt url author { login } } }
+        }
+        """;
+
+    /// <summary>GitHub #64: every review thread with its state and comments, by owner/name.</summary>
+    public const string ReviewThreadDetailsQuery = """
+        query($owner: String!, $name: String!, $number: Int!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              reviewThreads(first: 100, after: $after) {
+                pageInfo { hasNextPage endCursor }
+        """ + ThreadDetail + """
+              }
+            }
+          }
+        }
+        """;
+
+    private const string ReviewThreadDetailsByPullRequestQuery = """
+        query($id: ID!, $after: String) {
+          node(id: $id) {
+            ... on PullRequest {
+              reviewThreads(first: 100, after: $after) {
+                pageInfo { hasNextPage endCursor }
+        """ + ThreadDetail + """
+              }
+            }
+          }
+        }
+        """;
+
+    /// <summary>GitHub #64: every review thread on the PR (paged GraphQL <c>reviewThreads</c>): state, place and comments.</summary>
+    public async Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var number = RequirePr(target);
+        string? pullNode = null;
+        string[]? namedRepository = null;
+        if (target.Repository is not null)
+        {
+            using var pull = Parse(await GetAsync(target, $"{RepoPath(target)}/pulls/{number}", JsonMediaType, ct), "pull request");
+            pullNode = Text(pull.RootElement, "node_id")
+                ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub did not identify the pull request node.");
+        }
+        else
+        {
+            namedRepository = RepoPath(target).Split('/');
+        }
+
+        var list = new List<CodeHostReviewThread>();
+        string? after = null;
+        for (var page = 0; page < MaxThreadPages; page++)
+        {
+            var variables = new Dictionary<string, object?> { ["after"] = after };
+            if (namedRepository is not null)
+            {
+                variables["owner"] = Uri.UnescapeDataString(namedRepository[1]);
+                variables["name"] = Uri.UnescapeDataString(namedRepository[2]);
+                variables["number"] = number;
+            }
+            else
+            {
+                variables["id"] = pullNode;
+            }
+
+            using var doc = await GraphQlAsync(target, namedRepository is null ? ReviewThreadDetailsByPullRequestQuery : ReviewThreadDetailsQuery, variables, ct);
+            var data = doc.RootElement.GetProperty("data");
+            var pr = default(JsonElement);
+            if (namedRepository is null)
+                data.TryGetProperty("node", out pr);
+            else if (data.TryGetProperty("repository", out var repo) && repo.ValueKind == JsonValueKind.Object)
+                repo.TryGetProperty("pullRequest", out pr);
+            if (pr.ValueKind != JsonValueKind.Object)
+                throw new CodeHostException(CodeHostFailureKind.NotFound, $"GitHub GraphQL found no pull request {target.Repo}#{number}.");
+            var threads = pr.GetProperty("reviewThreads");
+            foreach (var node in threads.GetProperty("nodes").EnumerateArray())
+            {
+                if (Text(node, "id") is not { } nodeId)
+                    continue;
+                var comments = new List<CodeHostThreadComment>();
+                if (node.TryGetProperty("comments", out var c) && c.TryGetProperty("nodes", out var cn) && cn.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var comment in cn.EnumerateArray())
+                    {
+                        if (!comment.TryGetProperty("databaseId", out var id) || id.ValueKind != JsonValueKind.Number)
+                            continue;
+                        var author = comment.TryGetProperty("author", out var a) && a.ValueKind == JsonValueKind.Object ? Text(a, "login") ?? "ghost" : "ghost";
+                        var created = comment.TryGetProperty("createdAt", out var at) && at.ValueKind == JsonValueKind.String ? at.GetDateTime().ToUniversalTime() : DateTime.MinValue;
+                        comments.Add(new CodeHostThreadComment(id.GetRawText(), author, Text(comment, "body") ?? "", created, Text(comment, "url")));
+                    }
+                }
+
+                int? Line(string name) => node.TryGetProperty(name, out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
+                list.Add(new CodeHostReviewThread(nodeId,
+                    node.TryGetProperty("isResolved", out var r) && r.ValueKind == JsonValueKind.True,
+                    node.TryGetProperty("isOutdated", out var o) && o.ValueKind == JsonValueKind.True,
+                    Text(node, "path"), Line("line") ?? Line("originalLine"), comments));
+            }
+
+            var info = threads.GetProperty("pageInfo");
+            if (!info.TryGetProperty("hasNextPage", out var more) || more.ValueKind != JsonValueKind.True)
+                break;
+            after = Text(info, "endCursor");
+        }
+
+        return list;
+    }
+
     /// <summary>The PR's review threads by the database id of their first comment (paged GraphQL <c>reviewThreads</c>).</summary>
     public async Task<IReadOnlyDictionary<string, string>> ThreadIdsByCommentAsync(CodeHostTarget target, CancellationToken ct)
     {

@@ -321,6 +321,8 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   gates: ReviewGateDto[]
   /** GitHub #88: what a dry run would have sent, in order */
   dryRunWrites?: DryRunWriteDto[]
+  /** GitHub #64: findings imported from other reviewers' PR threads */
+  foundByOthers?: number
 }
 
 export interface FindingEventDto {

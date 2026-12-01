@@ -59,6 +59,13 @@ public interface ICodeHost
     Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #64: every review thread on the PR, with its resolved and outdated state, place and comments. A host that
+    /// cannot list threads returns none.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReviewThread>>([]);
+
+    /// <summary>
     /// Resolves a thread by its host thread id (<see cref="CodeHostPostedComment.ThreadId"/>). When no
     /// thread id was recorded, callers pass the id of the comment that started the thread; GitHub maps
     /// it to the thread itself.
@@ -265,6 +272,13 @@ public sealed record CodeHostPostedComment(string Path, int Line, string Comment
 public sealed record CodeHostPostedReview(string ReviewId, string? Url, IReadOnlyList<CodeHostPostedComment> Comments);
 
 public sealed record CodeHostThreadReply(string CommentId, string? Url);
+
+/// <summary>One comment in a PR review thread (GitHub #64).</summary>
+public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url);
+
+/// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
+public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,
+    IReadOnlyList<CodeHostThreadComment> Comments);
 
 public enum CodeHostStatusState
 {

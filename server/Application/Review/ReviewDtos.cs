@@ -110,6 +110,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #88: what a dry run would have sent, in order; empty for a live run.</summary>
     public IReadOnlyList<DryRunWriteDto> DryRunWrites { get; init; } = [];
+
+    /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
+    public int FoundByOthers { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);

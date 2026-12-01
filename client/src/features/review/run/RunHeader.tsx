@@ -75,6 +75,13 @@ export function RunHeader({
                 </Badge>
               </Tooltip>
             )}
+            {(run.foundByOthers ?? 0) > 0 && (
+              <Tooltip label="Review threads opened by other reviewers, imported as findings flagged external" withArrow openDelay={300}>
+                <Badge size="sm" variant="outline" color="grape" data-testid="review-run-found-by-others">
+                  {run.foundByOthers} found by others
+                </Badge>
+              </Tooltip>
+            )}
             {run.waitingOn && (
               <Badge size="sm" variant="light" color={WAITING_ON_META[run.waitingOn].color}>
                 waiting on {WAITING_ON_META[run.waitingOn].label.toLowerCase()}
