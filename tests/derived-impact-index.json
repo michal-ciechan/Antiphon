@@ -21795,6 +21795,7 @@
     {
       "path": "server/Application/Review/ReviewSimpleChange.cs",
       "classes": [
+        "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests"
       ]
     },
@@ -21882,6 +21883,7 @@
       "classes": [
         "ReviewCliFailureWorkflowTests",
         "ReviewEndToEndApiTests",
+        "ReviewOpenGateDtoTests",
         "ReviewPromptNodeTests",
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowRoutingTests",
@@ -41171,7 +41173,8 @@
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowScopedSaveApiTests",
+        "ScriptedCodeHostTests"
       ]
     },
     {
@@ -41192,6 +41195,7 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewSarifTests.cs",
       "classes": [
+        "GitHubCodeHostTests",
         "ReviewEndToEndApiTests"
       ]
     },

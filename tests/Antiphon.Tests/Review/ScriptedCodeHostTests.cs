@@ -7,6 +7,7 @@ namespace Antiphon.Tests.Review;
 /// CARD-2211: the end-to-end fake host keys scripted PRs by number only, so a host shared by a test class refuses a
 /// second <c>Open</c> of a number instead of silently replacing the first case's PR under a run still walking it.
 /// </summary>
+[Category("Unit")]
 public class ScriptedCodeHostTests
 {
     private static readonly string Base = new('a', 40);
