@@ -238,11 +238,13 @@ namespace Antiphon.Nightly
         /// proposed tag without reserving it. The same candidate id at another SHA, or the same SHA under another
         /// candidate, refuses (D-3 immutability). A long-lived candidate (rc-YYYY-MM-DD-&lt;sha12&gt;) is proposed
         /// vMAJOR.YYYYMMDD.PATCH-rc.K (ReleaseGateTags.Allocation over the journal and the remote tags); a legacy stamp
-        /// candidate the smallest PATCH free that UTC day under ReleaseGateTags.CurrentMajor. cutUtc MinValue is now. remoteTags is required: the caller passes the remote
+        /// candidate the smallest PATCH (from 0) free that UTC day. major is the candidate's version.json major
+        /// (ReleaseGateTags.MajorAt); a reused reservation keeps its recorded tag. cutUtc MinValue is now. remoteTags is required: the caller passes the remote
         /// inventory (empty is explicit), never nothing.
         /// </summary>
-        public ReleaseGateProposal Proposal(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags)
+        public ReleaseGateProposal Proposal(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags, int major)
         {
+            if (major < 1) throw new NightlyRefusal("release major must be positive, got " + major.ToString(CultureInfo.InvariantCulture));
             if (remoteTags == null) throw new ArgumentNullException(nameof(remoteTags), "RemoteTags is required (the remote tag inventory; empty is explicit)");
             if (!ReleaseGateCredit.FullSha(sha)) throw new NightlyRefusal("reservation requires a full sha, got " + sha);
             if (cutUtc == DateTime.MinValue) cutUtc = _clock.GetUtcNow().UtcDateTime;
@@ -270,10 +272,10 @@ namespace Antiphon.Nightly
                 var occupancy = new List<(string Tag, string FinalTag)>();
                 foreach (var row in rows) occupancy.Add((Str(row["tag"]), Str(row["finalTag"])));
                 foreach (var remote in remoteTags) occupancy.Add((remote ?? "", ""));
-                var allocation = ReleaseGateTags.Allocation(occupancy, cutUtc);
+                var allocation = ReleaseGateTags.Allocation(occupancy, cutUtc, major);
                 return new ReleaseGateProposal
                 {
-                    Tag = ReleaseGateTags.NewPreReleaseTag(cutUtc, allocation.Sequence, allocation.Rc), Sequence = allocation.Sequence, Rc = allocation.Rc,
+                    Tag = ReleaseGateTags.NewPreReleaseTag(major, cutUtc, allocation.Sequence, allocation.Rc), Sequence = allocation.Sequence, Rc = allocation.Rc,
                     Journal = journal,
                 };
             }
@@ -285,20 +287,20 @@ namespace Antiphon.Nightly
             foreach (var text in tags)
             {
                 var parsed = ReleaseGateTags.Tag(text);
-                if (parsed.Ok && ReleaseGateTags.SameLine(parsed, ReleaseGateTags.CurrentMajor, day)) used.Add(parsed.Sequence);
+                if (parsed.Ok && ReleaseGateTags.SameLine(parsed, major, day)) used.Add(parsed.Sequence);
             }
-            var next = 1;
+            var next = 0;
             while (used.Contains(next)) next++;
-            return new ReleaseGateProposal { Tag = ReleaseGateTags.NewTag(cutUtc, next), Sequence = next, Journal = journal };
+            return new ReleaseGateProposal { Tag = ReleaseGateTags.NewTag(major, cutUtc, next), Sequence = next, Journal = journal };
         }
 
         /// <summary>
         /// New-ReleaseGateTagReservation: the candidate's existing reservation (Reused), or the proposal appended to the
         /// journal as an unpublished row stamped reservedAt now. Idempotent by candidate id; refuses as Proposal does.
         /// </summary>
-        public ReleaseGateProposal Reserve(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags)
+        public ReleaseGateProposal Reserve(string journalPath, string candidateId, string sha, DateTime cutUtc, string[] remoteTags, int major)
         {
-            var proposal = Proposal(journalPath, candidateId, sha, cutUtc, remoteTags);
+            var proposal = Proposal(journalPath, candidateId, sha, cutUtc, remoteTags, major);
             if (proposal.Reused) return proposal;
             var entries = new List<JsonNode>();
             foreach (var entry in Entries(proposal.Journal)) entries.Add(Clone(entry));

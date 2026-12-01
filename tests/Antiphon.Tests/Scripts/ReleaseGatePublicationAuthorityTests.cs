@@ -201,16 +201,16 @@ public sealed class ReleaseGatePublicationAuthorityTests
             ["schemaVersion"] = 1,
             ["reservations"] = new JsonArray(new JsonObject
             {
-                ["candidateId"] = "rc-20260923T020000Z", ["sha"] = ReleaseGateFixture.ShaC, ["tag"] = "v1.20260923.1", ["sequence"] = 1,
+                ["candidateId"] = "rc-20260923T020000Z", ["sha"] = ReleaseGateFixture.ShaC, ["tag"] = "v1.20260923.0", ["sequence"] = 1,
                 ["reservedAt"] = "2026-09-23T02:00:00Z", ["published"] = true, ["releaseId"] = "R-0",
-                ["releaseUrl"] = "https://example/releases/tag/v1.20260923.1",
+                ["releaseUrl"] = "https://example/releases/tag/v1.20260923.0",
             }),
         });
         var journalBefore = ReleaseAuthority.Sha256(File.ReadAllBytes(journal));
         var secondPreview = fx.Publish(o => o.WhatIf = true);
         var journalAfter = ReleaseAuthority.Sha256(File.ReadAllBytes(journal));
-        rows.Check(absentBefore && absentAfter && firstPreview.Result.ExitCode == 0 && firstPreview.Result.Tag == "v1.20260923.1"
-                && secondPreview.Result.ExitCode == 0 && secondPreview.Result.Tag == "v1.20260923.2" && journalBefore == journalAfter && fx.NoRemoteWrite(),
+        rows.Check(absentBefore && absentAfter && firstPreview.Result.ExitCode == 0 && firstPreview.Result.Tag == "v1.20260923.0"
+                && secondPreview.Result.ExitCode == 0 && secondPreview.Result.Tag == "v1.20260923.1" && journalBefore == journalAfter && fx.NoRemoteWrite(),
             whatIfTagRow,
             "absent-after=" + absentAfter + " tags=" + firstPreview.Result.Tag + "/" + secondPreview.Result.Tag + " same=" + (journalBefore == journalAfter)
             + " refusal=" + secondPreview.Result.Refusal);

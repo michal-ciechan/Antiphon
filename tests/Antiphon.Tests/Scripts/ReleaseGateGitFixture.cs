@@ -109,10 +109,10 @@ public sealed class ReleaseGateGitFixture : IDisposable
     public string C { get; private set; } = "";
 
     /// <summary>The long-lived candidate's first pre-release tag.</summary>
-    public string PreTag { get; } = "v1.20261015.1-rc.1";
+    public string PreTag { get; } = "v1.20261015.0-rc.1";
 
     /// <summary>PreTag's final spelling.</summary>
-    public string FinalTag { get; } = "v1.20261015.1";
+    public string FinalTag { get; } = "v1.20261015.0";
 
     public string Checkout => Fx.Checkout;
     public string ReleaseRoot => Fx.ReleaseRoot;
@@ -203,7 +203,7 @@ public sealed class ReleaseGateGitFixture : IDisposable
     public void InitializePromotionReservation()
     {
         var journals = ReleaseGateJournal.Production();
-        journals.Reserve(PublicationsPath, CandidateId, Head, new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc), []);
+        journals.Reserve(PublicationsPath, CandidateId, Head, new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc), [], 1);
         journals.MarkPublished(PublicationsPath, CandidateId, "fixture-pre", "https://example.invalid/fixture/pre");
     }
 

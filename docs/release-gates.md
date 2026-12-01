@@ -550,14 +550,18 @@ Only MINOR is a date:
 
 | Part | Meaning |
 |---|---|
-| MAJOR | A positive integer, bumped only on demand for a breaking change (an explicit operator commit, never automatic). The first major is `1`. |
+| MAJOR | A positive integer from the repository-root file `version.json` (`{ "major": 1 }`), bumped only on demand for a breaking change. The first major is `1`. |
 | MINOR | The UTC cut date as `YYYYMMDD`, for example `20261201`. It is a plain SemVer integer, so dates order numerically. |
-| PATCH | A positive counter per MAJOR and MINOR (the old daily `N`): the first release cut on a UTC date is `1`, and the next date starts at `1` again. |
+| PATCH | A counter per MAJOR and MINOR from `0` (the old daily `N`): the first release cut on a UTC date is `0`, the next `1`, and the next date starts at `0` again. |
 | `-rc.K` | Pre-release `K` of that PATCH, a positive integer. Promotion drops it. |
 
-Examples: `v1.20261201.1-rc.1`, `v1.20261201.1-rc.2`, final `v1.20261201.1`, then
-`v1.20261201.2-rc.1` the same day and `v1.20261202.1-rc.1` the next. SemVer precedence
-orders them `v1.20261201.1-rc.2 < v1.20261201.1 < v1.20261201.2-rc.1 < v1.20261202.1-rc.1 < v2.20260105.1`.
+Examples: `v1.20261201.0-rc.1`, `v1.20261201.0-rc.2`, final `v1.20261201.0`, then
+`v1.20261201.1-rc.1` the same day and `v1.20261202.0-rc.1` the next. SemVer precedence
+orders them `v1.20261201.0-rc.2 < v1.20261201.0 < v1.20261201.1-rc.1 < v1.20261202.0-rc.1 < v2.20260105.0`.
+
+A two-part tag (`v1.20261201`) is never produced: SemVer needs all three parts, so the
+first release of a date is `.0`. The parser refuses a two-part tag (`tag-shape`), because
+it would be a second spelling of the `.0` release.
 
 **Legacy tags.** Tags cut before the change (`v2026.10.15.1`, `v2026.10.15.2`) keep the
 CalVer spelling `vYYYY.MM.DD.N[-rc.K]`. They still parse, they are never renamed, and
@@ -565,9 +569,17 @@ they order before every semantic version: read `vYYYY.MM.DD.N` as `0.YYYYMMDD.N`
 `ReleaseGateTags.Compare` implements this order. A legacy tag occupies no PATCH of a
 semantic version on the same date, and a legacy pre-release promotes to its legacy final.
 
-The current major is `ReleaseGateTags.CurrentMajor` in `scripts/lib/Antiphon.Nightly/ReleaseGateTags.cs`.
-Bumping it is the operator's explicit decision. It lands together with that major's
-release note (next section).
+**The major file.** The current major is `version.json` at the repository root, exactly
+`{ "major": N }` with one key and a positive integer. The publisher reads it from the
+tested commit (`git cat-file blob <sha>:version.json`), never from the working tree, so a
+candidate is tagged with the major its own source declares. A commit without the file
+refuses `version-file-missing`; any other content (another or misspelt key, a string, zero,
+extra keys) refuses `version-file-malformed`. Both refusals happen before a tag is reserved.
+There is no default major. A bump is a one-line commit to `version.json`, made by the
+operator together with that major's release note (next section); nothing bumps it
+automatically. The name sits beside `global.json`; the repository uses no versioning tool
+that also claims `version.json`. The file is owned in `scripts/lib/rc-input-owners.json` as a
+forced-full root, so a major bump qualifies the whole rc input set.
 
 ## Major versions and upgrades
 
@@ -583,11 +595,12 @@ major need no such step. The first precedent is the migration baseline
 [Baseline and legacy chain](database-migrations.md#baseline-and-legacy-chain)): the squashed
 build refuses a partial migration history and names the minimum version to run first.
 
-**Machine-readable minimum: follow-up.** Only that baseline refusal is enforced today.
-The database records no Antiphon release version, so the server cannot tell which major
-last ran against it. Recording the running release at startup, and refusing a start
-whose recorded major is older than the previous major, is follow-up work. Until then
-the release note is the contract.
+**Machine-readable minimum: follow-up (CARD-2206).** Only that baseline refusal is
+enforced today. The database records no Antiphon release version, so the server cannot
+tell which major last ran against it. Recording the running release at startup, and
+refusing a start whose recorded major is older than the previous major, is CARD-2206
+("Startup refuses a database last run by a too-old major"). Until then the release note
+is the contract.
 
 ### Removed in the next major
 
@@ -687,7 +700,7 @@ jointly occupy numbers; a remote final closes its `N`, including hand-published
 and lightweight finals. While the UTC day
 matches, the next new SHA on that day uses the same `N` and the next `K`. After a final
 tag exists for that `N`, or the UTC day changes, the next pre-release starts the next free
-`N` at `K=1`. The same candidate/SHA reuses its reservation across midnight and
+`N` at `K=1`; the first `N` of a day is `0`. The same candidate/SHA reuses its reservation across midnight and
 refuses conflicts without renumbering. Numbers are counted per MAJOR and date: a legacy
 `vYYYY.MM.DD.N` tag on the same date occupies no PATCH. A legacy stamp id still uses its
 stamp date for a final `vMAJOR.YYYYMMDD.PATCH` and publishes it directly, without

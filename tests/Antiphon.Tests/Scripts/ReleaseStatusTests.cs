@@ -60,15 +60,15 @@ public sealed class ReleaseStatusTests
         var unknown = ReleaseStatus.Observe(fx.Options(ShaB), fx.NoNetwork);
         rows.Check(unknown.State == ReleaseStatusResult.Unknown, "C599 StatusIdentity no publication journal is unknown, not latest", unknown.State);
 
-        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), []);
+        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), [], 1);
         var pending = ReleaseStatus.Observe(fx.Options(ShaB), fx.NoNetwork);
         rows.Check(pending.State == ReleaseStatusResult.Unreleased, "C599 StatusIdentity a reserved but unpublished tag is not released", pending.State);
 
-        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.1");
+        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.0");
         var released = ReleaseStatus.Observe(fx.Options(ShaB), fx.NoNetwork);
-        rows.Check(released.State == ReleaseStatusResult.Released && released.Tag == "v1.20260923.1",
+        rows.Check(released.State == ReleaseStatusResult.Released && released.Tag == "v1.20260923.0",
             "C599 StatusIdentity an exact sha match reports released with its tag", released.Tag);
-        rows.Check(released.ReleaseUrl.Contains("releases/tag/v1.20260923.1", StringComparison.Ordinal),
+        rows.Check(released.ReleaseUrl.Contains("releases/tag/v1.20260923.0", StringComparison.Ordinal),
             "C599 StatusIdentity the release url is the GitHub tag address", released.ReleaseUrl);
 
         var newer = ReleaseStatus.Observe(fx.Options(ShaC), fx.NoNetwork);
@@ -87,8 +87,8 @@ public sealed class ReleaseStatusTests
     {
         using var fx = new Fixture();
         var journals = new ReleaseGateJournal(TimeProvider.System);
-        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), []);
-        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.1");
+        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), [], 1);
+        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.0");
 
         var released = ReleaseStatus.Observe(fx.Options(), fx.Version(200, "{\"version\":\"" + ShaB + "\",\"capabilities\":[\"land-v2\",\"rc\"]}"));
         released.State.ShouldBe(ReleaseStatusResult.Released);
@@ -106,8 +106,8 @@ public sealed class ReleaseStatusTests
     {
         using var fx = new Fixture();
         var journals = new ReleaseGateJournal(TimeProvider.System);
-        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), []);
-        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.1");
+        journals.Reserve(fx.Journal, CandidateId, ShaB, new DateTime(2026, 9, 23, 8, 30, 0, DateTimeKind.Utc), [], 1);
+        journals.MarkPublished(fx.Journal, CandidateId, "R1", "https://example/releases/tag/v1.20260923.0");
         foreach (var http in new[] { fx.NoNetwork, fx.Version(503, "{}"), fx.Version(200, "not json"), fx.Version(200, "{\"capabilities\":[]}"), fx.Version(200, "[]") })
         {
             var status = ReleaseStatus.Observe(fx.Options(), http);

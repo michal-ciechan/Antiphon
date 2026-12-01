@@ -29,7 +29,7 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReleasePublishTests
 {
-    private const string StampTag = "v1.20260923.1";
+    private const string StampTag = "v1.20260923.0";
 
     [Test]
     public void C599_PublicationGate()
@@ -404,5 +404,29 @@ public sealed class ReleasePublishTests
         launcher.ShouldNotContain("publish-release", Case.Sensitive);
         File.Exists(Path.Combine(ReleaseGateFixture.ScriptsRoot, "publish-release.ps1")).ShouldBeFalse();
         File.Exists(Path.Combine(ReleaseGateFixture.ScriptsRoot, "promote-release.ps1")).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Major_comes_from_version_json_at_the_tested_sha_and_fails_closed()
+    {
+        // The publisher reads version.json from the tested commit: a bump to major 2 there spells v2.
+        using (var fx = ReleaseGateFixture.Create(versionFile: "{ \"major\": 2 }\n"))
+        {
+            var bumped = fx.Publish().Result;
+            (bumped.ExitCode == 0 && bumped.Published && bumped.Tag == "v2.20260923.0").ShouldBeTrue(bumped.Tag + ":" + bumped.Refusal);
+        }
+        // A commit without the file, or with a malformed one, refuses before anything is reserved or written.
+        foreach (var (body, reason) in new (string?, string)[]
+                 {
+                     (null, "version-file-missing"), ("not json", "version-file-malformed"), ("{ \"major\": 0 }", "version-file-malformed"),
+                     ("{ \"major\": \"1\" }", "version-file-malformed"), ("{ \"Major\": 1 }", "version-file-malformed"),
+                     ("{ \"major\": 1, \"minor\": 0 }", "version-file-malformed"), ("[1]", "version-file-malformed"),
+                 })
+        {
+            using var fx = ReleaseGateFixture.Create(versionFile: body);
+            var r = fx.Publish().Result;
+            (r.ExitCode == 3 && !r.Published && r.Refusal == reason && string.IsNullOrEmpty(r.Tag) && !File.Exists(fx.PublicationsPath))
+                .ShouldBeTrue((body ?? "<none>") + " -> " + r.ExitCode + ":" + r.Refusal + ":" + r.Tag);
+        }
     }
 }

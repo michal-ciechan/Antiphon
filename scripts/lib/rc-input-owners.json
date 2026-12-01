@@ -38,6 +38,7 @@
     { "path": "tests/Antiphon.Tests/TestHelpers/*Limit.cs", "consumers": ["*"], "reason": "forced-full-spawn-limit" },
     { "path": "tests/Antiphon.Observability.Tests/ExternalBoundaryTests.cs", "consumers": ["*"], "reason": "forced-full-spawn-limit" },
     { "path": "antiphon.areas.json", "consumers": ["*"], "reason": "forced-full-root" },
+    { "path": "version.json", "consumers": ["*"], "reason": "forced-full-root" },
     { "path": ".editorconfig", "consumers": ["*"], "reason": "forced-full-root" },
     { "path": ".github/**", "consumers": ["*"], "reason": "forced-full-root" },
     { "path": "tests/derived-impact-index.json", "consumers": ["*"], "reason": "forced-full-root" },

@@ -878,10 +878,10 @@ public sealed class ReleaseCutTests
         var record = new ReleaseCutResult
         {
             CandidateId = "rc-2026-11-30-aaaaaaaaaaaa", Ref = "rc/2026-11-30", Sha = new string('a', 40), ScheduleSlot = "manual", WindmillJobId = "j", Tested = true,
-            Published = true, Tag = "v1.20261130.1-rc.1", ExitCode = 0, Selection = new System.Collections.Specialized.OrderedDictionary { ["runId"] = "r", ["contract"] = new Dictionary<string, object> { ["deep"] = new[] { 1, 2 } } },
+            Published = true, Tag = "v1.20261130.0-rc.1", ExitCode = 0, Selection = new System.Collections.Specialized.OrderedDictionary { ["runId"] = "r", ["contract"] = new Dictionary<string, object> { ["deep"] = new[] { 1, 2 } } },
         };
         record.ToJson().ShouldBe("{\"candidateId\":\"rc-2026-11-30-aaaaaaaaaaaa\",\"ref\":\"rc/2026-11-30\",\"sha\":\"" + new string('a', 40) + "\",\"scheduleSlot\":\"manual\","
-            + "\"windmillJobId\":\"j\",\"tested\":true,\"published\":true,\"tag\":\"v1.20261130.1-rc.1\",\"refusal\":\"\",\"exitCode\":0,"
+            + "\"windmillJobId\":\"j\",\"tested\":true,\"published\":true,\"tag\":\"v1.20261130.0-rc.1\",\"refusal\":\"\",\"exitCode\":0,"
             + "\"selection\":{\"runId\":\"r\",\"contract\":{\"deep\":[1,2]}}}");
     }
 }

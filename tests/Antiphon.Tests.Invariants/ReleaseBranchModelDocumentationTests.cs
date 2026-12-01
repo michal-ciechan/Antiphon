@@ -47,6 +47,18 @@ public sealed class ReleaseBranchModelDocumentationTests
     }
 
     [Test]
+    public void The_repository_names_its_release_major_in_version_json()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(Read("version.json"));
+        var root = document.RootElement;
+        root.EnumerateObject().Select(property => property.Name).ShouldBe(["major"]);
+        root.GetProperty("major").GetInt32().ShouldBeGreaterThanOrEqualTo(1);
+        var text = Read(ReleaseGatesPath);
+        text.ShouldContain("`version.json`", Case.Sensitive);
+        text.ShouldContain("A two-part tag", Case.Sensitive);
+    }
+
+    [Test]
     public void C1311_ReleaseBranchPointers()
     {
         foreach (var relative in new[]

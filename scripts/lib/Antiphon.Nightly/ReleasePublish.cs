@@ -274,10 +274,13 @@ namespace Antiphon.Nightly
             var cutUtc = ReleaseGateCredit.Utc(candidate != null && candidate.TryGetValue("cutUtc", out var cut) ? cut : null) ?? host.UtcNow;
             if (ReleaseGateTags.LongLivedCandidateId(candidateId)) cutUtc = attemptUtc;
             var remoteTags = inventory.Tags.ToArray();
+            // The major comes from version.json at the tested SHA, read through git; a missing or malformed file refuses
+            // (version-file-missing, version-file-malformed) before anything is reserved.
+            var major = ReleaseGateTags.MajorAt(checkout, sha);
             // Read-only: -WhatIf reports the proposed tag and never reserves it, so publications.json is untouched.
             var reservation = options.WhatIf
-                ? journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags)
-                : journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags);
+                ? journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major)
+                : journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
             var tag = reservation.Tag;
             result.Tag = tag;
             result.Resumed = reservation.Reused;

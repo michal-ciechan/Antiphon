@@ -1,6 +1,7 @@
 // Release tags, candidate ids and remote refs of the release gate (moved from release-gate.ps1). D-4 and D-8, re-spelt
-// as semantic versions on 2026-12-01: release tags are vMAJOR.YYYYMMDD.PATCH - MAJOR bumped only on demand
-// (CurrentMajor), MINOR the UTC cut date, PATCH a positive counter per MAJOR and date - and pre-releases add -rc.K.
+// as semantic versions on 2026-12-01: release tags are vMAJOR.YYYYMMDD.PATCH - MAJOR read from version.json at the
+// candidate SHA and bumped only on demand, MINOR the UTC cut date, PATCH a counter per MAJOR and date from 0 - and
+// pre-releases add -rc.K. A two-part tag (vMAJOR.YYYYMMDD) is never produced and never accepted.
 // Legacy CalVer tags vYYYY.MM.DD.N[-rc.K] still parse (Major 0, Legacy) and order before every semantic version. The credit
 // verdict and the candidate ref are ReleaseGateCredit; the remote reads that use these are ReleaseGateRemote, the
 // publication journal ReleaseGateJournal (unit 12 of 2026-11-22-remaining-ps1-to-csharp.md: the records are typed, no
@@ -9,6 +10,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Antiphon.Nightly
@@ -35,7 +38,7 @@ namespace Antiphon.Nightly
         /// <summary>The tag's day (MINOR), midnight UTC.</summary>
         public DateTime Date { get; init; }
 
-        /// <summary>PATCH: the positive counter per major and day (the legacy daily sequence N).</summary>
+        /// <summary>PATCH: the counter per major and day from 0 (a legacy tag's daily sequence N, from 1).</summary>
         public int Sequence { get; init; }
 
         /// <summary>The tag text as given.</summary>
@@ -67,14 +70,14 @@ namespace Antiphon.Nightly
     public static class ReleaseGateTags
     {
         /// <summary>
-        /// The MAJOR new tags are cut under. Bumped only by an explicit operator commit for a breaking change, together
-        /// with that major's release note naming the minimum previous version to run first (docs/release-gates.md, Major
-        /// versions and upgrades). Never derived or bumped automatically.
+        /// The repository-root file that names the MAJOR new tags are cut under, {"major": N}. The publisher reads it at the
+        /// candidate SHA (never the working tree). A bump is a one-line commit made with that major's release note
+        /// (docs/release-gates.md, Major versions and upgrades); nothing derives or bumps it automatically.
         /// </summary>
-        public const int CurrentMajor = 1;
+        public const string VersionFilePath = "version.json";
 
         // PowerShell -match: case-insensitive. At most nine digits per number, so every accepted number fits an int.
-        private static readonly Regex TagPattern = new Regex(@"^v(?<major>[1-9]\d{0,8})\.(?<y>\d{4})(?<m>\d{2})(?<d>\d{2})\.(?<n>[1-9]\d{0,8})(?:-rc\.(?<k>[1-9]\d{0,8}))?$",
+        private static readonly Regex TagPattern = new Regex(@"^v(?<major>[1-9]\d{0,8})\.(?<y>\d{4})(?<m>\d{2})(?<d>\d{2})\.(?<n>0|[1-9]\d{0,8})(?:-rc\.(?<k>[1-9]\d{0,8}))?$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex LegacyTagPattern = new Regex(@"^v(?<y>\d{4})\.(?<m>\d{2})\.(?<d>\d{2})\.(?<n>[1-9]\d{0,8})(?:-rc\.(?<k>[1-9]\d{0,8}))?$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -114,14 +117,11 @@ namespace Antiphon.Nightly
             return new ReleaseGateTag { Ok = true, Major = major, Legacy = legacy, Date = date, Sequence = n, Tag = tag, Prerelease = prerelease, Rc = k };
         }
 
-        /// <summary>New-ReleaseGateTag (D-8): vMAJOR.YYYYMMDD.PATCH under CurrentMajor, from the UTC cut date and a positive PATCH.</summary>
-        public static string NewTag(DateTime cutUtc, int sequence) => NewTag(CurrentMajor, cutUtc, sequence);
-
-        /// <summary>vMAJOR.YYYYMMDD.PATCH for an explicit positive major.</summary>
+        /// <summary>New-ReleaseGateTag (D-8): vMAJOR.YYYYMMDD.PATCH from a positive major, the UTC cut date and PATCH 0 or more.</summary>
         public static string NewTag(int major, DateTime cutUtc, int sequence)
         {
             if (major < 1) throw new NightlyRefusal("release major must be positive, got " + major.ToString(CultureInfo.InvariantCulture));
-            if (sequence < 1) throw new NightlyRefusal("release sequence must be positive, got " + sequence.ToString(CultureInfo.InvariantCulture));
+            if (sequence < 0) throw new NightlyRefusal("release patch must not be negative, got " + sequence.ToString(CultureInfo.InvariantCulture));
             var u = cutUtc.ToUniversalTime();
             return string.Format(CultureInfo.InvariantCulture, "v{0}.{1:0000}{2:00}{3:00}.{4}", major, u.Year, u.Month, u.Day, sequence);
         }
@@ -154,10 +154,52 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>New-ReleaseGatePreReleaseTag (D-4): vMAJOR.YYYYMMDD.PATCH-rc.K, K a positive integer.</summary>
-        public static string NewPreReleaseTag(DateTime cutUtc, int sequence, int rc)
+        public static string NewPreReleaseTag(int major, DateTime cutUtc, int sequence, int rc)
         {
             if (rc < 1) throw new NightlyRefusal("release rc number must be positive, got " + rc.ToString(CultureInfo.InvariantCulture));
-            return NewTag(cutUtc, sequence) + "-rc." + rc.ToString(CultureInfo.InvariantCulture);
+            return NewTag(major, cutUtc, sequence) + "-rc." + rc.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// The MAJOR in a version.json body: exactly one property "major" holding an integer from 1 to 999999999. Anything
+        /// else (not JSON, not an object, another or a misspelt key, a string, a fraction, zero) refuses version-file-malformed.
+        /// </summary>
+        public static int ParseVersionFile(string text)
+        {
+            const string malformed = "version-file-malformed";
+            try
+            {
+                using var document = JsonDocument.Parse(text ?? "");
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) throw new NightlyRefusal(malformed);
+                var count = 0;
+                var major = 0;
+                foreach (var property in root.EnumerateObject())
+                {
+                    count++;
+                    if (!string.Equals(property.Name, "major", StringComparison.Ordinal) || property.Value.ValueKind != JsonValueKind.Number
+                        || !property.Value.TryGetInt32(out major)) throw new NightlyRefusal(malformed);
+                }
+                if (count != 1 || major < 1 || major > 999999999) throw new NightlyRefusal(malformed);
+                return major;
+            }
+            catch (JsonException)
+            {
+                throw new NightlyRefusal(malformed);
+            }
+        }
+
+        /// <summary>
+        /// The MAJOR at the candidate: version.json read from the commit sha in the checkout through git (cat-file, never
+        /// the working tree). A sha that is not a full SHA, or a commit without the file, refuses version-file-missing; an
+        /// unparsable body refuses version-file-malformed. Fail closed: there is no default major.
+        /// </summary>
+        public static int MajorAt(string checkout, string sha)
+        {
+            if (!ReleaseGateCredit.FullSha(sha)) throw new NightlyRefusal("version-file-missing");
+            var run = ReleaseAuthority.Git(checkout, "cat-file", "blob", sha + ":" + VersionFilePath);
+            if (run.ExitCode != 0) throw new NightlyRefusal("version-file-missing");
+            return ParseVersionFile(Encoding.UTF8.GetString(run.Bytes ?? new byte[0]).TrimStart('\uFEFF'));
         }
 
         /// <summary>The canonical spelling of a parsed tag: its FinalTag, plus -rc.K for a pre-release.</summary>
@@ -203,13 +245,13 @@ namespace Antiphon.Nightly
         /// <summary>
         /// Get-ReleaseGatePreReleaseAllocation (D-4): one open N (PATCH) per major and UTC day. The next new SHA takes the
         /// next K of the highest open N. A final tag, or a reservation whose finalTag names that N, closes it; the next
-        /// pre-release then takes the next free N at K=1. A new UTC day starts at N=1. Only tags of CurrentMajor occupy
+        /// pre-release then takes the next free N at K=1. A new UTC day starts at N=0. Only tags of this major occupy
         /// numbers; a legacy tag on the same day occupies none. occupancy is the journal's (tag, finalTag) pairs and the
         /// remote tags (with no finalTag), in that order.
         /// </summary>
-        public static ReleaseGateAllocation Allocation(IEnumerable<(string Tag, string FinalTag)> occupancy, DateTime cutUtc)
+        public static ReleaseGateAllocation Allocation(IEnumerable<(string Tag, string FinalTag)> occupancy, DateTime cutUtc, int major)
         {
-            var major = CurrentMajor;
+            if (major < 1) throw new NightlyRefusal("release major must be positive, got " + major.ToString(CultureInfo.InvariantCulture));
             var day = cutUtc.ToUniversalTime().ToString("yyyy.MM.dd", CultureInfo.InvariantCulture);
             var closed = new List<int>();
             var used = new List<int>();
@@ -236,7 +278,7 @@ namespace Antiphon.Nightly
                     if (!used.Contains(finalParsed.Sequence)) used.Add(finalParsed.Sequence);
                 }
             }
-            var bestN = 0;
+            var bestN = -1;
             var bestK = 0;
             for (var i = 0; i < openN.Count; i++)
             {
@@ -247,8 +289,8 @@ namespace Antiphon.Nightly
                     bestK = openK[i];
                 }
             }
-            if (bestN >= 1) return new ReleaseGateAllocation(bestN, bestK + 1);
-            var next = 1;
+            if (bestN >= 0) return new ReleaseGateAllocation(bestN, bestK + 1);
+            var next = 0;
             while (used.Contains(next) || closed.Contains(next)) next++;
             return new ReleaseGateAllocation(next, 1);
         }

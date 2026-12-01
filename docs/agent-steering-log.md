@@ -682,6 +682,28 @@ next major (docs/release-gates.md, Major versions and upgrades); do not keep it 
 before that major."
 
 ---
+## 2026-12-01 - PATCH from 0; the major lives in a file read at the candidate SHA
+
+**Context:** The first semantic-version change kept the old daily sequence's start at 1 and held the major in a
+C# constant (`ReleaseGateTags.CurrentMajor`), and asked the owner whether either should change.
+
+**What the agent did:** It numbered PATCH from 1 so the allocator stayed unchanged, and put MAJOR in code so a bump
+was a reviewed code change.
+
+**Why the agent picked it:** Both kept the diff small and reused the settled CARD-1339 allocation rules.
+
+**What the owner preferred:** PATCH starts at 0 ("0 (or missing)"; SemVer needs three parts, so `.0`), and the major
+moves into a checked-in file, `version.json`, read by the release cut at the candidate SHA and failing closed when
+missing or malformed.
+
+**Principle (the agent's reading):** Follow the convention of the format being adopted (SemVer counts from 0), and
+keep release data that an operator bumps out of compiled code, read from the commit being released so the tag
+describes that commit.
+
+**Candidate guidance:** "When adopting a standard format, follow its conventions even where the old scheme differed;
+put operator-bumped release data in a checked-in file read at the released commit, with no default."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

@@ -124,14 +124,14 @@ public sealed class ReleaseTagAllocatorTests
                 () => Row0(r => r["published"] = "true"),
                 () => Row0(r => r["releaseId"] = ReleaseGateFixture.Wrapped(JsonValue.Create("fixture-pre"))),
                 () => Row0(r => r["releaseUrl"] = ReleaseGateFixture.Wrapped(JsonValue.Create("https://example.invalid/pre"))),
-                () => Row0(r => r["finalTag"] = ReleaseGateFixture.Wrapped(JsonValue.Create("v1.20261015.1")))),
+                () => Row0(r => r["finalTag"] = ReleaseGateFixture.Wrapped(JsonValue.Create("v1.20261015.0")))),
             Variant("C1339 G-46 reservation-candidate", "candidate-mismatch",
                 () => Row0(r => r["candidateId"] = "foreign-candidate")),
             Variant("C1339 G-47 reservation-sha", "sha-mismatch",
                 () => Row0(r => r["sha"] = fx.B),
                 () => Row0(r => r["sha"] = fx.Head[..12])),
             Variant("C1339 G-48 reservation-tag", "tag-mismatch",
-                () => Row0(r => r["tag"] = "v1.20261015.2-rc.1"),
+                () => Row0(r => r["tag"] = "v1.20261015.1-rc.1"),
                 () => Row0(r => r["tag"] = fx.PreTag.ToUpperInvariant())),
             Variant("C1339 G-49 reservation-published", "unpublished",
                 () => Row0(r => r["published"] = false)),
@@ -140,7 +140,7 @@ public sealed class ReleaseTagAllocatorTests
             Variant("C1339 G-51 reservation-release-url", "release-identity",
                 () => Row0(r => r["releaseUrl"] = "")),
             Variant("C1339 G-52 reservation-final-consistent", "final-conflict",
-                () => Row0(r => r["finalTag"] = "v1.20261015.2"),
+                () => Row0(r => r["finalTag"] = "v1.20261015.1"),
                 () => Row0(r => r["finalTag"] = fx.PreTag)),
         };
 
@@ -155,7 +155,7 @@ public sealed class ReleaseTagAllocatorTests
             if (label == "C1339 G-52 reservation-final-consistent")
             {
                 var before = File.ReadAllText(path);
-                var wrongFinal = ReleaseGateJournal.Production().RecordFinalTag(path, fx.CandidateId, fx.Head, fx.PreTag, "v1.20261015.2");
+                var wrongFinal = ReleaseGateJournal.Production().RecordFinalTag(path, fx.CandidateId, fx.Head, fx.PreTag, "v1.20261015.1");
                 checks.Add(new ReleaseGateCheck(!wrongFinal && File.ReadAllText(path) == before, "recorder final must match pre-release"));
             }
             if (!resume) ReleaseGateFixture.Matrix(rows, label, checks);
@@ -230,7 +230,7 @@ public sealed class ReleaseTagAllocatorTests
             var unrelated = "";
             if (fault == "silent")
             {
-                ReleaseGateJournal.Production().Reserve(path, "rc-2026-10-15-" + fx.C[..12], fx.C, Cut, [fx.PreTag]);
+                ReleaseGateJournal.Production().Reserve(path, "rc-2026-10-15-" + fx.C[..12], fx.C, Cut, [fx.PreTag], 1);
                 unrelated = At(Reservations(path), 1)?.ToJsonString() ?? "";
             }
             var expectedCount = unrelated.Length > 0 ? 2 : 1;
@@ -431,8 +431,8 @@ public sealed class ReleaseTagAllocatorTests
             var preview = fx.Publish(whatIf: true);
             var previewClean = !File.Exists(fx.PublicationsPath);
             var first = fx.Publish();
-            rows.Check(preview.ExitCode == 0 && preview.Tag == "v1.20261019.1-rc.1" && previewClean && first.ExitCode == 0 && first.Published
-                && first.Tag == "v1.20261019.1-rc.1" && fx.Peel(first.Tag) == fx.Head, "C1339 G-33 utc-day", first.Tag + ":" + first.Refusal);
+            rows.Check(preview.ExitCode == 0 && preview.Tag == "v1.20261019.0-rc.1" && previewClean && first.ExitCode == 0 && first.Published
+                && first.Tag == "v1.20261019.0-rc.1" && fx.Peel(first.Tag) == fx.Head, "C1339 G-33 utc-day", first.Tag + ":" + first.Refusal);
             var calls = fx.ClockSamples;
             rows.Check(calls == 2, "C1339 G-34 one-clock-sample", calls.ToString(CultureInfo.InvariantCulture));
             identityPreserved = File.ReadAllText(candidatePath) == candidateBefore;
@@ -445,19 +445,19 @@ public sealed class ReleaseTagAllocatorTests
             var failed = fx.Publish();
             var journal = fx.PublicationsPath;
             var reserved = At(Reservations(journal), 0)?.DeepClone() ?? new JsonObject();
-            var reservedBeforeMidnight = failed.Refusal == "tag-push-failed" && failed.Tag == "v1.20261019.1-rc.1" && fx.Peel(failed.Tag) == ""
+            var reservedBeforeMidnight = failed.Refusal == "tag-push-failed" && failed.Tag == "v1.20261019.0-rc.1" && fx.Peel(failed.Tag) == ""
                 && !ReleaseGateJournal.Truthy(reserved["published"]);
             fx.Faults = null;
             fx.SetClock("2026-10-20T00:00:01Z");
             var again = fx.Publish();
             var stored = Reservations(journal);
             var row = At(stored, 0);
-            var same = reservedBeforeMidnight && again.ExitCode == 0 && again.Published && again.Resumed && again.Tag == "v1.20261019.1-rc.1" && Count(stored) == 1
+            var same = reservedBeforeMidnight && again.ExitCode == 0 && again.Published && again.Resumed && again.Tag == "v1.20261019.0-rc.1" && Count(stored) == 1
                 && Str(row?["tag"]) == Str(reserved["tag"]) && Str(row?["sha"]) == Str(reserved["sha"]) && Str(row?["candidateId"]) == Str(reserved["candidateId"])
                 && Str(row?["reservedAt"]) == Str(reserved["reservedAt"]);
             fx.SetCandidate(fx.B);
             var next = fx.Publish();
-            rows.Check(same && next.ExitCode == 0 && next.Published && next.Tag == "v1.20261020.1-rc.1" && fx.Peel(next.Tag) == fx.B,
+            rows.Check(same && next.ExitCode == 0 && next.Published && next.Tag == "v1.20261020.0-rc.1" && fx.Peel(next.Tag) == fx.B,
                 "C1339 G-35 midnight-reuse", again.Tag + "/" + next.Tag + ":" + next.Refusal);
         }
 
@@ -465,7 +465,7 @@ public sealed class ReleaseTagAllocatorTests
         {
             stamp.SetClock("2026-10-20T00:00:01Z");
             var legacy = stamp.Publish();
-            rows.Check(legacy.ExitCode == 0 && legacy.Published && legacy.Tag == "v1.20260923.1" && stamp.Peel(legacy.Tag) == stamp.Head,
+            rows.Check(legacy.ExitCode == 0 && legacy.Published && legacy.Tag == "v1.20260923.0" && stamp.Peel(legacy.Tag) == stamp.Head,
                 "C1339 G-36 stamp-day", legacy.Tag + ":" + legacy.Refusal);
         }
         rows.Check(identityPreserved, "C1339 G-37 candidate-date-preserved");
@@ -653,17 +653,17 @@ public sealed class ReleaseTagAllocatorTests
     {
         var rows = new NightlyCaseRows();
 
-        // Two finals on the remote, annotated or lightweight, close sequences 1 and 2; G-19 and G-20 build on the last.
+        // Two finals on the remote, annotated or lightweight, close patches 0 and 1; G-19 and G-20 build on the last.
         ReleaseGateCheck Finals(ReleaseGateGitFixture fx, bool lightweight)
         {
-            foreach (var n in new[] { 1, 2 })
+            foreach (var n in new[] { 0, 1 })
             {
                 var tag = "v1.20261015." + n.ToString(CultureInfo.InvariantCulture);
                 if (lightweight) fx.LocalGit(["tag", tag, fx.Head], remote: true);
                 else fx.AddTag(tag, fx.Head);
             }
             var r = fx.Publish(whatIf: true);
-            return new ReleaseGateCheck(r.ExitCode == 0 && r.Tag == "v1.20261015.3-rc.1" && !File.Exists(fx.PublicationsPath) && fx.NoWrites(),
+            return new ReleaseGateCheck(r.ExitCode == 0 && r.Tag == "v1.20261015.2-rc.1" && !File.Exists(fx.PublicationsPath) && fx.NoWrites(),
                 "lightweight=" + lightweight + " tag=" + r.Tag + ":" + r.Refusal);
         }
         var finalChecks = new List<ReleaseGateCheck>();
@@ -672,33 +672,33 @@ public sealed class ReleaseTagAllocatorTests
         {
             finalChecks.Add(Finals(finals, true));
             ReleaseGateFixture.Matrix(rows, "C1339 G-18 remote-finals", finalChecks);
-            finals.AddTag("v1.20261015.3-rc.4", finals.Head);
+            finals.AddTag("v1.20261015.2-rc.4", finals.Head);
             var r = finals.Publish(whatIf: true);
-            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.3-rc.5", "C1339 G-19 remote-prerelease", r.Tag);
-            finals.AddTag("v1.20261015.3", finals.Head);
+            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.2-rc.5", "C1339 G-19 remote-prerelease", r.Tag);
+            finals.AddTag("v1.20261015.2", finals.Head);
             r = finals.Publish(whatIf: true);
-            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.4-rc.1", "C1339 G-20 remote-final-closes", r.Tag);
+            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.3-rc.1", "C1339 G-20 remote-final-closes", r.Tag);
         }
 
         using (var fx = ReleaseGateGitFixture.Create())
         {
-            fx.AddTag("refs/tags/v1.20261015.1", fx.B);
+            fx.AddTag("refs/tags/v1.20261015.0", fx.B);
             fx.AddTag("irrelevant", fx.B);
-            fx.AddTag("v1.20261015.3", fx.Head);
+            fx.AddTag("v1.20261015.2", fx.Head);
             var r = fx.Publish(whatIf: true);
             // The inventory's own canonical filter (with and without peeled records) is
             // ReleaseGateLibraryTests.Tag_inventory_keeps_canonical_release_tags_only.
             var output = fx.LocalGit(["ls-remote", "--tags", fx.Bare]);
             fx.SetRead("origin", output, mode: "replace");
             var withPeels = fx.Publish(whatIf: true);
-            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.1-rc.1" && withPeels.ExitCode == 0 && withPeels.Tag == "v1.20261015.1-rc.1",
+            rows.Check(r.ExitCode == 0 && r.Tag == "v1.20261015.0-rc.1" && withPeels.ExitCode == 0 && withPeels.Tag == "v1.20261015.0-rc.1",
                 "C1339 G-21 canonical-inventory", r.Tag + "/" + withPeels.Tag);
         }
 
         using (var fx = ReleaseGateGitFixture.Create())
         {
             var control = fx.Publish(whatIf: true);
-            var checks = new List<ReleaseGateCheck> { new(control.ExitCode == 0 && control.Tag == "v1.20261015.1-rc.1", "valid inventory admission") };
+            var checks = new List<ReleaseGateCheck> { new(control.ExitCode == 0 && control.Tag == "v1.20261015.0-rc.1", "valid inventory admission") };
             foreach (var preview in new[] { true, false })
             {
                 fx.SetRead("origin", mode: "replace", exit: 1);
@@ -706,7 +706,7 @@ public sealed class ReleaseTagAllocatorTests
                 checks.Add(new ReleaseGateCheck(r.Refusal == "remote-tag-inventory-failed" && r.Tag == "" && fx.NoWrites() && !File.Exists(fx.PublicationsPath),
                     "preview=" + preview + ":" + r.Refusal));
             }
-            foreach (var bad in new[] { "short\trefs/tags/v1.20261015.1", fx.Head + "\trefs/tags/v1.20261015.1\n" + fx.B + "\trefs/tags/v1.20261015.1", "malformed" })
+            foreach (var bad in new[] { "short\trefs/tags/v1.20261015.0", fx.Head + "\trefs/tags/v1.20261015.0\n" + fx.B + "\trefs/tags/v1.20261015.0", "malformed" })
             {
                 fx.SetRead("origin", bad, mode: "replace");
                 var r = fx.Publish(whatIf: true);
@@ -719,11 +719,11 @@ public sealed class ReleaseTagAllocatorTests
         {
             fx.Faults = new ReleaseGateGitFaults { Push = "before" };
             var first = fx.Publish();
-            fx.AddTag("v1.20261015.2-rc.4", fx.B);
+            fx.AddTag("v1.20261015.1-rc.4", fx.B);
             fx.Faults = new ReleaseGateGitFaults();
             var second = fx.Publish();
             var stored = Reservations(fx.PublicationsPath);
-            rows.Check(first.Refusal == "tag-push-failed" && second.ExitCode == 0 && second.Published && second.Resumed && first.Tag == "v1.20261015.1-rc.1"
+            rows.Check(first.Refusal == "tag-push-failed" && second.ExitCode == 0 && second.Published && second.Resumed && first.Tag == "v1.20261015.0-rc.1"
                 && second.Tag == first.Tag && Count(stored) == 1 && fx.Peel(second.Tag) == fx.Head, "C1339 G-26 reservation-reuse", second.Refusal);
         }
         // G-22..G-24, G-27, G-28, G-67, G-68 and G-70 (the proposal over the journal and the inventory) run in process:
@@ -755,13 +755,13 @@ public sealed class ReleaseTagAllocatorTests
 
         using (var fx = ReleaseGateGitFixture.Create())
         {
-            fx.AddTag("v1.20261015.1", fx.B);
+            fx.AddTag("v1.20261015.0", fx.B);
             var journal = fx.PublicationsPath;
             var pubAuthority = fx.Fx.PublicationAuthorityPath;
             var preview = fx.Publish(whatIf: true);
-            var emptyPreview = preview.ExitCode == 0 && preview.Tag == "v1.20261015.2-rc.1" && !File.Exists(journal);
+            var emptyPreview = preview.ExitCode == 0 && preview.Tag == "v1.20261015.1-rc.1" && !File.Exists(journal);
             var emptyAuthority = !File.Exists(pubAuthority);
-            ReleaseGateJournal.Production().Reserve(journal, fx.CandidateId, fx.Head, Day, ["v1.20261015.1"]);
+            ReleaseGateJournal.Production().Reserve(journal, fx.CandidateId, fx.Head, Day, ["v1.20261015.0"], 1);
             var before = File.ReadAllText(journal);
             preview = fx.Publish(whatIf: true);
             rows.Check(emptyPreview && preview.ExitCode == 0 && preview.Resumed && File.ReadAllText(journal) == before && fx.NoWrites(),
@@ -771,13 +771,13 @@ public sealed class ReleaseTagAllocatorTests
 
         using (var fx = ReleaseGateGitFixture.Create())
         {
+            fx.AddTag("v1.20261015.0", fx.Head);
             fx.AddTag("v1.20261015.1", fx.Head);
-            fx.AddTag("v1.20261015.2", fx.Head);
             fx.Faults = new ReleaseGateGitFaults { Push = "before" };
             var r = fx.Publish();
             var stored = Reservations(fx.PublicationsPath);
             var row = At(stored, 0);
-            rows.Check(r.Refusal == "tag-push-failed" && Count(stored) == 1 && Str(row?["tag"]) == "v1.20261015.3-rc.1" && Str(row?["candidateId"]) == fx.CandidateId
+            rows.Check(r.Refusal == "tag-push-failed" && Count(stored) == 1 && Str(row?["tag"]) == "v1.20261015.2-rc.1" && Str(row?["candidateId"]) == fx.CandidateId
                 && !ReleaseGateJournal.Truthy(row?["published"]), "C1339 G-69 no-invented-publications", r.Refusal);
         }
 

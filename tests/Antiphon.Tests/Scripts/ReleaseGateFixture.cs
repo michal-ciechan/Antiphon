@@ -41,6 +41,8 @@ public sealed class ReleaseGateFixture : IDisposable
     public const string RunId = "rc-run-1";
     public const string ReleaseCardId = "5b0e6c1e-8f1c-4c3e-9a55-0c5990c5990a";
     public const string DefaultRepository = "michal-ciechan/Antiphon";
+    /// <summary>The checkout commit's version.json: major 1 (null commits none).</summary>
+    public const string DefaultVersionFile = "{ \"major\": 1 }\n";
     public static readonly string ShaA = new('a', 40);
     public static readonly string ShaB = new('b', 40);
     public static readonly string ShaC = new('c', 40);
@@ -144,7 +146,8 @@ public sealed class ReleaseGateFixture : IDisposable
     /// the candidate at the tested sha and the release card at revision 4. longLived names the candidate rc/2026-10-15 at
     /// rc-2026-10-15-&lt;sha12&gt; instead of the legacy stamp.
     /// </summary>
-    public static ReleaseGateFixture Create(byte[]? policyBytes = null, bool noAuthority = false, bool longLived = false, string repository = DefaultRepository)
+    public static ReleaseGateFixture Create(byte[]? policyBytes = null, bool noAuthority = false, bool longLived = false, string repository = DefaultRepository,
+        string? versionFile = DefaultVersionFile)
     {
         var fx = new ReleaseGateFixture(NightlyFixture.Create("c599-gate"), repository);
         try
@@ -155,6 +158,11 @@ public sealed class ReleaseGateFixture : IDisposable
             fx.RealGit("config", "core.autocrlf", "false");
             fx.RealGit("remote", "add", "origin", "https://github.com/" + repository);
             fx.RealGit("add", "--", "tests/test-execution-policy.json");
+            if (versionFile != null)
+            {
+                File.WriteAllText(Path.Combine(fx.Checkout, ReleaseGateTags.VersionFilePath), versionFile);
+                fx.RealGit("add", "--", ReleaseGateTags.VersionFilePath);
+            }
             fx.RealGit("-c", "user.name=c599", "-c", "user.email=c599@example.invalid", "commit", "-q", "-m", "policy");
             fx.Head = fx.RealGit("rev-parse", "HEAD");
             NightlyFixture.WriteJson(Path.Combine(fx.Checkout, ".antiphon-release-owned"), new { kind = "release-clone" });

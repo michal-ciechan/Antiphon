@@ -1,8 +1,9 @@
 # CARD-1339: remote-aware release tag allocation and promotion
 
 > **Superseded spelling (2026-12-01).** Tags are now `vMAJOR.YYYYMMDD.PATCH[-rc.K]`; this
-> plan's daily `N` is PATCH, counted per MAJOR and date, and `vYYYY.MM.DD.N` is the legacy
-> spelling that still parses and orders first. The allocation rules below are unchanged.
+> plan's daily `N` is PATCH, counted per MAJOR and date from `0` (the major comes from
+> `version.json` at the candidate SHA), and `vYYYY.MM.DD.N` is the legacy spelling that still
+> parses and orders first. The allocation rules below are otherwise unchanged.
 > See [Release versions](../../release-gates.md#release-versions).
 
 Plan against `6ec71d427574f3a1b74bfbe2042e0ea9a819d191`, card revision 1,
