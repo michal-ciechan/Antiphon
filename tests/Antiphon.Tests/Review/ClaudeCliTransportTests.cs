@@ -88,6 +88,30 @@ public class ClaudeCliTransportTests
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// GitHub #76 (CARD-2199): a claude-cli completion records the provider's configured cost basis and the list price
+    /// scaled by its PriceMultiplier. Literal expectations, so a revert to "api-equivalent" or the unscaled cost goes red.
+    /// </summary>
+    [Test]
+    public async Task A_completion_records_the_configured_cost_basis_and_the_scaled_price()
+    {
+        var cli = new FakeClaudeCli(_ => Task.FromResult(new ClaudeCliResult("done", "claude-haiku-5-5", 900, 40, 0.42m)));
+        var settings = Options.Create(new ReviewCompletionSettings
+        {
+            Providers = { ["haiku-cli"] = new ReviewCompletionProvider { Dialect = "claude-cli", Model = "haiku",
+                CostBasis = "actual", PriceMultiplier = 0.5 } },
+        });
+
+        var result = await new ClaudeCliCompletionModel(cli, settings).CompleteAsync(new CompletionRequest("Summarise.", [], "text"),
+            new CompletionOptions("haiku-cli"), CancellationToken.None);
+
+        result.Text.ShouldBe("done");
+        result.CostBasis.ShouldBe("actual");
+        result.CostUsd.ShouldBe(0.21m);
+        result.ServedBy.ShouldBe(new DecisionServedBy("haiku-cli", "OneShot", "claude-haiku-5-5"));
+        cli.Requests.ShouldHaveSingleItem().Model.ShouldBe("haiku");
+    }
+
     [Test]
     public async Task A_fenced_answer_is_read_and_a_missing_or_invalid_answer_is_refused_for_that_question_only()
     {
@@ -155,7 +179,8 @@ public class ClaudeCliTransportTests
             return new ClaudeCliResult(Findings, "claude-opus-5-5", 12_000, 300, 0.42m);
         });
         var checkout = new FakeCheckout();
-        using var runner = new CliReviewAgentRunner(cli, checkout, Options.Create(new ReviewAgentSettings()), TimeProvider.System,
+        using var runner = new CliReviewAgentRunner(cli, checkout,
+            Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", PriceMultiplier = 0.5 } }), TimeProvider.System,
             NullLogger<CliReviewAgentRunner>.Instance, root);
         var pack = "## Diff\n" + new string('x', 25_000);
         var request = Request(pack, tier: "deep");
@@ -171,7 +196,8 @@ public class ClaudeCliTransportTests
 
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
         done.Text.ShouldBe(Findings);
-        done.Usage.ShouldBe(new ReviewAgentUsage("claude-cli", "claude-opus-5-5", ReviewTransport.OneShot, 12_000, 300, 0.42m, ClaudeCliCostBasis.Resolve(null)));
+        done.Usage.ShouldBe(new ReviewAgentUsage("claude-cli", "claude-opus-5-5", ReviewTransport.OneShot, 12_000, 300, 0.21m, "actual"),
+            "GitHub #76: Review:Agents:Cli CostBasis wins over the environment and PriceMultiplier scales the 0.42 list price");
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Model.ShouldBe("opus");
         sent.Tools.ShouldBe(["Read", "Grep", "Glob"]);

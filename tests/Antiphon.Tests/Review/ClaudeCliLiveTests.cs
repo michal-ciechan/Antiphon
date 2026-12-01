@@ -32,7 +32,8 @@ public class ClaudeCliLiveTests
 
         var settings = Options.Create(new ReviewDecisionSettings
         {
-            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", TimeoutSeconds = 180 } },
+            Providers = { ["haiku-cli"] = new ReviewDecisionProvider { Dialect = "claude-cli", Model = "haiku", TimeoutSeconds = 180,
+                CostBasis = "actual" } },
         });
         var cli = new ClaudeCliProcess(Options.Create(new ReviewAgentSettings()), NullLogger<ClaudeCliProcess>.Instance);
         var request = new DecisionRequest(
@@ -51,7 +52,7 @@ public class ClaudeCliLiveTests
 
         result.ServedBy.Transport.ShouldBe("OneShot");
         result.ServedBy.ResolvedModel.ShouldContain("haiku");
-        result.CostBasis.ShouldBe(Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(null));
+        result.CostBasis.ShouldBe("actual", "GitHub #76: the provider's CostBasis wins over the environment");
         result.Usage.OutputTokens.ShouldBeGreaterThan(0);
         result.Answers.Values.ShouldAllBe(a => !a.Refused);
         result.Answers["changes_stored_data"].Value.ShouldBe("no");
