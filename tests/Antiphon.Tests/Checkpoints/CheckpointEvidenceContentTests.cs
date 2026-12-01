@@ -43,6 +43,50 @@ public sealed class CheckpointEvidenceContentTests
     }
 
     [Test]
+    [Arguments("builds/bin-x/App.dll", "evidence_forbidden_path: builds/bin-x/App.dll")]
+    [Arguments("builds/bin-x/build.txt", "evidence_forbidden_path: builds/bin-x/build.txt")]
+    [Arguments("builds/bin-x/net9.0/build.log", "evidence_forbidden_path: builds/bin-x/net9.0")]
+    [Arguments("builds/bin-x/build.log/", "evidence_forbidden_path: builds/bin-x/build.log")]
+    [Arguments("rows/bin-x/build.log", "evidence_forbidden_path: rows/bin-x")]
+    [Arguments("builds/bin/build.log", "evidence_forbidden_path: builds/bin")]
+    [Arguments("builds/bin-x/build.log!", "evidence_file_too_large: builds/bin-x/build.log")]
+    public async Task C2191_build_log_folder_admits_only_its_build_log(string entry, string reason)
+    {
+        // The run's builds/<bin-id>/build.log is the one admitted file; anything else under a bin* folder stays refused.
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "report.json"), "{}");
+            var log = Path.Combine(root, "builds", "bin-y", "build.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            File.WriteAllText(log, "Build succeeded.\n");
+            var valid = new StringWriter();
+            (await Antiphon.Checkpoints.Program.RunAsync(["guard-evidence", "--evidence", root, "--repo-root", root],
+                new CheckpointApp.Runtime { Output = valid })).ShouldBe(0, valid.ToString());
+
+            var path = Path.Combine(root, entry.TrimEnd('/', '!').Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (entry.EndsWith('/'))
+                Directory.CreateDirectory(path);
+            else
+            {
+                using var file = File.Create(path);
+                if (entry.EndsWith('!'))
+                    file.SetLength(30L << 20);
+            }
+            using var output = new StringWriter();
+            var exit = await Antiphon.Checkpoints.Program.RunAsync(["guard-evidence", "--evidence", root, "--repo-root", root],
+                new CheckpointApp.Runtime { Output = output });
+            exit.ShouldBe(2);
+            output.ToString().Replace('\\', '/').ShouldContain(reason);
+        }
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
+    }
+
+    [Test]
     [Arguments("bin-x", "evidence_forbidden_path")]
     [Arguments("large.log", "evidence_file_too_large")]
     [Arguments("Program.cs", "evidence_file_type")]
