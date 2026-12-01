@@ -752,6 +752,11 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return { items: [] }
       }),
 
+    reconcileRun: (runId) =>
+      respond(() => {
+        requireRun(runId)
+        return { verdicts: [] }
+      }),
     refreshRun: (runId) =>
       respond(() => {
         const run = requireRun(runId)

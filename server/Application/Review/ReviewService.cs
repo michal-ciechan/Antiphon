@@ -34,7 +34,8 @@ public sealed class ReviewService(
     CodeHostRouter router,
     IOptions<ReviewPolicySettings> policy,
     IReviewTaskGateway reviewTasks,
-    IReviewRepoAccess? repoAccess = null)
+    IReviewRepoAccess? repoAccess = null,
+    Decisions.DecisionChain? decisions = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -700,7 +701,7 @@ public sealed class ReviewService(
         var now = Now();
         await SyncThreadsAsync(run, now, ct);
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
-        var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true);
+        var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true, threadVerdicts: true);
         run.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 
@@ -726,7 +727,7 @@ public sealed class ReviewService(
     /// The check reads files through the code host; without file reads every open finding is reported as still open.
     /// </summary>
     private async Task<ReviewFinishReport> FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now,
-        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false)
+        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false, bool threadVerdicts = false)
     {
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         CodeHostBinding? binding = null;
@@ -758,6 +759,14 @@ public sealed class ReviewService(
                 open.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag)).Select(f => new ReviewFinishVerdict(f.Key, "still-present",
                     $"{f.FilePath}:{f.LineStart} (not checked: {ex.Message})")).ToList(),
                 open.Count(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag)));
+        }
+
+        // GitHub #66: a verdict on each open thread another reviewer opened.
+        if (threadVerdicts)
+        {
+            var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, policy.Value.ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
+                now, e => db.ReviewFindingEvents.Add(e), ct);
+            report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
 
         var sequence = run.Nodes.Count == 0 ? 0 : run.Nodes.Max(n => n.Sequence);

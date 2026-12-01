@@ -21,6 +21,11 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
             + $": {fixedCount} fixed, {open.Count} still open, {outdated} outdated";
         if (open.Count > 0)
             text += "\nStill open: " + string.Join("; ", open.Select(v => $"{v.Key} {v.Detail}"));
+        var addressed = Verdicts.Count(v => v.Verdict == "addressed");
+        var notAddressed = Verdicts.Count(v => v.Verdict == "not-addressed");
+        var unclear = Verdicts.Count(v => v.Verdict == "unclear");
+        if (addressed + notAddressed + unclear > 0)
+            text += $"\nOther reviewers' threads (GitHub #66): {addressed} addressed, {notAddressed} not addressed, {unclear} unclear";
         if (ExternalOpen > 0)
             text += $"\n{ExternalOpen} threads from other reviewers are still unresolved";
         return text;

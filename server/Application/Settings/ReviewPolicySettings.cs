@@ -161,6 +161,15 @@ public sealed class ReviewPolicySettings
     /// <summary>GitHub #80: where the AnalyseSarif step reads static-analysis SARIF; null runs nothing.</summary>
     public ReviewSarifSettings? Sarif { get; set; }
 
+    /// <summary>GitHub #66: reconcile replies on other reviewers' threads with its verdict (addressed or still open).</summary>
+    public bool ReplyToOthersThreads { get; set; } = true;
+
+    /// <summary>GitHub #66: reconcile resolves another reviewer's thread it finds addressed. Off: it only replies.</summary>
+    public bool ResolveOthersThreads { get; set; }
+
+    /// <summary>GitHub #66: the decision chain that judges other reviewers' threads.</summary>
+    public string ThreadVerdictChain { get; set; } = "decisions-default";
+
     /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.

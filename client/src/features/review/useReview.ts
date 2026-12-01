@@ -228,6 +228,21 @@ export function useRefreshReviewRun(runId: string) {
   })
 }
 
+/** GitHub #66: reconcile the PR's review threads; a notice names how many verdicts were reached. */
+export function useReconcileReviewRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => reviewApi().reconcileRun(runId),
+    onSuccess: (report) =>
+      notifications.show({
+        title: 'Threads reconciled',
+        message: report.verdicts.length === 0 ? 'No open findings to check.' : `${report.verdicts.length} findings checked against the current head.`,
+      }),
+    onError: (error) => notifyReviewError('Reconcile failed', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /**
  * A manual review round (`POST /api/review-runs/{id}/rounds`). No notification on failure: the
  * round modal shows the refusal (a 409 at a gate, finished or busy) where it was asked.

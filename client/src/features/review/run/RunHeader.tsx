@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
-import { TbAlertTriangle, TbArrowLeft, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbExternalLink, TbGitBranch, TbMessagePlus, TbRefresh, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -10,6 +10,20 @@ import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadg
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
 import { WAITING_ON_META } from '../reviewMeta'
+import { useReconcileReviewRun } from '../useReview'
+
+/** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
+function ReconcileButton({ runId }: { runId: string }) {
+  const reconcile = useReconcileReviewRun(runId)
+  return (
+    <Tooltip label="Checks open findings and other reviewers' threads against the PR's current head, replies, and resolves fixed ones" withArrow openDelay={300}>
+      <Button size="xs" variant="default" leftSection={<TbChecks size={14} />} loading={reconcile.isPending} onClick={() => reconcile.mutate()}
+        data-testid="review-run-reconcile">
+        Reconcile threads
+      </Button>
+    </Tooltip>
+  )
+}
 import { failedExecution } from './workflow/overlay'
 
 /**
@@ -147,6 +161,7 @@ export function RunHeader({
             <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
               Refresh
             </Button>
+            {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
             {onRequestRound && run.status !== 'Closed' && run.status !== 'Merged' && (
               <Button size="xs" variant="default" leftSection={<TbMessagePlus size={14} />} onClick={onRequestRound} data-testid="review-run-request-round">
                 Request review round

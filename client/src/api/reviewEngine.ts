@@ -778,6 +778,8 @@ export interface ReviewApi {
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
   refreshRun(runId: string): Promise<void>
+  /** GitHub #66: close out the PR's review conversations (also on a merged or closed run). */
+  reconcileRun(runId: string): Promise<{ verdicts: { key: string; verdict: string; detail: string }[] }>
   /**
    * A manual review round with an optional steer. 409 when the run waits at a gate (decide it with
    * another round instead), is finished, or is already reviewing.
@@ -849,6 +851,7 @@ export const httpReviewApi: ReviewApi = {
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
+  reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   getTriggers: () => apiGet('/review-triggers'),
