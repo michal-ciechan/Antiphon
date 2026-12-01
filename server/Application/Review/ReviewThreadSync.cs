@@ -25,7 +25,7 @@ public static class ReviewThreadSync
     public const string ExternalCheckPrefix = "external:";
 
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
-        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent)
+        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null)
     {
         int imported = 0, replies = 0, resolved = 0;
         var byComment = findings.Where(f => f.ExternalCommentId is not null).ToDictionary(f => f.ExternalCommentId!, StringComparer.Ordinal);
@@ -107,6 +107,20 @@ public static class ReviewThreadSync
         findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase));
 
     public static string Marker(string commentId) => $"(code host comment {commentId})";
+
+    /// <summary>
+    /// CARD-2219: whether <paramref name="login"/> is Antiphon's posting identity (<paramref name="postingLogin"/>, else
+    /// <see cref="ReviewWalk.BotLogin"/>). GitHub's GraphQL names an app's bot by its slug and REST by <c>&lt;slug&gt;[bot]</c>,
+    /// so both forms match.
+    /// </summary>
+    public static bool IsPostingIdentity(string login, string? postingLogin) =>
+        string.Equals(Bare(login), Bare(string.IsNullOrWhiteSpace(postingLogin) ? ReviewWalk.BotLogin : postingLogin), StringComparison.OrdinalIgnoreCase);
+
+    private static string Bare(string login)
+    {
+        var trimmed = login.Trim();
+        return trimmed.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) ? trimmed[..^"[bot]".Length] : trimmed;
+    }
 
     /// <summary>
     /// GitHub #64: a reply's intent from its wording. "Fixed in abc1234", "done", "addressed": Fixed. "By design", "intended",

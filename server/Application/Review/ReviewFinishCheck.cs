@@ -41,7 +41,8 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
 public static class ReviewFinishCheck
 {
     public static async Task<ReviewFinishReport> CheckAsync(string outcome, string reviewedHead, string finalHead, IReadOnlyList<ReviewFinding> findings,
-        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false)
+        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false,
+        bool livePullRequest = false)
     {
         var moved = !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);

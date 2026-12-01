@@ -178,8 +178,18 @@ public sealed class ScriptedCodeHost : ICodeHost
             ? Task.FromResult<string?>(text)
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
-    public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
+    /// <summary>CARD-2219: the login reviews post as, per target (null: the host cannot tell).</summary>
+    public Func<CodeHostTarget, string?>? PostingLogin { get; set; }
+
+    public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(PostingLogin?.Invoke(target));
+
+    /// <summary>CARD-2219: runs before a review is posted, so a test can hold the publish step in flight.</summary>
+    public Func<CodeHostTarget, CancellationToken, Task>? BeforePostReview { get; set; }
+
+    public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
+        if (BeforePostReview is { } before)
+            await before(target, ct);
         ReviewPostAttempts.Enqueue(target);
         var pr = Of(target);
         lock (pr)
@@ -192,7 +202,7 @@ public sealed class ScriptedCodeHost : ICodeHost
             }).ToList();
             var receipt = new CodeHostPostedReview($"r{pr.Reviews.Count}", $"https://github.example/acme/widgets/pull/{pr.Number}#review-{pr.Reviews.Count}", posted);
             pr.AcceptedReviews.Add(receipt.ReviewId, new ScriptedReviewReceipt(target, review, receipt));
-            return Task.FromResult(receipt);
+            return receipt;
         }
     }
 
