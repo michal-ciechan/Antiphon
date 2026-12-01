@@ -363,6 +363,90 @@ public class AgentSessionInterruptedLaunchResumeTests
         session.FailureReason.ShouldContain("not durable");
     }
 
+    /// <summary>
+    /// GitHub #74 (CARD-2198): the not-resumable arm kills by session id, so it first reads the runner's accepted
+    /// generation and spares only a NEWER one (a later launch of the same id). Equal, older, absent or unreadable
+    /// evidence kills and fails as before.
+    /// </summary>
+    [Test]
+    [Arguments("newer")]
+    [Arguments("equal")]
+    [Arguments("older")]
+    [Arguments("none")]
+    [Arguments("unreadable")]
+    public async Task Gh74_not_resumable_arm_spares_only_a_newer_runner_generation(string generation)
+    {
+        var adapter = new FakeAgentProtocolAdapter();
+        var runner = new RecordingKillRunner();
+        await using var fixture = await ResumeFixture.CreateAsync(adapter, runner, dispatchedTask: false);
+        await ArmRunnerGenerationAsync(fixture, runner, generation);
+
+        await fixture.ResumeAsync();
+
+        adapter.Attached.ShouldBeFalse();
+        await using var db = ResumeFixture.CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+        if (generation == "newer")
+        {
+            runner.Killed.ShouldBeEmpty("a newer live generation of the same session id is not this launch's to kill");
+            session.Status.ShouldBe(SessionStatus.Starting);
+            session.FailureReason.ShouldBeNull();
+            (await db.AgentIncidents.CountAsync(
+                i => i.SessionId == fixture.SessionId && i.Kind == AgentIncidentKind.LaunchInterruptedByRestart)).ShouldBe(0);
+        }
+        else
+        {
+            runner.Killed.ShouldContain(fixture.SessionId, $"{generation} runner evidence kills as before");
+            session.Status.ShouldBe(SessionStatus.Failed);
+            session.FailureReason.ShouldContain("not durable");
+        }
+    }
+
+    /// <summary>
+    /// GitHub #74 (CARD-2198): a resume that fails before attach kills by session id in its cleanup; the same
+    /// generation read spares only a newer runner generation. The row is failed either way.
+    /// </summary>
+    [Test]
+    [Arguments("newer")]
+    [Arguments("equal")]
+    [Arguments("older")]
+    [Arguments("none")]
+    [Arguments("unreadable")]
+    public async Task Gh74_failed_resume_before_attach_spares_only_a_newer_runner_generation(string generation)
+    {
+        var adapter = new FakeAgentProtocolAdapter { AttachResult = false };
+        var runner = new RecordingKillRunner();
+        await using var fixture = await ResumeFixture.CreateAsync(adapter, runner, dispatchedTask: true);
+        await ArmRunnerGenerationAsync(fixture, runner, generation);
+
+        await Should.ThrowAsync<InvalidOperationException>(fixture.ResumeAsync());
+
+        adapter.Attached.ShouldBeFalse();
+        if (generation == "newer")
+            runner.Killed.ShouldBeEmpty("the failure cleanup must not take down a newer live generation");
+        else
+            runner.Killed.ShouldContain(fixture.SessionId, $"{generation} runner evidence kills as before");
+        await using var db = ResumeFixture.CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+        session.Status.ShouldBe(SessionStatus.Failed);
+        session.FailureReason.ShouldContain("Resumed launch after a server restart failed");
+    }
+
+    private static async Task ArmRunnerGenerationAsync(ResumeFixture fixture, RecordingKillRunner runner, string generation)
+    {
+        await using var db = ResumeFixture.CreateContext();
+        var startedAt = (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == fixture.SessionId)).StartedAt;
+        switch (generation)
+        {
+            case "newer": runner.AcceptedStartedAt = startedAt.AddSeconds(30); break;
+            case "equal": runner.AcceptedStartedAt = startedAt; break;
+            case "older": runner.AcceptedStartedAt = startedAt.AddSeconds(-30); break;
+            case "unreadable": runner.GetFailure = new HttpRequestException("runner unreachable"); break;
+            case "none": break;
+            default: throw new ArgumentOutOfRangeException(nameof(generation), generation, null);
+        }
+    }
+
     private sealed class ResumeFixture : IAsyncDisposable
     {
         public required BridgeQueueHarness Harness { private get; init; }
@@ -534,8 +618,12 @@ public class AgentSessionInterruptedLaunchResumeTests
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([Running()]);
 
+        public Exception? GetFailure { get; set; }
+
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
-            Task.FromResult(Running() with { SessionId = sessionId });
+            GetFailure is { } failure
+                ? Task.FromException<SessionRunnerSessionDto>(failure)
+                : Task.FromResult(Running() with { SessionId = sessionId });
 
         public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
         {
