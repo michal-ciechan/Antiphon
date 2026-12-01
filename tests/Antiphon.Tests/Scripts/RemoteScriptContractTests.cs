@@ -4692,8 +4692,17 @@ public sealed class RemoteScriptContractTests
     private static bool HasLinuxPwsh() =>
         !ForceNoLinuxPwsh.Value && LinuxPwshAvailable.Value;
 
+    // A jq that merely resolves on PATH is not enough: under WSL the inherited Windows PATH can expose a Windows jq
+    // binary, which cannot open Linux paths and prints CRLF, so the C912/C973/C849 scripts failed instead of skipping.
+    // The probe proves a working Linux jq by reading a file under the Linux /tmp and comparing the exact output.
     private static readonly Lazy<bool> LinuxJqAvailable = new(() =>
-        LinuxShell("command -v jq >/dev/null 2>&1 && printf 'C912_JQ_AVAILABLE\\n'\n")
+        LinuxShell("""
+            probe="$(mktemp /tmp/c912-jq-XXXXXXXX)" || exit 0
+            printf '{"ok":1}' > "$probe"
+            value="$(jq -r .ok "$probe" </dev/null 2>/dev/null)"
+            rm -f -- "$probe"
+            [ "$value" = 1 ] && printf 'C912_JQ_AVAILABLE\n'
+            """ + "\n")
             .Contains("C912_JQ_AVAILABLE", StringComparison.Ordinal));
 
     private static bool HasLinuxJq() => ForceLinuxJqAvailability.Value ?? LinuxJqAvailable.Value;
