@@ -426,7 +426,7 @@ public sealed class ReviewWorkflowExecutor(
 
         if (target == walk.EntryNodeId)
         {
-            StartIteration(walk, node, outcome);
+            await StartIterationAsync(walk, node, outcome, ct);
         }
         else
         {
@@ -445,7 +445,7 @@ public sealed class ReviewWorkflowExecutor(
     /// A back edge into intake: the next iteration (design 3.2). A push or another round is the next
     /// round; a recheck or an affected base drift re-reviews in the same round.
     /// </summary>
-    private void StartIteration(ReviewWalk walk, WorkflowNode from, string? outcome)
+    private async Task StartIterationAsync(ReviewWalk walk, WorkflowNode from, string? outcome, CancellationToken ct)
     {
         var run = walk.Run;
         var trigger = ReviewWorkflowRouting.IterationTrigger(from, outcome);
@@ -470,8 +470,8 @@ public sealed class ReviewWorkflowExecutor(
         // queued, so the next walk loads the new graph.
         if (trigger is "push" or "another-round" && run.PendingWorkflowRevisionId is { } pending)
         {
-            var revision = walk.Db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == pending)
-                .Select(w => new { w.Id, w.Name, w.Hash }).FirstOrDefault();
+            var revision = await walk.Db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == pending)
+                .Select(w => new { w.Id, w.Name, w.Hash }).FirstOrDefaultAsync(ct);
             run.PendingWorkflowRevisionId = null;
             if (revision is not null)
             {

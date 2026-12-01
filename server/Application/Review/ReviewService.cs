@@ -376,7 +376,9 @@ public sealed class ReviewService(
                     .SetProperty(node => node.CompletedAt, now)
                     .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct);
 
-            await SwitchToPendingRevisionAsync(run, ct);
+            // GH-62 S4: only a push starts the next round here; a failed run's recheck is the same round and keeps its graph.
+            if (moved)
+                await SwitchToPendingRevisionAsync(run, ct);
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
