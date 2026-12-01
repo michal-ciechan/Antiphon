@@ -53,7 +53,8 @@ public partial class ReviewEndToEndApiTests
 
         string[] header = ["**Antiphon review**, round 1 (iteration 1)", ""];
         string[] sections = ["Findings:", "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", "Listed here only:",
-            "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk", ""];
+            "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk",
+            "  <details><summary>Not inline: \x60src/Lease.cs:55\x60 is outside this PR's diff</summary>", "", "  Body for C", "", "  </details>", ""];
         const string label = "**Model-written overview** · model&#45;x via fallback";
         const string text = "Low risk &#60;b&#62;&#64;&#8203;dana&#60;&#47;b&#62; Two lines";
         var legacy = System.Text.Encoding.UTF8.GetBytes(Lines([.. header, .. sections]));
