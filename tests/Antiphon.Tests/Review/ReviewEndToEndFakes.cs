@@ -32,7 +32,13 @@ public sealed class ScriptedCodeHost : ICodeHost
     public ScriptedPr Open(int number, string title, string author, string baseSha, string headSha, IReadOnlyList<CodeHostChangedFile> files, string diff)
     {
         var pr = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
-        return _prs[number] = pr;
+        if (!RefuseReusedNumbers)
+            return _prs[number] = pr;
+        if (!_prs.TryAdd(number, pr))
+            throw new InvalidOperationException(
+                $"PR {number} is already open on this scripted host (\"{_prs[number].Title}\"). PRs are keyed by number only and the "
+                + "host is shared by the whole test class, so give this case its own PR number (CARD-2211).");
+        return pr;
     }
 
     public ScriptedPr Pr(int number) => _prs[number];
