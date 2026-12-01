@@ -202,12 +202,18 @@ public class TestOwnedPtyHostPolicyTests
             if (scenario.EndsWith("host-alive")) fixture.Killed.ShouldContain(10, "kill path unchanged");
             if (scenario.EndsWith("child-alive")) fixture.Killed.SequenceEqual(new[] { 11 }).ShouldBeTrue("kill path unchanged");
         }
-        // About three attempts per Capture call, 10 ms apart; the supplement captures twice.
-        var expectedReads = persistent ? 6 : 3;
+        // About three attempts per Capture call, 10 ms apart; the supplement captures twice. A still
+        // live captured process adds one bounded settle (group 69), spent once per session: the
+        // fake Pause never advances the clock, so the poll-count bound ends it.
+        var settles = scenario.EndsWith("host-alive") || scenario.EndsWith("child-alive");
+        var settlePolls = (int)Math.Ceiling(ManifestExitSettleBudget / ManifestExitSettlePoll);
+        var expectedReads = !persistent ? 3 : settles ? 6 + settlePolls : 6;
         fixture.Reads.Count.ShouldBe(expectedReads, "bounded-retries");
-        pauses.Count.ShouldBe(persistent ? 4 : 1, "bounded-retries");
+        pauses.Count.ShouldBe(!persistent ? 1 : settles ? 4 + settlePolls : 4, "bounded-retries");
         var retryDelay = TimeSpan.FromMilliseconds(10);
-        pauses.ShouldAllBe(x => x == retryDelay, "bounded-retries");
+        pauses.Count(x => x == retryDelay).ShouldBe(persistent ? 4 : 1, "bounded-retries");
+        pauses.Count(x => x == ManifestExitSettlePoll).ShouldBe(settles ? settlePolls : 0, "bounded-settle");
+        fixture.Events.Contains("manifest-unreadable-settle-expired").ShouldBe(settles, "settle expiry recorded");
         fixture.Events.Contains("manifest-unreadable-exited").ShouldBe(scenario.EndsWith("persistent-exited"), "fallback recorded");
     }
 

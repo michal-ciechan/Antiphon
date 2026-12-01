@@ -48,6 +48,7 @@ internal sealed class TestOwnedPtyHost
     private readonly Operations _io;
     private readonly List<Owned> _owned = [];
     private readonly List<Exception> _errors = [];
+    private readonly HashSet<Guid> _settled = [];
     private readonly object _gate = new();
     private Task? _disposal;
     internal string Root { get; }
@@ -130,9 +131,15 @@ internal sealed class TestOwnedPtyHost
 
     // False only when the manifest stays unreadable after every attempt while this session's captured
     // host and every other retained process of it are confirmed dead: the exiting host is deleting it.
-    // Any live, unknown or uncaptured process keeps the failure, so the capture still fails closed.
+    // While they are only still alive, the read is retried for ManifestExitSettleBudget (once per
+    // session) so a host that exits late under load settles. An unknown or reused process, an
+    // uncaptured host, or a process still alive at the end of the budget keeps the original read
+    // failure, so the capture still fails closed with the same diagnostic.
     private bool ReadManifestFile<T>(Guid sessionId, Func<T> read, out T value)
     {
+        long? settleStarted = null;
+        var settlePolls = 0;
+        var maxSettlePolls = (int)Math.Ceiling(ManifestExitSettleBudget / ManifestExitSettlePoll);
         for (var attempt = 1; ; attempt++)
         {
             try { value = read(); return true; }
@@ -140,10 +147,24 @@ internal sealed class TestOwnedPtyHost
             {
                 if (attempt < ManifestReadAttempts) { _io.Pause(ManifestReadRetryDelay); continue; }
                 var session = _owned.Where(x => x.SessionId == sessionId).ToArray();
-                if (!session.Any(x => x.Host) || session.Any(x => Observe(x.Process).State != State.Dead)) throw;
-                _io.Record("manifest-unreadable-exited", session.First(x => x.Host));
-                value = default!;
-                return false;
+                if (!session.Any(x => x.Host)) throw;
+                var states = session.Select(x => Observe(x.Process).State).ToArray();
+                if (states.All(x => x == State.Dead))
+                {
+                    _io.Record("manifest-unreadable-exited", session.First(x => x.Host));
+                    value = default!;
+                    return false;
+                }
+                if (states.Any(x => x is not (State.Dead or State.Alive))) throw;
+                if (settleStarted is null && !_settled.Add(sessionId)) throw; // Budget already spent.
+                settleStarted ??= _io.Clock.GetTimestamp();
+                if (settlePolls >= maxSettlePolls || _io.Clock.GetElapsedTime(settleStarted.Value) >= ManifestExitSettleBudget)
+                {
+                    _io.Record("manifest-unreadable-settle-expired", session.First(x => x.Host));
+                    throw;
+                }
+                if (settlePolls++ == 0) _io.Record("manifest-unreadable-settle", session.First(x => x.Host));
+                _io.Pause(ManifestExitSettlePoll);
             }
         }
     }
