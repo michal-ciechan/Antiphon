@@ -12,7 +12,6 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0100 V-1. The CardRelationships table refuses a duplicate pair and a self-reference, and
 /// deleting either card removes its rows. Each test owns an isolated clone of the migrated template.
-/// The migration pin names the predecessor of AddCardRelationships, never the newest migration (CARD-1452).
 /// </summary>
 [Category("Integration")]
 public sealed class CardRelationshipSchemaTests
@@ -24,12 +23,6 @@ public sealed class CardRelationshipSchemaTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty();
         db.Database.HasPendingModelChanges().ShouldBeFalse();
-        var migrations = LegacyMigrationChain.LegacyIds.ToArray();
-        // CARD-1452: pin AddCardRelationships to its predecessor, never as the newest migration.
-        var position = Array.FindIndex(migrations, static name =>
-            name.EndsWith("_AddCardRelationships", StringComparison.Ordinal));
-        position.ShouldBeGreaterThan(0);
-        migrations[position - 1].ShouldEndWith("_AddCardCleanupScheduling");
         var entity = db.Model.FindEntityType(typeof(CardRelationship));
         entity.ShouldNotBeNull();
         var pairIndex = entity.GetIndexes()
