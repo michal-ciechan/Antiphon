@@ -1,6 +1,7 @@
 using System.Net;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -24,7 +25,14 @@ public class ReviewIdentityMapperTests
     {
         public List<string> Calls { get; } = [];
 
-        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        public List<HttpClient> Clients { get; } = [];
+
+        public HttpClient CreateClient(string name)
+        {
+            var client = new HttpClient(this, disposeHandler: false);
+            Clients.Add(client);
+            return client;
+        }
 
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -69,13 +77,18 @@ public class ReviewIdentityMapperTests
     }
 
     [Test]
-    public void A_resolver_failure_falls_through_and_answers_are_cached_for_the_ttl()
+    public void A_resolver_failure_falls_through_uncached_and_backs_off_then_a_later_answer_is_cached()
     {
+        // GitHub #97 (CARD-2195): a fallback reached because the resolver failed is never cached, so a resolver-mapped author
+        // matches their own PR again as soon as the resolver is back; a short back-off keeps a dead resolver off every request.
         var calls = 0;
+        var failing = true;
         var resolver = new Resolver(_ =>
         {
             calls++;
-            throw new HttpRequestException("connection refused");
+            if (failing)
+                throw new HttpRequestException("connection refused");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"login":"flast-acme"}""") };
         });
         var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
         var settings = Settings(i =>
@@ -87,11 +100,150 @@ public class ReviewIdentityMapperTests
         var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver, clock);
 
         mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("firstlast-acme", "rule"));
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("firstlast-acme", "rule"));
+        calls.ShouldBe(1, "the resolver is not asked again inside the back-off");
+
+        failing = false;
+        clock.Advance(ReviewIdentityMapper.ResolverFailureBackoff + TimeSpan.FromSeconds(1));
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("flast-acme", "resolver"), "the failed fallback was not cached");
+        calls.ShouldBe(2);
         mapper.Map("first.last");
-        calls.ShouldBe(1, "cached");
+        calls.ShouldBe(2, "a real answer is cached");
         clock.Advance(TimeSpan.FromMinutes(11));
         mapper.Map("first.last");
-        calls.ShouldBe(2, "the cache expired");
+        calls.ShouldBe(3, "the cache expired");
+    }
+
+    [Test]
+    public void A_resolver_5xx_keeps_the_last_good_answer_rather_than_the_fallback()
+    {
+        // GitHub #97 (CARD-2195).
+        var status = HttpStatusCode.OK;
+        var resolver = new Resolver(_ => status == HttpStatusCode.OK
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"login":"flast-acme"}""") }
+            : new HttpResponseMessage(status));
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        var settings = Settings(i =>
+        {
+            i.ResolverUrl = "https://directory.example/logins";
+            i.CacheMinutes = 10;
+            i.Rule = new ReviewIdentityRule { Lowercase = true };
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver, clock);
+
+        mapper.Map("First.Last").ShouldBe(new ReviewMappedLogin("flast-acme", "resolver"));
+        status = HttpStatusCode.ServiceUnavailable;
+        clock.Advance(TimeSpan.FromMinutes(11));
+        mapper.Map("First.Last").ShouldBe(new ReviewMappedLogin("flast-acme", "resolver"), "a 503 keeps the last good answer");
+        mapper.Map("Other.Person").ShouldBe(new ReviewMappedLogin("other.person", "rule"), "with no good answer the rule applies, uncached");
+    }
+
+    [Test]
+    public void A_200_without_a_login_falls_through_and_an_empty_identity_never_calls_the_resolver()
+    {
+        // GitHub #97 (CARD-2195): a 200 with no login is the resolver's answer that it has none, like a 404, so it is cached.
+        var resolver = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"login":null}""") });
+        var settings = Settings(i =>
+        {
+            i.ResolverUrl = "https://directory.example/logins";
+            i.Rule = new ReviewIdentityRule { Replace = { ["."] = "-" } };
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver);
+
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("first-last", "rule"));
+        mapper.Map("first.last");
+        resolver.Calls.Count.ShouldBe(1, "a no-login answer is an answer, cached");
+        mapper.Map("   ").ShouldBe(new ReviewMappedLogin("", "identity"));
+        resolver.Calls.Count.ShouldBe(1, "an empty identity is never sent");
+    }
+
+    [Test]
+    public void The_resolver_token_and_url_secret_are_never_logged()
+    {
+        // GitHub #97 (CARD-2195).
+        var logger = new CapturingLogger();
+        var resolver = new Resolver(r => throw new HttpRequestException($"failed {r.RequestUri} with {r.Headers.Authorization}"));
+        var settings = Settings(i =>
+        {
+            i.ResolverUrl = "https://directory.example/logins?key=url-secret-c2195";
+            i.ResolverToken = "token-secret-c2195";
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), logger, resolver);
+
+        mapper.Map("first.last").ShouldBe(new ReviewMappedLogin("first.last", "identity"));
+
+        logger.Lines.ShouldNotBeEmpty("the failure is logged");
+        logger.Lines.ShouldAllBe(line => !line.Contains("url-secret-c2195") && !line.Contains("token-secret-c2195"));
+    }
+
+    [Test]
+    public void A_settings_change_clears_the_cache_and_the_cache_is_bounded()
+    {
+        // GitHub #97 (CARD-2195).
+        var monitor = new ChangingMonitor(Settings(i => i.Rule = new ReviewIdentityRule { Suffix = "-old" }));
+        var mapper = new ReviewIdentityMapper(monitor, NullLogger<ReviewIdentityMapper>.Instance) { MaxCacheEntries = 2 };
+
+        mapper.Map("jo").Login.ShouldBe("jo-old");
+        monitor.Change(Settings(i => i.Rule = new ReviewIdentityRule { Suffix = "-new" }));
+        mapper.Map("jo").Login.ShouldBe("jo-new", "a settings change clears the cached answers");
+
+        mapper.Map("ann");
+        mapper.Map("lee");
+        mapper.Map("kim");
+        mapper.CachedCount.ShouldBeLessThanOrEqualTo(2);
+    }
+
+    [Test]
+    public void The_resolver_timeout_is_capped()
+    {
+        // GitHub #97 (CARD-2195): each uncached viewer lookup blocks its request, so a long configured timeout is capped.
+        var resolver = new Resolver(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var settings = Settings(i =>
+        {
+            i.ResolverUrl = "https://directory.example/logins";
+            i.ResolverTimeoutSeconds = 30;
+        });
+        var mapper = new ReviewIdentityMapper(new Monitor(settings), NullLogger<ReviewIdentityMapper>.Instance, resolver);
+
+        mapper.Map("first.last");
+
+        resolver.Clients.ShouldHaveSingleItem().Timeout.ShouldBe(ReviewIdentityMapper.MaxResolverTimeout);
+        ReviewIdentityMapper.MaxResolverTimeout.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class ChangingMonitor(ReviewSettings value) : IOptionsMonitor<ReviewSettings>
+    {
+        private readonly List<Action<ReviewSettings, string?>> _listeners = [];
+
+        public ReviewSettings CurrentValue { get; private set; } = value;
+        public ReviewSettings Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<ReviewSettings, string?> listener)
+        {
+            _listeners.Add(listener);
+            return null;
+        }
+
+        public void Change(ReviewSettings next)
+        {
+            CurrentValue = next;
+            foreach (var listener in _listeners)
+                listener(next, null);
+        }
+    }
+
+    private sealed class CapturingLogger : ILogger<ReviewIdentityMapper>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines)
+                Lines.Add(formatter(state, exception) + " " + exception);
+        }
     }
 
     [Test]

@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -56,7 +57,8 @@ public class ScheduleCardActionTests
         AnchorAt: DateTime.UtcNow.AddDays(1),
         CreatedBy: "operator",
         AcceptSpend: acceptSpend,
-        Delegate: new CreateAgentTaskRequest("Review last week's merged changes.", Title: "Weekly review", Role: AgentTaskRole.Review),
+        Delegate: new CreateAgentTaskRequest("Review last week's merged changes.", Title: "Weekly review", Role: AgentTaskRole.Review,
+            WorkingDirectory: DelegateScriptRunner.RepoRoot),
         SkipIfPreviousOpen: skipIfPreviousOpen);
 
     [Test]
@@ -114,6 +116,180 @@ public class ScheduleCardActionTests
         fire.Detail.ShouldBe("concurrency_limit: Review is at its stage cap.");
         fire.CreatedTaskId.ShouldBeNull();
         delegates.Created.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task delegate_schedule_without_a_working_directory_is_refused_at_create_and_patch()
+    {
+        // GitHub #98 (CARD-2192): a fire creates the task as a caller with no directory of its own, so a request without
+        // workingDirectory could never create a task; it is refused when the schedule is made or changed instead.
+        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
+        var noDirectory = DelegateSchedule(acceptSpend: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("Review last week's merged changes.", Role: AgentTaskRole.Review),
+        };
+        var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(noDirectory, CancellationToken.None));
+        refused.Message.ShouldContain("workingDirectory");
+
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+        var patch = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(created.ConcurrencyToken, Delegate: created.Delegate! with { WorkingDirectory = "  " }, AcceptSpend: true),
+            CancellationToken.None));
+        patch.Message.ShouldContain("workingDirectory");
+        (await world.ReloadScheduleAsync(created.Id)).DelegateRequestJson!.ShouldContain(DelegateScriptRunner.RepoRoot.Replace("\\", "\\\\"));
+    }
+
+    [Test]
+    public async Task delegate_fire_through_the_real_adapter_creates_the_task_and_a_blocked_task_counts_as_open()
+    {
+        // GitHub #98 (CARD-2192): the production ScheduledDelegates over AgentTaskService, not the fake.
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var request = DelegateSchedule(acceptSpend: true, skipIfPreviousOpen: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("c2192 scheduled real-adapter task", Title: "c2192 real adapter", Role: AgentTaskRole.Code,
+                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+
+        await world.FireNowAndRunAsync(created.Id);
+        var first = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        first.Outcome.ShouldBe(ScheduleFireOutcome.Delegated, first.Detail);
+        var task = (await world.TasksAsync()).ShouldHaveSingleItem();
+        first.CreatedTaskId.ShouldBe(task.Id);
+        task.Goal.ShouldBe("c2192 scheduled real-adapter task");
+        task.Role.ShouldBe(AgentTaskRole.Code);
+
+        await world.SetTaskStatusAsync(task.Id, AgentTaskStatus.Blocked);
+        await world.FireNowAndRunAsync(created.Id);
+        (await world.FiresAsync(created.Id))[^1].Outcome.ShouldBe(ScheduleFireOutcome.SkippedPreviousOpen, "a Blocked task is still open");
+
+        await world.SetTaskStatusAsync(task.Id, AgentTaskStatus.Succeeded);
+        await world.FireNowAndRunAsync(created.Id);
+        (await world.FiresAsync(created.Id))[^1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated);
+        (await world.TasksAsync()).Count.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task a_failed_task_create_leaves_no_task_behind_when_the_fire_records_its_failure()
+    {
+        // GitHub #98 (CARD-2194): the create runs in its own scope, so rows a failed create added are never saved by the
+        // schedule's own fire record.
+        var failOnce = new FailFirstTaskSave();
+        await using var world = await World.CreateAsync(realDelegates: true, interceptor: failOnce);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("c2194 failing create", Role: AgentTaskRole.Code,
+                Workspace: WorkspaceMode.Worktree, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+
+        await world.FireNowAndRunAsync(created.Id);
+
+        failOnce.Fired.ShouldBeTrue("the injected save failure was hit");
+        var fire = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBeOneOf(ScheduleFireOutcome.Failed, ScheduleFireOutcome.Refused);
+        fire.CreatedTaskId.ShouldBeNull();
+        (await world.TasksAsync()).ShouldBeEmpty("the failed create's rows must not be written by the fire record's save");
+    }
+
+    [Test]
+    public async Task delegate_patch_that_changes_the_task_request_or_re_enables_needs_a_fresh_accept_spend()
+    {
+        // GitHub #98 (CARD-2193).
+        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+        var changed = created.Delegate! with { Role = AgentTaskRole.Code, AgentKind = AgentKind.Codex };
+
+        var refused = await Should.ThrowAsync<SpendUnacknowledgedException>(() => world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(created.ConcurrencyToken, Delegate: changed), CancellationToken.None));
+        refused.Preview.Spend.ShouldBe("immediate task");
+        refused.Preview.Effect.ShouldContain("Code task");
+        var unchanged = await world.ReloadScheduleAsync(created.Id);
+        unchanged.DelegateRequestJson!.ShouldContain("\"Review\"", customMessage: "a refused patch changes nothing");
+        unchanged.ConcurrencyToken.ShouldBe(created.ConcurrencyToken);
+
+        var renamed = await world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(created.ConcurrencyToken, Name: "renamed weekly review"), CancellationToken.None);
+        renamed.Name.ShouldBe("renamed weekly review", "a change that adds no spend needs no acceptance");
+
+        var accepted = await world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(renamed.ConcurrencyToken, Delegate: changed, AcceptSpend: true), CancellationToken.None);
+        accepted.Delegate!.Role.ShouldBe(AgentTaskRole.Code);
+        accepted.SpendAcceptedAt.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(created.SpendAcceptedAt!.Value);
+
+        var disabled = await world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(accepted.ConcurrencyToken, Enabled: false), CancellationToken.None);
+        await Should.ThrowAsync<SpendUnacknowledgedException>(() => world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(disabled.ConcurrencyToken, Enabled: true), CancellationToken.None));
+        (await world.ReloadScheduleAsync(created.Id)).Enabled.ShouldBeFalse();
+        var enabled = await world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(disabled.ConcurrencyToken, Enabled: true, AcceptSpend: true), CancellationToken.None);
+        enabled.Enabled.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task patching_a_delegate_request_onto_a_card_schedule_is_a_validation_error()
+    {
+        // GitHub #98 (CARD-2193).
+        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
+        var card = await world.SeedCardAsync(CardStatus.Backlog);
+        var schedule = await world.SeedDueCardAsync(card.Id, CardStatus.InProgress, ScheduleStart.None);
+
+        var ex = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(schedule.Id,
+            new PatchScheduleRequest(schedule.ConcurrencyToken, Delegate: DelegateSchedule(acceptSpend: true).Delegate, AcceptSpend: true),
+            CancellationToken.None));
+        ex.Message.ShouldContain("Only a Delegate schedule");
+    }
+
+    [Test]
+    public async Task a_non_http_exception_at_a_delegate_fire_records_failed()
+    {
+        // GitHub #98 (CARD-2193).
+        var delegates = new FakeScheduledDelegates { Refusal = new InvalidOperationException("c2193 boom") };
+        await using var world = await World.CreateAsync(delegates: delegates);
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+
+        await world.FireNowAndRunAsync(created.Id);
+
+        var fire = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Failed);
+        fire.Detail!.ShouldContain("c2193 boom");
+        fire.CreatedTaskId.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task a_prompt_schedule_to_a_keep_six_orchestrator_previews_spend_possible()
+    {
+        // GitHub #98 (CARD-2193).
+        await using var world = await World.CreateAsync(delegates: new FakeScheduledDelegates());
+        var plain = await world.SeedAgentAsync(keepSix: false);
+        var orchestrator = await world.SeedAgentAsync(keepSix: true);
+        CreateScheduleRequest Prompt(Guid agent) => new(
+            Name: "nudge", Kind: ScheduleKind.Prompt, Repeat: ScheduleRepeat.Once, FireAt: DateTime.UtcNow.AddHours(1),
+            Agent: agent.ToString(), PromptText: "Check the board.");
+
+        (await world.Schedules.PreviewRequestAsync(Prompt(plain), CancellationToken.None)).Spend.ShouldBe("none");
+        var preview = await world.Schedules.PreviewRequestAsync(Prompt(orchestrator), CancellationToken.None);
+        preview.Spend.ShouldBe("possible");
+        preview.Warnings.ShouldContain(w => w.Contains("is an orchestrator"));
+    }
+
+    /// <summary>Throws on the first save that adds an agent task (CARD-2194), as a failed admission save would.</summary>
+    private sealed class FailFirstTaskSave : SaveChangesInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Fired && eventData.Context!.ChangeTracker.Entries<AgentTask>().Any(e => e.State == EntityState.Added))
+            {
+                Fired = true;
+                throw new DbUpdateException("c2194 injected save failure");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     private sealed class FakeScheduledDelegates : IScheduledDelegates
@@ -343,7 +519,11 @@ public class ScheduleCardActionTests
         public ScheduleService Schedules { get; }
         public ScheduleFireQueue Queue { get; }
 
-        public static async Task<World> CreateAsync(IScheduledCardActions? cardActions = null, IScheduledDelegates? delegates = null)
+        public static async Task<World> CreateAsync(
+            IScheduledCardActions? cardActions = null,
+            IScheduledDelegates? delegates = null,
+            bool realDelegates = false,
+            IInterceptor? interceptor = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-sched-card-{Guid.NewGuid():N}");
@@ -351,11 +531,15 @@ public class ScheduleCardActionTests
 
             var services = new ServiceCollection();
             services.AddDbContext<AppDbContext>(options =>
+            {
                 options.UseNpgsql(schema.ConnectionString, npgsql =>
                 {
                     npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                     npgsql.SetPostgresVersion(16, 0);
-                }));
+                });
+                if (interceptor is not null)
+                    options.AddInterceptors(interceptor);
+            });
             var eventBus = new MockEventBus();
             services.AddSingleton(eventBus);
             services.AddSingleton<IEventBus>(eventBus);
@@ -372,7 +556,7 @@ public class ScheduleCardActionTests
             {
                 InternalTrackerRepositoryPathPrefix = tempRoot,
             }));
-            services.AddSingleton(Options.Create(new DelegationSettings()));
+            services.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [DelegateScriptRunner.RepoRoot] }));
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new CardWorkTransitionSettings { Enabled = true }));
@@ -422,6 +606,17 @@ public class ScheduleCardActionTests
             services.AddScoped<CardWorkTransitionService>();
             if (delegates is not null)
                 services.AddSingleton(delegates);
+            if (realDelegates)
+            {
+                // GitHub #98 (CARD-2192): the production adapter over a minimal AgentTaskService, as RolePolicyInvalidValuesCreateTests builds it.
+                services.AddSingleton<DelegationWorkspaceResolver>();
+                services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                services.AddScoped(sp => new AgentTaskService(
+                    sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
+                    sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
+                    sp.GetRequiredService<IDelegateSessionStopper>(), TimeProvider.System, NullLogger<AgentTaskService>.Instance));
+                services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
+            }
             services.AddSingleton<ScheduleFireQueue>();
             services.AddScoped<ScheduleService>();
             services.AddLogging();
@@ -622,6 +817,44 @@ public class ScheduleCardActionTests
             db.Schedules.Add(schedule);
             await db.SaveChangesAsync();
             return schedule;
+        }
+
+        public async Task<List<AgentTask>> TasksAsync()
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.AgentTasks.AsNoTracking().OrderBy(t => t.CreatedAt).ToListAsync();
+        }
+
+        public async Task SetTaskStatusAsync(Guid taskId, AgentTaskStatus status)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, status))).ShouldBe(1);
+        }
+
+        public async Task<Guid> SeedAgentAsync(bool keepSix)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var id = Guid.NewGuid();
+            db.Agents.Add(new Agent
+            {
+                Id = id,
+                Name = $"sched-{id:N}"[..20],
+                Slug = $"sched-{id:N}"[..16],
+                WorkingDirectory = _tempRoot,
+                Details = string.Empty,
+                Status = AgentStatus.Idle,
+                Kind = AgentKind.ClaudeCode,
+                AlwaysOn = true,
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            });
+            if (keepSix)
+                db.KeepSixOrchestrators.Add(new KeepSixOrchestrator { AgentId = id, Enabled = true, UpdatedAt = Now });
+            await db.SaveChangesAsync();
+            return id;
         }
 
         public async Task<Card> ReadCardAsync(Guid cardId)

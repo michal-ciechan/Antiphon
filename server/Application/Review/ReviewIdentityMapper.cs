@@ -28,6 +28,12 @@ public sealed class ReviewIdentityMapper
 
     public const string ResolverClient = "review-identity-resolver";
 
+    // CARD-2195 red stubs.
+    public static readonly TimeSpan ResolverFailureBackoff = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan MaxResolverTimeout = TimeSpan.FromSeconds(30);
+    internal int MaxCacheEntries { get; init; } = int.MaxValue;
+    internal int CachedCount => _cache.Count;
+
     public ReviewIdentityMapper(IOptionsMonitor<ReviewSettings> settings, ILogger<ReviewIdentityMapper> logger,
         IHttpClientFactory? http = null, TimeProvider? time = null)
     {

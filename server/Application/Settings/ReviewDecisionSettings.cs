@@ -339,6 +339,9 @@ public sealed class ReviewSettings
     /// </summary>
     public string? HeaderViewerRequiredRepoPermission { get; set; }
 
+    /// <summary>Why these settings cannot work, or null (CARD-2196 red stub).</summary>
+    public string? Problem() => null;
+
     /// <summary>Display names and teams by login, until org sync exists (design 12).</summary>
     public Dictionary<string, ReviewViewerSettings> Viewers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

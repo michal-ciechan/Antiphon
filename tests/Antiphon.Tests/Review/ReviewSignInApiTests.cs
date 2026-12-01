@@ -122,6 +122,31 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
     }
 
     [Test]
+    public async Task GitHub_sign_in_skips_the_header_viewer_permission_check()
+    {
+        // GitHub #96 (CARD-2196): sign-in checks repo access at sign-in; HeaderViewerRequiredRepoPermission is for header viewers.
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        try
+        {
+            settings.HeaderViewerRequiredRepoPermission = "admin";
+            using var boss = NewClient();
+            await SignInAsync(boss, "boss-code", "/reviews");
+            using var seeded = await SeedDemoAsync(boss);
+            seeded.EnsureSuccessStatusCode();
+            using var client = NewClient();
+            await SignInAsync(client, "dev-code", "/reviews");
+
+            var items = (await client.GetFromJsonAsync<JsonElement>("/api/review-queue?scope=All")).GetProperty("items").EnumerateArray().ToArray();
+            items.ShouldNotBeEmpty();
+            items.ShouldAllBe(i => i.GetProperty("gate").GetProperty("viewerCanDecide").GetBoolean());
+        }
+        finally
+        {
+            settings.HeaderViewerRequiredRepoPermission = null;
+        }
+    }
+
+    [Test]
     public async Task A_restricted_hub_subscriber_receives_a_content_free_review_notification()
     {
         using var dev = NewClient();
