@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Git;
 

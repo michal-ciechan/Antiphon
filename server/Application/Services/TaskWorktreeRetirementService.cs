@@ -41,7 +41,7 @@ public sealed class TaskWorktreeRetirementService
     private readonly IOptionsMonitor<WorktreeLegacyReleaseSettings>? _legacyRelease;
 
     /// <summary>CARD-0824 S4a S-3: the caller identity of a release the desktop legacy policy filed.</summary>
-    public const string SystemCallerIdentity = "system:desktop-legacy-policy";
+    public const string SystemCallerIdentity = DesktopWorkspaceRepresentation.SystemCallerIdentity;
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
     /// <summary>CARD-1717 D-1. <c>WorktreeLegacyRelease:Enabled</c> is off, or the settings cannot be read.</summary>

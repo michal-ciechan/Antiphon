@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 

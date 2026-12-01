@@ -991,34 +991,34 @@ public class LandingGit : ILandingGit
             // The listing is only tested for emptiness (Status is kept only when it is empty): a verdict.
             var status = await this.StatusWithStandardErrorAsync(snapshot.RegisteredPath, ["-c", "core.longpaths=true", .. statusArgs], ct);
             if (!status.Succeeded)
-                return new(null, "status_error", LandFailureDiagnostic.FromCommand(statusArgs, status.ExitCode));
+                return new(null, "status_error", LandCommandDiagnostic.FromCommand(statusArgs, status.ExitCode));
             var ignoredArgs = new[] { "ls-files", "--others", "--ignored", "--exclude-standard", "-z" };
             var ignoredPaths = ImmutableArray<string>.Empty;
             if (scope == LandInspectionScope.Full)
             {
                 var ignored = await RunAsync(snapshot.RegisteredPath, ignoredArgs, ct);
                 if (!ignored.Succeeded)
-                    return new(null, "ignored_status_error", LandFailureDiagnostic.FromCommand(ignoredArgs, ignored.ExitCode));
+                    return new(null, "ignored_status_error", LandCommandDiagnostic.FromCommand(ignoredArgs, ignored.ExitCode));
                 ignoredPaths = ignored.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToImmutableArray();
             }
             var after = await IdentityAsync(coordinates, ct);
             if (after.Reason is not null || after.Snapshot != snapshot) return new(null, "source_changed");
             if (status.Output.Length != 0) return new(null, "source_dirty");
             if (status.WroteStandardError)
-                return new(null, "status_untrusted", LandFailureDiagnostic.FromCommand(statusArgs, status.ExitCode));
+                return new(null, "status_untrusted", LandCommandDiagnostic.FromCommand(statusArgs, status.ExitCode));
             return new(snapshot with { Status = status.Output, IgnoredPaths = ignoredPaths }, null);
         }
         catch (LandingGitCommandException ex)
         {
-            return new(null, "identity_io_error", LandFailureDiagnostic.FromCommandException(ex));
+            return new(null, "identity_io_error", LandCommandDiagnostic.FromCommandException(ex));
         }
         catch (UnauthorizedAccessException ex)
         {
-            return new(null, "identity_inaccessible", LandFailureDiagnostic.FromIo(ex));
+            return new(null, "identity_inaccessible", LandCommandDiagnostic.FromIo(ex));
         }
         catch (IOException ex)
         {
-            return new(null, "identity_io_error", LandFailureDiagnostic.FromIo(ex));
+            return new(null, "identity_io_error", LandCommandDiagnostic.FromIo(ex));
         }
         catch (ArgumentException) { return new(null, "invalid_identity"); }
     }
@@ -1981,7 +1981,7 @@ public class LandingGit : ILandingGit
         {
             if (valid.ExitCode == 128)
             {
-                var template = LandFailureDiagnostic.CommandTemplate(["check-ref-format"]);
+                var template = LandCommandDiagnostic.CommandTemplate(["check-ref-format"]);
                 throw new LandingGitCommandException(template, valid.ExitCode, $"git_exit_{valid.ExitCode}");
             }
             throw new ArgumentException("invalid_branch");
@@ -1993,7 +1993,7 @@ public class LandingGit : ILandingGit
         var result = await RunAsync(repository, args, ct);
         if (!result.Succeeded)
         {
-            var template = LandFailureDiagnostic.CommandTemplate(args);
+            var template = LandCommandDiagnostic.CommandTemplate(args);
             if (string.IsNullOrEmpty(template)) throw new IOException(result.Diagnostic);
             throw new LandingGitCommandException(template, result.ExitCode, $"git_exit_{result.ExitCode}");
         }

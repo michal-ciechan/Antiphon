@@ -37,7 +37,6 @@ server/Application/Services/AgentTaskLandService.cs -> LandExecutionLease @ serv
 server/Application/Services/AttentionService.cs -> ZombieCensusState @ server/Infrastructure/Agents/ZombieCensusState.cs
 server/Application/Services/DelegationWorktreeService.cs -> WorktreeRoots @ server/Infrastructure/Git/WorktreeRoots.cs
 server/Application/Services/ExpectationWatchdogStatusService.cs -> ExpectationObservationAdapter @ server/Infrastructure/Agents/ExpectationObservationAdapter.cs
-server/Application/Services/GitWorkspaceService.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Application/Services/LandRequestSourceIdentity.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
 server/Application/Services/ReviewEvidenceCorrectionService.cs -> CheckpointReceiptValidator @ server/Infrastructure/Verification/CheckpointReceiptValidator.cs
 server/Application/Services/RunnerAlarmCoordinator.cs -> JournalInspection @ server/Infrastructure/Git/RepositoryChildJournalInspector.cs
@@ -68,14 +67,7 @@ server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs -> RemoteSpi
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> AppDbContext @ server/Infrastructure/Data/AppDbContext.cs
 server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs -> RemoteSpillCourier @ server/Application/Services/RemoteSpillCourier.cs
 server/Infrastructure/Agents/WatchdogHostedService.cs -> WatchdogService @ server/Application/Services/WatchdogService.cs
-server/Infrastructure/Git/CardFileRepository.cs -> GitProcessGate @ server/Application/Services/GitProcessGate.cs
 server/Infrastructure/ExternalChanges/ChangeDetectionService.cs -> GitRepositoryProbeCache @ server/Application/Services/GitRepositoryProbeCache.cs
-server/Infrastructure/Git/FileSystemEvidenceRetention.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
-server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
-server/Infrastructure/Git/LandingGit.cs -> LandFailureDiagnostic @ server/Application/Services/LandFailureDiagnostic.cs
-server/Infrastructure/Git/RepositoryVerificationWindows.cs -> DelegationWorkspaceResolver @ server/Application/Services/DelegationWorkspaceResolver.cs
-server/Infrastructure/Git/WorktreeGuardedCleanup.cs -> DesktopWorkspaceCleanup @ server/Application/Services/DesktopWorkspaceCleanup.cs
-server/Infrastructure/Git/WorktreeIgnoredContentGate.cs -> WorktreeIgnoredContentClassifier @ server/Application/Services/WorktreeIgnoredContentClassifier.cs
 server/Infrastructure/GitHub/GitHubService.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> ChannelReplyAttachmentReader @ server/Infrastructure/Files/ChannelReplyAttachmentReader.cs
 server/Infrastructure/Verification/CheckpointReceiptValidator.cs -> InterimVerificationPolicy @ server/Application/Services/InterimVerificationPolicy.cs
@@ -87,6 +79,5 @@ server/Application/Services/CardDoneArtifactRoots.cs -> WorktreeSetAside @ serve
 
 # slice S4a
 server/Application/Services/DesktopLegacyReleasePolicyService.cs -> WorktreeReflogSalvage @ server/Infrastructure/Git/WorktreeReflogSalvage.cs
-server/Infrastructure/Git/GuardedWorktreeRemoval.cs -> TaskWorktreeRetirementService @ server/Application/Services/TaskWorktreeRetirementService.cs
 
 # slice S5b-2

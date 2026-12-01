@@ -97,8 +97,8 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             return false;
         LandArtifactPaths.RequireNoLinks(path);
         foreach (var protectedPath in new[] { common, identity.WorktreePath, identity.SourcePath })
-            if (DelegationWorkspaceResolver.IsWithinRoot(path, protectedPath)
-                || DelegationWorkspaceResolver.IsWithinRoot(protectedPath, path)) return false;
+            if (WorkspacePath.IsWithinRoot(path, protectedPath)
+                || WorkspacePath.IsWithinRoot(protectedPath, path)) return false;
         return true;
     }
 
