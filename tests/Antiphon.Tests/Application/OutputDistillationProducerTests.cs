@@ -32,6 +32,7 @@ public class OutputDistillationProducerTests
                 OutputDistillerMode = OutputDistillerMode.Apply, OutputDistillerWorkingDirectory = scratch.Path,
                 ReplyInlineMaxChars = 20_000 }));
             if (scenario != "missing") s.AddSingleton<OutputDistillationQueue>();
+            s.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             s.AddScoped<OutputDistillerProvisioner>();
             s.AddScoped<OutputDistillationService>();
             s.AddSingleton<CompletionNoteFlushQueue>();

@@ -2,8 +2,6 @@ using Antiphon.Messaging;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -14,7 +12,7 @@ namespace Antiphon.Server.Application.Services;
 /// alert. Detection only — never restarts AppHost.
 /// </summary>
 public sealed class ChannelIngressIncidentService(
-    AppDbContext db,
+    IChannelIngressIncidentStore incidents,
     IAlertService alerts,
     TimeProvider time,
     ILogger<ChannelIngressIncidentService> logger)
@@ -23,13 +21,8 @@ public sealed class ChannelIngressIncidentService(
     {
         ArgumentNullException.ThrowIfNull(evt);
 
-        var exists = await db.ChannelIngressIncidents.AnyAsync(
-            i => i.Topic == evt.Topic && i.Partition == evt.Partition && i.Offset == evt.Offset, ct);
-        if (exists)
-            return false;
-
         var now = time.GetUtcNow().UtcDateTime;
-        db.ChannelIngressIncidents.Add(new ChannelIngressIncident
+        var created = await incidents.TryAddAsync(new ChannelIngressIncident
         {
             Id = Guid.NewGuid(),
             Provider = evt.Provider,
@@ -44,17 +37,9 @@ public sealed class ChannelIngressIncidentService(
             AcknowledgementError = evt.AcknowledgementError,
             AppHostHealth = evt.AppHostHealth,
             CreatedAt = now,
-        });
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            db.ChangeTracker.Clear();
+        }, ct);
+        if (!created)
             return false;
-        }
 
         await alerts.RaiseAsync(new AlertRaise(
             AlertSeverity.Critical,

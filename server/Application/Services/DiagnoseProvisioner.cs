@@ -1,7 +1,7 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -26,7 +26,7 @@ public sealed class DiagnoseProvisioner
     private readonly DelegationSettings _settings;
 
     public DiagnoseProvisioner(
-        AppDbContext db,
+        IStandingSpecialistStore store,
         IOptions<DelegationSettings> settings,
         TimeProvider timeProvider,
         ILogger<DiagnoseProvisioner> logger,
@@ -36,7 +36,7 @@ public sealed class DiagnoseProvisioner
     {
         _settings = settings.Value;
         _inner = new StandingSpecialistProvisioner(
-            db, timeProvider, logger, control, workspace,
+            store, timeProvider, logger, control, workspace,
             claudeConfigJsonPath ?? _settings.SpecialistClaudeConfigPath);
     }
 

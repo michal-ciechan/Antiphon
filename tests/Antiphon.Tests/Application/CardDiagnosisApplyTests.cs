@@ -290,6 +290,7 @@ public class CardDiagnosisApplyTests
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton(Options.Create(settings));
             services.AddSingleton<DiagnoseQueue>();
+            services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<DiagnoseProvisioner>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();
