@@ -864,16 +864,40 @@ public class StaleWorkingTranscriptWatchdogTests
             catch (OperationCanceledException) { Interlocked.Increment(ref Cancellations); throw; }
             finally { lock (_gate) { _active--; _activeById[id]--; } }
         }
+        // Holds the body the way a socket response does: headers return at once and each
+        // stream read observes its own token. The admitted read streams the body
+        // (ReadAsStreamAsync), and base HttpContent drops that token when it buffers through
+        // SerializeToStreamAsync, so the held read must sit in the stream (CARD-1205 rc e4e44164).
         private sealed class HeldBody(ProbeHandler owner) : HttpContent
         {
             protected override bool TryComputeLength(out long length) { length = 0; return false; }
+            protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new HeldStream(owner));
+            protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken ct) => CreateContentReadStreamAsync();
             protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, default);
-            protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+            protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct) => HoldAsync(owner, ct);
+            internal static async Task HoldAsync(ProbeHandler owner, CancellationToken ct)
             {
                 owner.BodyReached.TrySetResult();
                 try { await owner.Release.Task.WaitAsync(ct); }
                 catch (OperationCanceledException) { Interlocked.Increment(ref owner.Cancellations); throw; }
             }
+        }
+        private sealed class HeldStream(ProbeHandler owner) : Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            { await HeldBody.HoldAsync(owner, ct); return 0; }
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+                ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("held body is async-only");
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
     }
 }
