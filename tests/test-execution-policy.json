@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "7a2d73e791d66a257c62e3b4ba052e54383ff3be57911215c53fb62a9bfbcf1a",
+  "policyHash": "6a7b311add8022f8bcc798e40b7717a2e328725d19040ca2ad3e5b7bfa839195",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1399,8 +1399,7 @@
             "C1594_Older_retirement_receipt_is_ignored",
             "C1594_Disagreeing_cross_sha_images_refuse",
             "C1594_Antiphon_evidence_gitdir",
-            "C1008_Preview_helper_removal_is_owned",
-            "C1008_Host_proof_admits_only_an_authenticated_private_origin"
+            "C1008_Preview_helper_removal_is_owned"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux recycle host contracts. The case remains required on Linux.",
@@ -1491,11 +1490,30 @@
             "C1105_Git_audit_overall_timeout",
             "C1105_Git_audit_resume_preserves_proof",
             "C1105_Git_audit_hidden_locations",
-            "C1335_Mirror_owner_stamp_in_linked_admin",
-            "C1105_Resume_extraction_is_closed"
+            "C1335_Mirror_owner_stamp_in_linked_admin"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RemoteScriptContractTests",
+          "methods": [
+            "C1105_Resume_extraction_is_closed"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the C1105 resume extraction closure check runs the native Linux audit fixture (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
+          "owner": "CARD-1050"
+        },
+        {
+          "suite": "antiphon",
+          "class": "RollingVolumeRecycleScriptTests",
+          "methods": [
+            "C1008_Host_proof_admits_only_an_authenticated_private_origin"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: native Linux recycle host proof contract (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050"
         },
         {
