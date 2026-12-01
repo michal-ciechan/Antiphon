@@ -199,7 +199,7 @@ public sealed class AgentTuiProfileConcurrencyTests
         AgentRegistrySettings settings) => new(
         db,
         Options.Create(settings),
-        new HashingSecretProtector(),
+        new ReversibleApiKeyProtector(),
         new AgentTuiRunnerCatalog(),
         new FakeTimeProvider(FixedNow));
 

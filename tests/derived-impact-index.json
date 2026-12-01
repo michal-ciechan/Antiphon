@@ -14907,18 +14907,16 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 29,
+      "classes": 28,
       "reason": "cap",
-      "owed": 4,
+      "owed": 3,
       "first": [
-        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126EvidenceRetentionTests",
         "C1677TempFamilyRegistryTests"
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
-        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126EvidenceRetentionTests"
       ]
@@ -29335,6 +29333,7 @@
       "path": "server/Domain/Entities/ApiKey.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
+        "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
@@ -38224,6 +38223,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Tui/AgentTui/ReversibleApiKeyProtector.cs",
+      "classes": [
+        "AgentTuiProfileConcurrencyTests",
+        "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Tui/Agents/ClaudeAdapterLocalShellTests.cs",
       "classes": [
         "TuiProcessSpawnLimitTests"
@@ -42540,9 +42547,9 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
-        "AgentTuiKeyRingStatusTests",
         "C0824WorkspaceSlotNativeRehomeTests",
         "C1677RetentionSettingsTests",
+        "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
         "CallerWakeTests",
         "NativeLinuxPolicyExecutionTests",
