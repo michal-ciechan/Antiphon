@@ -322,6 +322,30 @@ public sealed class PostLandEarlyWarningTests
             .ShouldBe(new[] { "Antiphon.Tests.Alpha.AfterTextTests", "Antiphon.Tests.Alpha.AlphaTests", "Antiphon.Tests.Alpha.FixtureTextTests" });
     }
 
+    // rc run e4e44164 (group 127): a partial class whose first-walked declaration carries no Category attribute
+    // (QualificationTimingTests.Runs.cs, RefreshGithubTokenScriptTests.RemoteCommand.cs, ReleaseImpactEnvelopeTests.P2*.cs)
+    // still takes its [Category("Unit")] from another declaration, as the compiler merges partial attributes.
+    [Test]
+    public async Task Partial_class_takes_its_unit_category_from_any_declaration()
+    {
+        using var fixture = Fixture.Create();
+        fixture.WriteUnitClass("Antiphon.Tests.Alpha", "AlphaTests");
+        fixture.WriteTable("src/Fixture.cs", "AlphaTests");
+        fixture.WriteFile(
+            "tests/Antiphon.Tests/SplitTests.cs",
+            "namespace Antiphon.Tests.Beta;\n\npublic sealed partial class SplitTests\n{\n    [Test]\n    public void First() { }\n}\n\n"
+            + "[Category(\"Unit\")]\npublic sealed partial class SplitTests\n{\n    [Test]\n    public void Second() { }\n}\n");
+
+        var plan = await fixture.PlanAsync(fixture.Paths("src/Widget.cs"));
+        plan.Exit.ShouldBe(0, plan.Text);
+        plan.State.ShouldBe("run", plan.Text);
+        var names = plan.Shards.Where(shard => shard.GetProperty("kind").GetString() == "unit")
+            .SelectMany(shard => shard.GetProperty("classes").EnumerateArray().Select(item => item.GetProperty("namespace").GetString() + "." + item.GetProperty("name").GetString()))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        names.ShouldBe(new[] { "Antiphon.Tests.Alpha.AlphaTests", "Antiphon.Tests.Beta.SplitTests" }, plan.Text);
+    }
+
     [Test]
     public async Task Integration_list_drops_unit_classes_and_records_windows_as_owed()
     {
