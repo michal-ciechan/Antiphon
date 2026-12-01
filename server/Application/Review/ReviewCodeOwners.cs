@@ -27,6 +27,12 @@ public static class ReviewCodeOwners
 {
     public static readonly IReadOnlyList<string> Locations = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
+    /// <summary>
+    /// Each rule's match bound (GitHub #75): CODEOWNERS is repository text, and stacked <c>**</c> segments backtrack
+    /// heavily on deep paths. A rule that runs past it counts as no match for that path.
+    /// </summary>
+    public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
+
     public static IReadOnlyList<CodeOwnersRule> Parse(string text)
     {
         var rules = new List<CodeOwnersRule>();
@@ -41,22 +47,34 @@ public static class ReviewCodeOwners
             var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0 || parts[0].StartsWith('!') || parts[0].StartsWith('['))
                 continue;
-            rules.Add(new CodeOwnersRule(parts[0], new Regex(ToRegex(parts[0]), RegexOptions.CultureInvariant), parts.Skip(1).ToList()));
+            rules.Add(new CodeOwnersRule(parts[0], new Regex(ToRegex(parts[0]), RegexOptions.CultureInvariant, MatchTimeout), parts.Skip(1).ToList()));
         }
 
         return rules;
     }
 
-    /// <summary>The owners of <paramref name="path"/>: the last rule that matches it, or none.</summary>
+    /// <summary>The owners of <paramref name="path"/>: the last rule that matches it, or none. A rule that times out does not match.</summary>
     public static IReadOnlyList<string> OwnersOf(IReadOnlyList<CodeOwnersRule> rules, string path)
     {
         for (var i = rules.Count - 1; i >= 0; i--)
         {
-            if (rules[i].Match.IsMatch(path))
+            if (Matches(rules[i].Match, path))
                 return rules[i].Owners;
         }
 
         return [];
+    }
+
+    private static bool Matches(Regex match, string path)
+    {
+        try
+        {
+            return match.IsMatch(path);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     internal static string ToRegex(string pattern)

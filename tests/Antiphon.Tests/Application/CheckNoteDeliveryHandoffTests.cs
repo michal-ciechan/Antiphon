@@ -137,7 +137,7 @@ public partial class CheckNoteDeliveryHandoffTests
                         // best-effort, and this harness attaches the live session itself rather
                         // than launching a real one.
                         services.AddScoped(sp => new CheckInterpreterProvisioner(
-                            sp.GetRequiredService<AppDbContext>(),
+                            new StandingSpecialistStore(sp.GetRequiredService<AppDbContext>()),
                             sp.GetRequiredService<IOptions<DelegationSettings>>(),
                             sp.GetRequiredService<TimeProvider>(),
                             sp.GetRequiredService<ILogger<CheckInterpreterProvisioner>>()));

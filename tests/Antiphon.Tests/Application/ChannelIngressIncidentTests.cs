@@ -86,7 +86,7 @@ public sealed class ChannelIngressIncidentTests
         {
             await using var db = CreateContext();
             var sut = new ChannelIngressIncidentService(
-                db,
+                new ChannelIngressIncidentStore(db),
                 new RecordingAlerts(Alerts),
                 TimeProvider.System,
                 NullLogger<ChannelIngressIncidentService>.Instance);

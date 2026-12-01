@@ -22,8 +22,24 @@ public sealed class ScriptedCodeHost : ICodeHost
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
         CanReadFiles: false, CanListPullRequests: true, CanPostConversation: true, CanMerge: true);
 
-    public ScriptedPr Open(int number, string title, string author, string baseSha, string headSha, IReadOnlyList<CodeHostChangedFile> files, string diff) =>
-        _prs[number] = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
+    /// <summary>
+    /// CARD-2211: scripted PRs are keyed by number only, so a host shared by a whole test class must not let two cases
+    /// open the same number, or a run still walking from an earlier case reads the later case's files, diff and head.
+    /// When set, <see cref="Open"/> refuses a number this host has already opened.
+    /// </summary>
+    public bool RefuseReusedNumbers { get; init; }
+
+    public ScriptedPr Open(int number, string title, string author, string baseSha, string headSha, IReadOnlyList<CodeHostChangedFile> files, string diff)
+    {
+        var pr = new ScriptedPr(number, title, author, baseSha, headSha, files, diff);
+        if (!RefuseReusedNumbers)
+            return _prs[number] = pr;
+        if (!_prs.TryAdd(number, pr))
+            throw new InvalidOperationException(
+                $"PR {number} is already open on this scripted host (\"{_prs[number].Title}\"). PRs are keyed by number only and the "
+                + "host is shared by the whole test class, so give this case its own PR number (CARD-2211).");
+        return pr;
+    }
 
     public ScriptedPr Pr(int number) => _prs[number];
 
@@ -183,15 +199,12 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(PostingLogin?.Invoke(target));
 
-    /// <summary>CARD-2219: runs before a review is posted, so a test can hold the publish step in flight.</summary>
-    public Func<CodeHostTarget, CancellationToken, Task>? BeforePostReview { get; set; }
-
     public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)
     {
-        if (BeforePostReview is { } before)
-            await before(target, ct);
         ReviewPostAttempts.Enqueue(target);
         var pr = Of(target);
+        if (pr.BeforePostReview is { } before)
+            await before();
         lock (pr)
         {
             pr.Reviews.Add(review);
@@ -242,6 +255,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         var pr = Of(target);
         lock (pr)
         {
+            if (pr.ApproveFailure?.Invoke() is { } failure)
+                throw failure;
             pr.Approvals.Add(headSha);
             pr.ApprovalBodies.Add(body);
         }
@@ -357,6 +372,13 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
+
+    /// <summary>GitHub #88: a failure the next approval throws instead of approving (null approves).</summary>
+    public Func<CodeHostException?>? ApproveFailure { get; set; }
+
+    /// <summary>GitHub #88: runs before a review post lands, so a test can hold one in flight.</summary>
+    public Func<Task>? BeforePostReview { get; set; }
+
     public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
     public List<string> Resolved { get; } = [];

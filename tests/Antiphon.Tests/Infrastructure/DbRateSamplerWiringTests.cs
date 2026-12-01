@@ -63,8 +63,38 @@ public class DbRateSamplerWiringTests
         }
     }
 
-    /// <summary>Starts the sampler on a one-second interval, waits for its first decision and two more ticks, then stops it.</summary>
-    private static async Task<(DbRateWindow Window, RecordingLogger<DbRateSampler> Logger)> RunAsync(FakeDatabase database)
+    [Test]
+    public async Task A_created_but_not_preloaded_extension_fails_the_probe_and_sends_no_counters_command()
+    {
+        // CARD-2197: the Baseline migration creates the extension, so a managed Postgres without the preload is
+        // "created, not preloaded". The probe must say so instead of letting the counters query fail (and EF log it).
+        var database = new FakeDatabase(probe: true, counters: new PostgresException("not preloaded", "ERROR", "ERROR", "55000"), preloaded: false);
+        var (window, logger) = await RunAsync(database);
+
+        logger.Entries.Count(e => e.Level == LogLevel.Warning).ShouldBe(1);
+        window.Report(60, DateTimeOffset.UtcNow).Unavailable.ShouldBe(DbRateWindow.GapExtension);
+        database.Commands.ShouldAllBe(c => c.Contains("to_regclass"), "no counters command is sent: " + string.Join(" | ", database.Commands));
+    }
+
+    [Test]
+    public async Task A_recheck_whose_counters_still_fail_logs_no_resumed_line_and_does_not_warn_again()
+    {
+        // CARD-2197: the probe passes but the counters query still answers 55000 at the hourly recheck.
+        var database = new FakeDatabase(probe: true, counters: new PostgresException("not preloaded", "ERROR", "ERROR", "55000"));
+        var clock = new ShiftedClock();
+        var (window, logger) = await RunAsync(database, clock);
+
+        database.Commands.Count(c => c.Contains("to_regclass")).ShouldBe(2, "the first tick and the recheck probe: " + string.Join(" | ", database.Commands));
+        logger.Entries.ShouldNotContain(e => e.Message.Contains("resumed"), "sampling never resumed");
+        logger.Entries.Count(e => e.Level == LogLevel.Warning).ShouldBe(1, "one warning, not one an hour");
+        window.Report(60, DateTimeOffset.UtcNow).Unavailable.ShouldBe(DbRateWindow.GapExtension);
+    }
+
+    /// <summary>
+    /// Starts the sampler on a one-second interval, waits for its first decision and two more ticks, then stops it.
+    /// With a clock, it then moves the clock past the recheck and waits for two more ticks.
+    /// </summary>
+    private static async Task<(DbRateWindow Window, RecordingLogger<DbRateSampler> Logger)> RunAsync(FakeDatabase database, ShiftedClock? clock = null)
     {
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o => o
@@ -75,7 +105,7 @@ public class DbRateSamplerWiringTests
         var logger = new RecordingLogger<DbRateSampler>();
         using var sampler = new DbRateSampler(provider.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new DbRateSettings { IntervalSeconds = 1, UnavailableRecheckMinutes = 60 }),
-            window, new DbCommandMetrics(), new DbCallSiteMetrics(), logger);
+            window, new DbCommandMetrics(), new DbCallSiteMetrics(), logger, clock);
 
         await sampler.StartAsync(CancellationToken.None);
         try
@@ -85,6 +115,11 @@ public class DbRateSamplerWiringTests
                 await Task.Delay(50);
             Decided().ShouldBeTrue("the first tick decided within 30 s");
             await Task.Delay(TimeSpan.FromSeconds(2.5));
+            if (clock is not null)
+            {
+                clock.Offset = TimeSpan.FromMinutes(61);
+                await Task.Delay(TimeSpan.FromSeconds(2.5));
+            }
         }
         finally
         {
@@ -100,8 +135,24 @@ public class DbRateSamplerWiringTests
         }
     }
 
-    /// <summary>Answers the probe with one bool and fails the counters command; the connection is never opened.</summary>
-    private sealed class FakeDatabase(bool probe, Exception? counters) : DbCommandInterceptor
+    private sealed class ShiftedClock : TimeProvider
+    {
+        private long _offsetTicks;
+
+        public TimeSpan Offset
+        {
+            get => TimeSpan.FromTicks(Interlocked.Read(ref _offsetTicks));
+            set => Interlocked.Exchange(ref _offsetTicks, value.Ticks);
+        }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
+    }
+
+    /// <summary>
+    /// Answers the probe with one bool and fails the counters command; the connection is never opened. A probe that
+    /// asks whether the library is preloaded (<c>pg_stat_statements.max</c> is defined) also needs <paramref name="preloaded"/>.
+    /// </summary>
+    private sealed class FakeDatabase(bool probe, Exception? counters, bool preloaded = true) : DbCommandInterceptor
     {
         private readonly List<string> _commands = [];
 
@@ -121,7 +172,7 @@ public class DbRateSamplerWiringTests
             {
                 var table = new DataTable();
                 table.Columns.Add("Value", typeof(bool));
-                table.Rows.Add(probe);
+                table.Rows.Add(probe && (preloaded || !command.CommandText.Contains("pg_stat_statements.max", StringComparison.Ordinal)));
                 return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(table.CreateDataReader()));
             }
 

@@ -356,6 +356,7 @@ public class AgentTaskAutoTitleTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddSingleton<DiagnoseQueue>();
             services.AddScoped<AgentTaskService>();
+            services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<DiagnoseProvisioner>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddScoped<IAlertRouter, NullAlertRouter>();

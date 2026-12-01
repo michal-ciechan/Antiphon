@@ -907,8 +907,12 @@ every changed file. Its run then skips categorise, select and review and goes st
   allowed. `review` (the default) leaves it to the normal review. `human` still runs the normal review
   for findings, and also makes a person approve the PR. The reason reads, for example,
   `simple-change release-image-bump: value '1.2.3-feature-x' of image.tag in <file> does not match <pattern>`,
-  whatever the model scores or the selected checks say. A key outside the rule is the normal path
-  either way.
+  whatever the model scores or the selected checks say. Under `human`, a removed value, a pattern
+  that times out on the PR's value and a pattern that is not a valid regular expression also need a
+  person (CARD-2214), with reasons such as `the value of image.tag in <file> was removed`,
+  `pattern <pattern> timed out on the value of image.tag in <file>` or
+  `pattern <pattern> is invalid, so the value of image.tag in <file> was not checked`. A key outside
+  the rule is the normal path either way.
 - One file must be explained by one rule. Different files may match different rules.
 - The step answers `simple` or `normal`. Its summary names the rules that matched or, for
   `normal`, the file and key or value that broke each rule. Open findings from an earlier round, or
@@ -1186,7 +1190,7 @@ expect:
     - file: src/Sync.cs      # suffix match
       lines: [38, 45]        # optional line window
       phrases: [aborts]      # every phrase in the title or body
-      minSeverity: major
+      minSeverity: major     # nit, minor, major or blocker; anything else refuses the suite (422 naming the field)
       posted: true           # default true; false accepts a below-bar or dropped finding
   mustNotPost:               # known false positives
     - file: src/Sync.cs
@@ -1281,6 +1285,7 @@ Params that work today:
 | `decisions` | gate | Any of `approve`, `another-round`, `close` |
 | `gateKind` | gate | `ReviewGate`, `ApprovalGate` or `MergeGate` |
 | `optional` | gate | Lets `Review:Policy:GatesOff` switch the gate off |
+| `title` | gate | A custom gate's readable name in run lists and the run header; without it the gate shows as `Gate <node-id>` (CARD-2214) |
 | `on` | wait | The events that end the wait |
 | `node`, `from` | fan-out, join | The reviewer node, and the fan-out to gather |
 
@@ -1376,6 +1381,8 @@ override:                          # the keys given replace the node's; the rest
   like any revision. Nodes the overlay adds, inserts or overrides carry `overlay: added`, `inserted`
   or `overridden`, which the Workflow tab shows with their other parameters.
 - A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
+
+  Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".
 
 ### Configuring the PR review summary
 

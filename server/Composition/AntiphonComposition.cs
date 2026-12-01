@@ -599,6 +599,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ScheduleService>();
         // The standing specialist that interprets a check's bundle (CARD-0047 slice 4). Provisioning is
         // idempotent and self-healing, so it is safe to call at startup and again from any check.
+        // CARD-1729 Phase 9: the three specialist provisioners reach their rows through this port.
+        builder.Services.AddScoped<IStandingSpecialistStore, StandingSpecialistStore>();
         builder.Services.AddScoped<CheckInterpreterProvisioner>();
         // The standing specialist that titles untitled tasks and labels unlabelled cards (CARD-0352).
         // Same substrate as the check interpreter. Job 1 (auto-title) and job 2 (auto-label) drain
@@ -717,6 +719,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<HerdrSupervisionStateService>();
         builder.Services.AddScoped<IAgentIncidentRecorder>(sp => sp.GetRequiredService<AgentSupervisorService>());
         builder.Services.AddScoped<AppHostWatchdogStateAttentionService>();
+        builder.Services.AddScoped<IChannelIngressIncidentStore, ChannelIngressIncidentStore>();
         builder.Services.AddScoped<ChannelIngressIncidentService>();
         // CARD-1654: the task-prune scan cursor outlives one sweep scope.
         builder.Services.AddSingleton<DataRetentionTaskCursor>();

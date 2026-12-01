@@ -278,6 +278,37 @@ public class ReviewSimpleChangeTests
         (mismatch.Path, mismatch.RequiresHuman).ShouldBe(("tenants/b/values.yaml", true));
     }
 
+    /// <summary>
+    /// GitHub #86 (engine finding R1-F1): the depth and node caps are the only guard against a PR author crashing the
+    /// server with an alias that contains itself or a file nested past the walk. Each such file is not simple, with a
+    /// reason, in both the verdict and <see cref="ChangedValues"/>; without the caps this test overflows the stack.
+    /// </summary>
+    [Test]
+    [Arguments("cycle", "nests deeper than 64 levels, or an alias contains itself")]
+    [Arguments("deep", "nests deeper than 64 levels, or an alias contains itself")]
+    [Arguments("laughs", "more than 20000 nodes")]
+    public void A_self_containing_alias_or_an_over_deep_or_over_large_file_is_not_simple_and_has_a_reason(string shape, string reason)
+    {
+        var extra = shape switch
+        {
+            "cycle" => "loop: &x [1, *x]\n",
+            "deep" => "deep: " + new string('[', 65) + new string(']', 65) + "\n",
+            _ => "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+                + "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n"
+                + "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n"
+                + "d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\n"
+                + "e: [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\n",
+        };
+        var after = Values.Replace("7.1.275", "7.1.287") + "\n" + extra;
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], Rules);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("not valid YAML");
+        verdict.Broken.ShouldContain(reason);
+        Should.Throw<YamlDotNet.Core.YamlException>(() => ChangedValues(Values, after)).Message.ShouldContain(reason);
+    }
+
     [Test]
     public void A_renamed_file_is_never_simple()
     {
@@ -285,5 +316,63 @@ public class ReviewSimpleChangeTests
 
         verdict.Simple.ShouldBeFalse();
         verdict.Broken.ShouldNotBeNull().ShouldContain("added, deleted or renamed");
+    }
+
+    private static ReviewSimpleChangeRule WithMismatch(string onMismatch, string pattern) => new()
+    {
+        Id = ImageBump.Id, Files = ImageBump.Files, AllowedKeys = ImageBump.AllowedKeys, ValuePattern = pattern,
+        OnPatternMismatch = onMismatch,
+    };
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void A_removed_allowed_value_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): deleting image.tag leaves no release tag, so a human rule must not let it fail open.
+        var removed = ReplaceFirst(Values, "  tag: 7.1.275\n", "");
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", removed)], [WithMismatch(onMismatch, ImageBump.ValuePattern!)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("key image.tag was removed");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: the value of image.tag in tenants/a/values.yaml was removed");
+    }
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void A_pattern_timeout_on_the_PR_value_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): the value comes from the PR author, so a pattern that times out on it must not fail open.
+        const string slow = @"^(\d+|\d+\.?)+$";
+        var after = ReplaceFirst(Values, "tag: 7.1.275", "tag: " + new string('1', 40) + "x");
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", after)], [WithMismatch(onMismatch, slow)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("timed out on the value of image.tag");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: pattern {slow} timed out on the value of image.tag in tenants/a/values.yaml");
+    }
+
+    [Test]
+    [Arguments("human", true)]
+    [Arguments("review", false)]
+    public void An_invalid_pattern_is_a_mismatch_that_a_human_rule_sends_to_a_person(string onMismatch, bool requiresHuman)
+    {
+        // CARD-2214 (GitHub #99): an operator's broken pattern is never silently downgraded under a human rule.
+        const string invalid = @"^(\d+";
+
+        var verdict = Evaluate([Modified("tenants/a/values.yaml", ReplaceFirst(Values, "7.1.275", "7.1.287"))], [WithMismatch(onMismatch, invalid)]);
+
+        verdict.Simple.ShouldBeFalse();
+        verdict.Broken.ShouldNotBeNull().ShouldContain("is not a valid regular expression");
+        var mismatch = verdict.Mismatches.ShouldHaveSingleItem();
+        (mismatch.Key, mismatch.RequiresHuman).ShouldBe(("image.tag", requiresHuman));
+        mismatch.Reason.ShouldBe($"simple-change release-image-bump: pattern {invalid} is invalid, so the value of image.tag in tenants/a/values.yaml was not checked");
     }
 }

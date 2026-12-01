@@ -449,6 +449,70 @@ public class GitHubCodeHostTests
         paths.Distinct().ShouldHaveSingleItem().ShouldBe("/api/v3/repos/acme/orders/compare/release/1.2...release/1.3");
     }
 
+    /// <summary>
+    /// GitHub #80: code scanning reads the newest analysis for the head as JSON, then that analysis with the SARIF media type.
+    /// </summary>
+    [Test]
+    public async Task GH80_Code_scanning_reads_the_newest_analysis_for_the_head_as_sarif()
+    {
+        const string sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            $"/api/v3/repos/acme/widgets/code-scanning/analyses?sha={sha}&per_page=1" => Json(HttpStatusCode.OK, """[ { "id": 7031, "ref": "refs/heads/fix/lock" } ]"""),
+            "/api/v3/repos/acme/widgets/code-scanning/analyses/7031" => Json(HttpStatusCode.OK, ReviewSarifTests.Sarif),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var sarif = await Host(handler).GetCodeScanningSarifAsync(Target, sha, CancellationToken.None);
+
+        sarif.ShouldBe(ReviewSarifTests.Sarif);
+        handler.Requests.Count.ShouldBe(2);
+        handler.Requests[0].Accept.ShouldBe(GitHubCodeHost.JsonMediaType);
+        handler.Requests[1].Uri.ShouldBe("https://ghe.example/api/v3/repos/acme/widgets/code-scanning/analyses/7031");
+        handler.Requests[1].Accept.ShouldBe("application/sarif+json");
+        handler.Requests.ShouldAllBe(r => r.Authorization == "Bearer tok-ghe");
+    }
+
+    /// <summary>
+    /// GitHub #80: no analysis for the head, code scanning off (404), or not permitted (403) all read as "no SARIF" (null),
+    /// with no analysis fetch after an empty or refused listing.
+    /// </summary>
+    [Test]
+    [Arguments(HttpStatusCode.OK, "[]")]
+    [Arguments(HttpStatusCode.OK, """{ "message": "not a list" }""")]
+    [Arguments(HttpStatusCode.OK, """[ { "ref": "refs/heads/main" } ]""")]
+    [Arguments(HttpStatusCode.NotFound, """{ "message": "no analysis found" }""")]
+    [Arguments(HttpStatusCode.Forbidden, """{ "message": "Advanced Security must be enabled" }""")]
+    public async Task GH80_Code_scanning_without_an_analysis_or_access_is_no_sarif(HttpStatusCode status, string listing)
+    {
+        var handler = new FakeHandler(r => r.RequestUri!.AbsolutePath == "/api/v3/repos/acme/widgets/code-scanning/analyses"
+            ? Json(status, listing)
+            : throw new InvalidOperationException($"Unexpected request {r.RequestUri}"));
+
+        (await Host(handler).GetCodeScanningSarifAsync(Target, "abc123", CancellationToken.None)).ShouldBeNull();
+
+        handler.Requests.ShouldHaveSingleItem().Accept.ShouldBe(GitHubCodeHost.JsonMediaType);
+    }
+
+    /// <summary>GitHub #80: a listed analysis whose SARIF download is refused (403) or gone (404) is also no SARIF.</summary>
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden)]
+    [Arguments(HttpStatusCode.NotFound)]
+    public async Task GH80_Code_scanning_with_a_refused_sarif_download_is_no_sarif(HttpStatusCode status)
+    {
+        var handler = new FakeHandler(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repos/acme/widgets/code-scanning/analyses" => Json(HttpStatusCode.OK, """[ { "id": 12 } ]"""),
+            "/api/v3/repos/acme/widgets/code-scanning/analyses/12" => Json(status, """{ "message": "refused" }"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        (await Host(handler).GetCodeScanningSarifAsync(Target, "abc123", CancellationToken.None)).ShouldBeNull();
+
+        handler.Requests.Count.ShouldBe(2);
+        handler.Requests[1].Accept.ShouldBe("application/sarif+json");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();

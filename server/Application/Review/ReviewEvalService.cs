@@ -171,7 +171,10 @@ public sealed class ReviewEvalService(
         }
         catch (ArgumentException ex)
         {
-            throw new ValidationException("suite", ex.Message);
+            // CARD-2214: a refused case field (for example a misspelt minSeverity) is named as the field.
+            throw ex.ParamName is { Length: > 0 } field and not "suite"
+                ? new ValidationException(field, ex.Message.Replace($" (Parameter '{field}')", "", StringComparison.Ordinal))
+                : new ValidationException("suite", ex.Message);
         }
     }
 }

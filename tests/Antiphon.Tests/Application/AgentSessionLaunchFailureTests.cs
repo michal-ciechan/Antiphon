@@ -1278,11 +1278,15 @@ public class AgentSessionLaunchFailureTests
         {
             adapter.Lifecycle.ShouldNotContain("KillGeneration");
             session.Status.ShouldBe(SessionStatus.Running);
+            // CARD-2198 item 4: the kept pane is a completed interactive launch, so the supervisor healthy-uptime
+            // backoff reset can fire for the seat.
+            session.InteractiveLaunchCompletedAt.ShouldNotBeNull();
         }
         else
         {
             adapter.Lifecycle.ShouldContain("KillGeneration");
             session.Status.ShouldBe(SessionStatus.Failed);
+            session.InteractiveLaunchCompletedAt.ShouldBeNull();
         }
     }
 

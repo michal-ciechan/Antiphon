@@ -221,6 +221,7 @@ public class CardDiagnosisSweepTests
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton(Options.Create(settings));
             services.AddSingleton(queue);
+            services.AddScoped<IStandingSpecialistStore, Antiphon.Server.Infrastructure.Data.StandingSpecialistStore>();
             services.AddScoped<DiagnoseProvisioner>();
             services.AddScoped<CardDiagnosisSweep>();
 

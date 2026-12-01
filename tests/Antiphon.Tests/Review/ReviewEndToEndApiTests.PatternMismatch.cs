@@ -47,4 +47,28 @@ public partial class ReviewEndToEndApiTests
         OpenGate(run, "ApprovalGate").GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain(
             $"simple-change release-image-bump: value '7.1.287-feature-x' of image.tag in {ValuesPath} does not match {StrictImageBumpRule.ValuePattern} (OnPatternMismatch: human)");
     }
+
+    [Test]
+    public async Task A_release_tag_under_OnPatternMismatch_human_is_still_simple_and_bot_approved()
+    {
+        // CARD-2214 (GitHub #99 item 4): the strict rule only adds a person for a refused value; a release value stays simple.
+        const int number = 9901;
+        var (baseSha, headSha) = ShasFor(number);
+        var pr = factory.Host.Open(number, "Bump web to 7.1.287", "dana", baseSha, headSha,
+            [new(ValuesPath, CodeHostFileStatus.Modified, 1, 1)],
+            $"diff --git a/{ValuesPath} b/{ValuesPath}\n--- a/{ValuesPath}\n+++ b/{ValuesPath}\n@@ -1 +1 @@\n-  tag: 7.1.275\n+  tag: 7.1.287\n");
+        factory.Host.FileContents[(baseSha, ValuesPath)] = "image:\n  tag: 7.1.275\n";
+        factory.Host.FileContents[(headSha, ValuesPath)] = "image:\n  tag: 7.1.287\n";
+        using var client = factory.CreateClient();
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = StrictDeploymentsRepo, prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+        var run = await WaitForGateAsync(client, id, "MergeGate");
+        Node(run, 1, "simple-change").GetProperty("outcome").GetString().ShouldBe("simple");
+        Node(run, 1, "needs-human-approval").GetProperty("outcome").GetString().ShouldBe("no");
+        Reviewers(run, 1).ShouldBeEmpty("no model review");
+        pr.Read(p => p.Approvals.ToList()).ShouldBe([headSha]);
+    }
 }

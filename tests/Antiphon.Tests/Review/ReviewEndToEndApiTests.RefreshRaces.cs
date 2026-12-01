@@ -21,7 +21,7 @@ public partial class ReviewEndToEndApiTests
     public async Task A_refresh_during_the_publish_step_imports_no_threads_and_the_walk_still_saves_its_findings()
     {
         const int number = 22191;
-        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        var held = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
         factory.Reviewer.Script(number, 1, "correctness",
@@ -29,12 +29,10 @@ public partial class ReviewEndToEndApiTests
         var posting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         factory.Host.PostingLogin = target => target.PrNumber == number ? "acme-reviewer[bot]" : null;
-        factory.Host.BeforePostReview = async (target, ct) =>
+        held.BeforePostReview = async () =>
         {
-            if (target.PrNumber != number)
-                return;
             posting.TrySetResult();
-            await release.Task.WaitAsync(StepTimeout, ct);
+            await release.Task.WaitAsync(StepTimeout);
         };
         using var client = factory.CreateClient();
         try
@@ -69,7 +67,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             release.TrySetResult();
-            factory.Host.BeforePostReview = null;
+            held.BeforePostReview = null;
             factory.Host.PostingLogin = null;
         }
     }

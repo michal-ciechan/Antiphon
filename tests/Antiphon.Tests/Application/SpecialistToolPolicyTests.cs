@@ -2,32 +2,29 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-[Category("Integration")]
+/// <summary>CARD-0415 V-03 tool-policy preparation. Agent rows live in an in-memory store per test (CARD-1729 Phase 9).</summary>
+[Category("Unit")]
 public class SpecialistToolPolicyTests
 {
     [Test]
     public async Task Card0415_V03_failed_hook_preparation_refuses_new_Check_seat()
     {
         using var workspace = new Workspace();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var spec = workspace.Spec;
         File.WriteAllText(Path.Combine(workspace.Root, ".claude"), "obstruct directory creation");
-        var service = workspace.Provisioner(db);
+        var service = workspace.Provisioner();
 
         var failure = await Should.ThrowAsync<ConflictException>(() => service.EnsureAsync(spec, CancellationToken.None));
 
         failure.Code.ShouldBe("specialist_tool_policy_unavailable");
-        (await db.Agents.AnyAsync(a => a.Slug == spec.Slug)).ShouldBeFalse();
+        workspace.Store.Agents.Any(a => a.Slug == spec.Slug).ShouldBeFalse();
         File.Exists(workspace.TrustPath).ShouldBeFalse("failure must precede trust seeding and launch");
     }
 
@@ -35,9 +32,7 @@ public class SpecialistToolPolicyTests
     public async Task Card0415_V03_failed_rearming_refuses_existing_Check_seat()
     {
         using var workspace = new Workspace();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var service = workspace.Provisioner(db);
+        var service = workspace.Provisioner();
         var agent = await service.EnsureAsync(workspace.Spec, CancellationToken.None);
         var settingsPath = Path.Combine(workspace.Root, ".claude", "settings.json");
         File.Delete(settingsPath);
@@ -47,16 +42,14 @@ public class SpecialistToolPolicyTests
 
         failure.Code.ShouldBe("specialist_tool_policy_unavailable");
         agent.PersistentSessionId.ShouldBeNull();
-        (await db.Agents.CountAsync(a => a.Slug == workspace.Spec.Slug)).ShouldBe(1);
+        workspace.Store.Agents.Snapshot().Count(a => a.Slug == workspace.Spec.Slug).ShouldBe(1);
     }
 
     [Test]
     public async Task Card0415_V03_successful_preparation_repairs_policy_before_returning_seat()
     {
         using var workspace = new Workspace();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var service = workspace.Provisioner(db);
+        var service = workspace.Provisioner();
         var first = await service.EnsureAsync(workspace.Spec, CancellationToken.None);
         var settingsPath = Path.Combine(workspace.Root, ".claude", "settings.json");
         File.WriteAllText(settingsPath, "{}");
@@ -73,14 +66,12 @@ public class SpecialistToolPolicyTests
     public async Task Card0415_V03_other_specialists_keep_existing_preparation_behavior(AgentTaskRole role)
     {
         using var workspace = new Workspace();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         File.WriteAllText(Path.Combine(workspace.Root, ".claude"), "obstruct directory creation");
 
         // A second standing specialist declares its own seat properties; it is not the Check spec
         // wearing another role label. Without ToolPolicyRequired, failed preparation warns and continues.
         var other = workspace.Spec with { Role = role, OwnsStandingSeat = false, ToolPolicyRequired = false };
-        var agent = await workspace.Provisioner(db).EnsureAsync(other, CancellationToken.None);
+        var agent = await workspace.Provisioner().EnsureAsync(other, CancellationToken.None);
 
         agent.ShouldNotBeNull();
     }
@@ -94,8 +85,9 @@ public class SpecialistToolPolicyTests
             CheckInterpreterAgentSlug = Path.GetFileName(Root),
             CheckInterpreterWorkingDirectory = Root,
         });
-        public StandingSpecialistProvisioner Provisioner(AppDbContext db) =>
-            new(db, TimeProvider.System, NullLogger.Instance, claudeConfigJsonPath: TrustPath);
+        public InMemoryStandingSpecialistStore Store { get; } = new();
+        public StandingSpecialistProvisioner Provisioner() =>
+            new(Store, TimeProvider.System, NullLogger.Instance, claudeConfigJsonPath: TrustPath);
         public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 }

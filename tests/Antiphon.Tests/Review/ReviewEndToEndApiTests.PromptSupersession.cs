@@ -20,7 +20,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task C2110_R2_pg_superseded_prompt_completion_cannot_publish_for_the_old_head()
     {
-        const int number = 21140;
+        const int number = 21143;
         var marker = $"SUPERSEDE_{Guid.NewGuid():N}";
         var pr = factory.Host.Open(number, "Prompt fixture", "dana", BaseSha, HeadSha, Files, Diff);
         var candidate = PublishCandidate("A", "Kept finding", 13);

@@ -22,10 +22,32 @@ public sealed record SimpleChangeVerdict(bool Simple, IReadOnlyList<string> Rule
     public IReadOnlyList<SimpleChangeMismatch> Mismatches { get; init; } = [];
 }
 
-/// <summary>A value a simple-change rule's pattern refused (GitHub #99), and whether that rule then requires a human.</summary>
+/// <summary>
+/// A value a simple-change rule's pattern did not accept (GitHub #99), and whether that rule then requires a human. Besides a
+/// refused value (<see cref="SimpleChangeMismatchKinds.Refused"/>), CARD-2214 records a removed value, a pattern that timed
+/// out on the PR's value, and a pattern that is not a valid regular expression, so <c>OnPatternMismatch: human</c> never fails
+/// open on them.
+/// </summary>
 public sealed record SimpleChangeMismatch(string RuleId, string Path, string Key, string Value, string Pattern, bool RequiresHuman)
 {
-    public string Reason => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} does not match {Pattern}";
+    public string Kind { get; init; } = SimpleChangeMismatchKinds.Refused;
+
+    public string Reason => Kind switch
+    {
+        SimpleChangeMismatchKinds.Removed => $"simple-change {RuleId}: the value of {Key} in {Path} was removed",
+        SimpleChangeMismatchKinds.TimedOut => $"simple-change {RuleId}: pattern {Pattern} timed out on the value of {Key} in {Path}",
+        SimpleChangeMismatchKinds.Invalid => $"simple-change {RuleId}: pattern {Pattern} is invalid, so the value of {Key} in {Path} was not checked",
+        _ => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} does not match {Pattern}",
+    };
+}
+
+/// <summary>Why a <see cref="SimpleChangeMismatch"/> was recorded.</summary>
+public static class SimpleChangeMismatchKinds
+{
+    public const string Refused = "refused";
+    public const string Removed = "removed";
+    public const string TimedOut = "timed-out";
+    public const string Invalid = "invalid";
 }
 
 /// <summary>
@@ -135,9 +157,15 @@ public static class ReviewSimpleChange
             paths.Add(path);
         }
 
-        // Every changed key is allowed: only now is a refused value the rule's own decision (GitHub #99).
+        // Every changed key is allowed: only now is a refused value the rule's own decision (GitHub #99). A value the pattern could
+        // not accept for any reason (removed, timed out, or an invalid pattern) is a mismatch too, so a human rule fails closed.
         if (!string.IsNullOrWhiteSpace(rule.ValuePattern))
         {
+            string patternText = rule.ValuePattern;
+            var requiresHuman = string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase);
+            SimpleChangeMismatch Mismatch(string key, string value, string kind) =>
+                new(rule.Id, file.Path, key, value, patternText, requiresHuman) { Kind = kind };
+
             Regex pattern;
             try
             {
@@ -145,6 +173,7 @@ public static class ReviewSimpleChange
             }
             catch (ArgumentException ex)
             {
+                mismatch = Mismatch(paths.FirstOrDefault() ?? "(no changed value)", "", SimpleChangeMismatchKinds.Invalid);
                 return $"its ValuePattern {rule.ValuePattern} is not a valid regular expression ({ex.Message})";
             }
 
@@ -152,7 +181,11 @@ public static class ReviewSimpleChange
             {
                 var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
                 if (!after.Leaves.TryGetValue(composite, out var value) || value.Value is null)
+                {
+                    mismatch = Mismatch(path, "", SimpleChangeMismatchKinds.Removed);
                     return $"key {path} was removed";
+                }
+
                 bool matches;
                 try
                 {
@@ -160,13 +193,13 @@ public static class ReviewSimpleChange
                 }
                 catch (RegexMatchTimeoutException)
                 {
+                    mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.TimedOut);
                     return $"its ValuePattern {rule.ValuePattern} timed out on the value of {path}";
                 }
 
                 if (!matches)
                 {
-                    mismatch = new SimpleChangeMismatch(rule.Id, file.Path, path, value.Value, rule.ValuePattern,
-                        string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase));
+                    mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.Refused);
                     return $"key {path} value '{value.Value}' does not match {rule.ValuePattern}";
                 }
             }
