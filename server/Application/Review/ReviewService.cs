@@ -622,6 +622,65 @@ public sealed class ReviewService(
     public const string ReconcileNode = "review-run-reconcile";
 
     /// <summary>
+    /// GitHub #88: "publish now" for a dry run. Posts the dry run's last recorded review (and, with
+    /// <paramref name="approve"/>, its recorded approval) to the code host as it was recorded, without re-running any
+    /// model. Refused when the PR's head moved past the recorded SHA (409 <c>review_dry_run_stale</c>), when there is no
+    /// recorded review (409), or for a live run. Posted comments are mapped back to their findings by file and line, so
+    /// replies and thread sync work; the publish is recorded as a <c>published</c> dry-run write.
+    /// </summary>
+    public async Task<ReviewRunDetailDto> PublishDryRunAsync(Guid id, bool approve, CancellationToken ct)
+    {
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw reads.RunNotFound(id);
+        if (!run.DryRun || run.Subject.PrNumber is null)
+            throw new ConflictException("Only a dry run of a pull request can be published.", "review_not_a_dry_run");
+        var writes = ReviewDryRunCodeHost.Read(run);
+        if (writes.LastOrDefault(w => w.Kind == "review") is not { Sha: { Length: > 0 } sha } recorded)
+            throw new ConflictException("The dry run recorded no review to publish.", "review_dry_run_nothing_recorded");
+        if (writes.Any(w => w.Kind == "published" && string.Equals(w.Sha, sha, StringComparison.OrdinalIgnoreCase)))
+            throw new ConflictException($"The recorded review for {ReviewIntake.Short(sha)} was already published.", "review_dry_run_published");
+
+        var binding = router.Resolve(run.Subject);
+        var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+        if (!string.Equals(pr.HeadSha, sha, StringComparison.OrdinalIgnoreCase))
+            throw new ConflictException(
+                $"The PR head moved from the recorded {ReviewIntake.Short(sha)} to {ReviewIntake.Short(pr.HeadSha)}; start a new dry run.",
+                "review_dry_run_stale");
+        if (!binding.Host.Capabilities.CanPostReviews)
+            throw new ConflictException("The code host takes no reviews.", "review_host_cannot_post");
+
+        var comments = recorded.Comments ?? [];
+        var posted = await binding.Host.PostReviewAsync(binding.Target, new CodeHostReview(sha, recorded.Body ?? "", comments), ct);
+        var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id && f.ExternalCommentId == null).ToListAsync(ct);
+        foreach (var comment in posted.Comments)
+        {
+            if (findings.FirstOrDefault(f => f.FilePath == comment.Path && f.LineStart == comment.Line) is not { } finding)
+                continue;
+            findings.Remove(finding);
+            finding.ExternalCommentId = comment.CommentId;
+            finding.ExternalThreadId = comment.ThreadId;
+            finding.ExternalThreadUrl = comment.Url;
+            finding.UpdatedAt = Now();
+        }
+
+        var published = $"published review {posted.ReviewId} with {posted.Comments.Count} comments";
+        if (approve && writes.LastOrDefault(w => w.Kind == "approve" && string.Equals(w.Sha, sha, StringComparison.OrdinalIgnoreCase)) is { } approval
+            && binding.Host.Capabilities.CanApprove)
+        {
+            await binding.Host.ApproveAsync(binding.Target, sha, approval.Body ?? "", ct);
+            published += " and the approval";
+        }
+
+        run.DryRunWrites = [.. run.DryRunWrites, System.Text.Json.JsonSerializer.Serialize(
+            new DryRunWriteDto(Now(), "published", sha, published + $" (by {viewer.Login})", posted.Url),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))];
+        run.UpdatedAt = Now();
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(id, ct);
+        return await GetRunAsync(id, ct);
+    }
+
+    /// <summary>
     /// GitHub #66: closes out the PR's review conversations, on any run including a Merged or Closed one: syncs the threads
     /// (#64), checks each open finding against the PR's current head (#65's rule), replies "still present" on Antiphon's
     /// threads whose line is still there (once per head), and lets finding sync post the Fixed verdicts and resolve those
