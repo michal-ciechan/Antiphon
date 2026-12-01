@@ -144,6 +144,36 @@ public sealed class NightlyTestsParityTests
     }
 
     /// <summary>
+    /// The recordings name the shipped policy's required suites. The comparison above runs on Windows only, so a policy
+    /// change to a profile's required suites (CARD-1729 split checkpoints, antiphon-scripts, server-core, server-persistence
+    /// and invariants out of antiphon) left every recording stale until a Windows rc run found it (rc run e4e44164, group 133).
+    /// This guard runs on every host: each recorded summary's requiredSuites, and the result's, are its profile's list.
+    /// </summary>
+    [Test]
+    public void Recordings_name_the_policy_required_suites()
+    {
+        var policy = JsonNode.Parse(File.ReadAllText(Path.Combine(NightlyPlanCases.Repo, "tests", "test-execution-policy.json")))!.AsObject();
+        static string[] Names(JsonNode? node) => node?.AsArray().Select(n => (string)n!).ToArray() ?? [];
+        var stale = new List<string>();
+        var checkedRecordings = 0;
+        foreach (var path in Directory.EnumerateFiles(Recordings, "*.json").OrderBy(p => p, StringComparer.Ordinal))
+        {
+            var recording = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            if (recording["files"]?["summary.json"] is not JsonValue text) continue;
+            var summary = JsonNode.Parse((string)text!)!.AsObject();
+            var profile = (string)summary["profile"]!;
+            var required = Names(policy["profiles"]![profile]!["requiredSuites"]);
+            var name = Path.GetFileName(path);
+            if (!Names(summary["requiredSuites"]).SequenceEqual(required, StringComparer.Ordinal)) stale.Add(name + " summary.json requiredSuites");
+            var result = recording["result"]!.AsObject().FirstOrDefault(p => string.Equals(p.Key, "RequiredSuites", StringComparison.OrdinalIgnoreCase));
+            if (result.Key != null && !Names(result.Value).SequenceEqual(required, StringComparer.Ordinal)) stale.Add(name + " result.RequiredSuites");
+            checkedRecordings++;
+        }
+        checkedRecordings.ShouldBeGreaterThanOrEqualTo(10);
+        stale.ShouldBeEmpty("re-record (NIGHTLY_TESTS_REGRESSION_RECORD on Windows) after a policy required-suite change");
+    }
+
+    /// <summary>
     /// The exact roster's refusals (a rebuilt assembly, an unclassified UID, an existing output, a member the discovery does
     /// not hold) from NightlyTests.ExactRoster: the reasons Invoke-NightlyExactRoster gave (S15 held the two equal), nothing
     /// launched, no receipt.
