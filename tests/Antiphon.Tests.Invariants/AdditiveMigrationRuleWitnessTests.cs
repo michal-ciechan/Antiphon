@@ -40,7 +40,7 @@ public sealed class AdditiveMigrationRuleWitnessTests
         "migrations, public DTOs/routes, operation labels, remote script functions and statement budgets";
 
     private const string CodeLine =
-        "MIGRATION: expand only (contract at a major cut), sorted after master's latest. Run migrations row (downgrade selector, model classes); report red/green counts";
+        "MIGRATION: expand; contract at a major; sorted after master's latest. Run migrations row (downgrade selector, model classes); report red/green counts";
 
     private const string ReviewLine = "MIGRATION: run downgrade selector; report its count.";
 
