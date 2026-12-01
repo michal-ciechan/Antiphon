@@ -65,7 +65,7 @@ services:
       Git__WorkspacePath: /state/work
       Git__WorktreeBasePath: /state/work/worktrees
       Serilog__LogPath: /state/logs
-      AgentTui__KeyRingPath: /state/keyring
+      DataProtection__KeyRingPath: /state/keyring
       # Sign-in cookies get their own key ring: the server's needs a certificate on Linux.
       Review__Auth__KeyRingPath: /state/review-signin-keys
       # Reviewers: claude -p in this container, on the server's own mirrors.

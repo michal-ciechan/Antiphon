@@ -375,7 +375,7 @@ public sealed class PostgresJitPolicyTestsComposition
                 ["ConnectionStrings:DefaultConnection"] = _raw,
                 ["Git:WorkspacePath"] = _workspace,
                 ["Git:WorktreeBasePath"] = Path.Combine(_workspace, "worktrees"),
-                ["AgentTui:KeyRingPath"] = Path.Combine(_workspace, "data-protection-keys"),
+                ["DataProtection:KeyRingPath"] = Path.Combine(_workspace, "data-protection-keys"),
                 ["AgentTui:ImportProfilesOnStartup"] = "false",
                 ["GitHub:Enabled"] = "false",
                 ["Agents:DefaultDefinition"] = "test-raw",

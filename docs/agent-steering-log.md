@@ -704,6 +704,36 @@ describes that commit.
 put operator-bumped release data in a checked-in file read at the released commit, with no default."
 
 ---
+## 2026-12-01 - The app-wide key ring gets generic names; the old keys stay as a merging alias
+
+**Context:** The ASP.NET DataProtection key ring that encrypts the global API keys and the agent TUI profile
+secrets was still named for the TUI (`AgentTuiDataProtectionSetup`, `AgentTuiKeyRingStatus`,
+`AgentTui:KeyRingPath`, `AgentTui:KeyProtection:*`), because TUI profile secrets used it first.
+
+**What the agent did or recommended:** Nothing had been proposed; the names had been left as they were. The repo's
+standing rule ("one canonical key spelling", 2026-11-21) is that readers match configuration keys exactly, with no
+fallback spellings.
+
+**Why the agent picked it:** Renaming configuration keys breaks deployed machines whose env files the repo does not
+own, and the exact-key rule argued against reading two spellings.
+
+**What the owner preferred:** "Rename the key ring to generic names, with backwards support of the old keys merging
+into the new." The settings moved to `DataProtection:KeyRingPath` and `DataProtection:KeyProtection:*`, the types to
+`DataProtectionKeyRing*`. The old keys are a documented, deprecated alias read in one place
+(`DataProtectionSettingsBinder`): the new key wins, an old key alone is used with a startup warning, and different
+values in both refuse the key ring instead of guessing. The alias is listed in docs/release-gates.md, "Removed in
+the next major". The DataProtection application name (`Antiphon.AgentTui`) did not change, because it is part of
+every ciphertext's purpose.
+
+**Principle (the agent's reading):** Names follow what a thing is now, not who used it first. An operator-requested
+rename may keep the old key as an explicit, logged, time-limited alias with a fail-closed conflict rule; that is not
+the near-miss key matching the canonical-key rule forbids, which stays in force for everything else.
+
+**Candidate guidance:** "When a shared component outgrows its first user's name, rename it. For a renamed
+configuration key, read the old key only as a deprecated alias in one place: new wins, old-only warns, conflicting
+values fail closed, removal scheduled for the next major."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

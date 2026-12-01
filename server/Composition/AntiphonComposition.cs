@@ -327,8 +327,9 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection("AgentTui"))
             .ValidateOnStart();
 
-        var agentTuiSettings = builder.Configuration.GetSection("AgentTui").Get<AgentTuiSettings>()
-            ?? new AgentTuiSettings();
+        // The app-wide key ring reads DataProtection:*, with the deprecated AgentTui:KeyRingPath and
+        // AgentTui:KeyProtection:* merged in by the binder (one place; conflicts refuse the ring).
+        var dataProtection = DataProtectionSettingsBinder.Resolve(builder.Configuration);
         var agentTuiPlatform = OperatingSystem.IsWindows()
             ? AgentTuiPlatform.Windows
             : OperatingSystem.IsLinux()
@@ -341,10 +342,10 @@ internal static class AntiphonComposition
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        string? agentTuiKeyRingPath = null;
+        string? keyRingPath = null;
         try
         {
-            agentTuiKeyRingPath = agentTuiSettings.ResolveKeyRingPath(agentTuiPathEnvironment);
+            keyRingPath = dataProtection.Settings.ResolveKeyRingPath(agentTuiPathEnvironment);
         }
         catch (Exception exception) when (exception is InvalidOperationException
                                           or PlatformNotSupportedException)
@@ -352,11 +353,11 @@ internal static class AntiphonComposition
             // Managed-secret operations fail closed through the readiness guard. Wrapper-managed
             // profiles do not use the protector and remain available without a supported key path.
         }
-        AgentTuiDataProtectionSetup.Configure(
+        DataProtectionKeyRingSetup.Configure(
             builder.Services,
-            agentTuiSettings,
+            dataProtection,
             agentTuiPlatform,
-            agentTuiKeyRingPath,
+            keyRingPath,
             builder.Environment.ContentRootPath);
     }
 
@@ -984,7 +985,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTuiSecretMigrator>();
         builder.Services.AddScoped<AgentTuiLaunchResolver>();
         // CARD-0106: API key store CRUD. The protector itself is registered by
-        // AgentTuiDataProtectionSetup.Configure, alongside the key ring both stores share.
+        // DataProtectionKeyRingSetup.Configure, alongside the key ring both stores share.
         builder.Services.AddScoped<ApiKeyService>();
         builder.Services.AddScoped<DelegationCapabilityService>();
         // CARD-0106 S2: launch-time placeholder resolution. Scoped, because it reads the key store.

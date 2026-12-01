@@ -31,7 +31,7 @@ server/Infrastructure/Review/GitHubSignIn.cs -> GitHubSignInUser @ server/Applic
 server/Infrastructure/Review/GitHubSignIn.cs -> IGitHubSignIn @ server/Application/Review/ReviewSignIn.cs
 server/Infrastructure/Review/GitHubSignIn.cs -> IReviewRepoAccess @ server/Application/Review/ReviewSignIn.cs
 server/Infrastructure/Review/GitHubSignIn.cs -> ReviewRepositoryPermission @ server/Application/Review/ReviewSignIn.cs
-server/Application/Services/AgentTuiMetrics.cs -> AgentTuiKeyProtectionReadiness @ server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs
+server/Application/Services/AgentTuiMetrics.cs -> DataProtectionKeyRingReadiness @ server/Infrastructure/Security/DataProtectionKeyRing.cs
 server/Application/Services/LandingVerifier.cs -> RepositoryChildJournal @ server/Infrastructure/Git/RepositoryChildJournal.cs
 server/Application/Services/AgentTaskLandService.cs -> LandExecutionLease @ server/Infrastructure/Git/LandExecutionLease.cs
 server/Application/Services/AttentionService.cs -> ZombieCensusState @ server/Infrastructure/Agents/ZombieCensusState.cs

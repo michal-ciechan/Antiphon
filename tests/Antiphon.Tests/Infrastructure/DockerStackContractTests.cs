@@ -504,7 +504,7 @@ public sealed class DockerStackContractTests
 
     [Test]
     public void Keyring_is_private_external_state() =>
-        Env(Server(), "AgentTui__KeyRingPath").StartsWith("/state/", StringComparison.Ordinal).ShouldBeTrue();
+        Env(Server(), "DataProtection__KeyRingPath").StartsWith("/state/", StringComparison.Ordinal).ShouldBeTrue();
 
     [Test] public void Runtime_context_denies_GitPointer() => Deny(".dockerignore", ".git");
     [Test] public void Runtime_context_denies_AgentState() => Deny(".dockerignore", ".antiphon/case.json");

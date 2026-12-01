@@ -119,7 +119,7 @@ public sealed class Server2StagingServerContractTests
     public void Staging_key_ring_is_on_this_projects_state_volume()
     {
         var server = Service("staging-server");
-        Env(server, "AgentTui__KeyRingPath").ShouldBe("/state/keyring");
+        Env(server, "DataProtection__KeyRingPath").ShouldBe("/state/keyring");
         server.ShouldContain("server-state:/state");
         Compose().ShouldContain("name: antiphon-server2-staging_server-state");
         var init = Service("staging-state-init");

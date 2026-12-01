@@ -99,7 +99,7 @@ public sealed class LiveStartupIntegrationTests
                 ["ConnectionStrings:DefaultConnection"] = connection,
                 ["Git:WorkspacePath"] = root,
                 ["Git:WorktreeBasePath"] = Path.Combine(root, "worktrees"),
-                ["AgentTui:KeyRingPath"] = Path.Combine(root, "keys"),
+                ["DataProtection:KeyRingPath"] = Path.Combine(root, "keys"),
                 ["AgentTui:ImportProfilesOnStartup"] = "false",
                 ["GitHub:Enabled"] = "false",
                 ["ChannelBridge:Enabled"] = "false",

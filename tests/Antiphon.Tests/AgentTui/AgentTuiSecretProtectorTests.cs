@@ -25,6 +25,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
+using Antiphon.Server.Infrastructure.Security;
 
 namespace Antiphon.Tests.AgentTui;
 
@@ -54,7 +55,7 @@ public class AgentTuiSecretProtectorTests
     public void Resolved_protector_rechecks_readiness_for_every_operation()
     {
         var ready = true;
-        var readiness = new AgentTuiKeyProtectionReadiness(() => ready);
+        var readiness = new DataProtectionKeyRingReadiness(() => ready);
         var sut = new DataProtectionAgentTuiSecretProtector(
             new EphemeralDataProtectionProvider(),
             readiness);
@@ -84,16 +85,16 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
                 keyRingPath,
                 contentRootPath).ShouldBeTrue();
             using var provider = services.BuildServiceProvider();
-            var readiness = provider.GetRequiredService<AgentTuiKeyProtectionReadiness>();
+            var readiness = provider.GetRequiredService<DataProtectionKeyRingReadiness>();
             var sourceServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 sourceServices,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -140,7 +141,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -156,7 +157,7 @@ public class AgentTuiSecretProtectorTests
                 });
             var sut = new DataProtectionAgentTuiSecretProtector(
                 callbackProvider,
-                provider.GetRequiredService<AgentTuiKeyProtectionReadiness>());
+                provider.GetRequiredService<DataProtectionKeyRingReadiness>());
 
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(Guid.NewGuid(), "OPENAI_API_KEY", "rejected-secret"));
@@ -183,7 +184,7 @@ public class AgentTuiSecretProtectorTests
             WriteTestCertificate(certificatePath);
             var profileId = Guid.NewGuid();
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -194,7 +195,7 @@ public class AgentTuiSecretProtectorTests
                 .Protect(profileId, "OPENAI_API_KEY", "stable-key-secret");
 
             var sourceServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 sourceServices,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -211,7 +212,7 @@ public class AgentTuiSecretProtectorTests
                 afterProtect: () => File.Delete(transientKeyPath));
             var sut = new DataProtectionAgentTuiSecretProtector(
                 callbackProvider,
-                provider.GetRequiredService<AgentTuiKeyProtectionReadiness>());
+                provider.GetRequiredService<DataProtectionKeyRingReadiness>());
 
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
@@ -238,7 +239,7 @@ public class AgentTuiSecretProtectorTests
             WriteTestCertificate(certificatePath);
             var profileId = Guid.NewGuid();
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -249,7 +250,7 @@ public class AgentTuiSecretProtectorTests
                 .Protect(profileId, "OPENAI_API_KEY", "stable-key-secret");
 
             var sourceServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 sourceServices,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -269,7 +270,7 @@ public class AgentTuiSecretProtectorTests
                 afterUnprotect: () => File.Delete(transientKeyPath));
             var sut = new DataProtectionAgentTuiSecretProtector(
                 callbackProvider,
-                provider.GetRequiredService<AgentTuiKeyProtectionReadiness>());
+                provider.GetRequiredService<DataProtectionKeyRingReadiness>());
 
             Should.Throw<CryptographicException>(() =>
                 sut.Unprotect(profileId, "OPENAI_API_KEY", protectedValue));
@@ -293,7 +294,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -301,7 +302,7 @@ public class AgentTuiSecretProtectorTests
                 contentRootPath).ShouldBeTrue();
             using var provider = services.BuildServiceProvider();
             var sut = provider.GetRequiredService<IAgentTuiSecretProtector>();
-            var readiness = provider.GetRequiredService<AgentTuiKeyProtectionReadiness>();
+            var readiness = provider.GetRequiredService<DataProtectionKeyRingReadiness>();
             var profileId = Guid.NewGuid();
 
             var cipher = sut.Protect(
@@ -343,7 +344,7 @@ public class AgentTuiSecretProtectorTests
                 logging.SetMinimumLevel(LogLevel.Trace);
                 logging.AddProvider(loggerProvider);
             });
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -402,7 +403,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -445,11 +446,12 @@ public class AgentTuiSecretProtectorTests
                  && !IsWriteContract(type))
                 || type == typeof(IAgentTuiSecretProtector)
                 || type == typeof(AgentTuiSettings)
-                || type == typeof(AgentTuiKeyProtectionSettings))
+                || type == typeof(DataProtectionSettings)
+                || type == typeof(DataProtectionKeyProtectionSettings))
             .Concat(
             [
                 typeof(DataProtectionAgentTuiSecretProtector),
-                typeof(AgentTuiKeyProtectionReadiness)
+                typeof(DataProtectionKeyRingReadiness)
             ])
             .Distinct()
             .ToArray();
@@ -546,17 +548,17 @@ public class AgentTuiSecretProtectorTests
                 seed.Protect(Guid.NewGuid(), "SEED_KEY", "seed-only");
             }
 
-            var settings = new AgentTuiSettings
+            var settings = new DataProtectionSettings
             {
-                KeyProtection = new AgentTuiKeyProtectionSettings
+                KeyProtection = new DataProtectionKeyProtectionSettings
                 {
-                    Mode = AgentTuiKeyProtectionMode.X509Certificate,
+                    Mode = DataProtectionKeyProtectionMode.X509Certificate,
                     CertificatePath = Path.Combine(root, "missing-certificate.pfx")
                 }
             };
             var services = new ServiceCollection();
 
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 settings,
                 CurrentPlatform(),
@@ -575,194 +577,6 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public void X509_private_key_must_be_outside_content_root_and_key_ring(bool insideKeyRing)
-    {
-        var root = NewTempPath();
-        var keyRingPath = Path.Combine(root, "keys");
-        var contentRootPath = Path.Combine(root, "repository");
-        var certificatePath = Path.Combine(
-            insideKeyRing ? keyRingPath : contentRootPath,
-            "key-protection.pfx");
-        try
-        {
-            Directory.CreateDirectory(keyRingPath);
-            Directory.CreateDirectory(contentRootPath);
-            WriteTestCertificate(certificatePath);
-            var settings = CertificateSettings(certificatePath);
-            var services = new ServiceCollection();
-
-            AgentTuiDataProtectionSetup.Configure(
-                services,
-                settings,
-                CurrentPlatform(),
-                keyRingPath,
-                contentRootPath).ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public void Linked_directory_resolving_inside_protected_directory_is_not_outside(
-        bool useNotYetCreatedLeaf)
-    {
-        var root = NewTempPath();
-        var protectedDirectory = Path.Combine(root, "repository");
-        var actualDirectory = Path.Combine(protectedDirectory, "actual-keys");
-        var externalLink = Path.Combine(root, "external-keys-link");
-        try
-        {
-            Directory.CreateDirectory(actualDirectory);
-            CreateDirectoryLink(externalLink, actualDirectory);
-            var candidatePath = useNotYetCreatedLeaf
-                ? Path.Combine(externalLink, "new-key-ring")
-                : externalLink;
-
-            AgentTuiDataProtectionSetup.IsOutsideDirectory(candidatePath, protectedDirectory)
-                .ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteDirectoryLink(externalLink);
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    public void File_beneath_linked_directory_resolving_inside_protected_directory_is_not_outside()
-    {
-        var root = NewTempPath();
-        var protectedDirectory = Path.Combine(root, "repository");
-        var actualDirectory = Path.Combine(protectedDirectory, "actual-key-location");
-        var actualFile = Path.Combine(actualDirectory, "key-protection.pfx");
-        var externalLink = Path.Combine(root, "external-key-location");
-        try
-        {
-            Directory.CreateDirectory(actualDirectory);
-            WriteTestCertificate(actualFile);
-            CreateDirectoryLink(externalLink, actualDirectory);
-            var linkedFile = Path.Combine(externalLink, "key-protection.pfx");
-
-            AgentTuiDataProtectionSetup.IsOutsideDirectory(linkedFile, protectedDirectory)
-                .ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteDirectoryLink(externalLink);
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    public void Windows_extended_path_alias_inside_protected_directory_is_not_outside()
-    {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        var root = NewTempPath();
-        var protectedDirectory = Path.Combine(root, "repository");
-        var candidatePath = Path.Combine(protectedDirectory, "keys");
-        try
-        {
-            Directory.CreateDirectory(candidatePath);
-            var extendedCandidatePath = $@"\\?\{candidatePath}";
-
-            AgentTuiDataProtectionSetup.IsOutsideDirectory(
-                    extendedCandidatePath,
-                    protectedDirectory)
-                .ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    public void Windows_extended_path_alias_uses_nearest_existing_parent_for_absent_leaf()
-    {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        var root = NewTempPath();
-        var protectedDirectory = Path.Combine(root, "repository");
-        var absentCandidatePath = Path.Combine(protectedDirectory, "new", "keys");
-        try
-        {
-            Directory.CreateDirectory(protectedDirectory);
-            var extendedCandidatePath = $@"\\?\{absentCandidatePath}";
-
-            AgentTuiDataProtectionSetup.IsOutsideDirectory(
-                    extendedCandidatePath,
-                    protectedDirectory)
-                .ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    public void Windows_volume_guid_alias_inside_protected_directory_is_not_outside()
-    {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        var root = NewTempPath();
-        var protectedDirectory = Path.Combine(root, "repository");
-        var candidatePath = Path.Combine(protectedDirectory, "keys");
-        try
-        {
-            Directory.CreateDirectory(candidatePath);
-            var volumeRoot = Path.GetPathRoot(candidatePath);
-            volumeRoot.ShouldNotBeNullOrWhiteSpace();
-            var volumeName = new StringBuilder(1024);
-            GetVolumeNameForVolumeMountPointW(
-                    volumeRoot,
-                    volumeName,
-                    checked((uint)volumeName.Capacity))
-                .ShouldBeTrue($"Win32 error {Marshal.GetLastWin32Error()}");
-            var volumeAlias = Path.Combine(
-                volumeName.ToString(),
-                candidatePath[volumeRoot.Length..]);
-
-            AgentTuiDataProtectionSetup.IsOutsideDirectory(volumeAlias, protectedDirectory)
-                .ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
-    public void MacOS_canonical_path_containment_is_case_insensitive()
-    {
-        AgentTuiDataProtectionSetup.IsCanonicalPathOutsideDirectory(
-                "/Users/build/Repository/keys",
-                "/users/build/repository",
-                AgentTuiPlatform.MacOS)
-            .ShouldBeFalse();
-    }
-
-    [Test]
-    public void MacOS_canonical_path_containment_normalizes_equivalent_unicode()
-    {
-        AgentTuiDataProtectionSetup.IsCanonicalPathOutsideDirectory(
-                "/Users/build/Re\u0301pository/keys",
-                "/Users/build/R\u00E9pository",
-                AgentTuiPlatform.MacOS)
-            .ShouldBeFalse();
-    }
-
-    [Test]
     public void Public_protector_construction_requires_readiness()
     {
         var bypassConstructors = typeof(DataProtectionAgentTuiSecretProtector)
@@ -777,37 +591,6 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    public void Unknown_key_protection_mode_is_not_ready()
-    {
-        var root = NewTempPath();
-        var keyRingPath = Path.Combine(root, "keys");
-        var contentRootPath = Path.Combine(root, "repository");
-        try
-        {
-            Directory.CreateDirectory(contentRootPath);
-            var settings = new AgentTuiSettings
-            {
-                KeyProtection = new AgentTuiKeyProtectionSettings
-                {
-                    Mode = (AgentTuiKeyProtectionMode)999
-                }
-            };
-            var services = new ServiceCollection();
-
-            AgentTuiDataProtectionSetup.Configure(
-                services,
-                settings,
-                CurrentPlatform(),
-                keyRingPath,
-                contentRootPath).ShouldBeFalse();
-        }
-        finally
-        {
-            DeleteTempPath(root);
-        }
-    }
-
-    [Test]
     public void Configured_X509_key_protection_survives_provider_restart()
     {
         var root = NewTempPath();
@@ -818,11 +601,11 @@ public class AgentTuiSecretProtectorTests
         {
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
-            var settings = new AgentTuiSettings
+            var settings = new DataProtectionSettings
             {
-                KeyProtection = new AgentTuiKeyProtectionSettings
+                KeyProtection = new DataProtectionKeyProtectionSettings
                 {
-                    Mode = AgentTuiKeyProtectionMode.X509Certificate,
+                    Mode = DataProtectionKeyProtectionMode.X509Certificate,
                     CertificatePath = certificatePath
                 }
             };
@@ -830,7 +613,7 @@ public class AgentTuiSecretProtectorTests
             string cipher;
 
             var servicesA = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 servicesA,
                 settings,
                 CurrentPlatform(),
@@ -850,7 +633,7 @@ public class AgentTuiSecretProtectorTests
                 "Persisted Data Protection key material must be encrypted.");
 
             var servicesB = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 servicesB,
                 settings,
                 CurrentPlatform(),
@@ -880,7 +663,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -888,7 +671,7 @@ public class AgentTuiSecretProtectorTests
                 contentRootPath).ShouldBeTrue();
             using var provider = services.BuildServiceProvider();
             var sut = provider.GetRequiredService<IAgentTuiSecretProtector>();
-            var readiness = provider.GetRequiredService<AgentTuiKeyProtectionReadiness>();
+            var readiness = provider.GetRequiredService<DataProtectionKeyRingReadiness>();
             var profileId = Guid.NewGuid();
             var cipher = sut.Protect(profileId, "OPENAI_API_KEY", "source-removal-secret");
 
@@ -944,17 +727,17 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             AddCurrentUserCertificate(certificate);
             var services = new ServiceCollection();
-            var settings = new AgentTuiSettings
+            var settings = new DataProtectionSettings
             {
-                KeyProtection = new AgentTuiKeyProtectionSettings
+                KeyProtection = new DataProtectionKeyProtectionSettings
                 {
-                    Mode = AgentTuiKeyProtectionMode.X509Certificate,
+                    Mode = DataProtectionKeyProtectionMode.X509Certificate,
                     CertificateThumbprint = thumbprint,
                     CertificateStoreName = StoreName.My.ToString(),
                     CertificateStoreLocation = StoreLocation.CurrentUser.ToString()
                 }
             };
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 settings,
                 CurrentPlatform(),
@@ -967,7 +750,7 @@ public class AgentTuiSecretProtectorTests
 
             RemoveCurrentUserCertificate(thumbprint);
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -989,45 +772,6 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    public void X509_store_selection_disposes_unselected_candidates()
-    {
-        using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest(
-            "CN=Antiphon Agent TUI Candidate Test",
-            rsa,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-        using var source = request.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddMinutes(-1),
-            DateTimeOffset.UtcNow.AddMinutes(10));
-        var publicCandidate = X509CertificateLoader.LoadCertificate(
-            source.Export(X509ContentType.Cert));
-        var privateCandidate = X509CertificateLoader.LoadPkcs12(
-            source.Export(X509ContentType.Pfx),
-            password: null,
-            X509KeyStorageFlags.EphemeralKeySet);
-        var candidates = new X509Certificate2Collection
-        {
-            publicCandidate,
-            privateCandidate
-        };
-        try
-        {
-            var selected = AgentTuiDataProtectionSetup
-                .SelectPrivateKeyCertificateAndDisposeOthers(candidates);
-
-            selected.ShouldBeSameAs(privateCandidate);
-            publicCandidate.Handle.ShouldBe(IntPtr.Zero);
-            privateCandidate.Handle.ShouldNotBe(IntPtr.Zero);
-        }
-        finally
-        {
-            publicCandidate.Dispose();
-            privateCandidate.Dispose();
-        }
-    }
-
-    [Test]
     public void Configured_X509_protector_rechecks_certificate_validity_at_operation_time()
     {
         var root = NewTempPath();
@@ -1042,7 +786,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath, now.AddMinutes(-1), expiresAt);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1056,7 +800,7 @@ public class AgentTuiSecretProtectorTests
 
             timeProvider.SetUtcNow(expiresAt.AddSeconds(1));
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1080,7 +824,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1093,7 +837,7 @@ public class AgentTuiSecretProtectorTests
 
             Directory.Delete(keyRingPath, recursive: true);
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1117,7 +861,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1137,7 +881,7 @@ public class AgentTuiSecretProtectorTests
                 File.Delete(persistedKey);
 
             Directory.Exists(keyRingPath).ShouldBeTrue();
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1161,7 +905,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1179,7 +923,7 @@ public class AgentTuiSecretProtectorTests
 
             File.WriteAllText(persistedKey, "<corrupted />");
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1212,7 +956,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1226,7 +970,7 @@ public class AgentTuiSecretProtectorTests
 
             rejectKeyReads = true;
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1250,7 +994,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1261,7 +1005,7 @@ public class AgentTuiSecretProtectorTests
             sut.Protect(Guid.NewGuid(), "OPENAI_API_KEY", "seed-secret");
             File.WriteAllText(Path.Combine(keyRingPath, "key-corrupt.xml"), "<not-a-key />");
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(Guid.NewGuid(), "OPENAI_API_KEY", "rejected-secret"));
         }
@@ -1282,7 +1026,7 @@ public class AgentTuiSecretProtectorTests
         {
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
-            AgentTuiDataProtectionSetup.EnsureKeyRingDirectory(
+            DataProtectionKeyRingSetup.EnsureKeyRingDirectory(
                 keyRingPath,
                 CurrentPlatform()).ShouldBeTrue();
             var corruptKeyPath = Path.Combine(keyRingPath, "key-corrupt.xml");
@@ -1290,14 +1034,14 @@ public class AgentTuiSecretProtectorTests
             MakePersistedKeyFileOwnerOnly(corruptKeyPath);
             var services = new ServiceCollection();
 
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
                 keyRingPath,
                 contentRootPath).ShouldBeFalse();
             using var provider = services.BuildServiceProvider();
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 provider.GetRequiredService<IAgentTuiSecretProtector>()
                     .Protect(Guid.NewGuid(), "OPENAI_API_KEY", "rejected-secret"));
@@ -1320,7 +1064,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1334,7 +1078,7 @@ public class AgentTuiSecretProtectorTests
                 "<!DOCTYPE revocation [<!ENTITY probe 'blocked'>]>" +
                 "<revocation version=\"1\"><revocationDate>&probe;</revocationDate></revocation>");
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
         }
         finally
         {
@@ -1354,7 +1098,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1368,7 +1112,7 @@ public class AgentTuiSecretProtectorTests
                 "<revocation version=\"1\"><!--" + new string('x', 1024 * 1024) +
                 "--><revocationDate>2026-08-12T00:00:00Z</revocationDate></revocation>");
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
         }
         finally
         {
@@ -1392,7 +1136,7 @@ public class AgentTuiSecretProtectorTests
             var profileId = Guid.NewGuid();
             string cipher;
             var originalServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 originalServices,
                 CertificateSettings(originalCertificatePath),
                 CurrentPlatform(),
@@ -1405,14 +1149,14 @@ public class AgentTuiSecretProtectorTests
             }
 
             var restoredServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 restoredServices,
                 CertificateSettings(wrongCertificatePath),
                 CurrentPlatform(),
                 keyRingPath,
                 contentRootPath).ShouldBeTrue();
             using var restoredProvider = restoredServices.BuildServiceProvider();
-            var readiness = restoredProvider.GetRequiredService<AgentTuiKeyProtectionReadiness>();
+            var readiness = restoredProvider.GetRequiredService<DataProtectionKeyRingReadiness>();
             var sut = restoredProvider.GetRequiredService<IAgentTuiSecretProtector>();
 
             readiness.IsReady.ShouldBeFalse();
@@ -1442,7 +1186,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1458,7 +1202,7 @@ public class AgentTuiSecretProtectorTests
             AssertWindowsFileIsInsecure(keyPath);
 
             var restoredServices = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 restoredServices,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1485,7 +1229,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1510,31 +1254,6 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    public void Unix_persisted_key_mode_rejects_group_or_other_permissions()
-    {
-        var ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
-        AgentTuiDataProtectionSetup.IsUnixPersistedKeyModeOwnerOnly(ownerOnly)
-            .ShouldBeTrue();
-        AgentTuiDataProtectionSetup.IsUnixPersistedKeyModeOwnerOnly(
-                ownerOnly | UnixFileMode.GroupRead)
-            .ShouldBeFalse();
-        AgentTuiDataProtectionSetup.IsUnixPersistedKeyModeOwnerOnly(
-                ownerOnly | UnixFileMode.OtherWrite)
-            .ShouldBeFalse();
-    }
-
-    [Test]
-    public void Persisted_key_file_reparse_points_are_rejected()
-    {
-        AgentTuiDataProtectionSetup.IsPersistedXmlFileAttributeSetSafe(FileAttributes.Normal)
-            .ShouldBeTrue();
-        AgentTuiDataProtectionSetup.IsPersistedXmlFileAttributeSetSafe(
-                FileAttributes.Normal | FileAttributes.ReparsePoint)
-            .ShouldBeFalse();
-    }
-
-    [Test]
     public void Restored_key_file_symlink_is_rejected_without_mutating_target()
     {
         var root = NewTempPath();
@@ -1547,7 +1266,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1575,7 +1294,7 @@ public class AgentTuiSecretProtectorTests
                 .ShouldBe(FileAttributes.ReparsePoint);
             var restoredServices = new ServiceCollection();
 
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 restoredServices,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1601,7 +1320,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1617,7 +1336,7 @@ public class AgentTuiSecretProtectorTests
 
             Directory.GetFiles(keyRingPath, "revocation-*.xml", SearchOption.TopDirectoryOnly)
                 .ShouldNotBeEmpty();
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeTrue();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeTrue();
         }
         finally
         {
@@ -1637,7 +1356,7 @@ public class AgentTuiSecretProtectorTests
             Directory.CreateDirectory(contentRootPath);
             WriteTestCertificate(certificatePath);
             var services = new ServiceCollection();
-            AgentTuiDataProtectionSetup.Configure(
+            DataProtectionKeyRingSetup.Configure(
                 services,
                 CertificateSettings(certificatePath),
                 CurrentPlatform(),
@@ -1649,7 +1368,7 @@ public class AgentTuiSecretProtectorTests
             var cipher = sut.Protect(profileId, "OPENAI_API_KEY", "permission-drift-secret");
             MakeKeyRingDirectoryInsecure(keyRingPath);
 
-            provider.GetRequiredService<AgentTuiKeyProtectionReadiness>().IsReady.ShouldBeFalse();
+            provider.GetRequiredService<DataProtectionKeyRingReadiness>().IsReady.ShouldBeFalse();
             Should.Throw<CryptographicException>(() =>
                 sut.Protect(profileId, "OPENAI_API_KEY", "rejected-secret"));
             Should.Throw<CryptographicException>(() =>
@@ -1674,84 +1393,6 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    [Arguments(
-        AgentTuiPlatform.Windows,
-        @"C:\Users\operator\AppData\Local",
-        null,
-        @"C:\Users\operator",
-        @"C:\Users\operator\AppData\Local\Antiphon\DataProtection-Keys")]
-    [Arguments(
-        AgentTuiPlatform.Linux,
-        null,
-        "/srv/operator-data",
-        "/home/operator",
-        "/srv/operator-data/antiphon/data-protection-keys")]
-    [Arguments(
-        AgentTuiPlatform.MacOS,
-        null,
-        "/Users/operator/xdg",
-        "/Users/operator",
-        "/Users/operator/xdg/antiphon/data-protection-keys")]
-    [Arguments(
-        AgentTuiPlatform.Linux,
-        null,
-        null,
-        "/home/operator",
-        "/home/operator/.local/share/antiphon/data-protection-keys")]
-    [Arguments(
-        AgentTuiPlatform.MacOS,
-        null,
-        "",
-        "/Users/operator",
-        "/Users/operator/.local/share/antiphon/data-protection-keys")]
-    public void Default_key_ring_path_is_resolved_from_supplied_platform_environment(
-        AgentTuiPlatform platform,
-        string? localApplicationData,
-        string? xdgDataHome,
-        string homeDirectory,
-        string expected)
-    {
-        var settings = new AgentTuiSettings();
-        var environment = new AgentTuiPathEnvironment(
-            platform,
-            localApplicationData,
-            xdgDataHome,
-            homeDirectory);
-
-        settings.ResolveKeyRingPath(environment).ShouldBe(expected);
-    }
-
-    [Test]
-    [Arguments("relative/xdg")]
-    [Arguments(" ")]
-    public void Non_empty_relative_xdg_data_home_is_rejected(string xdgDataHome)
-    {
-        var settings = new AgentTuiSettings();
-        var environment = new AgentTuiPathEnvironment(
-            AgentTuiPlatform.Linux,
-            null,
-            xdgDataHome,
-            "/home/operator");
-
-        var exception = Should.Throw<InvalidOperationException>(() =>
-            settings.ResolveKeyRingPath(environment));
-        exception.Message.ShouldContain("XDG_DATA_HOME");
-    }
-
-    [Test]
-    public void Relative_explicit_key_ring_path_is_rejected()
-    {
-        var settings = new AgentTuiSettings { KeyRingPath = "relative/keys" };
-        var environment = new AgentTuiPathEnvironment(
-            AgentTuiPlatform.Linux,
-            null,
-            "/var/lib/operator",
-            "/home/operator");
-
-        Should.Throw<InvalidOperationException>(() => settings.ResolveKeyRingPath(environment));
-    }
-
-    [Test]
     [Arguments(AgentTuiPlatform.Windows, AgentTuiDirectoryPermissionStrategy.WindowsAccessControl)]
     [Arguments(AgentTuiPlatform.Linux, AgentTuiDirectoryPermissionStrategy.UnixOwnerOnly)]
     [Arguments(AgentTuiPlatform.MacOS, AgentTuiDirectoryPermissionStrategy.UnixOwnerOnly)]
@@ -1764,55 +1405,13 @@ public class AgentTuiSecretProtectorTests
     }
 
     [Test]
-    public void Key_ring_directory_applies_owner_only_permissions_on_the_current_platform()
+    public void Settings_bind_safe_probe_inputs_without_credentials()
     {
-        var path = NewTempPath();
-        var platform = CurrentPlatform();
-        try
-        {
-            AgentTuiDataProtectionSetup.EnsureKeyRingDirectory(path, platform).ShouldBeTrue();
-
-            if (OperatingSystem.IsWindows())
-            {
-                AssertWindowsOwnerOnly(path);
-            }
-            else
-            {
-                AssertUnixOwnerOnly(path);
-            }
-        }
-        finally
-        {
-            DeleteTempPath(path);
-        }
-    }
-
-    [Test]
-    [Arguments(UnixFileMode.UserRead, true)]
-    [Arguments(UnixFileMode.UserRead | UnixFileMode.UserWrite, true)]
-    [Arguments(UnixFileMode.UserRead | UnixFileMode.GroupRead, false)]
-    [Arguments(UnixFileMode.UserWrite, false)]
-    public void Unix_private_key_mode_requires_owner_read_and_no_non_owner_permissions(
-        UnixFileMode mode,
-        bool expected)
-    {
-        AgentTuiDataProtectionSetup.IsUnixPrivateKeyModeOwnerOnly(mode).ShouldBe(expected);
-    }
-
-    [Test]
-    public void Settings_bind_safe_probe_and_key_protection_inputs_without_credentials()
-    {
+        // The key ring settings moved to the DataProtection section (DataProtectionSettingsBinderTests).
         var values = new Dictionary<string, string?>
         {
             ["AgentTui:ProbeTimeoutSeconds"] = "30",
             ["AgentTui:MaxProbeOutputBytes"] = "65536",
-            ["AgentTui:KeyRingPath"] = @"X:\AntiphonDataProtection\keys",
-            ["AgentTui:KeyProtection:Mode"] = "X509Certificate",
-            ["AgentTui:KeyProtection:CertificatePath"] = @"X:\mounted-secrets\protection.pem",
-            ["AgentTui:KeyProtection:CertificatePrivateKeyPath"] = @"X:\mounted-secrets\protection-key.pem",
-            ["AgentTui:KeyProtection:CertificateThumbprint"] = "0123456789ABCDEF",
-            ["AgentTui:KeyProtection:CertificateStoreName"] = "My",
-            ["AgentTui:KeyProtection:CertificateStoreLocation"] = "CurrentUser"
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
@@ -1822,20 +1421,12 @@ public class AgentTuiSecretProtectorTests
         settings.ProbeTimeoutSeconds.ShouldBe(30);
         settings.MaxProbeOutputBytes.ShouldBe(65_536);
         settings.MaxProbeOutputBytes.ShouldBeLessThanOrEqualTo(AgentTuiSettings.MaximumProbeOutputBytes);
-        settings.KeyRingPath.ShouldBe(@"X:\AntiphonDataProtection\keys");
-        settings.KeyProtection.Mode.ShouldBe(AgentTuiKeyProtectionMode.X509Certificate);
-        settings.KeyProtection.CertificatePath.ShouldBe(@"X:\mounted-secrets\protection.pem");
-        settings.KeyProtection.CertificatePrivateKeyPath.ShouldBe(@"X:\mounted-secrets\protection-key.pem");
-        settings.KeyProtection.CertificateThumbprint.ShouldBe("0123456789ABCDEF");
-        settings.KeyProtection.CertificateStoreName.ShouldBe("My");
-        settings.KeyProtection.CertificateStoreLocation.ShouldBe("CurrentUser");
 
         var forbiddenCredentialProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ApiKey", "Credential", "Password", "Secret", "Token", "Value"
         };
         typeof(AgentTuiSettings).GetProperties()
-            .Concat(typeof(AgentTuiKeyProtectionSettings).GetProperties())
             .Select(property => property.Name)
             .Where(forbiddenCredentialProperties.Contains)
             .ShouldBeEmpty();
@@ -1853,13 +1444,13 @@ public class AgentTuiSecretProtectorTests
 
     private static DataProtectionAgentTuiSecretProtector NewReadyProtector(
         IDataProtectionProvider provider) =>
-        new(provider, new AgentTuiKeyProtectionReadiness(() => true));
+        new(provider, new DataProtectionKeyRingReadiness(() => true));
 
-    private static AgentTuiSettings CertificateSettings(string certificatePath) => new()
+    private static DataProtectionSettings CertificateSettings(string certificatePath) => new()
     {
-        KeyProtection = new AgentTuiKeyProtectionSettings
+        KeyProtection = new DataProtectionKeyProtectionSettings
         {
-            Mode = AgentTuiKeyProtectionMode.X509Certificate,
+            Mode = DataProtectionKeyProtectionMode.X509Certificate,
             CertificatePath = certificatePath
         }
     };
@@ -1878,36 +1469,6 @@ public class AgentTuiSecretProtectorTests
         if (OperatingSystem.IsMacOS())
             return AgentTuiPlatform.MacOS;
         return AgentTuiPlatform.Other;
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void AssertWindowsOwnerOnly(string path)
-    {
-        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        var user = identity.User;
-        user.ShouldNotBeNull();
-
-        var security = new DirectoryInfo(path).GetAccessControl(
-            AccessControlSections.Access | AccessControlSections.Owner);
-        security.AreAccessRulesProtected.ShouldBeTrue();
-        security.GetOwner(typeof(SecurityIdentifier)).ShouldBe(user);
-        var rules = security.GetAccessRules(
-                includeExplicit: true,
-                includeInherited: true,
-                targetType: typeof(SecurityIdentifier))
-            .Cast<FileSystemAccessRule>()
-            .ToArray();
-        rules.ShouldNotBeEmpty();
-        rules.ShouldAllBe(rule =>
-            rule.AccessControlType == AccessControlType.Allow
-            && rule.IdentityReference.Equals(user));
-    }
-
-    [UnsupportedOSPlatform("windows")]
-    private static void AssertUnixOwnerOnly(string path)
-    {
-        File.GetUnixFileMode(path).ShouldBe(
-            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     private static void MakeKeyRingDirectoryInsecure(string path)
@@ -2214,53 +1775,9 @@ public class AgentTuiSecretProtectorTests
         }
     }
 
-    private static void CreateDirectoryLink(string linkPath, string targetPath)
-    {
-        try
-        {
-            Directory.CreateSymbolicLink(linkPath, targetPath);
-            return;
-        }
-        catch (IOException) when (OperatingSystem.IsWindows())
-        {
-            // Windows symbolic links require a privilege that standard CI/service accounts may not
-            // have. A junction is also a reparse point and exercises the same canonicalization path.
-        }
-
-        var commandInterpreter = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
-        using var process = Process.Start(new ProcessStartInfo
-        {
-            FileName = commandInterpreter,
-            Arguments = $"/d /c mklink /J \"{linkPath}\" \"{targetPath}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        }) ?? throw new InvalidOperationException("Could not start mklink for the junction test.");
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-        {
-            throw new IOException(
-                $"Could not create the test junction (exit code {process.ExitCode}).");
-        }
-    }
-
-    private static void DeleteDirectoryLink(string linkPath)
-    {
-        if (Directory.Exists(linkPath))
-            Directory.Delete(linkPath);
-    }
-
     private static void DeleteTempPath(string path)
     {
         if (Directory.Exists(path))
             Directory.Delete(path, recursive: true);
     }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetVolumeNameForVolumeMountPointW(
-        string volumeMountPoint,
-        StringBuilder volumeName,
-        uint bufferLength);
 }

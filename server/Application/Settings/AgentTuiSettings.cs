@@ -11,8 +11,10 @@ public sealed class AgentTuiSettings
 
     public int ProbeTimeoutSeconds { get; set; } = MaximumProbeTimeoutSeconds;
     public int MaxProbeOutputBytes { get; set; } = 64 * 1024;
-    public string KeyRingPath { get; set; } = string.Empty;
-    public AgentTuiKeyProtectionSettings KeyProtection { get; set; } = new();
+
+    // KeyRingPath and KeyProtection moved to the DataProtection section (DataProtectionSettings) on
+    // 2026-12-01; DataProtectionSettingsBinder still reads AgentTui:KeyRingPath and
+    // AgentTui:KeyProtection:* as deprecated aliases until the next major.
 
     /// <summary>
     /// Whether startup imports the configured runner profiles and backfills every agent row that
@@ -21,44 +23,6 @@ public sealed class AgentTuiSettings
     /// TuiProfileId onto agent rows other tests own - turns it off.
     /// </summary>
     public bool ImportProfilesOnStartup { get; set; } = true;
-
-    public string ResolveKeyRingPath(AgentTuiPathEnvironment environment)
-    {
-        ArgumentNullException.ThrowIfNull(environment);
-
-        if (!string.IsNullOrWhiteSpace(KeyRingPath))
-        {
-            if (!IsAbsolutePath(KeyRingPath, environment.Platform))
-            {
-                throw new InvalidOperationException(
-                    "AgentTui:KeyRingPath must be an absolute path.");
-            }
-
-            return KeyRingPath;
-        }
-
-        return environment.Platform switch
-        {
-            AgentTuiPlatform.Windows => Combine(
-                RequireAbsolutePath(
-                    environment.LocalApplicationData,
-                    "LOCALAPPDATA",
-                    environment.Platform),
-                environment.Platform,
-                "Antiphon",
-                "DataProtection-Keys"),
-            AgentTuiPlatform.Linux or AgentTuiPlatform.MacOS => Combine(
-                ResolveUnixDataRoot(environment),
-                environment.Platform,
-                "antiphon",
-                "data-protection-keys"),
-            _ => throw new PlatformNotSupportedException(
-                "Agent TUI key-ring path resolution is not supported on this platform.")
-        };
-    }
-
-    private static string ResolveUnixDataRoot(AgentTuiPathEnvironment environment) =>
-        AntiphonDataPaths.ResolveUnixDataRoot(environment);
 
     public static AgentTuiDirectoryPermissionStrategy GetDirectoryPermissionStrategy(
         AgentTuiPlatform platform) => platform switch
@@ -79,36 +43,6 @@ public sealed class AgentTuiSettings
                 authenticationMode,
                 "Unsupported Agent TUI authentication mode.")
         };
-
-    private static string RequireAbsolutePath(
-        string? path,
-        string name,
-        AgentTuiPlatform platform) =>
-        AntiphonDataPaths.RequireAbsolutePath(path, name, platform);
-
-    private static bool IsAbsolutePath(string? path, AgentTuiPlatform platform) =>
-        AntiphonDataPaths.IsAbsolutePath(path, platform);
-
-    private static string Combine(string root, AgentTuiPlatform platform, params string[] segments) =>
-        AntiphonDataPaths.Combine(root, platform, segments);
-}
-
-public sealed class AgentTuiKeyProtectionSettings
-{
-    public AgentTuiKeyProtectionMode Mode { get; set; } = AgentTuiKeyProtectionMode.Auto;
-    public string CertificatePath { get; set; } = string.Empty;
-    public string CertificatePrivateKeyPath { get; set; } = string.Empty;
-    public string CertificateThumbprint { get; set; } = string.Empty;
-    public string CertificateStoreName { get; set; } = "My";
-    public string CertificateStoreLocation { get; set; } = "CurrentUser";
-}
-
-public enum AgentTuiKeyProtectionMode
-{
-    Auto = 0,
-    DpapiCurrentUser = 1,
-    DpapiLocalMachine = 2,
-    X509Certificate = 3
 }
 
 public enum AgentTuiPlatform
@@ -151,9 +85,6 @@ public sealed class AgentTuiSettingsValidator : IValidateOptions<AgentTuiSetting
                 $"AgentTui:MaxProbeOutputBytes must be between 1 and "
                 + $"{AgentTuiSettings.MaximumProbeOutputBytes}.");
         }
-
-        if (options.KeyProtection is null)
-            failures.Add("AgentTui:KeyProtection must be configured.");
 
         return failures.Count == 0
             ? ValidateOptionsResult.Success

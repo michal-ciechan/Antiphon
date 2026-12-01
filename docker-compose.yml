@@ -35,7 +35,7 @@ services:
       AgentSessions__SessionLogPath: /runner-state/session-runner
       ZombieCensus__SessionLogPath: /runner-state/session-runner
       Serilog__LogPath: /state/logs
-      AgentTui__KeyRingPath: /state/keyring
+      DataProtection__KeyRingPath: /state/keyring
       Delegation__CheckInterpreterWorkingDirectory: /state/check-interpreter
       Delegation__DiagnoseWorkingDirectory: /state/diagnose
       Delegation__CheckInterpreterEnabled: "false"

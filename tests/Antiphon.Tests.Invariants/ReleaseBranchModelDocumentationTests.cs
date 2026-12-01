@@ -44,6 +44,10 @@ public sealed class ReleaseBranchModelDocumentationTests
         list.ShouldContain("`AgentTuiSecretMigrator`", Case.Sensitive);
         list.ShouldContain("CARD-0114", Case.Sensitive);
         Read("server", "Application", "Services", "AgentTuiSecretMigrator.cs").ShouldContain("Removed in the next major", Case.Sensitive);
+        // The deprecated AgentTui key ring keys (operator steer 2026-12-01) are retired with the same major.
+        list.ShouldContain("`DataProtectionSettingsBinder`", Case.Sensitive);
+        list.ShouldContain("`AgentTui:KeyRingPath`", Case.Sensitive);
+        Read("server", "Application", "Settings", "DataProtectionSettings.cs").ShouldContain("Removed in the next major", Case.Sensitive);
     }
 
     [Test]

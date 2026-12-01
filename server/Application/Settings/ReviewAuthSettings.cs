@@ -56,8 +56,8 @@ public sealed class ReviewAuthSettings
 
     /// <summary>
     /// A folder for the keys that protect the sign-in cookies, kept across restarts. Absent: the server's own
-    /// data-protection key ring (<c>AgentTui:KeyRingPath</c>), which in a Linux container makes no keys without a
-    /// certificate (<c>AgentTui:KeyProtection</c>). docker-compose.review.yml sets <c>/state/review-signin-keys</c>.
+    /// data-protection key ring (<c>DataProtection:KeyRingPath</c>), which in a Linux container makes no keys without a
+    /// certificate (<c>DataProtection:KeyProtection</c>). docker-compose.review.yml sets <c>/state/review-signin-keys</c>.
     /// </summary>
     public string? KeyRingPath { get; set; }
 

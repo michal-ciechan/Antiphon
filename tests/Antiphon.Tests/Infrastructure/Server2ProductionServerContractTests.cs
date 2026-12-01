@@ -147,10 +147,10 @@ public sealed class Server2ProductionServerContractTests
     public void Production_key_protection_copies_into_the_state_volume()
     {
         var server = Service("server");
-        Env(server, "AgentTui__KeyRingPath").ShouldBe("/state/keyring");
-        Env(server, "AgentTui__KeyProtection__Mode").ShouldBe("X509Certificate");
-        Env(server, "AgentTui__KeyProtection__CertificatePath").ShouldBe("/state/keyring-cert/cert.pem");
-        Env(server, "AgentTui__KeyProtection__CertificatePrivateKeyPath").ShouldBe("/state/keyring-cert/key.pem");
+        Env(server, "DataProtection__KeyRingPath").ShouldBe("/state/keyring");
+        Env(server, "DataProtection__KeyProtection__Mode").ShouldBe("X509Certificate");
+        Env(server, "DataProtection__KeyProtection__CertificatePath").ShouldBe("/state/keyring-cert/cert.pem");
+        Env(server, "DataProtection__KeyProtection__CertificatePrivateKeyPath").ShouldBe("/state/keyring-cert/key.pem");
         Env(server, "Operator__TokenPath").ShouldBe("/state/operator-token");
         server.ShouldNotContain("KEYRING_CERT_FILE");
         server.ShouldNotContain("KEYRING_KEY_FILE");

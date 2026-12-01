@@ -388,9 +388,9 @@ namespace Antiphon.Nightly
 
             var keyRing = Blank(localAppData) ? null : files.Path.Combine(localAppData, @"Antiphon\DataProtection-Keys");
             if (keyRing != null && Exists(files, keyRing))
-                report.Check("secrets / keyring", Pass, "default KeyRingPath exists: " + keyRing);
+                report.Check("secrets / keyring", Pass, "default DataProtection:KeyRingPath exists: " + keyRing);
             else
-                report.Check("secrets / keyring", Pass, "default KeyRingPath not present (" + keyRing + ") - fresh ring is expected until managed TUI secrets are entered; DB not queried");
+                report.Check("secrets / keyring", Pass, "default DataProtection:KeyRingPath not present (" + keyRing + ") - fresh ring is expected until API keys or managed TUI secrets are entered; DB not queried");
 
             // ---- 7. Claude-side ----
             if (Exists(files, files.Path.Combine(root, ".claude", "skills")))

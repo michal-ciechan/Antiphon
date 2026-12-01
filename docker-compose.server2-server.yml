@@ -89,10 +89,10 @@ services:
       AgentSessions__SessionLogPath: /runner-state/session-runner
       ZombieCensus__SessionLogPath: /runner-state/session-runner
       Serilog__LogPath: /state/logs
-      AgentTui__KeyRingPath: /state/keyring
-      AgentTui__KeyProtection__Mode: X509Certificate
-      AgentTui__KeyProtection__CertificatePath: /state/keyring-cert/cert.pem
-      AgentTui__KeyProtection__CertificatePrivateKeyPath: /state/keyring-cert/key.pem
+      DataProtection__KeyRingPath: /state/keyring
+      DataProtection__KeyProtection__Mode: X509Certificate
+      DataProtection__KeyProtection__CertificatePath: /state/keyring-cert/cert.pem
+      DataProtection__KeyProtection__CertificatePrivateKeyPath: /state/keyring-cert/key.pem
       Operator__TokenPath: /state/operator-token
       Delegation__CheckInterpreterWorkingDirectory: /work/specialists/check-interpreter
       Delegation__DiagnoseWorkingDirectory: /work/specialists/diagnose

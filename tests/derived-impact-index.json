@@ -14329,7 +14329,6 @@
       ],
       "owedClasses": [
         "AdditiveMigrationRuleWitnessTests",
-        "AgentTuiKeyRingStatusTests",
         "BootstrapCheckInvariantTests",
         "CardFilePrivacyDocumentationTests",
         "CheckpointTaskScriptInvariantTests",
@@ -14338,6 +14337,7 @@
         "CodexRootExecContractInvariantTests",
         "CodexRootExecContractTests",
         "CommitOnSettleDocumentationTests",
+        "DataProtectionKeyRingStatusTests",
         "DelegationAllowedRootsFileTests",
         "DirectoryBuildRspTests",
         "DispatchBaseWarningRosterTests",
@@ -15265,7 +15265,6 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
-        "AgentTuiKeyRingStatusTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
@@ -15429,6 +15428,7 @@
         "ComplexityEffectiveHttpTests",
         "ComplexityRoutingWalkTests",
         "ContextCompactionSweepTests",
+        "DataProtectionKeyRingStatusTests",
         "DbRateSamplerWiringTests",
         "DecisionCardNotifierTests",
         "DecisionChainTests",
@@ -27882,9 +27882,9 @@
       "path": "server/Application/Settings/AgentTuiSettings.cs",
       "classes": [
         "AgentTuiDiscoveryTests",
-        "AgentTuiKeyRingStatusTests",
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiSecretProtectorTests",
+        "DataProtectionKeyRingTests",
         "OrchestratorInstructionsPathTests",
         "RunnerProcessProbeTests"
       ]
@@ -28073,6 +28073,15 @@
         "ContextCompactionSweepTests",
         "SessionContextUsagePersistenceTests",
         "SessionContextUsageTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/DataProtectionSettings.cs",
+      "classes": [
+        "AgentTuiSecretProtectorTests",
+        "DataProtectionKeyRingStatusTests",
+        "DataProtectionKeyRingTests",
+        "DataProtectionSettingsBinderTests"
       ]
     },
     {
@@ -28436,7 +28445,7 @@
     {
       "path": "server/Application/Settings/ReviewAuthSettings.cs",
       "classes": [
-        "AgentTuiKeyRingStatusTests",
+        "DataProtectionKeyRingStatusTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -28471,11 +28480,11 @@
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
-        "AgentTuiKeyRingStatusTests",
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
         "ClaudeCliTransportTests",
         "CompletionModelTests",
+        "DataProtectionKeyRingStatusTests",
         "DecisionChainTests",
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
@@ -31998,15 +32007,29 @@
     {
       "path": "server/Infrastructure/Security/DataProtectionAgentTuiSecretProtector.cs",
       "classes": [
-        "AgentTuiKeyRingStatusTests",
-        "AgentTuiSecretProtectorTests",
-        "ApiKeyProtectorTests"
+        "AgentTuiSecretProtectorTests"
       ]
     },
     {
       "path": "server/Infrastructure/Security/DataProtectionApiKeyProtector.cs",
       "classes": [
         "ApiKeyProtectorTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Security/DataProtectionKeyRing.cs",
+      "classes": [
+        "AgentTuiSecretProtectorTests",
+        "ApiKeyProtectorTests",
+        "DataProtectionKeyRingStatusTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Security/DataProtectionKeyRingSetup.cs",
+      "classes": [
+        "AgentTuiSecretProtectorTests",
+        "DataProtectionKeyRingStatusTests",
+        "DataProtectionKeyRingTests"
       ]
     },
     {

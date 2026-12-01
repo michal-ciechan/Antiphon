@@ -109,12 +109,12 @@ try
         // a debugging session re-arms a source with a config edit, not a rebuild. Pinned by
         // LogRetentionTests.
         // GitHub #84: an unready key ring creates no key, so the framework's startup preload logs a
-        // stack trace on every start. AgentTuiKeyRingStartupNotice says the same once, in plain words.
+        // stack trace on every start. DataProtectionKeyRingStartupNotice says the same once, in plain words.
         lc
             .ReadFrom.Configuration(ctx.Configuration)
             .ReadFrom.Services(services)
             .Enrich.FromLogContext()
-            .Filter.ByExcluding(AgentTuiKeyRingStatus.PreloadFailureExclusion(services.GetService<AgentTuiKeyRingStatus>()))
+            .Filter.ByExcluding(DataProtectionKeyRingStatus.PreloadFailureExclusion(services.GetService<DataProtectionKeyRingStatus>()))
             .WriteTo.Console(
                 restrictedToMinimumLevel: consoleLevel,
                 outputTemplate:

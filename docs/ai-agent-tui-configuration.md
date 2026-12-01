@@ -198,8 +198,9 @@ for the operator-owned canaries.
 
 - Default key ring (Windows): `%LOCALAPPDATA%\Antiphon\DataProtection-Keys`
 - Default key ring (Linux/macOS): `$XDG_DATA_HOME/antiphon/data-protection-keys` or `~/.local/share/antiphon/data-protection-keys`
-- Override with `AgentTui:KeyRingPath` (absolute path only).
-- Production-like installs should protect the ring with an installation X.509 cert (`AgentTui:KeyProtection`).
+- Override with `DataProtection:KeyRingPath` (absolute path only).
+- Production-like installs should protect the ring with an installation X.509 cert (`DataProtection:KeyProtection`).
+- These were `AgentTui:KeyRingPath` and `AgentTui:KeyProtection:*` until 2026-12-01. The old keys still work until the next major; see [agent-credentials.md](agent-credentials.md#key-ring-settings-renamed-2026-12-01).
 - Back up key ring **with** the database. Lost keys make managed ciphertext unrecoverable — replace secrets, do not bypass encryption.
 - Wrapper-managed profiles still launch when keys are missing.
 

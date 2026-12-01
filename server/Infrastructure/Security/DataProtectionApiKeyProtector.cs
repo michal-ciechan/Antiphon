@@ -1,14 +1,13 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Infrastructure.Agents.Tui;
 
 namespace Antiphon.Server.Infrastructure.Security;
 
 /// <summary>
-/// API key protection over the EXISTING agent-TUI DataProtection key ring (CARD-0106 S1): same
+/// API key protection over the EXISTING app-wide DataProtection key ring (CARD-0106 S1): same
 /// provider, same DPAPI/certificate-protected ring outside the content root, same owner-only ACLs,
-/// same <see cref="AgentTuiKeyProtectionReadiness"/> handshake before and after every operation.
+/// same <see cref="DataProtectionKeyRingReadiness"/> handshake before and after every operation.
 /// A second key ring would be a second thing to protect, back up and get wrong.
 ///
 /// <para>The only new thing is the purpose chain, and it is keyed on the row's own id — so a key
@@ -21,11 +20,11 @@ public sealed class DataProtectionApiKeyProtector : IApiKeyProtector
     private const string InvalidPayloadMessage = "API key payload is invalid.";
 
     private readonly IDataProtectionProvider _provider;
-    private readonly AgentTuiKeyProtectionReadiness _readiness;
+    private readonly DataProtectionKeyRingReadiness _readiness;
 
     public DataProtectionApiKeyProtector(
         IDataProtectionProvider provider,
-        AgentTuiKeyProtectionReadiness readiness)
+        DataProtectionKeyRingReadiness readiness)
     {
         _provider = provider ?? throw new ArgumentNullException(nameof(provider));
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));

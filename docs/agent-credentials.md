@@ -242,16 +242,46 @@ not.**
 | Windows | `%LOCALAPPDATA%\Antiphon\DataProtection-Keys` |
 | Linux / macOS | `$XDG_DATA_HOME/antiphon/data-protection-keys`, else `~/.local/share/antiphon/data-protection-keys` |
 
-- Override with `AgentTui:KeyRingPath`. **Absolute paths only** — a relative value is refused at
+- Override with `DataProtection:KeyRingPath`. **Absolute paths only** — a relative value is refused at
   startup.
 - Production-like installs should protect the ring with an installation X.509 certificate
-  (`AgentTui:KeyProtection`, modes under `Mode` / `CertificatePath` / `CertificateThumbprint` / …).
+  (`DataProtection:KeyProtection`, modes under `Mode` / `CertificatePath` / `CertificateThumbprint` / …).
 - **Back the key ring up *with* the database.** Losing it makes every managed ciphertext
   unrecoverable. The recovery is to replace the secrets, never to bypass encryption.
 - Protection is per-row and keyed on the row's `Id`, never its `Name`, so renaming a key does not
   orphan its ciphertext.
 - Wrapper-managed profiles still launch when the ring is missing. That is the fallback worth
   keeping.
+
+### Key ring settings (renamed 2026-12-01)
+
+This is the app-wide key ring, so its settings live in the `DataProtection` section. Until 2026-12-01
+they were under `AgentTui`, because agent TUI profile secrets used the ring first.
+
+| Setting | Environment variable | Deprecated alias, read until the next major |
+|---|---|---|
+| `DataProtection:KeyRingPath` | `DataProtection__KeyRingPath` | `AgentTui:KeyRingPath` (`AgentTui__KeyRingPath`) |
+| `DataProtection:KeyProtection:Mode` | `DataProtection__KeyProtection__Mode` | `AgentTui:KeyProtection:Mode` |
+| `DataProtection:KeyProtection:CertificatePath` | `DataProtection__KeyProtection__CertificatePath` | `AgentTui:KeyProtection:CertificatePath` |
+| `DataProtection:KeyProtection:CertificatePrivateKeyPath` | `DataProtection__KeyProtection__CertificatePrivateKeyPath` | `AgentTui:KeyProtection:CertificatePrivateKeyPath` |
+| `DataProtection:KeyProtection:CertificateThumbprint` | `DataProtection__KeyProtection__CertificateThumbprint` | `AgentTui:KeyProtection:CertificateThumbprint` |
+| `DataProtection:KeyProtection:CertificateStoreName` | `DataProtection__KeyProtection__CertificateStoreName` | `AgentTui:KeyProtection:CertificateStoreName` |
+| `DataProtection:KeyProtection:CertificateStoreLocation` | `DataProtection__KeyProtection__CertificateStoreLocation` | `AgentTui:KeyProtection:CertificateStoreLocation` |
+
+- **Nothing has to change on a deployed machine.** The repo's own config (`appsettings.json`, the compose
+  files) uses the new keys. A machine's own `.env`, env file or `appsettings.*.json` that still sets an
+  `AgentTui` key keeps working: the old keys merge into the new ones, one setting at a time.
+- The new key wins when it is set. When only the old key is set, its value is used and startup logs one
+  warning per key, naming the old key and the new one to switch to. Empty means not set.
+- When both are set to the **same** value, nothing is logged. When they are set to **different** values,
+  the server does not guess: the key ring is not ready and the reason names both keys. A wrong guess would
+  make every stored secret unreadable. Remove the `AgentTui` key to fix it.
+- The default folder and the DataProtection application name (`Antiphon.AgentTui`) did not change.
+  The application name is part of every ciphertext's purpose, so changing it would orphan every stored
+  API key and profile secret. Existing keys are read from where they already are.
+- The other `AgentTui` settings (`ProbeTimeoutSeconds`, `MaxProbeOutputBytes`, `ImportProfilesOnStartup`)
+  stay in `AgentTui`.
+- The aliases are removed in the next major ([release gates](release-gates.md#removed-in-the-next-major)).
 
 ### Key ring in containers (GitHub #84)
 
@@ -268,12 +298,12 @@ own. The framework's own `KeyRingFailedToLoadOnStartup` stack trace is dropped i
 because it says the same thing.
 
 To give a container a ring that works and survives restarts:
-1. Put `AgentTui:KeyRingPath` on a persistent volume, for example `/state/keyring`. An `emptyDir`
+1. Put `DataProtection:KeyRingPath` on a persistent volume, for example `/state/keyring`. An `emptyDir`
    or other ephemeral volume loses every key on restart. Everything protected before the restart
    then can't be read.
 2. Mount an installation certificate and its private key read-only, for example from a Kubernetes
-   Secret. Set `AgentTui:KeyProtection:Mode` to `X509Certificate`, and set
-   `AgentTui:KeyProtection:CertificatePath` and `CertificatePrivateKeyPath` to the mounted files.
+   Secret. Set `DataProtection:KeyProtection:Mode` to `X509Certificate`, and set
+   `DataProtection:KeyProtection:CertificatePath` and `CertificatePrivateKeyPath` to the mounted files.
    They must be outside the key ring and the content root. The first start then creates the first
    key, protected with that certificate.
 3. Review sign-in can instead keep its own ring in `Review:Auth:KeyRingPath`, which needs only a

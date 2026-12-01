@@ -208,7 +208,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `AllowedLogins:<n>` (none) | Logins that may sign in and decide gates on every repo |
 | `RequiredRepoPermission` (`write`) | The least access to a reviewed repo that lets someone sign in and decide its gates: `read`, `triage`, `write`, `maintain` or `admin`, in that order (read from GitHub's `role_name`, so `maintain` refuses a writer; CARD-2196). `none` lets anyone with a GitHub account in. |
 | `SessionHours` (168) | How long a session lasts after its last use |
-| `KeyRingPath` (none) | A folder for the keys that protect the sign-in cookies. Absent: the server's own data-protection key ring, which in a Linux container makes no keys without a certificate. Set it in Docker; the review compose file does. |
+| `KeyRingPath` (none) | A folder for the keys that protect the sign-in cookies. Absent: the server's own data-protection key ring (`DataProtection:KeyRingPath`), which in a Linux container makes no keys without a certificate. Set it in Docker; the review compose file does. |
 | `WebBaseUrl` (`https://github.com`), `ApiBaseUrl` (derived) | For GitHub Enterprise Server: `https://<host>`; the API root then defaults to `https://<host>/api/v3` |
 
 **`Review:CodeHosts`**

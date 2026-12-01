@@ -604,13 +604,14 @@ is the contract.
 
 ### Removed in the next major
 
-Run the last release of the current major (`v1.*`) first. These one-time conversions run
-in that release and are deleted in the next major:
+Run the last release of the current major (`v1.*`) first. These one-time conversions, and
+the deprecated configuration aliases, run in that release and are deleted in the next major:
 
 | Conversion | Where it runs | Why it is not an EF migration | Card |
 |---|---|---|---|
 | `AgentTuiSecretMigrator` (`server/Application/Services/AgentTuiSecretMigrator.cs`) converts the TUI secrets of profiles in `ManagedEnvironment` mode into global API keys | Server startup (`server/Program.cs`), on every start | It decrypts and re-encrypts with the application's DataProtection keys, which a migration cannot reach | CARD-0114 |
 | `AgentTuiProfileImporter`'s agent backfill (`BackfillAgentsAsync` in `server/Application/Services/AgentTuiProfileImporter.cs`) gives agents created before TUI profiles (`TuiProfileId` null) the installation default profile and maps their legacy model level. The profile import itself stays: it is first-run setup for fresh installs | Server startup (`server/Program.cs`), on every start when `ImportProfilesOnStartup` is set | The default profile and the legacy model mapping come from configuration and the runner catalog, which a migration cannot read | feature 011 |
+| `DataProtectionSettingsBinder` (`server/Application/Settings/DataProtectionSettings.cs`) reads the deprecated configuration keys `AgentTui:KeyRingPath` and `AgentTui:KeyProtection:*` (env `AgentTui__KeyRingPath`, `AgentTui__KeyProtection__*`) as aliases of `DataProtection:KeyRingPath` and `DataProtection:KeyProtection:*`. Removing it retires the old keys; a machine still setting them must switch to the `DataProtection` names first | Server startup (`AddAntiphonCore` in `server/Composition/AntiphonComposition.cs`), on every start; each old key in use logs one warning | It is a configuration rename, not data: the values live in host env files and `appsettings.*.json` the repo does not own (docs/agent-credentials.md, Key ring settings) | operator steer 2026-12-01 |
 | `RunnerDefaultSettingsService`'s legacy import (`EnsureInitializedAsync` in `server/Application/Services/RunnerDefaultSettingsService.cs`) copies the legacy `Delegation:DefaultRunnerId` key into runner-default revision 1. Removing it also retires the key; fresh installs start with no global default | Lazily, on first use, once per database | The value lives in configuration, not in the database | CARD-0710 |
 
 Add an entry here when a new one-time conversion needs the running application, and

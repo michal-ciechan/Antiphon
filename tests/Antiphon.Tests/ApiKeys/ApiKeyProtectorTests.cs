@@ -8,7 +8,7 @@ using Antiphon.Server.Infrastructure.Security;
 namespace Antiphon.Tests.ApiKeys;
 
 /// <summary>
-/// CARD-0106 S1 — the API key protector. It reuses the agent-TUI key ring and readiness handshake
+/// CARD-0106 S1 — the API key protector. It reuses the app-wide data protection key ring and readiness handshake
 /// wholesale; the only thing that is genuinely new is the purpose chain, and the one property that
 /// chain exists to buy is RENAME SAFETY. So that is what these pin, along with the readiness
 /// re-check that makes the whole store fail closed rather than silently plaintext.
@@ -68,7 +68,7 @@ public class ApiKeyProtectorTests
     public void readiness_is_rechecked_for_every_operation_not_once_at_startup()
     {
         var ready = true;
-        var readiness = new AgentTuiKeyProtectionReadiness(() => ready);
+        var readiness = new DataProtectionKeyRingReadiness(() => ready);
         var sut = new DataProtectionApiKeyProtector(new EphemeralDataProtectionProvider(), readiness);
         var keyId = Guid.NewGuid();
         var cipher = sut.Protect(keyId, "dynamic-secret");
@@ -90,5 +90,5 @@ public class ApiKeyProtectorTests
     }
 
     private static DataProtectionApiKeyProtector NewReadyProtector() =>
-        new(new EphemeralDataProtectionProvider(), new AgentTuiKeyProtectionReadiness(() => true));
+        new(new EphemeralDataProtectionProvider(), new DataProtectionKeyRingReadiness(() => true));
 }

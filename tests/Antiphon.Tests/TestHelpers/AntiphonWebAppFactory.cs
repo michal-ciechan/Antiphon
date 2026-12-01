@@ -106,7 +106,7 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 ["ConnectionStrings:DefaultConnection"] = ConnectionString,
                 ["Git:WorkspacePath"] = _workspacePath,
                 ["Git:WorktreeBasePath"] = Path.Combine(_workspacePath, "worktrees"),
-                ["AgentTui:KeyRingPath"] = Path.Combine(_workspacePath, "data-protection-keys"),
+                ["DataProtection:KeyRingPath"] = Path.Combine(_workspacePath, "data-protection-keys"),
                 // This host shares the assembly's schema with every service-level test. The
                 // startup import's BackfillAgentsAsync stamps TuiProfileId onto EVERY agent row
                 // with none, including rows a test that builds its own harness (no launch

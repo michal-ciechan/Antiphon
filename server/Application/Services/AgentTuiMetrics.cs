@@ -3,6 +3,7 @@ using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Agents.Tui;
@@ -158,7 +159,7 @@ public sealed class AgentTuiMetrics
 
     public async Task<string> RenderAsync(
         AppDbContext db,
-        AgentTuiKeyProtectionReadiness keyReadiness,
+        DataProtectionKeyRingReadiness keyReadiness,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {

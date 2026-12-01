@@ -104,7 +104,7 @@ public sealed class PostgresRollingStartupTests
                 new NpgsqlConnectionStringBuilder(connectionString) { ApplicationName = applicationName }.ConnectionString;
             start.Environment["Git__WorkspacePath"] = _workspace;
             start.Environment["Git__WorktreeBasePath"] = Path.Combine(_workspace, "worktrees");
-            start.Environment["AgentTui__KeyRingPath"] = Path.Combine(_workspace, "keys");
+            start.Environment["DataProtection__KeyRingPath"] = Path.Combine(_workspace, "keys");
             start.Environment["AgentTui__ImportProfilesOnStartup"] = "false";
             start.Environment["Serilog__LogPath"] = Path.Combine(_workspace, "logs");
             start.Environment["Serilog__ConsoleMinimumLevel"] = "Information";

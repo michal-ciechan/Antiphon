@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 
@@ -230,7 +231,7 @@ public static class AgentTuiEndpoints
             HttpContext context,
             AppDbContext db,
             AgentTuiMetrics metrics,
-            AgentTuiKeyProtectionReadiness keyReadiness,
+            DataProtectionKeyRingReadiness keyReadiness,
             TimeProvider timeProvider) =>
         {
             var text = await metrics.RenderAsync(
