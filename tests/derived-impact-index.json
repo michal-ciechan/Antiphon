@@ -291,7 +291,6 @@
         "LibGit2VsGitJunctionTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
-        "ProcessSpawnLimitTests",
         "ReleaseImpactEvaluationTests",
         "RepairSourceDispatchTests",
         "RepositoryChildJournalInspectorTests",
@@ -306,6 +305,7 @@
         "RunnerAlarmWiringTests",
         "RunnerSettlementSyncTests",
         "RunnerStateAlarmExclusionTests",
+        "ServerGitProcessSpawnLimitTests",
         "ServerImagePushCredentialTests",
         "StartRefAvailabilityTests",
         "TaskProgressGitTests",
@@ -929,9 +929,9 @@
     },
     {
       "path": "README.md",
-      "classes": 139,
+      "classes": 140,
       "reason": "cap",
-      "owed": 114,
+      "owed": 115,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1038,6 +1038,7 @@
         "RunnerTaskSettlementTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
+        "ServerGitProcessSpawnLimitTests",
         "SiblingToolReportBoundaryTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistToolPolicyTests",
@@ -15041,9 +15042,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 149,
+      "classes": 150,
       "reason": "cap",
-      "owed": 124,
+      "owed": 125,
       "first": [
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
@@ -15164,6 +15165,7 @@
         "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
         "RunnerTaskSettlementTests",
+        "ServerGitProcessSpawnLimitTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncRecoveryTests",
         "SlowTestRegistryMergeTests",
@@ -19418,6 +19420,30 @@
       ]
     },
     {
+      "path": "server/Application/Core/GitProcessGate.cs",
+      "classes": [
+        "AgentReportStoreBudgetTests",
+        "AgentReportStoreLoadTests",
+        "AgentTaskWorktreeBaseResolverTests",
+        "CardFileGitFailureAcceptanceTests",
+        "CardFileIgnoreAcceptanceTests",
+        "CardFileIgnoreTests",
+        "CardFilePrivacyGitTests",
+        "CardFilePrivacyRecoveryTests",
+        "CardTaskFileServiceTests",
+        "DispatchBaseNotificationTests",
+        "DispatchHoldAttributionTests",
+        "DispatchSiblingInspectionTests",
+        "DispatcherSiblingInspectionSchedulingTests",
+        "GitWorkspaceRepositoryProbeTests",
+        "GitWorkspaceServiceIndexLockTests",
+        "GitWorkspaceServiceTimeoutTests",
+        "ProjectReadinessBatchTests",
+        "WorkspaceInfoGitIntegrationTests",
+        "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/GitWorkspaceTypes.cs",
       "classes": [
         "AgentTaskReplyIntegrationTests",
@@ -19714,6 +19740,16 @@
       "path": "server/Application/Core/WorktreeCleanupPresentation.cs",
       "classes": [
         "WorktreeCleanupPresentationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/WorktreeIgnoredContentClassifier.cs",
+      "classes": [
+        "C0824DesktopLegacyReleasePolicyTests",
+        "HostCleanupMaintenanceTests",
+        "HostCleanupWorktreeInventoryTests",
+        "LandingRemovalPolicyControlTests",
+        "WorktreeIgnoredContentClassifierTests"
       ]
     },
     {
@@ -24878,30 +24914,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/GitProcessGate.cs",
-      "classes": [
-        "AgentReportStoreBudgetTests",
-        "AgentReportStoreLoadTests",
-        "AgentTaskWorktreeBaseResolverTests",
-        "CardFileGitFailureAcceptanceTests",
-        "CardFileIgnoreAcceptanceTests",
-        "CardFileIgnoreTests",
-        "CardFilePrivacyGitTests",
-        "CardFilePrivacyRecoveryTests",
-        "CardTaskFileServiceTests",
-        "DispatchBaseNotificationTests",
-        "DispatchHoldAttributionTests",
-        "DispatchSiblingInspectionTests",
-        "DispatcherSiblingInspectionSchedulingTests",
-        "GitWorkspaceRepositoryProbeTests",
-        "GitWorkspaceServiceIndexLockTests",
-        "GitWorkspaceServiceTimeoutTests",
-        "ProjectReadinessBatchTests",
-        "WorkspaceInfoGitIntegrationTests",
-        "WorktreeDefaultCallerTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/GitRepositoryProbeCache.cs",
       "classes": [
         "GitRepositoryProbeBoundaryTests",
@@ -27775,16 +27787,6 @@
       "classes": [
         "C0824RefOnlyCleanupTests",
         "WorktreeHealthServiceTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/WorktreeIgnoredContentClassifier.cs",
-      "classes": [
-        "C0824DesktopLegacyReleasePolicyTests",
-        "HostCleanupMaintenanceTests",
-        "HostCleanupWorktreeInventoryTests",
-        "LandingRemovalPolicyControlTests",
-        "WorktreeIgnoredContentClassifierTests"
       ]
     },
     {
@@ -37443,6 +37445,24 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/GitDiffSpikeTests.cs",
+      "classes": [
+        "ServerGitProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingIdentityControlTests.cs",
+      "classes": [
+        "TranscriptSinceClientTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeManagerTests.cs",
+      "classes": [
+        "ServerGitProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -40900,12 +40920,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Infrastructure/GitDiffSpikeTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Infrastructure/HostCleanupCheckpointCompatibilityTests.cs",
       "classes": [
         "HostCleanupCheckpointAuthorityTests"
@@ -40959,12 +40973,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Infrastructure/LandingIdentityControlTests.cs",
-      "classes": [
-        "TranscriptSinceClientTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Infrastructure/LandingRemovalControlTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -41010,12 +41018,6 @@
       "path": "tests/Antiphon.Tests/Infrastructure/WorktreeLockDiagnosticsWindowsTests.cs",
       "classes": [
         "NativeWindowsFixtureGateTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Infrastructure/WorktreeManagerTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
       ]
     },
     {
