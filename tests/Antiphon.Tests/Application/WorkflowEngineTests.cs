@@ -29,10 +29,13 @@ public class WorkflowEngineTests : TransactionalTestBase
     {
     }
 
+    // The base [Before(Test)] SetupAsync has already opened DbContext (TUnit runs base-class
+    // Before hooks first). Never hide it with a same-named `new` hook that re-calls
+    // base.SetupAsync(): TUnit then runs the base hooks twice, the second TeardownAsync touches
+    // the disposed context, and every test fails in After(Test) (rc e4e44164 group 89).
     [Before(Test)]
-    public new async Task SetupAsync()
+    public void CreateEngine()
     {
-        await base.SetupAsync();
         var gitSettings = Options.Create(new GitSettings());
         var auditSettings = Options.Create(new AuditSettings());
         var auditService = new AuditService(DbContext, auditSettings);
