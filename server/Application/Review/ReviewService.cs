@@ -923,10 +923,14 @@ public sealed class ReviewService(
             .Where(n => n.Run is ReviewWorkflowSteps.CollateFindings or "VerifyFindings")
             .ToDictionary(n => n.Id, n => n.Run == ReviewWorkflowSteps.CollateFindings ? "collate" : "verify", StringComparer.Ordinal);
         var ids = stages.Keys.ToList();
-        var executions = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => n.RunId == runId && ids.Contains(n.NodeId) && n.ItemKey == null && n.OutputJson != null)
+        // Only the latest run of each node in an iteration counts: a node that ran twice would list its drops twice.
+        var executions = (await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => n.RunId == runId && ids.Contains(n.NodeId) && n.ItemKey == null && n.OutputJson != null)
+                .ToListAsync(ct))
+            .GroupBy(n => (n.NodeId, n.Iteration))
+            .Select(g => g.MaxBy(n => n.Sequence)!)
             .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
-            .ToListAsync(ct);
+            .ToList();
         var items = new List<DroppedFindingDto>();
         foreach (var execution in executions)
         {

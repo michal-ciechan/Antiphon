@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -10,7 +11,9 @@ public sealed record CrossCheckMerge(FindingCandidate Folded, FindingCandidate I
 /// GitHub #89: collate collapses duplicates only when file, anchor and check all match, so two checks that find the same
 /// defect post it twice. This pass merges candidates from different checks in the same file, within
 /// <c>window</c> lines of each other, whose titles share at least <c>minOverlap</c> of their words. It keeps the more
-/// severe (then more confident) one, unions the flags and notes the other checks on the kept body. Rules only, no model.
+/// severe (then more confident) one, unions the flags and notes the other checks on the kept body and in
+/// <see cref="FindingCandidate.AlsoChecks"/> (so publish also keeps their check-level flags). Rules only, no model.
+/// CARD-2202: <see cref="OpenTwin"/> applies the same rule against findings still open from an earlier round.
 /// </summary>
 public static partial class ReviewCrossCheckDedupe
 {
@@ -53,7 +56,10 @@ public static partial class ReviewCrossCheckDedupe
         for (var i = 0; i < kept.Count; i++)
         {
             if (also.TryGetValue(i, out var checks))
-                kept[i] = kept[i] with { Body = kept[i].Body.TrimEnd() + "\n\n" + AlsoRaisedBy + string.Join(", ", checks.Distinct(StringComparer.OrdinalIgnoreCase)) + "._" };
+            {
+                var names = checks.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                kept[i] = kept[i] with { Body = kept[i].Body.TrimEnd() + "\n\n" + AlsoRaisedBy + string.Join(", ", names) + "._", AlsoChecks = names };
+            }
         }
 
         // Keep collate's original order for the kept candidates.
@@ -61,11 +67,24 @@ public static partial class ReviewCrossCheckDedupe
         return (kept.OrderBy(k => order.GetValueOrDefault((k.File, k.Line, k.Check, k.Anchor), int.MaxValue)).ToList(), merged);
     }
 
+    /// <summary>
+    /// CARD-2202: the open finding a candidate is another check's copy of (same file, different check, within
+    /// <paramref name="window"/> lines, similar title), or null. A re-review then drops the candidate instead of posting the
+    /// defect a second time; collate only merges candidates of the current iteration. -1 turns it off, as for the merge.
+    /// </summary>
+    public static ReviewFinding? OpenTwin(FindingCandidate candidate, IEnumerable<ReviewFinding> open, int window, double minOverlap) =>
+        window < 0 ? null : open.FirstOrDefault(f => f.LineStart is { } line && Same(f.FilePath, f.CheckId ?? "none", line, f.Title,
+            candidate.File, candidate.Check, candidate.Line, candidate.Title, window, minOverlap));
+
     private static bool Same(FindingCandidate a, FindingCandidate b, int window, double minOverlap) =>
-        string.Equals(a.File, b.File, StringComparison.Ordinal)
-        && !string.Equals(a.Check, b.Check, StringComparison.OrdinalIgnoreCase)
-        && Math.Abs(a.Line - b.Line) <= window
-        && Overlap(a.Title, b.Title) >= minOverlap;
+        Same(a.File, a.Check, a.Line, a.Title, b.File, b.Check, b.Line, b.Title, window, minOverlap);
+
+    private static bool Same(string fileA, string checkA, int lineA, string titleA, string fileB, string checkB, int lineB, string titleB,
+        int window, double minOverlap) =>
+        string.Equals(fileA, fileB, StringComparison.Ordinal)
+        && !string.Equals(checkA, checkB, StringComparison.OrdinalIgnoreCase)
+        && Math.Abs(lineA - lineB) <= window
+        && Overlap(titleA, titleB) >= minOverlap;
 
     /// <summary>Shared words over the smaller title's words, ignoring stop words and case.</summary>
     public static double Overlap(string a, string b)

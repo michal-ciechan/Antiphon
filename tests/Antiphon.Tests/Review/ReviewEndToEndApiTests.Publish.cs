@@ -174,7 +174,9 @@ public partial class ReviewEndToEndApiTests
         var review = Receipt(eligible.Pr, eligible.Output).Review;
         review.Body.ShouldBe(Lines("Custom fixture 1", "", "Findings:", "- **F3** major · src&#47;Lease&#46;&#8203;cs: Inline control",
             "", "Listed here only:", "- F1 nit · src&#47;Lease&#46;&#8203;cs&#58;&#8203;14: Summary nit",
-            "- F2 major · src&#47;Lease&#46;&#8203;cs&#58;&#8203;55: Outside hunk", "", FixtureRunLink(eligible.RunId), "").ReplaceLineEndings("\n"));
+            "- F2 major · src&#47;Lease&#46;&#8203;cs&#58;&#8203;55: Outside hunk",
+            "  <details><summary>Not inline: src&#47;Lease&#46;&#8203;cs&#58;&#8203;55 is outside this PR's diff</summary>", "", "  Body for C", "",
+            "  </details>", "", FixtureRunLink(eligible.RunId), "").ReplaceLineEndings("\n"));
         var comment = review.Comments.ShouldHaveSingleItem();
         (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
         eligible.Findings.ShouldAllBe(f => f.Posted);
@@ -287,7 +289,20 @@ public partial class ReviewEndToEndApiTests
             ["summaryTemplate"] = "A template stored before validation\n\n~~~md\n{{findings}}\n~~~",
         });
         var candidate = PublishCandidate("A", "Visible summary finding", 55) with { InDiff = false };
-        var fixture = await PostFixtureAsync(21114, graph, [candidate]);
+        // This test reads the one-line entry's HTML; the GitHub #92 fold is covered by ReviewSummaryDetailsTests.
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var folds = policy.SummaryOnlyDetails;
+        policy.SummaryOnlyDetails = false;
+        (Guid RunId, ScriptedPr Pr, PublishOutput Output, List<ReviewFinding> Findings) fixture;
+        try
+        {
+            fixture = await PostFixtureAsync(21114, graph, [candidate]);
+        }
+        finally
+        {
+            policy.SummaryOnlyDetails = folds;
+        }
+
         var review = Receipt(fixture.Pr, fixture.Output).Review;
         review.Body.ShouldStartWith("**Antiphon review**, round 1 (iteration 1)\n");
         review.Body.ShouldNotContain("~~~");
@@ -319,8 +334,21 @@ public partial class ReviewEndToEndApiTests
             });
             if (subjectTitle is not null)
                 ReviewWorkflowValidator.Validate(graph).Valid.ShouldBeTrue();
-            var fixture = await PostFixtureAsync(number, graph, [candidate],
-                arrange: subjectTitle is null ? null : run => run.Subject.Title = subjectTitle);
+            // Visibility is judged by the first </details>, so this test pins the one-line entry (no GitHub #92 fold).
+            var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+            var folds = policy.SummaryOnlyDetails;
+            policy.SummaryOnlyDetails = false;
+            (Guid RunId, ScriptedPr Pr, PublishOutput Output, List<ReviewFinding> Findings) fixture;
+            try
+            {
+                fixture = await PostFixtureAsync(number, graph, [candidate],
+                    arrange: subjectTitle is null ? null : run => run.Subject.Title = subjectTitle);
+            }
+            finally
+            {
+                policy.SummaryOnlyDetails = folds;
+            }
+
             var receipt = Receipt(fixture.Pr, fixture.Output);
             receipt.Target.PrNumber.ShouldBe(number);
             receipt.Review.CommitSha.ShouldBe(HeadSha);
@@ -423,7 +451,8 @@ public partial class ReviewEndToEndApiTests
                 : [];
             review.Body.ShouldBe(Lines(["**Antiphon review**, round 1 (iteration 1)", "", ..backlink, "Findings:",
                 "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", "Listed here only:",
-                "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk", "",
+                "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk",
+                "  <details><summary>Not inline: \x60src/Lease.cs:55\x60 is outside this PR's diff</summary>", "", "  Body for C", "", "  </details>", "",
                 "1 more below this round's bar are kept in Antiphon.", "", note, ""]), status.ToString());
             var comment = review.Comments.ShouldHaveSingleItem();
             (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
