@@ -236,7 +236,10 @@ internal static class FailedFirstDispatchCases
             GitRef = "origin/master",
             Policy = policy.Object,
             PolicyHash = policy.Hash,
-            Platform = "windows",
+            // Linux: CARD-2082 made a Windows rc run require the invariant prefix, which prepares every suite first and
+            // refuses an incomplete preparation (NightlyRunState.RequiresInvariantPrefix); the lazy sequencing and the E2E
+            // prerequisite row these arms witness are the rc dispatch without that prefix.
+            Platform = "linux",
             StartedAt = DateTime.UtcNow.AddSeconds(-1),
             BuildSeconds = 1.25,
             ProfileAware = true,
