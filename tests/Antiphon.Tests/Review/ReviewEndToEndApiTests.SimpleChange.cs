@@ -187,15 +187,34 @@ public partial class ReviewEndToEndApiTests
         var run = await WaitForAsync(client, id, "AwaitingFixes");
         Node(run, 1, "simple-change").GetProperty("outcome").GetString().ShouldBe("normal");
 
-        // The author pushes a release tag: on its own a simple change, but F1 is still open when the step runs.
-        factory.Decisions.Yes("still_present_f1", 0.1);
+        // The author pushes a release tag: on its own a simple change, but F1 is still open (still present) when the step runs.
+        factory.Decisions.Yes("still_present_f1", 0.9);
         pr.Push(fixedHead, [new(ValuesPath, CodeHostFileStatus.Modified, 1, 1)], BumpDiff(ValuesPath, "7.1.287-rc.1", "7.1.287"));
         (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        run = await WaitForGateAsync(client, id, "MergeGate");
+        run = await WaitForNodeAsync(client, id, 2, "await-fixes");
 
         var simple = Node(run, 2, "simple-change");
         simple.GetProperty("outcome").GetString().ShouldBe("normal");
         simple.GetProperty("summary").GetString()!.ShouldStartWith("1 findings are open from an earlier round");
         Node(run, 2, "categorise").GetProperty("status").GetString().ShouldBe("Succeeded");
+        pr.Read(p => p.Approvals.Count).ShouldBe(0);
+    }
+
+    /// <summary>Waits until iteration <paramref name="iteration"/> has reached <paramref name="nodeId"/> (any status).</summary>
+    private static async Task<JsonElement> WaitForNodeAsync(HttpClient client, string id, int iteration, string nodeId)
+    {
+        var deadline = DateTime.UtcNow + StepTimeout;
+        while (true)
+        {
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            if (run.GetProperty("nodes").EnumerateArray().Any(n => n.GetProperty("iteration").GetInt32() == iteration
+                    && n.GetProperty("nodeId").GetString() == nodeId && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null))
+                return run;
+            if (run.GetProperty("status").GetString() == "Failed")
+                throw new InvalidOperationException($"Run {id} failed while waiting for {nodeId} in iteration {iteration}: {Failure(run)}");
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"Run {id} did not reach {nodeId} in iteration {iteration} within {StepTimeout}: {run}");
+            await Task.Delay(100);
+        }
     }
 }
