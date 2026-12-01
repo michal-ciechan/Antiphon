@@ -980,7 +980,7 @@ public class HerdrAdoptionSweepTests
 
     private static Process StartDummy()
     {
-        return HerdrTestProcess.StartDummy();
+        return TestShell.StartDummy();
     }
 
     private static void KillBestEffort(Process process)

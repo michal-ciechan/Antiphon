@@ -59,6 +59,7 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs"
              Link="TestHelpers\FakeHerdrTransport.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
+    <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
     <!-- The probe's model comparison, pinned by ProbeModelComparisonTests. -->
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModelComparison.cs" Link="TestHelpers\ProbeModelComparison.cs" />
     <!-- A restart's recovery runs the probe's own unified recovery graph in process (UnifiedOutboundTransport). -->

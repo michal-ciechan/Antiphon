@@ -31,14 +31,14 @@ public class RunnerStartupReadinessTests
         var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostDir = Path.Combine(root, "hosts") };
         var terminalId = RunnerStartupDiagnosticsTests.SeedTerminal(settings);
         var fake = new FakeHerdrServer(); var fakeDisposed = false; fake.Start(); await fake.WaitUntilListeningAsync();
-        using var dummy = HerdrTestProcess.StartDummy();
+        using var dummy = TestShell.StartDummy();
         var id = Guid.NewGuid();
         var sidecar = new HerdrPaneSidecar { SessionId = id, WorkspaceKey = "c420", WorkspaceId = "w420", TabId = "t420", PaneId = "p420",
             ChildPid = dummy.Id, ShellPid = 1, LaunchedAtUtc = dummy.StartTime.ToUniversalTime(), Cwd = root, UpdatedAtUtc = DateTime.UtcNow };
         sidecar.SaveAtomic(HerdrPaneSidecar.PathFor(root, id));
         fake.Workspaces.Add(new FakeHerdrServer.WorkspaceState("w420", "seed", 1, "t420",
             [new FakeHerdrServer.TabState("t420", "w420", "1", 1, [new FakeHerdrServer.PaneState("p420", "t420", "w420", "term_seed", null, null, null, null, null)])], new Dictionary<string, string>()));
-        fake.SetPaneProcessInfo("p420", 1, (dummy.Id, HerdrTestProcess.ShellName));
+        fake.SetPaneProcessInfo("p420", 1, (dummy.Id, TestShell.ShellName));
         var gate = fake.GateMethod("pane.read");
         var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
         new[] { 17202, 17203, 17204, 17205, 17280, 17281, 17282 }.ShouldNotContain(port);

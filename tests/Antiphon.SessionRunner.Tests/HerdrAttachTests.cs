@@ -768,7 +768,7 @@ public class HerdrAttachTests
 
     private static Process StartDummy()
     {
-        return HerdrTestProcess.StartDummy();
+        return TestShell.StartDummy();
     }
 
     private static void KillBestEffort(Process process)

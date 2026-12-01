@@ -79,6 +79,7 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\LocalHttpRunner.cs" Link="TestHelpers\LocalHttpRunner.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs" Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
+    <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />

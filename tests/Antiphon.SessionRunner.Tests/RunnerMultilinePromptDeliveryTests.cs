@@ -81,8 +81,8 @@ public class RunnerMultilinePromptDeliveryTests
         {
             var started = await runtime.StartAsync(new RunnerLaunchRequest(
                 sessionId,
-                HerdrTestProcess.ShellPath, // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere
-                HerdrTestProcess.InteractiveArgs,
+                TestShell.ShellPath, // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere
+                TestShell.InteractiveArgs,
                 new Dictionary<string, string>(),
                 Path.GetTempPath(),
                 80, 24), cts.Token);

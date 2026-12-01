@@ -101,7 +101,7 @@ public sealed class GrokRulesRunnerRefusalTests
         };
         var request = new RunnerLaunchRequest(
             sessionId,
-            OperatingSystem.IsWindows() ? "pwsh.exe" : HerdrTestProcess.CreateOwnedUnixArgvChild(settings.SessionLogPath),
+            OperatingSystem.IsWindows() ? "pwsh.exe" : TestShell.CreateOwnedUnixArgvChild(settings.SessionLogPath),
             OperatingSystem.IsWindows()
                 ? ["-NoProfile", "-File", @"C:\Users\x\.local\bin\gkp.ps1", "--project", "$env:X_LLM_PROJECT",
                     "--rules", "line one\nline two " + sentinel]
@@ -354,7 +354,7 @@ public sealed class GrokRulesRunnerRefusalTests
         IReadOnlyDictionary<string, string>? env = null) =>
         new(
             sessionId,
-            OperatingSystem.IsWindows() ? @"C:\tools\grok.exe" : HerdrTestProcess.CreateOwnedUnixArgvChild(cwd),
+            OperatingSystem.IsWindows() ? @"C:\tools\grok.exe" : TestShell.CreateOwnedUnixArgvChild(cwd),
             args,
             env ?? new Dictionary<string, string>(),
             cwd,

@@ -140,7 +140,7 @@ public sealed class CodexLaunchRefusalTests
         var sentinel = "C0497-R2H-" + Guid.NewGuid().ToString("N");
         var request = new RunnerLaunchRequest(
             sessionId,
-            OperatingSystem.IsWindows() ? layout.ShimPath : HerdrTestProcess.ShellPath,
+            OperatingSystem.IsWindows() ? layout.ShimPath : TestShell.ShellPath,
             ["--no-alt-screen", "-c", "developer_instructions=" + sentinel + new string('X', 40_000)],
             new Dictionary<string, string>(),
             settings.SessionLogPath,

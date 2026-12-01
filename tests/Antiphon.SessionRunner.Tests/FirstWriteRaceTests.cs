@@ -18,7 +18,7 @@ namespace Antiphon.SessionRunner.Tests;
 public class FirstWriteRaceTests
 {
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     [Test]
     public async Task input_racing_a_cold_launch_waits_for_the_host_and_delivers()
@@ -42,7 +42,7 @@ public class FirstWriteRaceTests
                 new RunnerLaunchRequest(
                     sessionId,
                     Cmd,
-                    HerdrTestProcess.InteractiveArgs,
+                    TestShell.InteractiveArgs,
                     new Dictionary<string, string>(),
                     Path.GetTempPath(),
                     Cols: 100,

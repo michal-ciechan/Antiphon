@@ -10418,16 +10418,16 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 615,
+      "classes": 616,
       "reason": "cap",
-      "owed": 590,
+      "owed": 591,
       "first": [
+        "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "ReviewSignInApiTests",
         "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests"
       ],
@@ -10855,6 +10855,7 @@
         "PostgresRollingStartupTests",
         "PreDispatchFailureDeliveryTests",
         "ProductionRunnerIsolationTests",
+        "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
@@ -10895,8 +10896,8 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
-        "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -11026,16 +11027,16 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 614,
+      "classes": 615,
       "reason": "cap",
-      "owed": 589,
+      "owed": 590,
       "first": [
+        "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "ReviewSignInApiTests",
         "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests"
       ],
@@ -11462,6 +11463,7 @@
         "PostgresRollingStartupTests",
         "PreDispatchFailureDeliveryTests",
         "ProductionRunnerIsolationTests",
+        "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
@@ -11502,8 +11504,8 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
-        "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -11633,16 +11635,16 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 615,
+      "classes": 616,
       "reason": "cap",
-      "owed": 590,
+      "owed": 591,
       "first": [
+        "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
-        "ReviewSignInApiTests",
         "RolePolicyToolBundleDispatchTests",
         "SessionQueueReceiptPlumbingTests"
       ],
@@ -12070,6 +12072,7 @@
         "PostgresRollingStartupTests",
         "PreDispatchFailureDeliveryTests",
         "ProductionRunnerIsolationTests",
+        "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProjectReadinessBatchTests",
         "ProjectReadinessCollationTests",
@@ -12110,8 +12113,8 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
-        "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -21717,6 +21720,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewKafkaTriggerConsumer.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPackTaskIdentity.cs",
       "classes": [
         "ReviewExecutionArtifactApiTests",
@@ -21726,6 +21735,7 @@
     {
       "path": "server/Application/Review/ReviewPoller.cs",
       "classes": [
+        "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests"
@@ -21821,7 +21831,8 @@
     {
       "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
       "classes": [
-        "ReviewKafkaTriggerTests"
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -21840,7 +21851,8 @@
     {
       "path": "server/Application/Review/ReviewWebhookEvents.cs",
       "classes": [
-        "ReviewKafkaTriggerTests"
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -28566,7 +28578,8 @@
     {
       "path": "server/Application/Settings/ReviewTriggerSettings.cs",
       "classes": [
-        "ReviewKafkaTriggerTests"
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -31032,7 +31045,7 @@
         "ExpectationSnapshotTests",
         "LegacyCheckNotePublicationTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "ProjectCascadeForeignKeyTests",
+        "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -31108,7 +31121,7 @@
         "ExpectationSnapshotTests",
         "LegacyCheckNotePublicationTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "ProjectCascadeForeignKeyTests",
+        "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -31177,7 +31190,7 @@
         "ExpectationSnapshotTests",
         "LegacyCheckNotePublicationTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "ProjectCascadeForeignKeyTests",
+        "ReviewSignInApiTests",
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -41219,6 +41232,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.NextRound.cs",
+      "classes": [
+        "ReviewSignInApiTests",
+        "ReviewWorkflowSaveGuardApiTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.cs",
       "classes": [
         "ReviewSignInApiTests",
@@ -44904,29 +44924,8 @@
     {
       "path": "tests/Shared/HerdrTestProcess.cs",
       "classes": [
-        "Card1619LinuxStopIntentTests",
-        "CodexLaunchRefusalTests",
-        "CompactionContinuationStopTests",
         "FakeHerdrServerListenerTests",
-        "FirstWriteRaceTests",
-        "GrokRulesAdoptionTests",
-        "GrokRulesRunnerRefusalTests",
-        "HerdrAdoptionSweepTests",
-        "HerdrAlwaysOnChannelParityTests",
-        "HerdrAttachTests",
-        "HerdrPaneChildKillTests",
-        "HerdrRunnerSessionTests",
-        "HerdrTransportTests",
-        "PtyBackendSeamTests",
-        "PtyHostAdoptionTests",
-        "RemoteControlConditionalInputTests",
-        "RunnerMultilinePromptDeliveryTests",
-        "RunnerSessionGenerationTests",
-        "RunnerStartupReadinessTests",
-        "SessionBufferBoundsTests",
-        "SessionCpuWatchdogTests",
-        "SessionLivenessTests",
-        "TranscriptAdoptionSafetyTests"
+        "HerdrTransportTests"
       ]
     },
     {

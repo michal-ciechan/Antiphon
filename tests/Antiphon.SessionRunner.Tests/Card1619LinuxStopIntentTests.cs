@@ -280,10 +280,10 @@ public class Card1619LinuxStopIntentTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await client.WorkspaceCreateAsync(root, "card1621-legacy", cts.Token);
         var pane = fake.Workspaces[0].Tabs[0].Panes[0];
-        using var dummy = HerdrTestProcess.StartDummy();
+        using var dummy = TestShell.StartDummy();
         try
         {
-            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, HerdrTestProcess.ShellName));
+            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, TestShell.ShellName));
             var launched = DateTime.UtcNow;
             var sessionId = Guid.NewGuid();
             var legacy = new HerdrPaneSidecar { SessionId = sessionId, WorkspaceKey = "none", WorkspaceId = pane.WorkspaceId,
@@ -307,7 +307,7 @@ public class Card1619LinuxStopIntentTests
             HerdrPaneSidecar.TryLoad(path)!.ChildLinuxIdentity.ShouldBe(live, "a proven adoption upgrades the legacy sidecar");
 
             // P8: a foreign foreground process makes the stop a pid kill of our child.
-            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, HerdrTestProcess.ShellName), (99999, "pwsh"));
+            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, TestShell.ShellName), (99999, "pwsh"));
             await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), default);
             dummy.WaitForExit(5_000).ShouldBeTrue("the recorded identity authorizes the kill of the proven child");
         }
@@ -337,10 +337,10 @@ public class Card1619LinuxStopIntentTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await client.WorkspaceCreateAsync(root, "card1621-fault", cts.Token);
         var pane = fake.Workspaces[0].Tabs[0].Panes[0];
-        using var dummy = HerdrTestProcess.StartDummy();
+        using var dummy = TestShell.StartDummy();
         try
         {
-            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, HerdrTestProcess.ShellName));
+            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, TestShell.ShellName));
             var launched = DateTime.UtcNow;
             var sessionId = Guid.NewGuid();
             var legacy = new HerdrPaneSidecar { SessionId = sessionId, WorkspaceKey = "none", WorkspaceId = pane.WorkspaceId,
@@ -383,7 +383,7 @@ public class Card1619LinuxStopIntentTests
 
             // P8: a foreign foreground process makes the stop a pid kill, which the missing identity refuses.
             fake.TransformResult = null;
-            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, HerdrTestProcess.ShellName), (99999, "pwsh"));
+            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, TestShell.ShellName), (99999, "pwsh"));
             await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(2), cts.Token);
             dummy.WaitForExit(500).ShouldBeFalse("an unrecorded identity never authorizes the pid kill");
             fake.Requests.Any(r => r.GetProperty("method").GetString() == "pane.close").ShouldBeFalse();
@@ -416,11 +416,11 @@ public class Card1619LinuxStopIntentTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await client.WorkspaceCreateAsync(root, "card1621-p8", cts.Token);
         var pane = fake.Workspaces[0].Tabs[0].Panes[0];
-        using var dummy = HerdrTestProcess.StartDummy();
+        using var dummy = TestShell.StartDummy();
         try
         {
             // A foreign foreground process sends KillAsync down the P8 kill-our-child-by-pid arm.
-            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, HerdrTestProcess.ShellName), (99999, "pwsh"));
+            fake.SetPaneProcessInfo(pane.PaneId, shellPid: 1, (dummy.Id, TestShell.ShellName), (99999, "pwsh"));
             var launched = DateTime.UtcNow;
             var sidecar = new HerdrPaneSidecar { SessionId = Guid.NewGuid(), WorkspaceKey = "none", WorkspaceId = pane.WorkspaceId,
                 TabId = pane.TabId, PaneId = pane.PaneId, ChildPid = dummy.Id, ChildLinuxIdentity = recorded(dummy.Id),

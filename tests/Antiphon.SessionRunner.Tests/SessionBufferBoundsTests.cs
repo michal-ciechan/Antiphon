@@ -38,7 +38,7 @@ public class SessionBufferBoundsTests
     private const int FillerLines = 100;
 
     // CARD-1652: cmd.exe on Windows, /bin/sh elsewhere; a hard-coded cmd.exe never runs on Linux.
-    private static string Cmd => HerdrTestProcess.ShellPath;
+    private static string Cmd => TestShell.ShellPath;
 
     // Windows keeps the original cmd syntax byte for byte. The sh marker is split by quotes so the
     // tty echo of the typed line cannot satisfy the wait before the shell has run the loop.
@@ -141,7 +141,7 @@ public class SessionBufferBoundsTests
         var request = new RunnerLaunchRequest(
             sessionId,
             Cmd,
-            HerdrTestProcess.InteractiveArgs,
+            TestShell.InteractiveArgs,
             new Dictionary<string, string>(),
             Path.GetTempPath(),
             Cols: 100,
