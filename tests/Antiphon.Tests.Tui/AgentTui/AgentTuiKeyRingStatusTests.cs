@@ -153,7 +153,7 @@ public class AgentTuiKeyRingStatusTests
             .ShouldBeFalse("a ready ring keeps event 66: it is then a real failure");
         AgentTuiKeyRingStatus.PreloadFailureExclusion(null)(preload).ShouldBeFalse("no status, no filtering");
 
-        var program = await File.ReadAllTextAsync(Path.Combine(C1514Support.RepoRoot(), "server", "Program.cs"));
+        var program = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "server", "Program.cs"));
         program.ShouldContain(".Filter.ByExcluding(AgentTuiKeyRingStatus.PreloadFailureExclusion(services.GetService<AgentTuiKeyRingStatus>()))",
             customMessage: "the server's Serilog pipeline installs the exclusion with the registered status");
     }
@@ -164,6 +164,20 @@ public class AgentTuiKeyRingStatusTests
             new LogEventProperty("SourceContext", new ScalarValue("Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider")),
             new LogEventProperty("EventId", new StructureValue([new LogEventProperty("Id", new ScalarValue(id))])),
         ]);
+
+    // Antiphon.Tests.Tui does not compile C1514Support (it lives in Antiphon.Tests); the same root marker.
+    private static string RepoRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "scripts", "release-cut.ps1")))
+                    return dir.FullName;
+            }
+        }
+        throw new InvalidOperationException("scripts/release-cut.ps1 not found");
+    }
 
     private static ServiceCollection Services()
     {
