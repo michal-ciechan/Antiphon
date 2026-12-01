@@ -380,7 +380,7 @@ public sealed class RowRunner
         }
 
         var parsed = TrxReport.Parse(trxPath);
-        var evidenceRefusal = EvidenceRefusal(request, cancellationToken);
+        var evidenceRefusal = EvidenceRefusal(request);
         if (evidenceRefusal is not null)
             combined.WriteLine("refused: " + evidenceRefusal);
         if (!parsed.Ok)
@@ -434,7 +434,7 @@ public sealed class RowRunner
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
                 if (binding is not null && !second.TimedOut) outputLedger.Adopt(binding.OutputPath, second.Exited);
-                if (EvidenceRefusal(request, cancellationToken) is { } rerunRefusal)
+                if (EvidenceRefusal(request) is { } rerunRefusal)
                 {
                     combined.WriteLine("refused: " + rerunRefusal);
                     evidenceRefusal = rerunRefusal;
@@ -593,12 +593,15 @@ public sealed class RowRunner
         }
     }
 
-    private static string? EvidenceRefusal(RowRequest request, CancellationToken ct)
+    // The row process has exited and its TRX exists: the pack scan (bounded by its entry
+    // budget) is settlement, not new work. A run draining this row after a sibling's failure
+    // has canceled its token, and a canceled scan would drop the finished row from the receipt.
+    private static string? EvidenceRefusal(RowRequest request)
     {
         try
         {
             EvidenceContentPolicy.RequirePack(request.ResultsDirectory, CheckpointCleanupDefaults.Context.Io,
-                name => request.Environment.GetValueOrDefault(name) ?? Environment.GetEnvironmentVariable(name), ct);
+                name => request.Environment.GetValueOrDefault(name) ?? Environment.GetEnvironmentVariable(name), CancellationToken.None);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
