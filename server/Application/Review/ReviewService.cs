@@ -288,6 +288,8 @@ public sealed class ReviewService(
             if (Parked(run, current) is { } parked)
                 Complete(parked, merged ? "merge" : "close", merged ? "merged on the code host" : "closed on the code host", now);
             await SupersedeGatesAsync(run, merged ? "the PR was merged" : "the PR was closed", now, ct);
+            // GitHub #65: check the open findings against the final head, and record what is left, before the run ends.
+            await FinishCheckAsync(run, current.HeadSha ?? run.Subject.HeadSha, pr.HeadSha, merged ? "Merged" : "Closed", now, ct);
             ReviewWorkflowExecutor.Finish(run, merged ? ReviewRunStatus.Merged : ReviewRunStatus.Closed, now);
             await db.SaveChangesAsync(ct);
             await PublishAsync(id, ct);
@@ -611,6 +613,64 @@ public sealed class ReviewService(
         await PublishAsync(id, ct);
         await reviewTasks.ReconcileSupersededAsync(id, ct);
         return await GetRunAsync(id, ct);
+    }
+
+    public const string FinishReportNode = "review-run-finish";
+
+    /// <summary>
+    /// GitHub #65: before a run ends on merge or close, its open findings are checked against the final head
+    /// (<see cref="ReviewFinishCheck"/>) and a <see cref="FinishReportNode"/> node records the verdicts and what is left open.
+    /// The check reads files through the code host; without file reads every open finding is reported as still open.
+    /// </summary>
+    private async Task FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now, CancellationToken ct)
+    {
+        var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        CodeHostBinding? binding = null;
+        try
+        {
+            binding = router.Resolve(run.Subject);
+        }
+        catch (CodeHostException)
+        {
+        }
+
+        async Task<string?> ReadAsync(string path)
+        {
+            if (binding is null || !binding.Host.Capabilities.CanReadFiles)
+                throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
+            return await binding.Host.ReadFileAsync(binding.Target, finalHead, path, ct);
+        }
+
+        ReviewFinishReport report;
+        try
+        {
+            report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings, ReadAsync, now, e => db.ReviewFindingEvents.Add(e));
+        }
+        catch (CodeHostException ex)
+        {
+            var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).ToList();
+            report = new ReviewFinishReport(outcome, reviewedHead, finalHead, !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase),
+                open.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag)).Select(f => new ReviewFinishVerdict(f.Key, "still-present",
+                    $"{f.FilePath}:{f.LineStart} (not checked: {ex.Message})")).ToList(),
+                open.Count(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag)));
+        }
+
+        var sequence = run.Nodes.Count == 0 ? 0 : run.Nodes.Max(n => n.Sequence);
+        db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            NodeId = FinishReportNode,
+            Iteration = 0,
+            Sequence = sequence + 1,
+            Kind = ReviewNodeKind.Code,
+            Status = ReviewNodeStatus.Succeeded,
+            Outcome = outcome.ToLowerInvariant(),
+            StartedAt = now,
+            CompletedAt = now,
+            Summary = report.Summary(),
+            OutputJson = JsonSerializer.Serialize(report),
+        });
     }
 
     /// <summary>
