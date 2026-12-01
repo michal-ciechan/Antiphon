@@ -23,13 +23,13 @@ namespace Antiphon.Tests.Review;
 [NotInParallel("review-workflow-save")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [ClassDataSource<ReviewWorkflowScopedSaveApiTests.Factory>(Shared = SharedType.PerClass)]
-public sealed class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApiTests.Factory factory)
+public sealed partial class ReviewWorkflowScopedSaveApiTests(ReviewWorkflowScopedSaveApiTests.Factory factory)
 {
     private static readonly Uri Issuer = new("https://github.example/api/v3/");
 
     private static readonly Dictionary<string, long> RepositoryIds = new(StringComparer.Ordinal)
     {
-        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204, ["acme/save-subject"] = 6205, ["acme/save-topology"] = 6206,
+        ["acme/save-list"] = 6201, ["acme/save-pin"] = 6202, ["acme/save-repo"] = 6203, ["acme/save-other"] = 6204, ["acme/save-subject"] = 6205, ["acme/save-topology"] = 6206, ["acme/save-next"] = 6207,
     };
 
     private static string Key(string repo) => $"{Issuer.AbsoluteUri}|{RepositoryIds[repo]}";
