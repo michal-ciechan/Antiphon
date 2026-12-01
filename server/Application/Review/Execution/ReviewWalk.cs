@@ -189,6 +189,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     public ICodeHost Host => Binding.Host;
 
+    /// <summary>GH-62 S4: the run's pinned revision changed as a round started; the walk ends so the next one loads the new graph.</summary>
+    public bool GraphSwitched { get; set; }
+
     private string? _description;
     private bool _descriptionRead;
 

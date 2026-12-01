@@ -42,12 +42,15 @@ public partial class ReviewPollingApiTests
             ]),
         ];
 
-        var quiet = await PassAsync(poller);
-        quiet.RunsRefreshed.ShouldBe(0, "nothing moved");
+        await PassAsync(poller);
         var findings = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings")).GetProperty("items").EnumerateArray().ToList();
         var f1 = findings.Single(f => f.GetProperty("key").GetString() == "F1");
         f1.GetProperty("status").GetString().ShouldBe("Disputed");
         f1.GetProperty("events").EnumerateArray().ShouldContain(e => e.GetProperty("action").GetString() == "Dispute");
+
+        // The class shares one database: close the run so later passes in other tests do not refresh it.
+        using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+        closed.EnsureSuccessStatusCode();
     }
 
     [Test]

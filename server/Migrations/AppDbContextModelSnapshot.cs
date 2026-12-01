@@ -8591,6 +8591,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool?>("NeedsHumanApproval")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("PendingWorkflowRevisionId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Round")
                         .HasColumnType("integer");
 

@@ -104,6 +104,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     public required IReadOnlyList<string> Categories { get; init; }
     public required Guid? WorkflowRevisionId { get; init; }
+
+    /// <summary>GH-62 S4: a revision saved for this run's next round, pinned when that round starts.</summary>
+    public Guid? PendingWorkflowRevisionId { get; init; }
     public required IReadOnlyList<ReviewIterationDto> Iterations { get; init; }
     public required IReadOnlyList<NodeExecutionDto> Nodes { get; init; }
     public required IReadOnlyList<ReviewGateDto> Gates { get; init; }
@@ -474,7 +477,7 @@ public sealed record WorkflowValidationDto(bool Valid, IReadOnlyList<WorkflowDia
 /// </param>
 public sealed record SaveWorkflowRevisionRequest(
     ReviewWorkflowScope Scope, string? RepositoryKey, string? Name, string? Note, JsonElement Graph,
-    Guid? BaseRevisionId = null, bool Force = false);
+    Guid? BaseRevisionId = null, bool Force = false, Guid? RunId = null);
 
 /// <summary>A stored revision's metadata; the graph is <c>GET /api/review-workflows/revisions/{id}</c>.</summary>
 public sealed record WorkflowRevisionSummaryDto(

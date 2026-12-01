@@ -175,4 +175,7 @@ public enum ReviewWorkflowScope
 {
     Instance,
     Repository,
+
+    /// <summary>GH-62 S4: one run's next round only; never chosen for a new run's intake.</summary>
+    NextRound,
 }

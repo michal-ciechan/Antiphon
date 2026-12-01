@@ -88,6 +88,9 @@ public sealed class ReviewRun
     public string WorkflowName { get; set; } = "pr-review";
     public Guid? WorkflowRevisionId { get; set; }
 
+    /// <summary>GH-62 S4: a revision saved for this run's next round; it becomes the pinned revision when the next round starts.</summary>
+    public Guid? PendingWorkflowRevisionId { get; set; }
+
     /// <summary>SHA-256 of the workflow definition this run started on (design 3.3).</summary>
     public string? WorkflowHash { get; set; }
 
