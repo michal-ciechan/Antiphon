@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -845,7 +846,9 @@ public class TrackerBidirectionalSyncTests
             var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
             var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
             {
-                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["status:done", "backend"])]
+                // An unranked status label (outside backlog -> in-progress -> review -> done): the
+                // card's label replaces it. A ranked label ahead of the card is held instead (below).
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["status:needs-decision", "backend"])]
             };
             var sut = NewSut(db, fake, clock);
             var result = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
@@ -854,7 +857,116 @@ public class TrackerBidirectionalSyncTests
             fake.AddLabelCalls.ShouldBe(1);
             var delta = result.Changes.Single(c => c.Kind == TrackerSyncChangeKind.LabelsChanged);
             delta.Added.ShouldBe(["status:backlog"]);
-            delta.Removed.ShouldBe(["status:done"]);
+            delta.Removed.ShouldBe(["status:needs-decision"]);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    // Operator 2026-12-01: issues worked directly on GitHub went to status:review while their
+    // mirror cards stayed in Backlog, and the 3-hourly sync reset them to status:backlog. The label
+    // sync never moves an issue backwards on its own; only a card-originated move may.
+    [Test]
+    public async Task Import_backlog_card_leaves_an_issue_status_review_label_and_logs_the_hold_once()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["bug", "status:review"])]
+            };
+            var logger = new CapturingLogger();
+            var sut = NewSut(db, fake, clock, logger);
+
+            var first = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+            clock.Advance(TimeSpan.FromHours(3));
+            var second = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+
+            fake.RemoveLabelCalls.ShouldBe(0);
+            fake.AddLabelCalls.ShouldBe(0);
+            first.Changes.ShouldNotContain(c => c.Kind == TrackerSyncChangeKind.LabelsChanged);
+            second.Changes.ShouldNotContain(c => c.Kind == TrackerSyncChangeKind.LabelsChanged);
+            logger.Messages.Count(m => m.Contains("status:review") && m.Contains("status:backlog"))
+                .ShouldBe(1);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Export_backlog_card_keeps_an_issue_status_review_label_in_the_replace()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock, origin: ExternalIssueOrigin.AntiphonExport);
+            graph.Card.LabelsJson = """["backend"]""";
+            graph.Card.ExternalIssueRef!.LastOutboundSyncedAt = clock.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync();
+
+            clock.Advance(TimeSpan.FromHours(3));
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["backend", "status:review"])]
+            };
+            var result = (await NewSut(db, fake, clock).RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+
+            fake.ReplaceLabelCalls.ShouldBe(0);
+            result.Changes.ShouldNotContain(c => c.Kind == TrackerSyncChangeKind.LabelsChanged);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    public async Task Card_moved_back_after_the_last_sync_still_rewrites_an_issue_label_that_is_ahead()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
+            graph.Card.ExternalIssueRef!.LastOutboundSyncedAt = clock.GetUtcNow().UtcDateTime;
+            clock.Advance(TimeSpan.FromMinutes(5));
+            db.CardRevisions.Add(new CardRevision
+            {
+                Id = Guid.NewGuid(),
+                CardId = graph.Card.Id,
+                RevisionNumber = ++graph.Card.RevisionCount,
+                Kind = CardRevisionKind.Move,
+                FromColumnId = graph.ActiveColumn.Id,
+                ToColumnId = graph.BacklogColumn.Id,
+                FromStatus = CardStatus.InProgress,
+                ToStatus = CardStatus.Backlog,
+                EditedBy = "operator",
+                CreatedAt = clock.GetUtcNow().UtcDateTime,
+                Card = graph.Card
+            });
+            await db.SaveChangesAsync();
+
+            clock.Advance(TimeSpan.FromMinutes(5));
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["status:in-progress"])]
+            };
+            var result = (await NewSut(db, fake, clock).RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+
+            var delta = result.Changes.Single(c => c.Kind == TrackerSyncChangeKind.LabelsChanged);
+            delta.Added.ShouldBe(["status:backlog"]);
+            delta.Removed.ShouldBe(["status:in-progress"]);
         }
         finally
         {
@@ -1418,7 +1530,8 @@ public class TrackerBidirectionalSyncTests
     private static TrackerBidirectionalSyncService NewSut(
         AppDbContext db,
         FakeBidirectionalTracker fake,
-        TimeProvider clock)
+        TimeProvider clock,
+        ILogger<TrackerCardStatePushService>? pushLogger = null)
     {
         var eventBus = new MockEventBus();
         var readSync = new ExternalTrackerSyncService(
@@ -1427,7 +1540,7 @@ public class TrackerBidirectionalSyncTests
             db, new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
         var push = new TrackerCardStatePushService(
             db, tokens, [fake], Options.Create(new TrackerSettings()),
-            NullLogger<TrackerCardStatePushService>.Instance, clock);
+            pushLogger ?? NullLogger<TrackerCardStatePushService>.Instance, clock);
         return new TrackerBidirectionalSyncService(
             db, readSync, tokens, [fake], eventBus,
             NullLogger<TrackerBidirectionalSyncService>.Instance, clock, push);
@@ -1604,6 +1717,20 @@ public class TrackerBidirectionalSyncTests
         await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync();
         await db.Projects.Where(p => projectIds.Contains(p.Id)).ExecuteDeleteAsync();
         try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { /* best effort */ }
+    }
+
+    private sealed class CapturingLogger : ILogger<TrackerCardStatePushService>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 
     private sealed record Graph(
