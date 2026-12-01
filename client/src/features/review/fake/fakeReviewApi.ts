@@ -1033,10 +1033,18 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
 
     getWorkflowSteps: () => respond(() => FAKE_STEP_CATALOGUE),
 
-    saveWorkflowRevision: ({ scope, repositoryKey, name, note, graph }) =>
+    saveWorkflowRevision: ({ scope, repositoryKey, runId, name, note, graph }) =>
       respond((): WorkflowRevisionSummaryDto => {
-        const key = repositoryKey?.trim() || null
-        if ((scope === 'Repository') !== (key !== null))
+        // GH-62 S4: a next-round save names its run; the run keeps it as pending until its next round starts.
+        let nextRoundRun: ReviewRunDetailDto | null = null
+        if (scope === 'NextRound') {
+          if (!runId) throw problem(422, 'A next-round workflow names the run it is for.', { runId: ['Name the run.'] })
+          nextRoundRun = requireRun(runId)
+          if (nextRoundRun.status === 'Closed' || nextRoundRun.status === 'Merged')
+            throw problem(409, 'The run has finished; it has no next round.', undefined, 'review_run_finished')
+        }
+        const key = nextRoundRun ? nextRoundRun.subject.repositoryKey ?? null : repositoryKey?.trim() || null
+        if (!nextRoundRun && (scope === 'Repository') !== (key !== null))
           throw problem(422, 'A repository workflow names its repository; an instance one names none.', { repositoryKey: ['Check the scope.'] })
         const trimmedName = name.trim()
         const trimmedNote = note.trim()
@@ -1052,6 +1060,10 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           id, hash, name: trimmedName, scope, repositoryKey: key, note: trimmedNote, authorLogin: actor(), createdAt: isoNow(),
         }
         savedRevisions.push({ summary, graph: { ...clone(graph), name: trimmedName, revisionId: id, hash } })
+        if (nextRoundRun) {
+          nextRoundRun.pendingWorkflowRevisionId = id
+          emit(nextRoundRun.id)
+        }
         return summary
       }),
 
