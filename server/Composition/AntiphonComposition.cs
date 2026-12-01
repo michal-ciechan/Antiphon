@@ -1093,6 +1093,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewPollingState>();
         builder.Services.AddSingleton<ReviewPoller>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
+        builder.Services.AddSingleton<ReviewSourceWatcher>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
         builder.Services.AddHttpClient<GitHubIssuesTracker>();
         builder.Services.AddHttpClient<LinearTracker>();
         builder.Services.AddHttpClient<JiraTracker>();

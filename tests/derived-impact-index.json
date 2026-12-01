@@ -929,9 +929,9 @@
     },
     {
       "path": "README.md",
-      "classes": 138,
+      "classes": 139,
       "reason": "cap",
-      "owed": 113,
+      "owed": 114,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -1031,6 +1031,7 @@
         "ReviewIntakeGitTests",
         "ReviewPollingApiTests",
         "ReviewShippedChangesTests",
+        "ReviewSourceWatcherTests",
         "RunnerCompletionProgressTests",
         "RunnerInProcessGitTests",
         "RunnerSyncLeaseFairnessTests",
@@ -15643,6 +15644,7 @@
         "ReviewMirrorCheckoutTests",
         "ReviewPromptNodeTests",
         "ReviewRunIntakeApiTests",
+        "ReviewSourceWatcherTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingPinCandidateCreateTests",
@@ -21099,6 +21101,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },
@@ -21447,7 +21450,8 @@
         "ReviewIntakeResolverTests",
         "ReviewPromptNodeTests",
         "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests"
       ]
     },
     {
@@ -21730,6 +21734,12 @@
       "path": "server/Application/Review/ReviewSimpleChange.cs",
       "classes": [
         "ReviewSimpleChangeTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewSourceWatcher.cs",
+      "classes": [
+        "ReviewSourceWatcherTests"
       ]
     },
     {
@@ -28391,6 +28401,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
@@ -28420,6 +28431,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
@@ -41066,6 +41078,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
     },

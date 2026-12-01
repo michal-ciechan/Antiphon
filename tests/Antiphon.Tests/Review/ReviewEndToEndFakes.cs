@@ -73,8 +73,16 @@ public sealed class ScriptedCodeHost : ICodeHost
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
     }
 
+    /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
+    public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
+
+    /// <summary>Diffs of a repo's commit range with no PR (GitHub #68), keyed by (repo, base, head).</summary>
+    public ConcurrentDictionary<(string Repo, string Base, string Head), string> RangeDiffs { get; } = new();
+
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
+        if (target.PrNumber is null && RangeDiffs.TryGetValue((target.Repo, range.BaseSha, range.HeadSha), out var rangeDiff))
+            return Task.FromResult(rangeDiff);
         var pr = Of(target);
         lock (pr)
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Diff : pr.Diff);
@@ -82,6 +90,8 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {
+        if (target.PrNumber is null && RefComparisons.TryGetValue((target.Repo, fromRef, toRef), out var scripted))
+            return Task.FromResult(scripted);
         var pr = Of(target);
         lock (pr)
         {

@@ -892,7 +892,7 @@ the range, and deployment-specific checks.
 ## 9. Tuning the review: checks and prompts
 
 A **check** is one thing reviewers look for, written as a Markdown file with YAML front matter. The
-server reads checks from three places:
+server reads checks from four places:
 1. **The instance:** a folder named by `Review:InstanceChecksPath`, laid out as
    `<category>/<id>.md`. These apply to every repo. The folder is read again for every review, so
    an edit applies without a restart. In a container, mount a ConfigMap (or Secret) holding the
@@ -907,6 +907,22 @@ server reads checks from three places:
    checks add to them, and a check with the same `id` replaces one. Set `Review:IncludeSeeds` to
    `false` to use the seeds only when there are no instance and no repo checks. The select step's
    summary shows each selected check's layer, for example `SEED-0001 (seed), ACME-0001 (instance)`.
+4. **Pinned external sources** (GitHub #67): `Review:Sources` entries
+   `{ name, host, repo, path, sha, ref, mode }`, read through the code host. A `sha` pins the source, so every
+   run reads exactly that commit and moving it is an explicit config change. A `ref` alone floats: it is
+   resolved to a commit for each run and labelled `(floating <ref>)`. With `mode: checks`, every `*.md` under
+   `path` is a check file, in a layer between the seeds and the instance checks (instance and repo checks with
+   the same `id` replace it). With `mode: instructions`, the file at `path` goes into the reviewer
+   instructions layer, before the instance file. The select step's summary names each source with its SHA,
+   for example `1 from source prompts@c0ffee00c0ff` and `EXT-0001 (source prompts@c0ffee00c0ff)`.
+
+   **Watching a source upstream** (GitHub #68): give a pinned source a `ref` as well as its `sha` and it is watched.
+   Every `Review:SourceWatchMinutes` (0, the default, checks only on request) the server compares the pin with the
+   ref's tip. `GET /api/review-sources` lists each source's state: `current`, `moved`, `not-watched` or `error`. For
+   a moved source it gives the upstream commit, the files changed under the source's path and their diff. `POST
+   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied: to take
+   the change, set `sha` to the commit the status names. Drafting the merge with an agent, and gating it, are not
+   built yet.
 
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
