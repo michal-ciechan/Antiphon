@@ -68,7 +68,9 @@ public static class NativeLinuxPolicyWitness
     // into Antiphon.Tests.Checkpoints), and 192cd1042 adds the two inbox-conhost methods to the Linux PtyDeliveryCeilingsTests
     // record. Record count, order and every other field are unchanged (rc run 7f01f9b0 repair). rc run e4e44164 repair: the
     // PtyPasteMarkerExperiments record gains Real_claude_inbox_envelope_on_current_windows; nothing else changes.
-    public const string LegacyExclusionDigest = "663eba5eb67715908d86896f20d77786fd16616984456f36f3082ab5280eec69";
+    // rc run e4e44164 unexecuted-outcome repair (task ea975365): two method records follow ClaudeEffortPromptCanaryTests, the
+    // ReviewLiveGitHubTests and ClaudeCliLiveTests live-credential gates (105 to 107 legacy records); nothing else changes.
+    public const string LegacyExclusionDigest = "ec7c754ee442b2f096e9daf74d9d1e6a8189c98da3e0a4758039112aa75c125f";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
