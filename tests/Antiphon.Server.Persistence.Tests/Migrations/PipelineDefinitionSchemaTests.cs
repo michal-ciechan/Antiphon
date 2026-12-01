@@ -13,7 +13,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Migrations;
 
 [Category("Integration")]
-public sealed class PipelineDefinitionMigrationTests
+public sealed class PipelineDefinitionSchemaTests
 {
     [Test]
     [Arguments(CardWorkflowRunStatus.Queued, CardWorkflowRunStatus.Queued, true)]

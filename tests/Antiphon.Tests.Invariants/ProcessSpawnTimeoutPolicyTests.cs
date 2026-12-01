@@ -1,5 +1,4 @@
-using Antiphon.Tests.Scripts;
-using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -147,7 +146,7 @@ public sealed class ProcessSpawnTimeoutPolicyTests
         var portfolio = Portfolio;
         portfolio.Length.ShouldBe(12, "c1210-timeout-scope");
         var trees = portfolio.Select(entry => CSharpSyntaxTree.ParseText(File.ReadAllText(
-            Path.Combine(DelegateScriptRunner.RepoRoot, "tests/Antiphon.Tests", entry.Path)))).ToArray();
+            Path.Combine(DockerStackDocuments.RepoRoot, "tests/Antiphon.Tests", entry.Path)))).ToArray();
         var compilation = Compile(trees);
         return trees.Select((tree, index) =>
         {

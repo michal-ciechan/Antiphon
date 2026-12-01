@@ -1,6 +1,5 @@
 using Antiphon.Tests.Infrastructure;
 using System.Text.RegularExpressions;
-using Antiphon.Tests.Scripts;
 using Shouldly;
 using TUnit.Core;
 using YamlDotNet.RepresentationModel;
@@ -18,7 +17,7 @@ public sealed class EvidencePolicyWorkflowTests
 
     private static YamlMappingNode Read()
     {
-        var path = Path.Combine(EvidenceGitFixture.Source, ".github", "workflows", "evidence-policy.yml");
+        var path = Path.Combine(DockerStackDocuments.RepoRoot, ".github", "workflows", "evidence-policy.yml");
         File.Exists(path).ShouldBeTrue("c1015-workflow-installed");
         var yaml = new YamlStream();
         using var reader = File.OpenText(path);
@@ -76,7 +75,7 @@ public sealed class EvidencePolicyWorkflowTests
         words[3].ShouldBe("\"$EVIDENCE_EVENT_PATH\"", "c1015-event-path-binding");
         words[5].ShouldBe("\"$EVIDENCE_EVENT_NAME\"", "c1015-event-name-binding");
         // The launcher the step runs is the real one: tracked, LF (a CR would break the shebang on the runner).
-        var launcher = File.ReadAllBytes(Path.Combine(EvidenceGitFixture.Source, "scripts", "antiphon"));
+        var launcher = File.ReadAllBytes(Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "antiphon"));
         launcher.AsSpan().StartsWith("#!/bin/sh\n"u8).ShouldBeTrue("c1015-real-guard-call");
         launcher.ShouldNotContain((byte)'\r', "c1015-real-guard-call");
         // It builds antiphon-scripts with the pinned SDK, after the checkout.

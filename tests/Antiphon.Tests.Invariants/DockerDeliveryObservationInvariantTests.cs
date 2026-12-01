@@ -1,5 +1,4 @@
 using System.Text;
-using Antiphon.DockerStack.Fixture;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Infrastructure;

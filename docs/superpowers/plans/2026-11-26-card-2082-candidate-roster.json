@@ -43,6 +43,15 @@
     ]
   },
   "implementation": {
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Up_deletes_every_legacy_run_and_stage_before_the_not_null_adds": {"status":"retired","reason":"Post-squash: the per-migration upgrade or rollback case was removed with the legacy migrations; the baseline replaces it."},
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Up_nulls_a_card_pointer_at_a_deleted_legacy_run": {"status":"retired","reason":"Post-squash: the per-migration upgrade or rollback case was removed with the legacy migrations; the baseline replaces it."},
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Open_run_index_refuses_a_second_open_run_and_allows_a_closed_one": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Migrations.PipelineDefinitionSchemaTests/Open_run_index_refuses_a_second_open_run_and_allows_a_closed_one","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Down_removes_post_A_runs_then_restores_gen1_columns_and_Up_returns_to_head": {"status":"retired","reason":"Post-squash: the per-migration upgrade or rollback case was removed with the legacy migrations; the baseline replaces it."},
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Revision_columns_cannot_change_after_insert": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Migrations.PipelineDefinitionSchemaTests/Revision_columns_cannot_change_after_insert","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
+    "Antiphon.Tests/Antiphon.Tests.Migrations.PipelineDefinitionMigrationTests/Run_revision_cannot_change_after_insert": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Migrations.PipelineDefinitionSchemaTests/Run_revision_cannot_change_after_insert","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
+    "Antiphon.Tests/Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Duplicate_pair_is_refused_by_the_unique_index": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Duplicate_pair_is_refused_by_the_unique_index","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
+    "Antiphon.Tests/Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Self_reference_is_refused_by_the_check_constraint": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Self_reference_is_refused_by_the_check_constraint","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
+    "Antiphon.Tests/Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Deleting_either_card_cascades_its_relationship_rows": {"status":"reclassified","project":"Antiphon.Server.Persistence.Tests","owner":"Antiphon.Tests.Application.CardRelationshipSchemaTests/C100_Deleting_either_card_cascades_its_relationship_rows","reason":"Post-squash reclassification: the class holds no migration upgrade or rollback any more, only constraint checks on the tip schema in an owned isolated database, so it is an ordinary Antiphon.Server.Persistence.Tests case."},
     "Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.LiveClaudeEvidenceWiringTests/EvidenceIsSanitized": {"status":"applied","owner":"Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests/Sanitizer_source_anchors_are_executable","uids":["Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests.1.1.Sanitizer_source_anchors_are_executable.1.1.0"]},
     "Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.LiveClaudeEvidenceWiringTests/CrlfCheckoutCountsSanitizerAnchorsOnce": {"status":"applied","owner":"Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests/CrlfCheckoutCountsSanitizerAnchorsOnce","uids":["Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests.1.1.CrlfCheckoutCountsSanitizerAnchorsOnce.1.1.0"]},
     "Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.LiveClaudeEvidenceWiringTests/CanarySinksCannotBypassSanitizer": {"status":"applied","owner":"Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests/CanarySinksCannotBypassSanitizer","uids":["Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests.1.1.CanarySinksCannotBypassSanitizer.1.1.0"]},
@@ -1800,9 +1809,9 @@
         "inventoryFile": "tests/Antiphon.Tests/Application/CardRelationshipSchemaTests.cs",
         "files": ["tests/Antiphon.Tests/Application/CardRelationshipSchemaTests.cs"],
         "methods": [
-          ["C100_Duplicate_pair_is_refused_by_the_unique_index",0,20,52,"STAY",[25],79],
-          ["C100_Self_reference_is_refused_by_the_check_constraint",0,54,67,"STAY",[64],79],
-          ["C100_Deleting_either_card_cascades_its_relationship_rows",0,69,89,"STAY",[81],79]
+          ["C100_Duplicate_pair_is_refused_by_the_unique_index",0,20,52,"MOVE",[25],79],
+          ["C100_Self_reference_is_refused_by_the_check_constraint",0,54,67,"MOVE",[64],79],
+          ["C100_Deleting_either_card_cascades_its_relationship_rows",0,69,89,"MOVE",[81],79]
         ]
       },
       {
@@ -3279,12 +3288,12 @@
         "inventoryFile": "tests/Antiphon.Tests/Migrations/PipelineDefinitionMigrationTests.cs",
         "files": ["tests/Antiphon.Tests/Migrations/PipelineDefinitionMigrationTests.cs"],
         "methods": [
-          ["Up_deletes_every_legacy_run_and_stage_before_the_not_null_adds",0,55,71,"STAY",[60],238],
-          ["Up_nulls_a_card_pointer_at_a_deleted_legacy_run",0,73,80,"STAY",[79],238],
-          ["Open_run_index_refuses_a_second_open_run_and_allows_a_closed_one",0,82,112,"STAY",[103],238],
-          ["Down_removes_post_A_runs_then_restores_gen1_columns_and_Up_returns_to_head",0,114,143,"STAY",[128],238],
-          ["Revision_columns_cannot_change_after_insert",0,145,163,"STAY",[162],238],
-          ["Run_revision_cannot_change_after_insert",0,165,179,"STAY",[178],238]
+          ["Up_deletes_every_legacy_run_and_stage_before_the_not_null_adds",0,55,71,"MOVE",[60],238],
+          ["Up_nulls_a_card_pointer_at_a_deleted_legacy_run",0,73,80,"MOVE",[79],238],
+          ["Open_run_index_refuses_a_second_open_run_and_allows_a_closed_one",0,82,112,"MOVE",[103],238],
+          ["Down_removes_post_A_runs_then_restores_gen1_columns_and_Up_returns_to_head",0,114,143,"MOVE",[128],238],
+          ["Revision_columns_cannot_change_after_insert",0,145,163,"MOVE",[162],238],
+          ["Run_revision_cannot_change_after_insert",0,165,179,"MOVE",[178],238]
         ]
       },
       {
