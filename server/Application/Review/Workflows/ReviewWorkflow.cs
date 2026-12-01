@@ -25,7 +25,7 @@ public sealed record WorkflowNode(
     }
 
     /// <summary>CARD-2214 (GitHub #90): the node's own readable title (<c>title:</c>), or null.</summary>
-    public string? Title => null;
+    public string? Title => StringParam("title") is { } title && !string.IsNullOrWhiteSpace(title) ? title.Trim() : null;
 
     /// <summary>The decisions a gate allows (<c>decisions:</c>).</summary>
     public IReadOnlyList<string> Decisions => ListParam("decisions");

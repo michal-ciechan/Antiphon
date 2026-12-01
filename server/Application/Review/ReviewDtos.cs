@@ -77,10 +77,11 @@ public class ReviewRunSummaryDto
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
 {
-    /// <summary>The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node keeps its id.</summary>
-    public static string TitleFor(ReviewGateKind kind, string? nodeId, string? nodeTitle) => TitleFor(kind, nodeId);
-
-    public static string TitleFor(ReviewGateKind kind, string? nodeId) => (kind, nodeId) switch
+    /// <summary>
+    /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
+    /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
+    /// </summary>
+    public static string TitleFor(ReviewGateKind kind, string? nodeId, string? nodeTitle = null) => (kind, nodeId) switch
     {
         (ReviewGateKind.MergeGate, _) => "Merge gate",
         (ReviewGateKind.ApprovalGate, _) => "Approval gate",
@@ -88,16 +89,21 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
         (ReviewGateKind.LearnProposal, _) => "Learn proposal",
         (_, "human-review") => "Human review (bot-round limit)",
         (_, "human-approve") => "Approval gate",
-        (_, { Length: > 0 } id) => $"Gate {id}",
+        (_, { Length: > 0 } id) => string.IsNullOrWhiteSpace(nodeTitle) ? $"Gate {id}" : nodeTitle.Trim(),
         _ => "Human review",
     };
 
-    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates, Workflows.WorkflowDefinition? workflow) => From(gates);
+    /// <summary>Whether <see cref="TitleFor"/> reads the gate's workflow node title: a custom gate node, not a built-in one.</summary>
+    public static bool IsCustom(ReviewGateKind kind, string? nodeId) =>
+        kind is not (ReviewGateKind.MergeGate or ReviewGateKind.ApprovalGate or ReviewGateKind.DisputedFindings or ReviewGateKind.LearnProposal)
+        && nodeId is { Length: > 0 } and not ("human-review" or "human-approve");
 
-    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates) => gates
+    /// <summary>The newest open gate; <paramref name="workflow"/> (the run's pinned one) names a custom gate by its node title.</summary>
+    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates, Workflows.WorkflowDefinition? workflow = null) => gates
         .Where(g => g.Status != ReviewQueueItemStatus.Done)
         .OrderByDescending(g => g.OpenedAt)
-        .Select(g => new ReviewOpenGateDto(g.Id, g.Kind, g.NodeId, TitleFor(g.Kind, g.NodeId), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt))
+        .Select(g => new ReviewOpenGateDto(g.Id, g.Kind, g.NodeId,
+            TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt))
         .FirstOrDefault();
 }
 
