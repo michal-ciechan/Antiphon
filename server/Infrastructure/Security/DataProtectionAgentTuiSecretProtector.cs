@@ -167,6 +167,16 @@ public sealed record AgentTuiKeyRingStatus(bool Ready, string? KeyRingPath, stri
         && eventId is Serilog.Events.StructureValue structure
         && structure.Properties.Any(p => p.Name == "Id"
             && p.Value is Serilog.Events.ScalarValue { Value: int id } && id == KeyRingFailedToLoadOnStartupEventId);
+
+    /// <summary>
+    /// The exclusion the server's Serilog pipeline installs (Program.cs): it drops the preload failure only while
+    /// <paramref name="status"/> says the ring is not ready; a ready or unknown ring keeps every event.
+    /// </summary>
+    public static Func<Serilog.Events.LogEvent, bool> PreloadFailureExclusion(AgentTuiKeyRingStatus? status)
+    {
+        var unready = status is { Ready: false };
+        return e => unready && IsPreloadFailure(e);
+    }
 }
 
 /// <summary>Logs, once at startup, what an unready key ring means for this server (GitHub #84).</summary>

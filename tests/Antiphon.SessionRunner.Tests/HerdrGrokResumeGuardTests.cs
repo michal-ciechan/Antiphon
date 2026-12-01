@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -162,6 +165,108 @@ public class HerdrGrokResumeGuardTests
         {
             BestEffortDelete(home);
         }
+    }
+
+    /// <summary>
+    /// GitHub #74 (CARD-2198): Claude native storage the runner cannot list is an I/O failure that keeps the resume
+    /// identity, never "native history is missing" (which would offer a fresh start in its place).
+    /// </summary>
+    [Test]
+    public void Claude_unreadable_native_storage_is_an_IO_failure_and_does_not_claim_missing_history()
+    {
+        var home = EmptyHome();
+        var locked = Directory.CreateDirectory(Path.Combine(home, "projects", "locked")).FullName;
+        var restore = DenyListing(locked);
+        try
+        {
+            Should.Throw<UnauthorizedAccessException>(() => Directory.EnumerateFiles(locked).Any(),
+                "precondition: the runner cannot list the folder (a root runner ignores mode bits)");
+            var sessionId = Guid.NewGuid();
+            var resumeId = Guid.NewGuid();
+
+            var error = Should.Throw<IOException>(() => HerdrGrokResumeGuard.Require(sessionId,
+                ClaudeRequest(sessionId, new() { ["CLAUDE_CONFIG_DIR"] = home }, "--resume", resumeId.ToString("D")),
+                HerdrAgentKinds.Claude, NullLogger.Instance));
+
+            error.Message.ShouldContain("unavailable");
+            error.Message.ShouldNotContain("missing");
+        }
+        finally
+        {
+            restore();
+            BestEffortDelete(home);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #74 (CARD-2198): the Claude history root is the launch environment's CLAUDE_CONFIG_DIR, then the
+    /// runner process's, then ~/.claude when neither is set.
+    /// </summary>
+    [Test]
+    [NotInParallel("ClaudeConfigDirEnv")]
+    public void Claude_native_history_root_is_the_launch_env_then_the_process_env_then_the_user_profile()
+    {
+        var previous = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        var launchHome = EmptyHome();
+        var processHome = EmptyHome();
+        try
+        {
+            var sessionId = Guid.NewGuid();
+            var resumeId = Guid.NewGuid();
+            var project = Directory.CreateDirectory(Path.Combine(processHome, "projects", "C--src-app")).FullName;
+            File.WriteAllText(Path.Combine(project, $"{resumeId:D}.jsonl"), "{}\n");
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", processHome);
+
+            Should.NotThrow(() => HerdrGrokResumeGuard.Require(sessionId,
+                ClaudeRequest(sessionId, new(), "--resume", resumeId.ToString("D")), HerdrAgentKinds.Claude, NullLogger.Instance),
+                "no launch value: the runner process's CLAUDE_CONFIG_DIR holds the history");
+            Should.Throw<HerdrLaunchException>(() => HerdrGrokResumeGuard.Require(sessionId,
+                    ClaudeRequest(sessionId, new() { ["CLAUDE_CONFIG_DIR"] = launchHome }, "--resume", resumeId.ToString("D")),
+                    HerdrAgentKinds.Claude, NullLogger.Instance))
+                .Code.ShouldBe(HerdrProblemTypes.ClaudeNativeSessionMissing, "the launch environment wins over the process");
+
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+            TranscriptTailer.ResolveProjectsRoot(new Dictionary<string, string>()).ShouldBe(profile);
+            TranscriptTailer.ResolveProjectsRoot(new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = "  " }).ShouldBe(profile,
+                "a blank launch value falls through like an unset one");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", previous);
+            BestEffortDelete(launchHome);
+            BestEffortDelete(processHome);
+        }
+    }
+
+    private static RunnerLaunchRequest ClaudeRequest(Guid sessionId, Dictionary<string, string> env, params string[] args) => new(
+        sessionId, "claude.exe", args, env, Path.GetTempPath(), 120, 30, Backend: SessionBackends.Herdr,
+        Herdr: new HerdrLaunchOptions("k", "l", Path.GetTempPath(), "t", AgentKind: HerdrAgentKinds.Claude));
+
+    /// <summary>Denies the current user listing <paramref name="directory"/>; the returned action restores it.</summary>
+    private static Action DenyListing(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+            return DenyListingOnWindows(directory);
+        File.SetUnixFileMode(directory, UnixFileMode.None);
+        return () => File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static Action DenyListingOnWindows(string directory)
+    {
+        var info = new DirectoryInfo(directory);
+        using var identity = WindowsIdentity.GetCurrent();
+        var rule = new FileSystemAccessRule(identity.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var acl = info.GetAccessControl(AccessControlSections.Access);
+        acl.AddAccessRule(rule);
+        info.SetAccessControl(acl);
+        return () =>
+        {
+            var restored = info.GetAccessControl(AccessControlSections.Access);
+            restored.RemoveAccessRule(rule);
+            info.SetAccessControl(restored);
+        };
     }
 
     [Test]

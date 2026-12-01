@@ -1226,6 +1226,76 @@ public class AgentSessionLaunchFailureTests
         (await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId)).Status.ShouldBe(SessionStatus.Running);
     }
 
+    /// <summary>
+    /// GitHub #74 (CARD-2198): the ready-wait skip is for a Herdr Claude RESUME only. A pty-host Claude resume and a
+    /// Herdr Claude fresh launch that never show the ready screen still fail and kill.
+    /// </summary>
+    [Test]
+    [Arguments(SessionBackend.PtyHost, true)]
+    [Arguments(SessionBackend.Herdr, false)]
+    public async Task Gh74_ready_false_still_fails_outside_a_Herdr_Claude_resume(SessionBackend backend, bool resume)
+    {
+        var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        await using (var seed = LaunchFixture.CreateContext())
+            await seed.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.SessionBackend, backend));
+
+        await Should.ThrowAsync<InvalidOperationException>(fixture.LaunchInteractiveAsync(resume: resume));
+
+        adapter.Lifecycle.ShouldContain("KillGeneration");
+        await using var db = LaunchFixture.CreateContext();
+        (await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId)).Status.ShouldBe(SessionStatus.Failed);
+    }
+
+    /// <summary>
+    /// GitHub #74 (CARD-2198): an automated-input custody refusal after Running keeps the pane only for Herdr Claude.
+    /// The same refusal on a pty-host Claude or a Herdr Grok session still fails and kills. The refusal is raised by
+    /// the SessionStarted publication, the first step after the row is Running.
+    /// </summary>
+    [Test]
+    [Arguments(SessionBackend.PtyHost, AgentKind.ClaudeCode, false)]
+    [Arguments(SessionBackend.Herdr, AgentKind.Grok, false)]
+    [Arguments(SessionBackend.Herdr, AgentKind.ClaudeCode, true)]
+    public async Task Gh74_custody_refusal_after_Running_keeps_only_a_Herdr_Claude_pane(SessionBackend backend, AgentKind kind, bool kept)
+    {
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var fixture = await LaunchFixture.CreateAsync(adapter,
+            extraServices: s => s.AddSingleton<IEventBus>(new RefusingSessionStartedEventBus()));
+        await using (var seed = LaunchFixture.CreateContext())
+            await seed.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.SessionBackend, backend)
+                .SetProperty(s => s.AgentKind, kind));
+
+        if (kept)
+            await fixture.LaunchInteractiveAsync();
+        else
+            await Should.ThrowAsync<ProviderDialogInputRefusedException>(fixture.LaunchInteractiveAsync());
+
+        await using var db = LaunchFixture.CreateContext();
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+        if (kept)
+        {
+            adapter.Lifecycle.ShouldNotContain("KillGeneration");
+            session.Status.ShouldBe(SessionStatus.Running);
+        }
+        else
+        {
+            adapter.Lifecycle.ShouldContain("KillGeneration");
+            session.Status.ShouldBe(SessionStatus.Failed);
+        }
+    }
+
+    private sealed class RefusingSessionStartedEventBus : IEventBus
+    {
+        public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+            eventName == "SessionStarted"
+                ? Task.FromException(new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ModalBlocked))
+                : Task.CompletedTask;
+
+        public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
     [Test]
     public async Task Missing_resume_does_not_launch_a_second_process_or_invent_its_Herdr_timeout()
     {
