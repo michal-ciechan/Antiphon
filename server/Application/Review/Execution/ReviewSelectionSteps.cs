@@ -9,6 +9,8 @@ using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.Options;
+using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -26,7 +28,13 @@ public sealed record GroupOutput(IReadOnlyList<ReviewGroup> Groups);
 
 public sealed record PackRef(string Group, string Hash, int Tokens);
 
-public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded);
+public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs, int LedgerIncluded, int LedgerExcluded)
+{
+    /// <summary>GitHub #72: the hash of the reviewer instructions section in every pack, and its layers; null without one.</summary>
+    public string? InstructionsHash { get; init; }
+
+    public IReadOnlyList<string> InstructionLayers { get; init; } = [];
+}
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
 public static class ReviewSelectionSteps
@@ -165,6 +173,10 @@ public static class ReviewSelectionSteps
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
         var prefixHash = Sha(prefix);
+        // GitHub #72: the instance and repo reviewer instructions close every pack.
+        var instructions = await ReviewReviewerInstructions.LoadAsync(
+            walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
+            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
@@ -176,7 +188,7 @@ public static class ReviewSelectionSteps
         var refs = new List<PackRef>();
         foreach (var group in groups)
         {
-            var content = prefix + Suffix(group, checks);
+            var content = prefix + Suffix(group, checks) + instructions.Section;
             var hash = Sha(content);
             var tokens = content.Length / 4;
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
@@ -203,7 +215,13 @@ public static class ReviewSelectionSteps
             ? "No reviewer groups: no packs"
             : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
         summary += string.Concat(shipped.Select(s => "\n" + s.Note));
-        return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included));
+        if (instructions.Hash is { } instructionsHash)
+            summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
+        return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
+        {
+            InstructionsHash = instructions.Hash,
+            InstructionLayers = instructions.Layers,
+        });
     }
 
     /// <summary>GitHub #95: the repo's ShippedSources bumps in the whole PR, resolved to their source ranges; none when not configured.</summary>
