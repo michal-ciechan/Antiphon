@@ -139,6 +139,11 @@ public sealed class AppHostRestartTests
         r.Text.ShouldContain("Nothing was killed");
     }
 
+    // The budget the answered T-8 cases give the real client: a 202/403/404/500 stub answers at once, so the budget only bounds
+    // how long a loaded host may take to schedule the stub and the client (rc a4f7e6f8 saw a 2 s budget expire on the 202 case).
+    // A green run never waits for it; 30 s is far past any stall seen on a loaded qualification host.
+    private const int AnsweredBudgetSec = 30;
+
     // CARD-0716 T-8: the real graceful stop (AppHostGracefulStop.Run on AppHostHttp.Post) against a loopback server: the class,
     // pid and detail of each answer, the token header and path, and the token never in any result.
     [Test]
@@ -152,14 +157,15 @@ public sealed class AppHostRestartTests
         var outputs = new List<string>();
         foreach (var (status, body, hold, timeout, klass, pid, detail) in new (int, string, int, int, string, int?, string?)[]
                  {
-                     (202, "{\"pid\":4242}", 0, 2, "accepted", 4242, null),
-                     (403, "", 0, 2, "refused", null, "http 403"),
-                     (404, "", 0, 2, "unsupported", null, "http 404"),
-                     (500, "", 0, 2, "error", null, "http 500"),
-                     (200, "", 5, 1, "unreachable", null, "timeout"),
+                     (202, "{\"pid\":4242}", 0, AnsweredBudgetSec, "accepted", 4242, null),
+                     (403, "", 0, AnsweredBudgetSec, "refused", null, "http 403"),
+                     (404, "", 0, AnsweredBudgetSec, "unsupported", null, "http 404"),
+                     (500, "", 0, AnsweredBudgetSec, "error", null, "http 500"),
+                     (200, "", -1, 1, "unreachable", null, "timeout"),
                  })
         {
-            using var server = new LoopbackServer(status, body, TimeSpan.FromSeconds(hold));
+            // hold -1: the stub never answers until it is disposed, so the 1 s budget is the only clock in the timeout case.
+            using var server = new LoopbackServer(status, body, hold < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(hold));
             var result = await Task.Run(() => AppHostGracefulStop.Run(world.Files, token, server.BaseUrl, "restart-apphost", timeout, AppHostHttp.Post));
             outputs.Add(result.ToString());
             (result.Class, result.Pid, result.Detail).ShouldBe((klass, pid, detail), status + " hold " + hold);
@@ -178,6 +184,21 @@ public sealed class AppHostRestartTests
         outputs.Add(refused.ToString());
         outputs.Add(missing.ToString());
         string.Join("\n", outputs).ShouldNotContain(sentinel);
+    }
+
+    // rc a4f7e6f8 (antiphon-scripts-all): T-8's 202 case read (unreachable, , timeout) when the loaded host took longer than the
+    // answered budget to schedule the stub's reply. A reply that comes 3 s late (a scheduling stall, not a hung server) is still
+    // classified by its status.
+    [Test]
+    [ParallelLimiter<TestHelpers.ProcessSpawnLimit>]
+    public async Task T8_a_reply_stalled_by_a_loaded_host_is_still_classified_within_the_answered_budget()
+    {
+        using var world = new AppHostWorld();
+        var token = world.PathOf("operator-token");
+        File.WriteAllText(token, "C716-STALL-TOKEN");
+        using var server = new LoopbackServer(202, "{\"pid\":4242}", TimeSpan.FromSeconds(3));
+        var result = await Task.Run(() => AppHostGracefulStop.Run(world.Files, token, server.BaseUrl, "restart-apphost", AnsweredBudgetSec, AppHostHttp.Post));
+        (result.Class, result.Pid, result.Detail).ShouldBe(("accepted", (int?)4242, (string?)null), "a 3 s stalled 202 inside the answered budget");
     }
 
     // ---- CARD-1533: the refusal and the timeout never tell an operator to delete a fresh lock ----
@@ -434,6 +455,7 @@ public sealed class AppHostRestartTests
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly Task _serve;
+        private readonly CancellationTokenSource _release = new();
 
         public LoopbackServer(int status, string body, TimeSpan hold)
         {
@@ -470,7 +492,7 @@ public sealed class AppHostRestartTests
                     }
                     Body = received;
                     Seen.Set();
-                    if (hold > TimeSpan.Zero) await Task.Delay(hold);
+                    if (hold != TimeSpan.Zero) await Task.Delay(hold, _release.Token);
                     var payload = Encoding.ASCII.GetBytes(body);
                     var answer = "HTTP/1.1 " + status + " X\r\nContent-Type: application/json\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(answer));
@@ -479,6 +501,7 @@ public sealed class AppHostRestartTests
                 catch (IOException) { }
                 catch (ObjectDisposedException) { }
                 catch (SocketException) { }
+                catch (OperationCanceledException) { }
             });
         }
 
@@ -503,9 +526,11 @@ public sealed class AppHostRestartTests
 
         public void Dispose()
         {
+            _release.Cancel();
             _listener.Stop();
             try { _serve.Wait(TimeSpan.FromSeconds(10)); }
             catch (AggregateException) { }
+            _release.Dispose();
         }
     }
 }
