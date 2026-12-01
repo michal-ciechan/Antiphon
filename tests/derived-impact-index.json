@@ -713,7 +713,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 397,
+      "classes": 398,
       "reason": "allowlist"
     },
     {
@@ -16909,9 +16909,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
@@ -16949,6 +16949,7 @@
         "RepositoryChildRecoveryCommandTests",
         "ReviewMirrorCheckoutTests",
         "ShellFixtureLineEndingContractTests",
+        "SolutionImpactTests",
         "SourceRevisionStampContractTests",
         "VolumeRetirementContentTests"
       ]
@@ -45189,7 +45190,8 @@
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
-        "ReleaseImpactEnvelopeTests"
+        "ReleaseImpactEnvelopeTests",
+        "SolutionImpactTests"
       ]
     },
     {
@@ -45242,7 +45244,8 @@
         "PostLandEarlyWarningTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
-        "RcProjectSelectionTests"
+        "RcProjectSelectionTests",
+        "SolutionImpactTests"
       ]
     },
     {
