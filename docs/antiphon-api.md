@@ -1107,14 +1107,16 @@ POST   /api/schedules/{id}/fire-now          bypasses grace, does not advance re
 
 `kind: Delegate` (GitHub #98) creates an agent task each fire. `delegate` is the task request, exactly as
 `POST /api/agent-tasks` takes it: goal, title, role, agentKind, model, workspace, runnerId, scope,
-worktreeBaseRequestedRef, and the rest. Create needs `acceptSpend: true`; without it the answer is 422
+worktreeBaseRequestedRef, and the rest. `delegate.goal` and `delegate.workingDirectory` are required at create and
+PATCH (422 otherwise; CARD-2192): a fire creates the task as a caller with no directory of its own to inherit, so a
+request without one would be refused at every fire. Create needs `acceptSpend: true`; without it the answer is 422
 `spend_unacknowledged` and the preview says `spend: immediate task`. A fire is a manual (operator) creation, so
 every pipeline, stage and host cap, quota and model hold applies. A 403, 409 or 422 is a `Refused` fire, which
 raises `ScheduleMisfired`. It is never retried or rerouted, and the next occurrence tries again. A created task is
 `Delegated`, with the task id in the fire's `createdTaskId`. With `skipIfPreviousOpen`, a fire is
 `SkippedPreviousOpen` while the previous fire's task is still open. `PATCH` takes `delegate` and
 `skipIfPreviousOpen`. On the command line:
-`scripts/antiphon schedule new --delegate --role Review [--kind K] [--model M] [--worktree] [--runner r]
+`scripts/antiphon schedule new --delegate --role Review --directory <repo> [--kind K] [--model M] [--worktree] [--runner r]
 [--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
 `scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a
 Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a keep-six orchestrator previews

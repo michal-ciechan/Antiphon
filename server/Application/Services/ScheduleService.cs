@@ -1,4 +1,17 @@
-using System.Text.Json;
+    /// <summary>
+    /// A Delegate schedule's task request: a goal and a working directory are required; the rest is checked by task creation
+    /// at fire time. CARD-2192: a fire creates the task as a caller with no directory of its own to inherit, so a request
+    /// without workingDirectory would be refused (422) at every fire; it is refused here instead.
+    /// </summary>
+    private static void ApplyDelegateFields(Schedule row, CreateAgentTaskRequest? request, bool skipIfPreviousOpen)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Goal))
+            throw new ValidationException(nameof(CreateScheduleRequest.Delegate), "A Delegate schedule needs delegate.goal (the task prompt).");
+        if (string.IsNullOrWhiteSpace(request.WorkingDirectory))
+        {
+            throw new ValidationException(nameof(CreateScheduleRequest.Delegate),
+                "A Delegate schedule needs delegate.workingDirectory: a fire creates its task with no caller directory to inherit.");
+        }using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;

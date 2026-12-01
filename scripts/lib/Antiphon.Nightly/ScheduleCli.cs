@@ -37,9 +37,9 @@ namespace Antiphon.Nightly
         public const string Usage = "schedule <list [--agent a] [--card c] [--json] | get <id> [--json] | preview|new [--name n] [--agent a] [--prompt s | --prompt-file p]"
             + " [--repeat Once|Interval|Daily] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--when-target-down w]"
             + " [--by who] [--card c --to Backlog|InProgress|Review] [--start None|Release|Spawn] [--delegate --role R [--kind K] [--model M] [--worktree] [--runner r]"
-            + " [--scope s] [--base-ref ref] [--directory d] [--skip-if-previous-open]] [--accept-spend] [--json]"
-            + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--json]"
-            + " | enable|disable|remove|fire <id>>";
+            + " [--scope s] [--base-ref ref] --directory d [--skip-if-previous-open]] [--accept-spend] [--json]"
+            + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--accept-spend] [--json]"
+            + " | enable <id> [--accept-spend] | disable|remove|fire <id>>";
 
         private static readonly string[] Verbs = { "list", "get", "preview", "new", "edit", "enable", "disable", "remove", "fire" };
         private static readonly string[] Valued =
@@ -58,6 +58,7 @@ namespace Antiphon.Nightly
         private static readonly string[] EditFlags =
         {
             "--id", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone", "--json",
+            "--accept-spend",
         };
 
         private static readonly string[] Repeats = { "Once", "Interval", "Daily" };
@@ -172,6 +173,10 @@ namespace Antiphon.Nightly
                     break;
                 case "edit":
                     BoardCli.Only(flags, verb, declared, EditFlags);
+                    break;
+                case "enable":
+                    // CARD-2193: enabling a Delegate schedule again needs a fresh acceptance.
+                    BoardCli.Only(flags, verb, declared, new[] { "--id", "--accept-spend" });
                     break;
                 default:
                     BoardCli.Only(flags, verb, declared, new[] { "--id" });
@@ -313,6 +318,8 @@ namespace Antiphon.Nightly
                     if (options.DaysOfWeek != 0) patch["daysOfWeek"] = options.DaysOfWeek;
                     if (!string.IsNullOrWhiteSpace(options.TimeZone)) patch["timeZoneId"] = options.TimeZone;
                     if (patch.Count == 1) return BoardCli.Refuse(host, "edit changes nothing: give at least one field.");
+                    // CARD-2193: a changed Delegate task request needs a fresh acceptance; the server refuses it without one.
+                    if (options.AcceptSpend) patch["acceptSpend"] = true;
                     if (!BoardCli.Send(http, options.Api, "PATCH", route, headers, OperatorApi.Json(patch), out answer, out failure)) return BoardCli.Refuse(host, failure);
                     host.Out.WriteLine(options.Json ? OperatorApi.Pretty(answer) : ScheduleLine(answer));
                     return 0;
@@ -322,6 +329,7 @@ namespace Antiphon.Nightly
                 {
                     if (!BoardCli.Send(http, options.Api, "GET", route, headers, null, out var current, out failure)) return BoardCli.Refuse(host, failure);
                     var patch = new JsonObject { ["concurrencyToken"] = BoardCli.Get(current, "concurrencyToken")?.DeepClone(), ["enabled"] = options.Verb == "enable" };
+                    if (options.Verb == "enable" && options.AcceptSpend) patch["acceptSpend"] = true;
                     if (!BoardCli.Send(http, options.Api, "PATCH", route, headers, OperatorApi.Json(patch), out answer, out failure)) return BoardCli.Refuse(host, failure);
                     host.Out.WriteLine(options.Json ? OperatorApi.Pretty(answer) : ScheduleLine(answer));
                     return 0;
@@ -379,6 +387,12 @@ namespace Antiphon.Nightly
                 if (string.IsNullOrWhiteSpace(goal) || string.IsNullOrWhiteSpace(options.Role))
                 {
                     refusal = "A delegate schedule requires --role and the task prompt (--prompt or --prompt-file).";
+                    return null;
+                }
+                if (string.IsNullOrWhiteSpace(options.Directory))
+                {
+                    // CARD-2192: a fire creates the task with no caller directory to inherit; without one it is refused every time.
+                    refusal = "A delegate schedule requires --directory (the task's working directory): a fire has no caller directory to inherit.";
                     return null;
                 }
                 var task = new JsonObject { ["goal"] = goal, ["title"] = options.Name, ["role"] = options.Role };
