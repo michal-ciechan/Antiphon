@@ -637,7 +637,15 @@ public class AgentControlServiceIntegrationTests
             var workspace = Path.Combine(tempRoot, "agent-workspace");
             Directory.CreateDirectory(workspace);
             var first = new FakeAgentProtocolAdapter();
-            var failing = new FakeAgentProtocolAdapter { ReadyResult = false };
+            // 27ee087408 (GitHub #74): a Herdr Claude resume no longer waits for the first-launch ready
+            // screen, so a "No conversation found" screen cannot fail it. The runner refuses a resume whose
+            // native history is missing before herdr starts (409 herdr_claude_native_session_missing); that
+            // refusal is the missing-target signal this test now drives.
+            var failing = new FakeAgentProtocolAdapter
+            {
+                ThrowOnStart = new ConflictException(
+                    "Cannot resume: native history is missing.", HerdrProblemTypes.ClaudeNativeSessionMissing),
+            };
             var fresh = new FakeAgentProtocolAdapter();
             await using var harness = BuildHarness(tempRoot, [first, failing, fresh], defaultKind: "ClaudeCode");
             var agent = await harness.AgentService.CreateAsync(
@@ -650,14 +658,13 @@ public class AgentControlServiceIntegrationTests
             var started = await harness.Control.StartAsync(
                 agent.Id, new StartAgentRequest(RemoteControl: false), CancellationToken.None);
             await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
-            failing.StartupOutput = $"No conversation found with session ID: {started.PersistentSessionId}";
             await MarkSessionEndedAsync(started.PersistentSessionId!, SessionStatus.Stopped);
             using var scope = harness.Provider.CreateScope();
             var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
             await control.StartAsync(agent.Id, new StartAgentRequest(RemoteControl: false), CancellationToken.None);
             await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
             fresh.Started.ShouldBeFalse();
-            failing.StartedHerdr!.TabLabel.ShouldBe("Orch");
+            failing.AttemptedHerdr!.TabLabel.ShouldBe("Orch");
             (await db.AgentSupervisionStates.SingleAsync(s => s.AgentId == agent.Id)).ContinuityHeldAt.ShouldNotBeNull();
         }
         finally
