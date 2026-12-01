@@ -916,6 +916,14 @@ server reads checks from four places:
    instructions layer, before the instance file. The select step's summary names each source with its SHA,
    for example `1 from source prompts@c0ffee00c0ff` and `EXT-0001 (source prompts@c0ffee00c0ff)`.
 
+   **Watching a source upstream** (GitHub #68): give a pinned source a `ref` as well as its `sha` and it is watched.
+   Every `Review:SourceWatchMinutes` (0, the default, checks only on request) the server compares the pin with the
+   ref's tip. `GET /api/review-sources` lists each source's state: `current`, `moved`, `not-watched` or `error`. For
+   a moved source it gives the upstream commit, the files changed under the source's path and their diff. `POST
+   /api/review-sources/check` checks now. A move is logged once per upstream commit. Nothing is applied: to take
+   the change, set `sha` to the commit the status names. Drafting the merge with an agent, and gating it, are not
+   built yet.
+
 A check usually shares a reviewer with checks of related categories, up to `GroupTokenBudget`. To
 give a check a reviewer of its own, for example a duplication or retirement pass, put `group: own`
 in its front matter or list its id in `Review:Policy:OwnGroupChecks`. Unlike `BypassCategories`, this

@@ -378,6 +378,9 @@ public sealed class ReviewSettings
     /// <summary>GitHub #67: pinned external sources of checks and reviewer instructions.</summary>
     public List<ReviewSourceSettings> Sources { get; set; } = [];
 
+    /// <summary>GitHub #68: how often to compare each watched source's pin with its ref; 0 checks only on request.</summary>
+    public int SourceWatchMinutes { get; set; }
+
     /// <summary>The Antiphon web root that commit statuses link to (<c>{root}/reviews/{runId}</c>); absent, no link.</summary>
     public string? PublicBaseUrl { get; set; }
 
