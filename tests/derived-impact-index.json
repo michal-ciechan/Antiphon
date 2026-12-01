@@ -21647,6 +21647,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewReviewerInstructions.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewReviewerInstructionsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewRoundsPolicy.cs",
       "classes": [
         "ReviewApprovalBarTests",
