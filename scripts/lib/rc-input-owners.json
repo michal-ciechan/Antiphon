@@ -71,6 +71,7 @@
     { "path": "appsettings.json.example", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"], "reason": "runtime-reader-scan" },
     { "path": "tests/derived-impact-index-known-os-gated.txt", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"], "reason": "runtime-reader-scan" },
     { "path": "tests/expected-platform-skips.json", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"], "reason": "runtime-reader-scan" },
+    { "path": "tests/solution-test-project-exclusions.json", "consumers": ["tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj"], "reason": "runtime-reader-scan" },
     { "path": "tests/fixtures/card0490-linux/assets.lock.json", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"], "reason": "runtime-reader-scan" },
     { "path": "tests/fixtures/card0490-linux/card0490-live.example.json", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"], "reason": "runtime-reader-scan" },
     { "path": "tests/fixtures/incremental-selection-soundness.json", "consumers": ["tests/Antiphon.Tests/Antiphon.Tests.csproj"], "reason": "runtime-reader-scan" },
