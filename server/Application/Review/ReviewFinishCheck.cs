@@ -36,7 +36,7 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
 public static class ReviewFinishCheck
 {
     public static async Task<ReviewFinishReport> CheckAsync(string outcome, string reviewedHead, string finalHead, IReadOnlyList<ReviewFinding> findings,
-        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent)
+        Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false)
     {
         var moved = !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -65,6 +65,22 @@ public static class ReviewFinishCheck
             var at = Array.FindIndex(lines, l => l.Contains(anchor, StringComparison.Ordinal));
             if (at >= 0)
             {
+                // GitHub #66: a reconcile tells the thread it is still open, once per head.
+                var note = $"Still present in {ReviewIntake.Short(finalHead)} at {finding.FilePath}:{at + 1}.";
+                if (replyStillPresent && finding.ExternalCommentId is not null && finding.Events.All(e => e.Text != note))
+                {
+                    addEvent(new ReviewFindingEvent
+                    {
+                        Id = Guid.NewGuid(),
+                        FindingId = finding.Id,
+                        Action = ReviewFindingAction.Reply,
+                        ActorLogin = ReviewWalk.BotLogin,
+                        Text = note,
+                        SyncState = ReviewSyncState.Pending,
+                        CreatedAt = now,
+                    });
+                }
+
                 verdicts.Add(new(finding.Key, "still-present", $"{finding.FilePath}:{at + 1}"));
                 continue;
             }
