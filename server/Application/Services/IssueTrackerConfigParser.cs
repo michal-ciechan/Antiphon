@@ -36,9 +36,7 @@ public static class IssueTrackerConfigParser
                 ? parsed.FrontMatter
                 : activeDefinition.Content;
 
-            var yamlStream = new YamlStream();
-            using var reader = new StringReader(yaml);
-            yamlStream.Load(reader);
+            var yamlStream = SafeYaml.Load(yaml);
             if (yamlStream.Documents.Count == 0
                 || yamlStream.Documents[0].RootNode is not YamlMappingNode root)
             {
@@ -174,9 +172,7 @@ public static class IssueTrackerConfigParser
 
         try
         {
-            var yamlStream = new YamlStream();
-            using var reader = new StringReader(frontMatter);
-            yamlStream.Load(reader);
+            var yamlStream = SafeYaml.Load(frontMatter);
             if (yamlStream.Documents.Count == 0
                 || yamlStream.Documents[0].RootNode is not YamlMappingNode root)
             {

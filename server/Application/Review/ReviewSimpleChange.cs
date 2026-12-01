@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -238,8 +239,7 @@ public static class ReviewSimpleChange
     /// <summary>Every leaf and node of every document (sequence items by index).</summary>
     private static Flat Flatten(string yaml)
     {
-        var stream = new YamlStream();
-        stream.Load(new StringReader(yaml));
+        var stream = SafeYaml.Load(yaml);
         var flat = new Flat();
         for (var doc = 0; doc < stream.Documents.Count; doc++)
             Walk(stream.Documents[doc].RootNode, doc, "", $"{doc}\u0000", flat, 0);

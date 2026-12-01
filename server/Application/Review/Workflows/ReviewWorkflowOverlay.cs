@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -53,8 +54,7 @@ public static class ReviewWorkflowOverlay
         YamlMappingNode root;
         try
         {
-            var stream = new YamlStream();
-            stream.Load(new StringReader(overlayYaml));
+            var stream = SafeYaml.Load(overlayYaml);
             root = stream.Documents.Count > 0 && stream.Documents[0].RootNode is YamlMappingNode mapping
                 ? mapping
                 : throw new WorkflowYamlException("The overlay must be a mapping.");

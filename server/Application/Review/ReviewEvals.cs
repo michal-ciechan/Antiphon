@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -145,7 +146,11 @@ public static partial class ReviewEvals
 
     public static bool IsSlug(string name) => Slug().IsMatch(name);
 
-    public static ReviewEvalCase Parse(string yaml) => Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
+    public static ReviewEvalCase Parse(string yaml)
+    {
+        SafeYaml.Check(yaml);
+        return Yaml.Deserialize<ReviewEvalCase>(yaml) ?? new ReviewEvalCase();
+    }
 
     private static readonly ISerializer YamlOut = new SerializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)

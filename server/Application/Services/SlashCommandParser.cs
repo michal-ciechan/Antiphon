@@ -72,9 +72,7 @@ public static class SlashCommandParser
     {
         try
         {
-            var stream = new YamlStream();
-            using var reader = new StringReader(yaml);
-            stream.Load(reader);
+            var stream = SafeYaml.Load(yaml);
             if (stream.Documents.Count == 0)
                 return null;
             if (stream.Documents[0].RootNode is not YamlMappingNode root)

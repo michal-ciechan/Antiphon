@@ -422,9 +422,7 @@ public sealed partial class WorkflowDefinitionLoader
 
     private static string? ParseName(string yaml)
     {
-        var yamlStream = new YamlStream();
-        using var reader = new StringReader(yaml);
-        yamlStream.Load(reader);
+        var yamlStream = SafeYaml.Load(yaml);
         if (yamlStream.Documents.Count == 0
             || yamlStream.Documents[0].RootNode is not YamlMappingNode rootMapping)
         {

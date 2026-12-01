@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -114,8 +115,7 @@ public static class ReviewCodeOwners
     {
         try
         {
-            var stream = new YamlStream();
-            stream.Load(new StringReader(yaml));
+            var stream = SafeYaml.Load(yaml);
             foreach (var document in stream.Documents)
             {
                 if (document.RootNode is YamlMappingNode root && Child(root, "spec") is YamlMappingNode spec

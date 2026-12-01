@@ -38,7 +38,83 @@ public static class SafeYaml
     public static void Check(string text, int maxDepth = DefaultMaxDepth, int maxNodes = DefaultMaxNodes)
     {
         ArgumentNullException.ThrowIfNull(text);
-        // RED STUB (CARD-2222 witness commit): the scan lands in the next commit.
+        var parser = new Parser(new StringReader(text));
+        var open = new List<Frame>();
+        var anchors = new Dictionary<string, Anchor>(StringComparer.Ordinal);
+        long total = 0;
+        while (parser.MoveNext())
+        {
+            switch (parser.Current)
+            {
+                case DocumentStart:
+                    // Anchors belong to one document.
+                    anchors.Clear();
+                    break;
+                case AnchorAlias alias:
+                    // An unknown anchor is left to YamlStream.Load, which reports it.
+                    if (!anchors.TryGetValue(alias.Value.Value, out var target))
+                        break;
+                    if (target.Open)
+                        throw new YamlException(alias.Start, alias.End,
+                            $"the alias *{alias.Value.Value} is inside the node it names (an alias that contains itself)");
+                    Count(alias, target.Size, target.Height);
+                    break;
+                case Scalar scalar:
+                    if (!scalar.Anchor.IsEmpty)
+                        anchors[scalar.Anchor.Value] = new Anchor { Size = 1, Height = 1 };
+                    Count(scalar, 1, 1);
+                    break;
+                case NodeEvent start when start is SequenceStart or MappingStart:
+                    total++;
+                    if (total > maxNodes)
+                        throw TooMany(start);
+                    var frame = new Frame();
+                    if (!start.Anchor.IsEmpty)
+                        anchors[start.Anchor.Value] = frame.Anchor = new Anchor { Open = true };
+                    open.Add(frame);
+                    if (open.Count > maxDepth)
+                        throw TooDeep(start);
+                    break;
+                case SequenceEnd or MappingEnd when open.Count > 0:
+                    var done = open[^1];
+                    open.RemoveAt(open.Count - 1);
+                    if (done.Anchor is { } named)
+                    {
+                        named.Open = false;
+                        named.Size = done.Size;
+                        named.Height = done.Height;
+                    }
+
+                    if (open.Count > 0)
+                    {
+                        open[^1].Size += done.Size;
+                        open[^1].Height = Math.Max(open[^1].Height, done.Height + 1);
+                    }
+
+                    break;
+            }
+        }
+
+        // A node of `size` expanded nodes and `height` levels, at the current position.
+        void Count(ParsingEvent at, long size, int height)
+        {
+            total += size;
+            if (total > maxNodes)
+                throw TooMany(at);
+            if ((long)open.Count + height > maxDepth)
+                throw TooDeep(at);
+            if (open.Count > 0)
+            {
+                open[^1].Size += size;
+                open[^1].Height = Math.Max(open[^1].Height, height + 1);
+            }
+        }
+
+        YamlException TooMany(ParsingEvent at) =>
+            new(at.Start, at.End, $"the YAML has more than {maxNodes} nodes when its aliases are expanded");
+
+        YamlException TooDeep(ParsingEvent at) =>
+            new(at.Start, at.End, $"the YAML nests deeper than {maxDepth} levels when its aliases are expanded");
     }
 
     private sealed class Anchor

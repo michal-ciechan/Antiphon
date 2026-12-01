@@ -147,9 +147,7 @@ public class WorkflowTemplateService
 
         try
         {
-            var yamlStream = new YamlStream();
-            using var reader = new StringReader(yaml);
-            yamlStream.Load(reader);
+            var yamlStream = SafeYaml.Load(yaml);
 
             if (yamlStream.Documents.Count == 0)
             {
@@ -287,9 +285,7 @@ public class WorkflowTemplateService
         var selectableStages = false;
         try
         {
-            var yamlStream = new YamlStream();
-            using var reader = new StringReader(entity.YamlDefinition);
-            yamlStream.Load(reader);
+            var yamlStream = SafeYaml.Load(entity.YamlDefinition);
             if (yamlStream.Documents.Count > 0
                 && yamlStream.Documents[0].RootNode is YamlMappingNode root)
             {
