@@ -734,6 +734,25 @@ configuration key, read the old key only as a deprecated alias in one place: new
 values fail closed, removal scheduled for the next major."
 
 ---
+## 2026-12-01 - CARD-1729: skip Phase 8, go to Phase 9
+
+**Context:** CARD-1729 had finished phases 5 to 7 (Integrations, Runners and Tui, Git). The plan's next step was Phase 8:
+carve server/Application into its own project.
+
+**What the agent did:** It was lined up to take the phases in order, so Phase 8 came next.
+
+**What the owner preferred:** Skip Phase 8. Application stays in the server project, to be revisited with Phase 10. Go
+straight to Phase 9: repository and unit-of-work ports in Core, implemented by Persistence, so Application services and
+their tests stop needing EF and Postgres.
+
+**Principle (the agent's reading):** Order the phases by what they buy. Moving Application into its own project only
+changes where code compiles; taking the database out of Application removes Postgres from thousands of tests. The
+project move is cheaper and safer once the database edge is gone.
+
+**Candidate guidance:** "When a plan's phases are independent, do the one with the measurable payoff first and leave
+pure restructuring until it is either needed or cheaper."
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
