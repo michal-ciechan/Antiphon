@@ -56,15 +56,30 @@ namespace Antiphon.Nightly
         public static RcChunkOutcome Read(int? exitCode, bool outputDrainTimedOut, string resultsPath, RcSkipEntry[] expectedSkipRoster, string platform)
         {
             var exit = exitCode ?? 1;
+            if (exit == ZeroTestsRanExit && !outputDrainTimedOut)
+            {
+                // Exit 8 ("Zero tests ran") is tolerated only when every row is an expected platform skip on this platform,
+                // as the native verdict tolerates it (NightlyChunkVerdict.CoverageVerdict); anything else stays Failed exit-8.
+                var tolerated = Results(resultsPath, expectedSkipRoster, platform, true);
+                return tolerated.Outcome == "Passed" ? tolerated : Failed("exit-" + exit.ToString(CultureInfo.InvariantCulture));
+            }
             if (exit != 0) return Failed("exit-" + exit.ToString(CultureInfo.InvariantCulture));
             if (outputDrainTimedOut) return NotRun("drain-timeout");
+            return Results(resultsPath, expectedSkipRoster, platform, false);
+        }
+
+        /// <summary>The Microsoft Testing Platform exit code for a run in which no test executed.</summary>
+        const int ZeroTestsRanExit = 8;
+
+        static RcChunkOutcome Results(string resultsPath, RcSkipEntry[] expectedSkipRoster, string platform, bool zeroTestsRan)
+        {
             if (string.IsNullOrWhiteSpace(resultsPath) || !File.Exists(resultsPath)) return NotRun("results-missing");
             string text;
             try { text = File.ReadAllText(resultsPath); }
             catch (Exception) { return NotRun("results-unparseable"); }
             var roster = expectedSkipRoster ?? new RcSkipEntry[0];
-            if (TrxStart.IsMatch(text)) return Trx(resultsPath, text, roster, platform ?? "");
-            if (!string.IsNullOrWhiteSpace(text)) return Json(text, roster, platform ?? "");
+            if (TrxStart.IsMatch(text)) return Trx(resultsPath, text, roster, platform ?? "", zeroTestsRan);
+            if (!string.IsNullOrWhiteSpace(text)) return Json(text, roster, platform ?? "", zeroTestsRan);
             return NotRun("results-unparseable");
         }
 
@@ -94,7 +109,7 @@ namespace Antiphon.Nightly
 
         // ---- TRX -------------------------------------------------------------------------------------------------
 
-        static RcChunkOutcome Trx(string path, string text, RcSkipEntry[] roster, string platform)
+        static RcChunkOutcome Trx(string path, string text, RcSkipEntry[] roster, string platform, bool zeroTestsRan)
         {
             var doc = new XmlDocument { XmlResolver = null };
             try { doc.LoadXml(text); }
@@ -109,11 +124,13 @@ namespace Antiphon.Nightly
             var failedText = counters.GetAttribute("failed");
             if (!AllDigits(failedText) || !int.TryParse(failedText, NumberStyles.None, CultureInfo.InvariantCulture, out var failed))
                 return NotRun("results-summary-unreadable");
-            if (!string.Equals(summary.Outcome, "Completed", StringComparison.Ordinal)) return Failed("summary-outcome");
+            // A zero-tests-ran launch writes a Failed summary; Checked then requires every row to be an expected skip.
+            if (!string.Equals(summary.Outcome, "Completed", StringComparison.Ordinal)
+                && !(zeroTestsRan && string.Equals(summary.Outcome, "Failed", StringComparison.Ordinal))) return Failed("summary-outcome");
             if (TestPhaseFiles.Kind(path, out _) != "regular") return NotRun("results-unreadable");
             var read = NightlyTrx.Identities(doc);
             if (read.Error.Length > 0) return NotRun("results-unreadable");
-            return Checked(read.Rows, summary.Total, summary.Executed, failed, true, roster, platform);
+            return Checked(read.Rows, summary.Total, summary.Executed, failed, true, roster, platform, zeroTestsRan);
         }
 
         static bool AllDigits(string text)
@@ -129,7 +146,7 @@ namespace Antiphon.Nightly
         // {"executed":n,"failed":n,"coverageComplete":bool,"rows":[{"Outcome":..,"Identity":..,"DebugTrace":..}]}.
         // Names match ignoring case, as ConvertFrom-Json's objects did; a later duplicate wins, and names that differ
         // only in case are unparseable.
-        static RcChunkOutcome Json(string text, RcSkipEntry[] roster, string platform)
+        static RcChunkOutcome Json(string text, RcSkipEntry[] roster, string platform, bool zeroTestsRan)
         {
             JsonDocument doc;
             try { doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 1024 }); }
@@ -165,7 +182,7 @@ namespace Antiphon.Nightly
                     rows.Add(new TrxIdentity { Outcome = outcome, Identity = identity, ClassName = className, MethodName = methodName, DebugTrace = trace, Display = identity });
                 }
                 if (rows.Count == 0) return NotRun("results-summary-unreadable");
-                return Checked(rows.ToArray(), rows.Count, executed, failed, coverageEl.ValueKind == JsonValueKind.True, roster, platform);
+                return Checked(rows.ToArray(), rows.Count, executed, failed, coverageEl.ValueKind == JsonValueKind.True, roster, platform, zeroTestsRan);
             }
         }
 
@@ -244,7 +261,7 @@ namespace Antiphon.Nightly
         // The coverage verdict of the native results check for one launch at exit 0, with no sha, ref or policy
         // expectation, no discovery and no stale-roster warnings; then the reported counters must agree with the rows.
         static RcChunkOutcome Checked(TrxIdentity[] rows, int reportedTotal, int reportedExecuted, int reportedFailed, bool callerCoverageComplete,
-            RcSkipEntry[] roster, string platform)
+            RcSkipEntry[] roster, string platform, bool zeroTestsRan)
         {
             foreach (var entry in roster)
                 if (entry != null && ReasonClassOf(entry) == null) return NotRun("results-unreadable");
@@ -262,6 +279,7 @@ namespace Antiphon.Nightly
             var unknown = new List<TrxIdentity>();
             var unexecuted = new List<TrxIdentity>();
             var passed = 0;
+            var expectedSkips = 0;
             foreach (var row in rows)
             {
                 switch (NightlyClassNames.NormalizedOutcome(row.Outcome))
@@ -269,7 +287,7 @@ namespace Antiphon.Nightly
                     case "Passed": passed++; break;
                     case "Failed": failed.Add(row); break;
                     case "Skipped": skipped.Add(row); break;
-                    case "NotExecuted": if (!ExpectedSkip(row, platform, roster)) unexecuted.Add(row); break;
+                    case "NotExecuted": if (ExpectedSkip(row, platform, roster)) expectedSkips++; else unexecuted.Add(row); break;
                     default: unknown.Add(row); break;
                 }
             }
@@ -279,6 +297,8 @@ namespace Antiphon.Nightly
             if (skipped.Count > 0) { coverageComplete = false; reasons.Add("skipped:" + Identities(skipped)); }
             if (reportedExecuted != passed + failed.Count || reportedFailed != failed.Count) return NotRun("results-counter-mismatch");
             if (reportedTotal != rows.Length) return NotRun("results-counter-mismatch");
+            // Exit 8: no row ran, and every row is an expected skip (NightlyChunkVerdict.CoverageVerdict allExpectedSkips).
+            if (zeroTestsRan && (rows.Length == 0 || expectedSkips != rows.Length)) return Failed("zero-tests-ran");
             if (testsPassed && coverageComplete && callerCoverageComplete && reportedFailed == 0) return Passed();
             var first = FirstReason(reasons);
             return Failed(first.Length == 0 ? "coverage-incomplete" : first);

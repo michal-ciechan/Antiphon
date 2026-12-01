@@ -610,6 +610,58 @@ public sealed class RcRunEvidenceTests
         Contract(nameof(ShadowPassedIsAtLeastTheRealCheck));
     }
 
+    // rc run e4e44164 (task 9d999d61): a chunk whose only test is an expected platform skip exits 8 ("Zero tests ran") with
+    // a TRX summary of Failed and notExecuted=1. The native verdict tolerates that exit when every row is a roster skip; the
+    // recorded chunk outcome must agree instead of recording Failed exit-8.
+    private const string C1105Test = "Antiphon.Tests.Scripts.RemoteScriptContractTests.C1105_Resume_extraction_is_closed";
+    private const string C1105Reason = "CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.";
+    private static readonly RcSkipEntry[] C1105Roster = [new RcSkipEntry(C1105Test, "windows", C1105Reason, "")];
+    private static readonly TrxRow C1105Skip = new("1", "Antiphon.Tests.Scripts.RemoteScriptContractTests", "C1105_Resume_extraction_is_closed", "NotExecuted", "Skipped: " + C1105Reason);
+
+    [Test, Timeout(60_000)]
+    public void ZeroTestsRanChunkOfExpectedSkipsPasses()
+    {
+        using var fixture = new RcInputFixtureRepository("re-");
+        var results = Dir(fixture, "results");
+        var trx = Path.Combine(results, "all-skipped.trx");
+        WriteTrx(trx, "Failed", 1, 0, 0, 0, 1, C1105Skip);
+        var shadow = RcChunkOutcome.Read(8, false, trx, C1105Roster, "windows");
+        Note(shadow.Outcome == "Passed" && shadow.Reason.Length == 0, "expected-all-skip-exit-8-passes outcome=" + shadow.Outcome + " reason=" + shadow.Reason);
+        var bound = RcChunkOutcome.Bind(shadow, true, true, [], true, "");
+        Note(bound.Outcome == "Passed", "expected-all-skip-binds-passed outcome=" + bound.Outcome);
+        Contract(nameof(ZeroTestsRanChunkOfExpectedSkipsPasses));
+    }
+
+    [Test, Timeout(60_000)]
+    public void ZeroTestsRanChunkThatIsNotAllExpectedSkipsFails()
+    {
+        using var fixture = new RcInputFixtureRepository("re-");
+        var results = Dir(fixture, "results");
+        void Fails(string label, RcChunkOutcome outcome) =>
+            Note(outcome.Outcome == "Failed" && outcome.Reason == "exit-8", label + " outcome=" + outcome.Outcome + " reason=" + outcome.Reason);
+        var skipped = Path.Combine(results, "all-skipped.trx");
+        WriteTrx(skipped, "Failed", 1, 0, 0, 0, 1, C1105Skip);
+        Fails("no-roster", RcChunkOutcome.Read(8, false, skipped, null!, "windows"));
+        Fails("other-platform", RcChunkOutcome.Read(8, false, skipped, C1105Roster, "linux"));
+        var wrongReason = Path.Combine(results, "wrong-reason.trx");
+        WriteTrx(wrongReason, "Failed", 1, 0, 0, 0, 1, C1105Skip with { DebugTrace = "Skipped: something else" });
+        Fails("unexpected-skip-reason", RcChunkOutcome.Read(8, false, wrongReason, C1105Roster, "windows"));
+        var empty = Path.Combine(results, "zero-rows.trx");
+        WriteTrx(empty, "Failed", 0, 0, 0, 0, 0);
+        Fails("zero-rows", RcChunkOutcome.Read(8, false, empty, C1105Roster, "windows"));
+        var mixed = Path.Combine(results, "mixed.trx");
+        WriteTrx(mixed, "Failed", 2, 0, 0, 0, 2, C1105Skip, new TrxRow("2", "Ns.Sample", "Method", "NotExecuted", "Skipped: not listed"));
+        Fails("one-unexpected-skip", RcChunkOutcome.Read(8, false, mixed, C1105Roster, "windows"));
+        var withPass = Path.Combine(results, "with-pass.trx");
+        WriteTrx(withPass, "Completed", 2, 1, 1, 0, 1, C1105Skip, new TrxRow("2", "Ns.Sample", "Method", "Passed"));
+        Fails("exit-8-with-a-pass", RcChunkOutcome.Read(8, false, withPass, C1105Roster, "windows"));
+        Fails("results-missing", RcChunkOutcome.Read(8, false, Path.Combine(results, "missing.trx"), C1105Roster, "windows"));
+        Fails("drain-timeout", RcChunkOutcome.Read(8, true, skipped, C1105Roster, "windows"));
+        var other = RcChunkOutcome.Read(2, false, skipped, C1105Roster, "windows");
+        Note(other.Outcome == "Failed" && other.Reason == "exit-2", "other-exit-still-fails reason=" + other.Reason);
+        Contract(nameof(ZeroTestsRanChunkThatIsNotAllExpectedSkipsFails));
+    }
+
     // CARD-2008. The recorded shadow outcome goes through the native suite verdict (NightlyChunkVerdict) and log freshness.
     [Test, Timeout(120_000)]
     public void ShadowPassedMatchesNativeBranch()
