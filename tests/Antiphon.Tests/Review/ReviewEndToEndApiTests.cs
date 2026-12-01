@@ -455,7 +455,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
     /// <summary>The real host with the code host, decision model, reviewer agents and verifier scripted.</summary>
     public sealed class Factory : AntiphonWebAppFactory
     {
-        public ScriptedCodeHost Host { get; } = new();
+        public ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true };
         public ScriptedDecisions Decisions { get; } = new();
         public ScriptedReviewer Reviewer { get; } = new();
         public ScriptedCompletions Completions { get; } = new();

@@ -18,7 +18,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task Packs_carry_the_PR_description_and_small_changed_files_whole()
     {
-        const int number = 117;
+        const int number = 140;
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Host.FileContents[(HeadSha, "src/Lease.cs")] = "namespace Leasing;\n\npublic sealed class Lease { /* whole-file marker */ }\n";
         factory.Decisions.Categorise(externalContract: 0.1);

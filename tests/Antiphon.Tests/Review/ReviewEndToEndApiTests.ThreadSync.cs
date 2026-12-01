@@ -16,7 +16,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task Refresh_syncs_replies_resolved_state_and_other_reviewers_threads()
     {
-        const int number = 122;
+        const int number = 145;
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);

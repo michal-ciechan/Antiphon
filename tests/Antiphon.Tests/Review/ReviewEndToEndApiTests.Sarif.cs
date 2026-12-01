@@ -18,7 +18,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task An_overlaid_sarif_step_posts_analyzer_findings_and_folds_a_model_finding_on_the_same_line()
     {
-        const int number = 119;
+        const int number = 142;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);

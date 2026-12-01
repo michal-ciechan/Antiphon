@@ -20,7 +20,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task Pinned_sources_add_checks_and_reviewer_instructions_named_by_source_and_sha()
     {
-        const int number = 121;
+        const int number = 144;
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Host.FileContents[(PromptsSha, "review/checks/correctness/EXT-0001.md")] = """
             ---
