@@ -240,6 +240,8 @@ export interface DecisionScoresDto {
 export interface DecisionCheckDto {
   id: string
   title: string | null
+  /** GitHub #67: where the check came from: seed, instance, repo, or "source <name>@<sha>" */
+  layer?: string | null
 }
 
 /** Categorise fills changeKind, scores and categories; select fills selectedChecks. */

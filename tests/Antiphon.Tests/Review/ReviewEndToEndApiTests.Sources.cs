@@ -60,6 +60,8 @@ public partial class ReviewEndToEndApiTests
             var select = Node(run, 1, "select").GetProperty("summary").GetString()!;
             select.ShouldContain("1 from source prompts@c0ffee00c0ff");
             select.ShouldContain("EXT-0001 (source prompts@c0ffee00c0ff)");
+            Node(run, 1, "select").GetProperty("decision").GetProperty("selectedChecks").EnumerateArray()
+                .Single(c => c.GetProperty("id").GetString() == "EXT-0001").GetProperty("layer").GetString().ShouldBe("source prompts@c0ffee00c0ff");
             factory.Reviewer.Requests.Where(r => r.RunId.ToString() == id)
                 .ShouldAllBe(r => r.Pack.Contains("## source style@c0ffee00c0ff") && r.Pack.Contains("Keep each finding short."));
         }

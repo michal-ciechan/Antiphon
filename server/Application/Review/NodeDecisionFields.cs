@@ -60,7 +60,7 @@ public static class NodeDecisionFields
             if (candidate.ValueKind == JsonValueKind.Object
                 && candidate.TryGetProperty("selected", out var flag) && flag.ValueKind == JsonValueKind.True
                 && String(candidate, "id") is { } id)
-                selected.Add(new DecisionCheckDto(id, String(candidate, "title")));
+                selected.Add(new DecisionCheckDto(id, String(candidate, "title"), String(candidate, "layer")));
         }
 
         return selected;

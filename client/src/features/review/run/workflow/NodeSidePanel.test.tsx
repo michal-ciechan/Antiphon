@@ -55,7 +55,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
         id: 'execution-2',
         iteration: 2,
         summary: null,
-        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input' }, { id: 'perf-02', title: null }] },
+        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }] },
       }),
     )
 
@@ -70,7 +70,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
 
     expect(within(selected).queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(within(within(selected).getByRole('list', { name: 'Selected checks' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['sec-01 · Validate input', 'perf-02'])
+      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02'])
   })
 
   it('renders nothing extra for executions without decision fields', () => {

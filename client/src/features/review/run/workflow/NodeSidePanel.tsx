@@ -176,7 +176,12 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
         <Box>
           <Text size="xs" c="dimmed">Selected checks</Text>
           <Text component="ul" aria-label="Selected checks" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
-            {selectedChecks.map((check, index) => <li key={index}>{check.title ? `${check.id} · ${check.title}` : check.id}</li>)}
+            {selectedChecks.map((check, index) => (
+              <li key={index}>
+                {check.title ? `${check.id} · ${check.title}` : check.id}
+                {check.layer ? ` (${check.layer})` : ''}
+              </li>
+            ))}
           </Text>
         </Box>
       )}

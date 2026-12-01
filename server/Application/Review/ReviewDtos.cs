@@ -153,7 +153,7 @@ public sealed record NodeDecisionDto(
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
-public sealed record DecisionCheckDto(string Id, string? Title);
+public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null);
 
 /// <summary>
 /// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every
