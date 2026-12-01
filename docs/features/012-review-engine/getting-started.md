@@ -792,7 +792,9 @@ values:
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity` and
   `SimpleChange` (next section).
 - An entry replaces each rule it sets. A list replaces the instance list rather than adding to it.
-  Rules the entry leaves out keep the instance value.
+  Rules the entry leaves out keep the instance value. An entry cannot set an empty list: .NET
+  configuration binding drops `[]`, so the repo keeps the instance list. To turn a list rule off for
+  a repo, give it a value that never matches, such as `"HumanRequiredCategories": ["none"]`.
 - The key is `owner/name`, matched without regard to case, or a glob with `*` and `?`. An exact
   key wins over a glob. Among globs, the one with the most literal characters wins.
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
@@ -835,10 +837,17 @@ every changed file. Its run then skips categorise, select and review and goes st
 - `AllowedKeys` are dotted YAML paths. `*` is one segment and `**` is any number of segments,
   including none. Sequence items are numbered, as in `containers.0.image`. Every YAML value that
   differs between base and head must sit under an allowed key. Comment and formatting changes don't
-  count.
+  count. A value whose YAML tag or quoting changes (`!Sub "x"` to `"x"`, `3` to `"3"`) has changed.
+- A file is never simple when two of its values print as the same dotted path (a literal
+  `"image.repository"` key beside a nested `image: {repository: ...}`), when a key changes from a
+  mapping to a sequence or a value (or its container's tag changes), or when it nests deeper than 64
+  levels or has more than 20,000 nodes (CARD-2200). Each document of a multi-document file is
+  compared with the document at the same position.
 - `ValuePattern`, when set, is a regular expression that every new value must match. Use it to
   keep pre-release tags, such as branch builds, `-rc`, `-beta` or SHA tags, on the normal path. A
-  removed key never matches it.
+  removed key never matches it. A pattern that is not a valid regular expression, or that takes more
+  than a second on a value, sends the file to the normal path with that reason; a later rule can
+  still explain it.
 - `OnPatternMismatch` (GitHub #99) decides what a refused value does when every changed key is
   allowed. `review` (the default) leaves it to the normal review. `human` still runs the normal review
   for findings, and also makes a person approve the PR. The reason reads, for example,
@@ -882,7 +891,12 @@ gets a "Shipped changes" section with:
 - an instruction to anchor findings on the bumped line, with the real location in the body.
 
 The packs step's summary says `reviewed bump 1.2.100 -> 1.2.150 = owner/orders v1.2.100..v1.2.150
-(12 commits, 40 files)`. When the refs can't be found, it says `source range not resolved`. Not built
+(12 commits, 40 files)`. When the refs can't be found, it says `source range not resolved`. At most
+five bumps per PR are resolved (each costs two code-host calls and adds its files and diff to every
+pack); the rest are listed by name under "Not resolved: over the cap", and the summary counts them.
+A change that keeps the value's text (only its quoting or tag) is not a bump. A PR the simple-change
+rules accept skips the packs step, so it gets no shipped-changes review: keep `ShippedSources` keys
+out of simple-change rules when the shipped code should be reviewed. Not built
 yet: resolvers from OCI image labels or a CI build lookup, a separate check catalogue selection for
 the range, and deployment-specific checks.
 
