@@ -21673,6 +21673,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewSarif.cs",
+      "classes": [
+        "ReviewSarifTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewService.cs",
       "classes": [
         "ReviewPackDispatchApiTests",
@@ -28432,6 +28438,7 @@
         "ReviewPromptNodeTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewSarifTests",
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
         "ReviewWorkflowApiTests"
@@ -41046,6 +41053,12 @@
         "CheckpointRecoveryWindowsTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointToolSourceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewSarifTests.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {
