@@ -46,7 +46,10 @@ internal sealed class RuntimeModelObserver : IObserver<DiagnosticListener>, IObs
             && Activity.Current?.GetTagItem("antiphon.fixture") is string fixture and ("db-runtime" or "harness-runtime"))
             // TUnit keeps the first test ambient while awaiting assembly hooks. Its concrete
             // assembly-hook scope, rather than TestContext presence, identifies this boundary.
-            Initialized.Add((fixture, context.Model, AssemblyHookContext.Current?.Assembly == typeof(TestDbFixture).Assembly));
+            // rc e4e44164 g135: compare with this test assembly, the one whose Before(Assembly) hook
+            // runs the warm-up. TestDbFixture is compiled into Antiphon.Tests.Support.Persistence
+            // since CARD-1729 P3, so its assembly never equals the hook scope.
+            Initialized.Add((fixture, context.Model, AssemblyHookContext.Current?.Assembly == typeof(AssemblyHooks).Assembly));
     }
 
     public void OnCompleted() { }
