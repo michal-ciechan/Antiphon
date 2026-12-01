@@ -71,6 +71,12 @@ public sealed class ReviewPolicySettings
     public int PackDiffTokenBudget { get; set; } = 24_000;
 
     /// <summary>
+    /// GitHub #71: changed files at most this many characters long are added whole to every pack (read at the head),
+    /// within the diff budget, for reviewers without a checkout. 0 (the default) adds none.
+    /// </summary>
+    public int PackWholeFileMaxChars { get; set; }
+
+    /// <summary>
     /// What a failed step does, by workflow node id, over the workflow's own <c>onFailure</c>:
     /// <c>continue</c> (the run goes on, the step shows failed-continued) or <c>stop</c> (the run fails).
     /// For example <c>Review:Policy:OnFailure:publish = continue</c>.

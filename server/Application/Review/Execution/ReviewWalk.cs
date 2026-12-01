@@ -189,6 +189,27 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     public ICodeHost Host => Binding.Host;
 
+    private string? _description;
+    private bool _descriptionRead;
+
+    /// <summary>GitHub #71: the PR description from the code host, read once per walk; null when there is none or it cannot be read.</summary>
+    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct)
+    {
+        if (_descriptionRead)
+            return _description;
+        try
+        {
+            _description = (await Host.GetPullRequestAsync(Binding.Target, ct)).Description;
+        }
+        catch (CodeHostException)
+        {
+            _description = null;
+        }
+
+        _descriptionRead = true;
+        return _description;
+    }
+
     /// <summary>The recipient backlink to this run, or null without a valid public base URL.</summary>
     public string? PublicRunLink =>
         ReviewRunUrl.Link(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
