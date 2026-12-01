@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using System.Net;
 using System.Text;
 using Shouldly;
@@ -102,6 +103,18 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         "ANTIPHON_TASK_TOKEN" => Token,
         _ => null,
     };
+
+    // Launch returns this process, so the in-process executor stands in for the launched
+    // tool copy; like the real executor it must present the run's tool directory as its
+    // image, or the evidence pack check refuses that copy as a foreign file.
+    private sealed class LaunchedImageIo : ForwardingNativeIo, ICheckpointCleanupIo
+    {
+        public LaunchedImageIo() => Context = new CheckpointCleanupContext(this, new CheckpointNativeGitRunner());
+        public CheckpointCleanupContext Context { get; }
+        public string? RunDirectory { get; set; }
+        string ICheckpointCleanupIo.ImageDirectory =>
+            RunDirectory is null ? ImageDirectory : Path.Combine(RunDirectory, "tool") + Path.DirectorySeparatorChar;
+    }
 
     private static Task HoldDelay(TimeSpan _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
 
@@ -481,8 +494,10 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
         var starterRoot = TempDir();
         var starterHandler = new OwnerHandler();
+        var starterImage = new LaunchedImageIo();
         var starterRuntime = new CheckpointApp.Runtime
         {
+            CleanupContext = starterImage.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = starterHandler,
             Delay = HoldDelay, Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
@@ -492,6 +507,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var started = await CheckpointApp.StartAsync(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true },
             starterRoot, TextWriter.Null, starterRuntime);
         started.ExitCode.ShouldBe(0);
+        starterImage.RunDirectory = started.RunDirectory;
         (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, starterRuntime)).ShouldBe(0);
 
         var crashing = new FakeDriver();
@@ -700,8 +716,10 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var handler = new OwnerHandler();
         var root = TempDir();
         LaunchRequest? launch = null;
+        var image = new LaunchedImageIo();
         var runtime = new CheckpointApp.Runtime
         {
+            CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler,
             ToolDirectory = TinyToolDirectory(),
@@ -716,8 +734,10 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         string.Join(' ', launch.Arguments).ShouldNotContain(Token);
         var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(File.ReadAllText(Path.Combine(started.RunDirectory, "request.json")), CheckpointApp.Json)!;
         request.OwnerTaskId.ShouldBe(TaskId.ToString());
+        image.RunDirectory = started.RunDirectory;
         (await CheckpointApp.ExecuteAsync(started.RunDirectory, CancellationToken.None, new CheckpointApp.Runtime
         {
+            CleanupContext = image.Context,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = OwnerEnvironment(), OwnerHandler = handler, Delay = HoldDelay,
             Driver = new FakeDriver(), Slots = new FixedSlotClient("off"),
