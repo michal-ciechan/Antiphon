@@ -517,7 +517,36 @@ namespace Antiphon.Nightly
                     else if (!methodsByClass.ContainsKey(className)) whole.Add(className);
                 }
             }
-            foreach (var path in derived.Skipped) incomplete.Add("allowlisted:" + path);
+            // Task 90a1d815: Antiphon.sln is diff-aware. A change that only adds projects selects the test classes declared
+            // under the added projects; anything else stays whole, its reason naming the rule that fired (SolutionImpact).
+            SolutionImpactResult solution = null;
+            foreach (var path in derived.Skipped)
+            {
+                if (path != SolutionImpact.SolutionPath)
+                {
+                    incomplete.Add("allowlisted:" + path);
+                    continue;
+                }
+                solution = SolutionDecision();
+                if (solution.Whole)
+                {
+                    incomplete.Add("allowlisted:" + path + ";" + solution.Rule);
+                    continue;
+                }
+                foreach (var project in solution.Added)
+                {
+                    var directory = project.Directory;
+                    if (directory.Length == 0) continue;
+                    foreach (var file in _census.ClassesByFile.Where(pair => pair.Key.StartsWith(directory + "/", StringComparison.Ordinal)))
+                        foreach (var className in file.Value)
+                        {
+                            if (!className.EndsWith("Tests", StringComparison.Ordinal)) continue;
+                            Reason(className, "solution-added-project", path, null);
+                            if (index.WindowsOnly.Contains(className) && !index.LinuxOnly.Contains(className)) windowsWhole.Add(className);
+                            else if (!methodsByClass.ContainsKey(className)) whole.Add(className);
+                        }
+                }
+            }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
             var entries = new List<ImpactedRecord>();
@@ -558,8 +587,35 @@ namespace Antiphon.Nightly
                 .Add("owed", derived.Owed.Select(row => new ImpactedRecord().Add("path", row.Path).Add("count", row.Count)
                     .Add("listed", row.Classes != null).Add("classes", row.Classes ?? Empty)).ToList())
                 .Add("filters", Rows(rows, false)).Add("windowsFilters", Rows(windowsRows, false));
+            if (solution != null)
+                payload.Add("solution", new ImpactedRecord().Add("path", SolutionImpact.SolutionPath).Add("whole", solution.Whole).Add("rule", solution.Rule)
+                    .Add("added", solution.Added.Select(p => new ImpactedRecord().Add("name", p.Name).Add("path", p.Path.Replace('\\', '/'))).ToList()));
             ExitJson(payload, 0);
             return 0;
+        }
+
+        // Task 90a1d815: the Antiphon.sln verdict of the --range: the solution at both ends through git show. Without a
+        // two-ended range (--path, --file-list, a single revision) or when either end cannot be read, it is whole.
+        private SolutionImpactResult SolutionDecision()
+        {
+            var range = (_options.Range ?? "").Trim();
+            if (range.Length == 0) return SolutionImpactResult.WholeBecause("sln-no-range");
+            var three = range.IndexOf("...", StringComparison.Ordinal);
+            var two = range.IndexOf("..", StringComparison.Ordinal);
+            if (two < 0) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
+            var cut = three >= 0 ? three : two;
+            var oldRef = range.Substring(0, cut);
+            var newRef = range.Substring(cut + (three >= 0 ? 3 : 2));
+            if (oldRef.Length == 0 || newRef.Length == 0 || newRef.Contains("..", StringComparison.Ordinal)) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
+            if (three >= 0)
+            {
+                var mergeBase = Git("merge-base", oldRef, newRef);
+                if (mergeBase.Exit != 0 || mergeBase.Stdout.Trim().Length == 0) return SolutionImpactResult.WholeBecause("sln-unreadable:old");
+                oldRef = mergeBase.Stdout.Trim();
+            }
+            var before = Git("show", oldRef + ":" + SolutionImpact.SolutionPath);
+            var after = Git("show", newRef + ":" + SolutionImpact.SolutionPath);
+            return SolutionImpact.Classify(before.Exit == 0 ? before.Stdout : null, after.Exit == 0 ? after.Stdout : null);
         }
 
         private readonly Dictionary<string, string> _assemblies = new Dictionary<string, string>(StringComparer.Ordinal);

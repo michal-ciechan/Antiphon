@@ -216,7 +216,8 @@ namespace Antiphon.Nightly
                     + " skipped-passed=" + skip.Count + " carried=" + skip.Count(r => !string.Equals(r.PassedSha, oldSha, StringComparison.OrdinalIgnoreCase)),
                 "ESTIMATE run=" + run.Count + " chunks " + estimate,
                 "IMPACT whole=" + (impact.Whole ? "true" : "false") + " classes=" + impact.Classes.Length
-                    + (impact.IncompleteReasons.Length > 0 ? " reasons=" + string.Join(",", impact.IncompleteReasons) : ""),
+                    + (impact.IncompleteReasons.Length > 0 ? " reasons=" + string.Join(",", impact.IncompleteReasons) : "")
+                    + (impact.SolutionRule.Length > 0 ? " solution=" + impact.SolutionRule : ""),
                 "SELECTION " + selectionPath,
                 "PRIOR-FAILURES " + seedPath + " SHA256 " + digest,
                 "CARRY " + carryPath,
