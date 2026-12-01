@@ -98,7 +98,15 @@
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
     ],
+    "src/Antiphon.Server.Integrations/Antiphon.Server.Integrations.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
+      "server"
+    ],
+    "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj": [
+      "claude-runner",
+      "codex-runner",
       "server"
     ],
     "src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj": [
@@ -180,7 +188,15 @@
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj": [
       "git-operations"
     ],
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
+      "claude-runner",
+      "codex-runner",
       "server"
     ],
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj": [
@@ -222,6 +238,12 @@
     ],
     "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [
       "test-support"
+    ],
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "server",
+      "shared-pty-runner"
     ],
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"

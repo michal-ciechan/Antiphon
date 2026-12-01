@@ -451,7 +451,10 @@ public sealed class DerivedImpactIndexTests
                 classes.ShouldContain(name);
             }
         }
-        classes.ShouldContain("AgentTuiSecretMigratorTests");
+        // A derived class: InboxConversationMigrationTests calls migrator.MigrateAsync(previous). A data migrator's
+        // MigrateAsync(CancellationToken.None) is not derived (AgentTuiSecretMigratorTests).
+        classes.ShouldContain("InboxConversationMigrationTests");
+        classes.ShouldNotContain("AgentTuiSecretMigratorTests");
         WholeClasses(json.RootElement, "filters").ShouldContain("WholeMigrationHistoryTests");
         AssertEmptyIds(json.RootElement);
     }

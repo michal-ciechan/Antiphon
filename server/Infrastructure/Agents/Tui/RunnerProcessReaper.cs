@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.Extensions.Hosting;
 
 namespace Antiphon.Server.Infrastructure.Agents.Tui;
 

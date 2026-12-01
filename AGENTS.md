@@ -16,6 +16,7 @@ AGENTS.md is the universal index and mandatory safety core for this repository. 
 | Inspecting agents, boards, and live sessions over HTTP | [docs/ops-http.md](docs/ops-http.md); full route map [docs/antiphon-api.md](docs/antiphon-api.md) |
 | Retrieving desktop, runner, Hangfire, remote, and transcript logs | [docs/logs.md](docs/logs.md) |
 | Workflow tracker configuration | [docs/workflow-tracker-block.md](docs/workflow-tracker-block.md) |
+| Review-engine checks: writing them, or importing an external review prompt or skill | [Importing an external review prompt or skill](docs/features/012-review-engine/getting-started.md#importing-an-external-review-prompt-or-skill-github-70), [antiphon-review-checks](.claude/skills/antiphon-review-checks/SKILL.md) |
 | Agent kinds, provider settings, remote control, and Codex test isolation | [docs/agent-kinds.md](docs/agent-kinds.md), [docs/ai-agent-tui-configuration.md](docs/ai-agent-tui-configuration.md) |
 | Agent CLI upgrades and new models: upgrade the CLI and run the tests first, then roll, then route | [docs/cli-upgrade.md](docs/cli-upgrade.md), [antiphon-cli-upgrade](.claude/skills/antiphon-cli-upgrade/SKILL.md) |
 | Secrets, keys, and configuration custody | [docs/agent-credentials.md](docs/agent-credentials.md) |

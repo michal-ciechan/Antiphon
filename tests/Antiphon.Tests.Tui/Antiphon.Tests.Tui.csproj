@@ -1,0 +1,157 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    CARD-1729 phase 6 (T2 of docs/superpowers/plans/2026-11-30-sealed-build-reuse-and-test-split.md): the agent TUI and
+    agent adapter tests carved out of Antiphon.Tests, files moved with git mv under their folders (AgentTui/, Agents/),
+    namespaces unchanged. They still need the server, so the references are Antiphon.Tests' own. Helpers that
+    Antiphon.Tests also uses stay there and are linked here. Classes that the CARD-2082 roster, the historical
+    checkpoint selections, the live-lane roster, the rc exclusions or the expected-skip roster name stay in
+    Antiphon.Tests: docs/superpowers/plans/2026-12-01-card-1729-phase5-6.md. The suite shares the PTY
+    ProcessSpawnLimit lane, so it runs alone after Antiphon.Tests (CARD-1729 D-6; native suites never overlap).
+    AssemblyHooks.cs owns the hooks its tests relied on (decision 4).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="0.41.3" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" Version="1.15.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.21" />
+    <PackageReference Include="Hangfire.AspNetCore" Version="1.8.25" />
+    <PackageReference Include="Hangfire.InMemory" Version="1.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.21" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.20" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.21" />
+    <PackageReference Include="System.Management" Version="9.0.21" />
+    <PackageReference Include="Testcontainers.Redpanda" Version="4.14.0" />
+    <ProjectReference Include="..\..\server\Antiphon.Server.csproj" Aliases="global,server" />
+    <ProjectReference Include="..\..\src\Antiphon.Resilience\Antiphon.Resilience.csproj" />
+    <ProjectReference Include="..\..\scripts\lib\Antiphon.Nightly\Antiphon.Nightly.csproj" />
+    <ProjectReference Include="..\..\scripts\lib\Antiphon.LiveLane\Antiphon.LiveLane.csproj" />
+    <ProjectReference Include="..\..\scripts\lib\Antiphon.CliLauncher\Antiphon.CliLauncher.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.HostCleanup\Antiphon.HostCleanup.csproj" />
+    <ProjectReference Include="..\Antiphon.DockerStack.Fixture\Antiphon.DockerStack.Fixture.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.NightlyWatchdog\Antiphon.NightlyWatchdog.csproj" />
+    <ProjectReference Include="..\..\tools\Antiphon.Checkpoints\Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="..\..\tools\Antiphon.TimeoutAudit\Antiphon.TimeoutAudit.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.IO.WriteBehind\Antiphon.IO.WriteBehind.csproj" />
+    <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit.Core\Antiphon.LandGraphAudit.Core.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.Messaging.Client.Testing\Antiphon.Messaging.Client.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build the fake providers and the script harness host (ClaudeEffortFixtureTraceTests); CopyStagedHelpers owns their output. -->
+    <ProjectReference Include="..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**\*" />
+    <ProjectReference Include="..\..\src\Antiphon.FakeClaude\Antiphon.FakeClaude.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeClaude\Antiphon.FakeClaude.csproj" Folder="fakeclaude" Glob="**\*" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Folder="fakegrok" Glob="**\*" />
+  </ItemGroup>
+  <Import Project="../Shared/StagedHelpers.targets" />
+
+  <ItemGroup>
+    <Content Include="..\Antiphon.Tests\Agents\Fixtures\**" Link="Agents\Fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Antiphon.Agents.Pty.Tests\Fixtures\CodexStartup\**\*" Link="Fixtures\CodexStartup\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Antiphon.Agents.Pty.Tests\CodexStartupFixtures.cs" Link="Agents\CodexStartupFixtures.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrServer.cs" Link="TestHelpers\FakeHerdrServer.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs" Link="TestHelpers\FakeHerdrTransport.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs" Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\LocalHttpRunner.cs" Link="TestHelpers\LocalHttpRunner.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs" Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
+    <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
+    <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
+    <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
+    <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />
+    <Compile Include="..\Shared\NativeLinuxOnlyAttribute.cs" Link="TestSupport\NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="..\Shared\PlatformTaxonomy.cs" Link="TestSupport\PlatformTaxonomy.cs" />
+    <Compile Include="..\Shared\ExpectedDurationAttribute.cs" Link="TestSupport\ExpectedDurationAttribute.cs" />
+    <Compile Include="..\Shared\ExpectedDurationRoster.cs" Link="TestSupport\ExpectedDurationRoster.cs" />
+    <Compile Include="..\Shared\NativeLinuxPolicyWitness.cs" Link="TestSupport\NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Antiphon.Agents.Pty.Tests/EffortTestScreen.cs" Link="Agents/EffortTestScreen.cs" />
+    <Compile Include="../Antiphon.Messaging.Tests/KestrelLoopback.cs" Link="TestHelpers/KestrelLoopback.cs" />
+    <Compile Include="../Antiphon.Messaging.Tests/FakeSlack/FakeSlackServer.cs" Link="TestHelpers/FakeSlackServer.cs" />
+    <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
+    <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
+    <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
+    <Compile Include="..\Antiphon.Tests\ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolation.cs" Link="TestHelpers\LibGit2ConfigIsolation.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" />
+    <EmbeddedResource Include="..\Shared\NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+    <EmbeddedResource Include="..\Shared\PlatformTaxonomy.cs" LogicalName="Antiphon.TestSupport.PlatformTaxonomy.cs" />
+    <EmbeddedResource Include="..\Shared\NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
+    <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Helpers Antiphon.Tests still uses: they stay there and are compiled here by link (CARD-1729 phase 4 pattern). -->
+    <Compile Include="../Antiphon.Tests/Agents/AbsenceCertificateShape.cs" Link="Agents/AbsenceCertificateShape.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/FakeAgentProtocolAdapter.cs" Link="Agents/FakeAgentProtocolAdapter.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/HeadedClaudeGate.cs" Link="Agents/HeadedClaudeGate.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/HeadedCodexGate.cs" Link="Agents/HeadedCodexGate.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/HerdrRealCliCanarySupport.cs" Link="Agents/HerdrRealCliCanarySupport.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/ProviderEndpointCanaryHarness.cs" Link="Agents/ProviderEndpointCanaryHarness.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/PtyTempBatch.cs" Link="Agents/PtyTempBatch.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/RealCliStubBServerHarness.cs" Link="Agents/RealCliStubBServerHarness.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/RealCliStubClaudeConfig.cs" Link="Agents/RealCliStubClaudeConfig.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/RealCliStubGate.cs" Link="Agents/RealCliStubGate.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/ScriptedClaudeInputGuard.cs" Link="Agents/ScriptedClaudeInputGuard.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/Application/DelegateScriptRunner.cs" Link="Application/DelegateScriptRunner.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/LinuxScriptHarnessProcess.cs" Link="Scripts/LinuxScriptHarnessProcess.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeGit.cs" Link="Scripts/Nightly/FakeGit.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs" Link="Scripts/Nightly/FakeProcessTable.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FakeTestHost.cs" Link="Scripts/Nightly/FakeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs" Link="Scripts/Nightly/NightlyFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs" Link="Scripts/Nightly/RecordingLauncher.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarness.cs" Link="Scripts/ScriptHarness.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessProcess.cs" Link="Scripts/ScriptHarnessProcess.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessProcessFixture.cs" Link="Scripts/ScriptHarnessProcessFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessWindowsProcessFixture.cs" Link="Scripts/ScriptHarnessWindowsProcessFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/WindowsScriptHarnessProcess.cs" Link="Scripts/WindowsScriptHarnessProcess.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs" Link="TestHelpers/BridgeQueueHarness.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ChannelOutboundTestDriver.cs" Link="TestHelpers/ChannelOutboundTestDriver.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ClaudeDialogFixture.cs" Link="TestHelpers/ClaudeDialogFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DelegationTestServices.cs" Link="TestHelpers/DelegationTestServices.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureComposer.cs" Link="TestHelpers/EffortFixtureComposer.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeReceiveControl.cs" Link="TestHelpers/PhoneHomeReceiveControl.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeTestHost.cs" Link="TestHelpers/PhoneHomeTestHost.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs" Link="TestHelpers/RecordingSessionStopper.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/RollingRunnerSettings.cs" Link="TestHelpers/RollingRunnerSettings.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/StartRefGit.cs" Link="TestHelpers/StartRefGit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/StoreAwareTranscript.cs" Link="TestHelpers/StoreAwareTranscript.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/WorktreeLockChild.cs" Link="TestHelpers/WorktreeLockChild.cs" />
+  </ItemGroup>
+</Project>

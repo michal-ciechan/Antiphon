@@ -175,6 +175,8 @@ public static class ReviewSelectionSteps
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
         prefix += ReviewShippedChanges.Section(shipped, walk.Policy.DiffWindowChars);
+        // GitHub #80: what the analyzers already reported, so reviewers do not repeat it.
+        prefix += ReviewSarif.PackSection(ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step))?.Findings ?? []);
         var prefixHash = Sha(prefix);
         // GitHub #72: the instance and repo reviewer instructions close every pack.
         var instructions = await ReviewReviewerInstructions.LoadAsync(

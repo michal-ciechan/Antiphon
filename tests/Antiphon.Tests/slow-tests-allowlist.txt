@@ -128,12 +128,6 @@ Antiphon.Tests.Application.DispatchBaseNotificationTests
 Antiphon.Tests.Application.AgentSessionServiceIntegrationTests
 # CARD-0487: historical allowance, live runtime cost.
 Antiphon.Tests.Application.AgentSessionRuntimeTests
-# CARD-0487: historical allowance, raw PTY adapter cost.
-Antiphon.Tests.Agents.RawPtyAdapterTests
-# CARD-0487: historical allowance, Claude local-shell PTY cost.
-Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests
-# CARD-0487: historical allowance, Codex local-shell PTY cost.
-Antiphon.Tests.Agents.CodexAdapterLocalShellTests
 # CARD-0487: historical allowance, headed slash-command reconciliation.
 Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
 # CARD-0487: historical allowance, project readiness Git batch.

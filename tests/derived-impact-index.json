@@ -2914,9 +2914,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 102,
+      "classes": 103,
       "reason": "cap",
-      "owed": 77,
+      "owed": 78,
       "first": [
         "RoutingPinServiceTests",
         "StartRefAvailabilityTests",
@@ -2987,6 +2987,7 @@
         "RoutingPinServiceTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultSettingsTests",
+        "ScheduleCardActionTests",
         "ScheduleSweepTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "StageOutcomeSummaryTests",
@@ -19536,6 +19537,16 @@
       ]
     },
     {
+      "path": "server/Application/Core/ProviderDialogObservationService.cs",
+      "classes": [
+        "Card1761RunnerReadPollTests",
+        "ClaudeAdapterLocalShellTests",
+        "DialogDeliveryAdmissionTests",
+        "RunnerStartupStaleObservationTests",
+        "WindowsDeliveryFixtureWitnessTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ProviderEndpoint.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -21686,6 +21697,12 @@
       "path": "server/Application/Review/ReviewRunUrl.cs",
       "classes": [
         "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewSarif.cs",
+      "classes": [
+        "ReviewSarifTests"
       ]
     },
     {
@@ -25896,16 +25913,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/ProviderDialogObservationService.cs",
-      "classes": [
-        "Card1761RunnerReadPollTests",
-        "ClaudeAdapterLocalShellTests",
-        "DialogDeliveryAdmissionTests",
-        "RunnerStartupStaleObservationTests",
-        "WindowsDeliveryFixtureWitnessTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ProviderEndpointLayers.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -28448,6 +28455,7 @@
         "ReviewPromptNodeTests",
         "ReviewRepoPolicyTests",
         "ReviewRoundsPolicyTests",
+        "ReviewSarifTests",
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
         "ReviewWorkflowApiTests"
@@ -37353,7 +37361,19 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
       ]
@@ -38114,6 +38134,40 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Tui/Agents/ClaudeAdapterLocalShellTests.cs",
+      "classes": [
+        "TuiProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Tui/Agents/CodexAdapterLocalShellTests.cs",
+      "classes": [
+        "TuiProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Tui/Agents/CodexResponseAnalyzerTests.cs",
+      "classes": [
+        "ChangeAwareReleaseTests",
+        "TestSelectionCatalogTests",
+        "TestSelectionDependencyTests",
+        "TestSelectionExecutionTests",
+        "TestSelectionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Tui/Agents/RawPtyAdapterTests.cs",
+      "classes": [
+        "TuiProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/AgentTui/AgentTuiLaunchResolverTests.cs",
       "classes": [
         "CodexCliObservationTests",
@@ -38151,12 +38205,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Agents/ClaudeAdapterLocalShellTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Agents/ClaudeRealCliStubProxyCanaryTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -38169,25 +38217,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Agents/CodexAdapterLocalShellTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Agents/CodexResponseAnalyzerTests.cs",
-      "classes": [
-        "ChangeAwareReleaseTests",
-        "TestSelectionCatalogTests",
-        "TestSelectionDependencyTests",
-        "TestSelectionExecutionTests",
-        "TestSelectionTests"
       ]
     },
     {
@@ -38313,12 +38345,6 @@
       "classes": [
         "CodexAdapterLocalShellTests",
         "RawPtyAdapterTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Agents/RawPtyAdapterTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -41056,6 +41082,12 @@
         "CheckpointRecoveryWindowsTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointToolSourceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewSarifTests.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {

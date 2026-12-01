@@ -197,6 +197,9 @@ public static class ReviewReviewSteps
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
             .Where(o => o.Output is not null)
             .ToList();
+        // GitHub #80: static-analysis findings from this iteration's AnalyseSarif step join as one more group.
+        if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step)) is { Findings.Count: > 0 } analysis)
+            outputs.Add((ReviewSarif.Group, analysis));
         var diff = await walk.DiffAsync(walk.WholeRange, ct);
         var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
         var openKeys = open.ToDictionary(f => Fingerprint(f.FilePath, f.Anchor), f => f.Key);
@@ -251,6 +254,17 @@ public static class ReviewReviewSteps
                 }
 
                 kept[key] = candidate;
+            }
+        }
+
+        // GitHub #80: a model finding on the same line as an analyzer finding is the same report; the analyzer's is kept.
+        foreach (var analyzer in kept.Values.Where(c => c.Group == ReviewSarif.Group).ToList())
+        {
+            foreach (var (key, model) in kept.Where(k => k.Value.Group != ReviewSarif.Group && k.Value.File == analyzer.File && k.Value.Line == analyzer.Line).ToList())
+            {
+                kept.Remove(key);
+                dropped.Add(new DroppedFinding(model.Group, model.Check, model.File, model.Anchor, $"duplicate of analyzer finding {analyzer.Check} on the same line",
+                    model.Severity.ToString().ToLowerInvariant(), model.Confidence, model.Title, model.Line));
             }
         }
 

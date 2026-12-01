@@ -57,6 +57,9 @@ public class Schedule
     /// <summary>Skip a fire while the previous fire's task is still open.</summary>
     public bool SkipIfPreviousOpen { get; set; }
 
+    /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts, as JSON (<c>ScheduledReviewRunRequest</c>).</summary>
+    public string? ReviewRunRequestJson { get; set; }
+
     // ---- Recurrence payload ----
     /// <summary>Once: the UTC instant.</summary>
     public DateTime? FireAt { get; set; }

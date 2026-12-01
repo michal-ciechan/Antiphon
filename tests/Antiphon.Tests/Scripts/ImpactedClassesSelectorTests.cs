@@ -95,7 +95,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 .ShouldBeTrue(path + " selects " + name);
     }
 
-    [GeneratedRegex(@"MigrateAsync\s*\(\s*[^)\s]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"MigrateAsync\s*\(\s*(?![\w.]*(?:ct|[Tt]oken|CancellationToken\.None)\s*\))[^)\s]", RegexOptions.CultureInvariant)]
     private static partial Regex MigrateTarget();
 
     [GeneratedRegex(@"\bIMigrator\b", RegexOptions.CultureInvariant)]

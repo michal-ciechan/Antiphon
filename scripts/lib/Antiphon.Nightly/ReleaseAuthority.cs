@@ -281,6 +281,9 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj", "checkpoints"),
             ("tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj", "server-core"),
             ("tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj", "server-persistence"),
+            ("tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj", "server-integrations"),
+            ("tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj", "server-runners"),
+            ("tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj", "tui"),
             ("tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj", "antiphon-scripts"),
             ("tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj", "invariants"),
         };
