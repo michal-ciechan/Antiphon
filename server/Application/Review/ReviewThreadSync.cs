@@ -41,16 +41,23 @@ public static class ReviewThreadSync
                     var marker = Marker(comment.CommentId);
                     if (finding.Events.Any(e => e.Text?.EndsWith(marker, StringComparison.Ordinal) == true))
                         continue;
+                    // GitHub #64: what the reply says on Antiphon's own thread. A claim never closes a finding: "fixed" is
+                    // WillFix (still open until a round verifies it), "by design" is Disputed.
+                    var action = external ? ReviewFindingAction.Reply : Classify(comment.Body);
                     addEvent(new ReviewFindingEvent
                     {
                         Id = Guid.NewGuid(),
                         FindingId = finding.Id,
-                        Action = ReviewFindingAction.Reply,
+                        Action = action,
                         ActorLogin = comment.AuthorLogin,
                         Text = $"{comment.Body.Trim()}\n\n{marker}",
                         SyncState = ReviewSyncState.NotApplicable,
                         CreatedAt = comment.CreatedAt == DateTime.MinValue ? now : comment.CreatedAt,
                     });
+                    if (action == ReviewFindingAction.Fixed && finding.Status == ReviewFindingStatus.Open)
+                        (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
+                    else if (action == ReviewFindingAction.Dispute && finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
+                        (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
                     replies++;
                 }
 
@@ -100,6 +107,22 @@ public static class ReviewThreadSync
         findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase));
 
     public static string Marker(string commentId) => $"(code host comment {commentId})";
+
+    /// <summary>
+    /// GitHub #64: a reply's intent from its wording. "Fixed in abc1234", "done", "addressed": Fixed. "By design", "intended",
+    /// "won't fix", "not a bug", "false positive": Dispute. Anything else: Reply. A negated "not fixed" stays a reply.
+    /// </summary>
+    public static ReviewFindingAction Classify(string body)
+    {
+        var text = body.Trim().ToLowerInvariant();
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(by design|as designed|intended|intentional|won'?t fix|wontfix|not a (bug|problem|defect|issue)|false positive)\b"))
+            return ReviewFindingAction.Dispute;
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(not|isn'?t|wasn'?t|un)\s*(yet\s+)?(fixed|done|addressed)\b"))
+            return ReviewFindingAction.Reply;
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(fixed|done|addressed|resolved)\b"))
+            return ReviewFindingAction.Fixed;
+        return ReviewFindingAction.Reply;
+    }
 
     private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now)
     {

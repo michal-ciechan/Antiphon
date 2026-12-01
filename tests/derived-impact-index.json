@@ -21777,6 +21777,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewThreadSync.cs",
+      "classes": [
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
       "classes": [
         "ReviewKafkaTriggerTests"
