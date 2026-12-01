@@ -110,8 +110,13 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>File contents by (sha, path); any other read is refused as unsupported.</summary>
     public ConcurrentDictionary<(string Sha, string Path), string> FileContents { get; } = new();
 
+    /// <summary>A failure to throw for a read of the given path instead of answering it (null: none).</summary>
+    public Func<string, CodeHostException?>? ReadFailure { get; set; }
+
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) =>
-        FileContents.TryGetValue((sha, path), out var text)
+        ReadFailure?.Invoke(path) is { } failure
+            ? throw failure
+            : FileContents.TryGetValue((sha, path), out var text)
             ? Task.FromResult<string?>(text)
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
