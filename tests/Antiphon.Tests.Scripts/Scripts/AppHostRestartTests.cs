@@ -139,6 +139,10 @@ public sealed class AppHostRestartTests
         r.Text.ShouldContain("Nothing was killed");
     }
 
+    // The budget the answered T-8 cases give the real client: a 202/403/404/500 stub answers at once, so the budget only bounds
+    // how long a loaded host may take to schedule the stub and the client (rc a4f7e6f8 saw a 2 s budget expire on the 202 case).
+    private const int AnsweredBudgetSec = 2;
+
     // CARD-0716 T-8: the real graceful stop (AppHostGracefulStop.Run on AppHostHttp.Post) against a loopback server: the class,
     // pid and detail of each answer, the token header and path, and the token never in any result.
     [Test]
@@ -152,10 +156,10 @@ public sealed class AppHostRestartTests
         var outputs = new List<string>();
         foreach (var (status, body, hold, timeout, klass, pid, detail) in new (int, string, int, int, string, int?, string?)[]
                  {
-                     (202, "{\"pid\":4242}", 0, 2, "accepted", 4242, null),
-                     (403, "", 0, 2, "refused", null, "http 403"),
-                     (404, "", 0, 2, "unsupported", null, "http 404"),
-                     (500, "", 0, 2, "error", null, "http 500"),
+                     (202, "{\"pid\":4242}", 0, AnsweredBudgetSec, "accepted", 4242, null),
+                     (403, "", 0, AnsweredBudgetSec, "refused", null, "http 403"),
+                     (404, "", 0, AnsweredBudgetSec, "unsupported", null, "http 404"),
+                     (500, "", 0, AnsweredBudgetSec, "error", null, "http 500"),
                      (200, "", 5, 1, "unreachable", null, "timeout"),
                  })
         {
@@ -178,6 +182,21 @@ public sealed class AppHostRestartTests
         outputs.Add(refused.ToString());
         outputs.Add(missing.ToString());
         string.Join("\n", outputs).ShouldNotContain(sentinel);
+    }
+
+    // rc a4f7e6f8 (antiphon-scripts-all): T-8's 202 case read (unreachable, , timeout) when the loaded host took longer than the
+    // answered budget to schedule the stub's reply. A reply that comes 3 s late (a scheduling stall, not a hung server) is still
+    // classified by its status.
+    [Test]
+    [ParallelLimiter<TestHelpers.ProcessSpawnLimit>]
+    public async Task T8_a_reply_stalled_by_a_loaded_host_is_still_classified_within_the_answered_budget()
+    {
+        using var world = new AppHostWorld();
+        var token = world.PathOf("operator-token");
+        File.WriteAllText(token, "C716-STALL-TOKEN");
+        using var server = new LoopbackServer(202, "{\"pid\":4242}", TimeSpan.FromSeconds(3));
+        var result = await Task.Run(() => AppHostGracefulStop.Run(world.Files, token, server.BaseUrl, "restart-apphost", AnsweredBudgetSec, AppHostHttp.Post));
+        (result.Class, result.Pid, result.Detail).ShouldBe(("accepted", (int?)4242, (string?)null), "a 3 s stalled 202 inside the answered budget");
     }
 
     // ---- CARD-1533: the refusal and the timeout never tell an operator to delete a fresh lock ----
