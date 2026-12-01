@@ -23,6 +23,7 @@ public sealed class DbRateSampler : BackgroundService
     private readonly string _countersSql;
     private readonly string _textSql;
     private readonly DbRateAvailability _availability;
+    private readonly TimeProvider _clock;
 
     public DbRateSampler(
         IServiceScopeFactory scopes,
@@ -30,8 +31,10 @@ public sealed class DbRateSampler : BackgroundService
         DbRateWindow window,
         DbCommandMetrics commands,
         DbCallSiteMetrics sites,
-        ILogger<DbRateSampler> logger)
+        ILogger<DbRateSampler> logger,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _scopes = scopes;
         _settings = settings.Value;
         _window = window;
@@ -59,7 +62,7 @@ public sealed class DbRateSampler : BackgroundService
 
     private async Task SampleAsync(CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         var tick = _availability.Next(now);
         if (tick == DbRateTick.Skip)
             return;
