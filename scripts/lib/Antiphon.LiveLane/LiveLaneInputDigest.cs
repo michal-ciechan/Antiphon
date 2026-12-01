@@ -123,8 +123,10 @@ namespace Antiphon.LiveLane
         /// and the policy hash was resealed.
         /// The rc run e4e44164 unexecuted-outcome repair (task ea975365) moved it from 0999ec71 to f0e805f0: the rc profile gained
         /// method rows for the ReviewLiveGitHubTests and ClaudeCliLiveTests live-credential gates, and the policy hash was resealed.
+        /// The rc run a4f7e6f8 ordinary-all-profile-1876 repair (task 8fe8cdc9) moved it from f0e805f0 to 75540921: the Windows rc
+        /// profile excludes the nine unconditional CARD-1050 native-Linux tests by method, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "f0e805f03c54f17faeae283bf6d4e5f984bde33e3f2caa2757455f26b867fc5c";
+        public const string Pinned = "75540921099ad801c9d17634e671f1c677ec06bb4f4e60502f93e213c31910e9";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

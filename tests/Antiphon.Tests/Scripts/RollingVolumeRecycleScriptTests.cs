@@ -2769,6 +2769,7 @@ public sealed class RollingVolumeRecycleScriptTests
     // needs that proof. A readable origin does not bypass a mismatch, and v1 text
     // is not temp authority.
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C1008_Host_proof_admits_only_an_authenticated_private_origin()
     {

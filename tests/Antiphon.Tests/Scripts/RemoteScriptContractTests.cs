@@ -2897,6 +2897,7 @@ public sealed class RemoteScriptContractTests
     // The resume witness pastes production functions. This fails when one of those
     // functions calls a function that the paste does not define and does not stub.
     [Test]
+    [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C1105_Resume_extraction_is_closed() => C1105AuditContract("closure");
 
