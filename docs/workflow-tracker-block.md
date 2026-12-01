@@ -140,7 +140,18 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
   rates it, the sync adds the matching `priority:*` label if missing so GitHub and the card agree).
   The priority label carries the importance *name*: `priority:critical`, `priority:high`,
   `priority:low`. `Normal` importance exports no priority label. A human
-  edit of those on GitHub is rewritten on the next sync. **Known noise mode (CARD-0171):** a human
+  edit of those on GitHub is rewritten on the next sync, **except that the sync never moves an
+  issue's status label backwards on its own** (operator 2026-12-01): in the order
+  `status:backlog -> status:in-progress -> status:review -> status:done`, when the issue's furthest
+  status label is ahead of the card's, the sync keeps the issue's label and logs the hold once
+  (per process), unless the card itself moved or was reopened (a `Move`/`Reopen` revision by anyone
+  but the tracker sync) after the ref's `LastOutboundSyncedAt` as it stood before that pass. A
+  card-originated change still wins, even backwards. `status:needs-decision`, `status:canceled` and
+  unknown `status:*` labels are outside the order and keep the card-wins rule. The issue label is
+  not adopted into the card: a card behind its issue stays where it is until someone moves it
+  (`TrackerCardStatePushService.ResolveDesiredStatusLabel`). Closing is unchanged: a Done/Canceled
+  card closes the issue, and a closed issue drops out of the active fetch and its card is closed by
+  the read-side stale reconciliation, whoever closed it. **Known noise mode (CARD-0171):** a human
   who re-adds a managed label every cycle produces `labelsChanged=1` on every run, so a
   notify-enabled board would say "labels updated on 1 issue" every 3 hours forever. Mitigation is
   documented, not built: if it happens, drop label-only runs from the notification gate behind a
@@ -160,7 +171,7 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
 
 ### Preserved Gotcha #69
 
-- **GitHub Issues bidirectional sync is YAML-activated and write-triggered, never tick-written** (CARD-0166): activation is derived from the workflow `tracker:` block on save (`kind` / `repository` / `token_key` / `sync_out_create` / `export_since` — see `docs/workflow-tracker-block.md`); there is no board PATCH for TrackerKind. The sync owns managed labels `status:*` and (export-origin) `priority:*` — a human edit of those on GitHub is rewritten next sync. Reads stay on the orchestrator tick behind `Orchestrator:TrackerSyncIntervalMinutes` (default 30); **writes never run from the tick** (`OrchestratorService` must not reference `TrackerBidirectionalSyncService`). Bidirectional pushes only from `POST /api/boards/{id}/tracker/sync`, `POST /api/tracker-sync/run`, `scripts/github-sync.ps1`, the board "Sync tracker now" button, or Windmill `u/lndcobra/antiphon_github_sync`. v1 is GitHub-only; comment edits/deletions after posting, assignees/milestones, GH Projects, webhooks, auto-injecting GH comments into agent sessions, a TrackerConfig form UI, and archive→GH-close are explicitly out of scope.
+- **GitHub Issues bidirectional sync is YAML-activated and write-triggered, never tick-written** (CARD-0166): activation is derived from the workflow `tracker:` block on save (`kind` / `repository` / `token_key` / `sync_out_create` / `export_since` — see `docs/workflow-tracker-block.md`); there is no board PATCH for TrackerKind. The sync owns managed labels `status:*` and (export-origin) `priority:*` — a human edit of those on GitHub is rewritten next sync, except a `status:*` label ahead of its card, which is never moved backwards without a card-originated move (see Ownership above). Reads stay on the orchestrator tick behind `Orchestrator:TrackerSyncIntervalMinutes` (default 30); **writes never run from the tick** (`OrchestratorService` must not reference `TrackerBidirectionalSyncService`). Bidirectional pushes only from `POST /api/boards/{id}/tracker/sync`, `POST /api/tracker-sync/run`, `scripts/github-sync.ps1`, the board "Sync tracker now" button, or Windmill `u/lndcobra/antiphon_github_sync`. v1 is GitHub-only; comment edits/deletions after posting, assignees/milestones, GH Projects, webhooks, auto-injecting GH comments into agent sessions, a TrackerConfig form UI, and archive→GH-close are explicitly out of scope.
 
 ### Preserved Gotcha #70
 
