@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
