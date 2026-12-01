@@ -616,15 +616,57 @@ public sealed class ReviewService(
     }
 
     public const string FinishReportNode = "review-run-finish";
+    public const string ReconcileNode = "review-run-reconcile";
+
+    /// <summary>
+    /// GitHub #66: closes out the PR's review conversations, on any run including a Merged or Closed one: syncs the threads
+    /// (#64), checks each open finding against the PR's current head (#65's rule), replies "still present" on Antiphon's
+    /// threads whose line is still there (once per head), and lets finding sync post the Fixed verdicts and resolve those
+    /// threads. Records a <see cref="ReconcileNode"/> node, and with <paramref name="comment"/> posts its summary on the PR.
+    /// Other reviewers' threads are listed, not answered: their verdict needs a model.
+    /// </summary>
+    public async Task<ReviewFinishReport> ReconcileAsync(Guid id, bool comment, CancellationToken ct)
+    {
+        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
+            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw reads.RunNotFound(id);
+        if (run.Subject.PrNumber is null || run.DryRun)
+            throw new ConflictException("Only a live pull request review can be reconciled.", "review_reconcile_not_applicable");
+
+        var binding = router.Resolve(run.Subject);
+        var pr = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
+        var now = Now();
+        await SyncThreadsAsync(run, now, ct);
+        var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
+        var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true);
+        run.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        if (comment && binding.Host.Capabilities.CanPostConversation)
+        {
+            try
+            {
+                await binding.Host.PostConversationCommentAsync(binding.Target, "**Antiphon review reconciled**\n\n" + report.Summary(), ct);
+            }
+            catch (CodeHostException)
+            {
+                // Best effort: the run keeps the report.
+            }
+        }
+
+        await PublishAsync(id, ct);
+        return report;
+    }
 
     /// <summary>
     /// GitHub #65: before a run ends on merge or close, its open findings are checked against the final head
     /// (<see cref="ReviewFinishCheck"/>) and a <see cref="FinishReportNode"/> node records the verdicts and what is left open.
     /// The check reads files through the code host; without file reads every open finding is reported as still open.
     /// </summary>
-    private async Task FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now, CancellationToken ct)
+    private async Task<ReviewFinishReport> FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now,
+        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false)
     {
-        var findings = await db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         CodeHostBinding? binding = null;
         try
         {
@@ -644,7 +686,8 @@ public sealed class ReviewService(
         ReviewFinishReport report;
         try
         {
-            report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings, ReadAsync, now, e => db.ReviewFindingEvents.Add(e));
+            report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings, ReadAsync, now, e => db.ReviewFindingEvents.Add(e),
+                replyStillPresent);
         }
         catch (CodeHostException ex)
         {
@@ -660,7 +703,7 @@ public sealed class ReviewService(
         {
             Id = Guid.NewGuid(),
             RunId = run.Id,
-            NodeId = FinishReportNode,
+            NodeId = nodeId,
             Iteration = 0,
             Sequence = sequence + 1,
             Kind = ReviewNodeKind.Code,
@@ -671,6 +714,7 @@ public sealed class ReviewService(
             Summary = report.Summary(),
             OutputJson = JsonSerializer.Serialize(report),
         });
+        return report;
     }
 
     /// <summary>
