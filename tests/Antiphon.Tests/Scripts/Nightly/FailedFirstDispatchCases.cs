@@ -236,7 +236,10 @@ internal static class FailedFirstDispatchCases
             GitRef = "origin/master",
             Policy = policy.Object,
             PolicyHash = policy.Hash,
-            Platform = "windows",
+            // CARD-2082: an rc run on windows requires the invariant prefix, which always discovers every suite first and
+            // never takes the lazy per-suite path. These arms exercise the lazy coordinator and the history barrier, so they
+            // run as an rc run on linux, where RequiresInvariantPrefix is false.
+            Platform = "linux",
             StartedAt = DateTime.UtcNow.AddSeconds(-1),
             BuildSeconds = 1.25,
             ProfileAware = true,
