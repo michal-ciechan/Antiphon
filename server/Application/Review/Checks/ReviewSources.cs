@@ -1,0 +1,116 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+
+namespace Antiphon.Server.Application.Review.Checks;
+
+/// <summary>A source resolved for a run: the binding to read it through, the commit read, and whether that commit was pinned.</summary>
+public sealed record ResolvedReviewSource(ReviewSourceSettings Source, CodeHostBinding Binding, string Sha, bool Pinned)
+{
+    public string Label => $"{Source.Name}@{(Sha.Length > 12 ? Sha[..12] : Sha)}{(Pinned ? "" : " (floating " + Source.Ref + ")")}";
+}
+
+/// <summary>
+/// GitHub #67: pinned external sources of checks and reviewer instructions (<c>Review:Sources</c>): a repo, a path, and a
+/// commit. A <c>Sha</c> pins the source, so a run is reproducible and moving it is an explicit config change; a <c>Ref</c>
+/// alone floats and is resolved to a commit for each run, which the select summary shows. Mode <c>checks</c> reads every
+/// <c>*.md</c> under the path as a check file (a layer between the seeds and the instance checks); mode <c>instructions</c>
+/// reads one Markdown file into the reviewer instructions layer (#72), before the instance file.
+/// </summary>
+public static class ReviewSources
+{
+    public const string ChecksMode = "checks";
+    public const string InstructionsMode = "instructions";
+    public const string SourcePrefix = "source:";
+
+    public static async Task<ResolvedReviewSource?> ResolveAsync(CodeHostRouter router, ReviewSourceSettings source, List<string> problems,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(source.Repo) || string.IsNullOrWhiteSpace(source.Name))
+        {
+            problems.Add("A Review:Sources entry needs a name and a repo.");
+            return null;
+        }
+
+        try
+        {
+            var binding = router.Resolve(source.Host, source.Repo.Trim(), null, null, null);
+            if (!binding.Host.Capabilities.CanReadFiles)
+            {
+                problems.Add($"Source {source.Name}: the code host for {source.Repo} cannot read files.");
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(source.Sha))
+                return new ResolvedReviewSource(source, binding, source.Sha.Trim(), true);
+            if (string.IsNullOrWhiteSpace(source.Ref))
+            {
+                problems.Add($"Source {source.Name}: set Sha (a pin) or Ref.");
+                return null;
+            }
+
+            var resolved = await binding.Host.CompareAsync(binding.Target, source.Ref.Trim(), source.Ref.Trim(), ct);
+            return new ResolvedReviewSource(source, binding, resolved.ToSha, false);
+        }
+        catch (CodeHostException ex)
+        {
+            problems.Add($"Source {source.Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    public static async Task<List<ReviewCheck>> LoadChecksAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources, List<string> problems,
+        Func<ReviewCheckParseResult, List<string>, ReviewCheck?> add, CancellationToken ct)
+    {
+        var checks = new List<ReviewCheck>();
+        foreach (var source in sources.Where(s => string.Equals(s.Mode, ChecksMode, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (await ResolveAsync(router, source, problems, ct) is not { } resolved)
+                continue;
+            var root = (source.Path ?? "").Trim().Trim('/');
+            try
+            {
+                var paths = await resolved.Binding.Host.ListFilesAsync(resolved.Binding.Target, resolved.Sha, root, ct);
+                foreach (var path in paths.Where(p => p.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+                {
+                    var text = await resolved.Binding.Host.ReadFileAsync(resolved.Binding.Target, resolved.Sha, path, ct);
+                    if (text is null)
+                        continue;
+                    var relative = root.Length > 0 && path.StartsWith(root + "/", StringComparison.Ordinal) ? path[(root.Length + 1)..] : path;
+                    var category = relative.Contains('/') ? relative[..relative.IndexOf('/')] : "general";
+                    if (add(ReviewCheckParser.Parse(text, $"{SourcePrefix}{resolved.Label}:{relative}", category), problems) is { } check)
+                        checks.Add(check);
+                }
+            }
+            catch (CodeHostException ex)
+            {
+                problems.Add($"Source {source.Name}: {ex.Message}");
+            }
+        }
+
+        return checks;
+    }
+
+    /// <summary>The instructions-mode sources' texts, each named by its label, for the reviewer instructions layer.</summary>
+    public static async Task<List<(string Name, string Text)>> LoadInstructionsAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources,
+        List<string> problems, CancellationToken ct)
+    {
+        var layers = new List<(string, string)>();
+        foreach (var source in sources.Where(s => string.Equals(s.Mode, InstructionsMode, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (await ResolveAsync(router, source, problems, ct) is not { } resolved)
+                continue;
+            try
+            {
+                if (await resolved.Binding.Host.ReadFileAsync(resolved.Binding.Target, resolved.Sha, (source.Path ?? "").Trim().Trim('/'), ct) is { } text
+                    && !string.IsNullOrWhiteSpace(text))
+                    layers.Add(($"source {resolved.Label}", text));
+            }
+            catch (CodeHostException ex)
+            {
+                problems.Add($"Source {source.Name}: {ex.Message}");
+            }
+        }
+
+        return layers;
+    }
+}
