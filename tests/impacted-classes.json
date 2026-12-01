@@ -96,17 +96,7 @@
       ],
       "classes": [
         "AppDbContextModelTests",
-        "C0824RefOnlyIdentityInvariantTests",
-        "C0824RefOnlySnapshotMigrationInvariantTests",
-        "C1514HostLoadMigrationInvariantTests",
-        "Card1619ExitPersistenceInvariantTests",
-        "DispatchBaseNotificationInvariantTests",
-        "DispatchConcurrencyMigrationInvariantTests",
-        "OrchestratorInstructionsMigrationShapeTests",
-        "PostLandMutationAdmissionInvariantTests",
-        "SessionTranscriptSummaryMigrationInvariantTests",
-        "TaskPlatformPersistenceInvariantTests",
-        "WorktreeBaseSelectionInvariantTests"
+        "SessionTranscriptSummaryMigrationInvariantTests"
       ]
     },
     {

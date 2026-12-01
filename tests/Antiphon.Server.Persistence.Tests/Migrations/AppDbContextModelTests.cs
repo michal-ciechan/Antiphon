@@ -1,4 +1,5 @@
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -135,5 +136,55 @@ public sealed class AppDbContextModelTests
         var index = db.Model.FindEntityType(typeof(AgentTaskLanding))!.GetIndexes()
             .Single(candidate => candidate.GetDatabaseName() == "IX_AgentTaskLandings_TargetBuildFailure");
         index.GetFilter().ShouldBe("\"VerificationFailureStep\" = 'build'");
+    }
+
+    /// <summary>CARD-0824 (folded from C0824RefOnlyIdentityInvariantTests): the ref-only mode and its durable binding.</summary>
+    [Test]
+    public void Ref_only_mode_and_binding_are_declared()
+    {
+        using var db = NewContext();
+        var task = db.Model.FindEntityType(typeof(AgentTask))!;
+        task.FindProperty(nameof(AgentTask.DesktopWorkspaceKind)).ShouldNotBeNull("persisted-mode=RefOnly");
+        Convert.ToInt32(task.FindProperty(nameof(AgentTask.DesktopWorkspaceKind))!.GetDefaultValue())
+            .ShouldBe((int)DesktopWorkspaceKind.Checkout, "legacy-default=Checkout");
+        task.FindProperty(nameof(AgentTask.TaskRefWorkspaceBindingId)).ShouldNotBeNull("persisted-binding=expected");
+        var binding = db.Model.FindEntityType(typeof(TaskRefWorkspaceBinding)).ShouldNotBeNull("durable-binding-schema");
+        binding.GetIndexes().Any(i => i.IsUnique && i.Properties.Select(p => p.Name).SequenceEqual([nameof(TaskRefWorkspaceBinding.TaskId)]))
+            .ShouldBeTrue("duplicate-task-rejected");
+        binding.GetIndexes().Any(i => i.IsUnique && i.Properties.Select(p => p.Name)
+            .SequenceEqual([nameof(TaskRefWorkspaceBinding.RepositoryPath), nameof(TaskRefWorkspaceBinding.FullRef)]))
+            .ShouldBeTrue("duplicate-ref-rejected");
+    }
+
+    /// <summary>CARD-1619 (folded from Card1619ExitPersistenceInvariantTests): exit evidence columns stay nullable.</summary>
+    [Test]
+    public void Exit_evidence_columns_are_nullable()
+    {
+        using var db = NewContext();
+        foreach (var entity in new[] { typeof(AgentSession), typeof(RunAttempt), typeof(AgentIncident) })
+            db.Model.FindEntityType(entity)!.FindProperty("ExitSignal")!.IsNullable.ShouldBeTrue(entity.Name);
+        db.Model.FindEntityType(typeof(AgentSession))!.FindProperty("ExitStopIntentJson")!.IsNullable.ShouldBeTrue();
+    }
+
+    /// <summary>CARD-0822 R-8 (folded from OrchestratorInstructionsMigrationShapeTests): the state table and the session column.</summary>
+    [Test]
+    public void Orchestrator_instructions_state_table_and_session_column_are_declared()
+    {
+        using var db = NewContext();
+        var state = db.Model.FindEntityType(typeof(OrchestratorInstructionsState));
+        state.ShouldNotBeNull();
+        state.GetTableName().ShouldBe("OrchestratorInstructionsStates");
+        state.FindProperty(nameof(OrchestratorInstructionsState.Version))!.GetMaxLength().ShouldBe(16);
+        state.FindProperty(nameof(OrchestratorInstructionsState.Body))!.GetMaxLength().ShouldBeNull();
+        state.FindProperty(nameof(OrchestratorInstructionsState.SnapshotJson))!.GetMaxLength().ShouldBeNull();
+        state.FindProperty(nameof(OrchestratorInstructionsState.LastReason))!.GetMaxLength().ShouldBe(200);
+        state.FindProperty(nameof(OrchestratorInstructionsState.WrittenPath))!.GetMaxLength().ShouldBe(1000);
+        state.FindProperty(nameof(OrchestratorInstructionsState.LastWriteError))!.GetMaxLength().ShouldBe(2000);
+
+        var column = db.Model.FindEntityType(typeof(AgentSession))!
+            .FindProperty(nameof(AgentSession.OrchestratorInstructionsVersion))!;
+        column.IsNullable.ShouldBeTrue();
+        column.GetMaxLength().ShouldBe(16);
+        column.GetColumnType().ShouldBe("character varying(16)");
     }
 }
