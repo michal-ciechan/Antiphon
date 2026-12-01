@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Review.Workflows;
@@ -59,7 +58,7 @@ public static class ReviewWorkflowOverlay
                 ? mapping
                 : throw new WorkflowYamlException("The overlay must be a mapping.");
         }
-        catch (Exception ex) when (ex is YamlException or WorkflowYamlException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return new(null, [$"The overlay is not valid: {ex.Message}"], baseHash, overlayHash, null);
         }
@@ -85,6 +84,12 @@ public static class ReviewWorkflowOverlay
         catch (WorkflowYamlException ex)
         {
             conflicts.Add(ex.Message);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // CARD-2218: any other failure is a conflict too, so the caller keeps the last good graph instead of
+            // every new run failing at creation.
+            conflicts.Add($"The overlay could not be applied ({ex.GetType().Name}): {ex.Message}");
         }
 
         var effective = conflicts.Count == 0 ? new WorkflowDefinition(baseline.Name, baseline.Version, sections, nodes, edges) : null;
@@ -155,7 +160,10 @@ public static class ReviewWorkflowOverlay
         {
             var id = Scalar(item, "node") ?? throw new WorkflowYamlException("insert: each item needs 'node'.");
             var between = Scalar(item, "between") ?? throw new WorkflowYamlException($"insert: '{id}' needs 'between: a -> b'.");
-            var anchor = ReviewWorkflowYaml.ParseEdgeItem(new YamlScalarNode(between)).Single();
+            var anchors = ReviewWorkflowYaml.ParseEdgeItem(new YamlScalarNode(between)).ToList();
+            if (anchors.Count != 1)
+                throw new WorkflowYamlException($"insert: '{id}' goes between one edge, 'a -> b', not '{between}'.");
+            var anchor = anchors[0];
             var index = edges.FindIndex(e => SameEdge(e, anchor));
             if (index < 0)
             {

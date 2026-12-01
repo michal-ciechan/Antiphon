@@ -73,22 +73,24 @@ public sealed class DbRateSampler : BackgroundService
             db.Database.SetCommandTimeout(5);
             if (tick == DbRateTick.Probe)
             {
-                // A query that cannot fail, so a missing extension costs no logged command error.
+                // A query that cannot fail, so a missing or not preloaded extension costs no logged command error
+                // (CARD-2197: the Baseline migration creates the extension, so "created but not preloaded" is common).
                 var installed = await db.Database.SqlQueryRaw<bool>(ProbeSql).ToListAsync(ct);
                 if (installed is not [true])
                 {
                     TurnOff(now);
                     return;
                 }
-
-                if (_availability.TurnOn())
-                {
-                    _window.SetUnavailable(null);
-                    _logger.LogInformation("pg_stat_statements is available; database rate sampling resumed");
-                }
             }
 
             var rows = await db.Database.SqlQueryRaw<PgssCounterRow>(_countersSql).ToListAsync(ct);
+            // On only once the counters answer, so a probe that passes over a counters query that still
+            // fails (55000) neither logs a false "resumed" line nor warns again (CARD-2197).
+            if (tick == DbRateTick.Probe && _availability.TurnOn())
+            {
+                _window.SetUnavailable(null);
+                _logger.LogInformation("pg_stat_statements is available; database rate sampling resumed");
+            }
             if (rows.Count == 0)
             {
                 Gap(DbRateWindow.GapExtension);
@@ -118,7 +120,12 @@ public sealed class DbRateSampler : BackgroundService
         }
     }
 
-    private const string ProbeSql = "-- rt.diag.pgss\nSELECT (to_regclass('pg_stat_statements_info') IS NOT NULL AND to_regprocedure('pg_stat_statements(boolean)') IS NOT NULL) AS \"Value\"";
+    /// <summary>
+    /// Created and preloaded: <c>pg_stat_statements.max</c> is defined only when the library was loaded through
+    /// <c>shared_preload_libraries</c>, so a created but not preloaded extension (55000) answers false here
+    /// instead of failing the counters query (CARD-2197). Readable without superuser, unlike the preload list.
+    /// </summary>
+    private const string ProbeSql = "-- rt.diag.pgss\nSELECT (to_regclass('pg_stat_statements_info') IS NOT NULL AND to_regprocedure('pg_stat_statements(boolean)') IS NOT NULL AND current_setting('pg_stat_statements.max', true) IS NOT NULL) AS \"Value\"";
 
     /// <summary>Stops sampling until the next recheck, with one warning when it was running (GitHub #83).</summary>
     private void TurnOff(DateTimeOffset now)
