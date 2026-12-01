@@ -1115,7 +1115,11 @@ every pipeline, stage and host cap, quota and model hold applies. A 403, 409 or 
 raises `ScheduleMisfired`. It is never retried or rerouted, and the next occurrence tries again. A created task is
 `Delegated`, with the task id in the fire's `createdTaskId`. With `skipIfPreviousOpen`, a fire is
 `SkippedPreviousOpen` while the previous fire's task is still open. `PATCH` takes `delegate` and
-`skipIfPreviousOpen`. On the command line:
+`skipIfPreviousOpen`. A `PATCH` that changes the task request (role, kind, model, runner, goal, anything in it) or
+enables the schedule again needs `acceptSpend: true`, or it is 422 `spend_unacknowledged` with the preview and
+changes nothing (CARD-2193); `schedule edit <id> ... --accept-spend` and `schedule enable <id> --accept-spend` send it.
+A name, recurrence or `skipIfPreviousOpen` change needs none. A fire that throws anything other than a 403, 409 or 422
+is `Failed`. On the command line:
 `scripts/antiphon schedule new --delegate --role Review --directory <repo> [--kind K] [--model M] [--worktree] [--runner r]
 [--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
 `scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a

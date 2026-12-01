@@ -783,6 +783,7 @@ public sealed class ScheduleService
             row.MissedGraceMinutes = grace < 0 ? throw new ValidationException(
                 nameof(PatchScheduleRequest.MissedGraceMinutes), "MissedGraceMinutes cannot be negative.") : grace;
 
+        var storedDelegate = row.DelegateRequestJson;
         if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
         {
             if (row.Kind != ScheduleKind.Delegate)
@@ -793,6 +794,25 @@ public sealed class ScheduleService
         var enabling = request.Enabled == true && !row.Enabled;
         if (request.Enabled is { } enabled)
             row.Enabled = enabled;
+
+        // GitHub #98 (CARD-2193): a Delegate schedule starts a paid task each fire. A changed task request (role, kind, model,
+        // runner, goal ...) or a re-enable is spend the operator has not accepted yet, so it needs acceptSpend like a create.
+        if (row.Kind == ScheduleKind.Delegate)
+        {
+            var delegateChanged = !string.Equals(storedDelegate, row.DelegateRequestJson, StringComparison.Ordinal);
+            if ((delegateChanged || enabling) && !request.AcceptSpend)
+            {
+                var preview = await BuildPreviewAsync(row, ct);
+                await _db.Entry(row).ReloadAsync(ct); // the refused patch leaves the tracked row as stored
+                throw new SpendUnacknowledgedException(preview);
+            }
+
+            if (request.AcceptSpend)
+            {
+                row.SpendAcceptedAt = now;
+                row.SpendAcceptedBy = "operator";
+            }
+        }
 
         if (enabling || recurrenceChanged)
             row.NextFireAt = ScheduleRecurrence.InitialNextFireAt(row, now);
