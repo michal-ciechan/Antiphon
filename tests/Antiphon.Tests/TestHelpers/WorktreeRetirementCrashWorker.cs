@@ -49,7 +49,7 @@ internal static class WorktreeRetirementCrashWorker
     // using the retirement fixture's options before handing it to any crash or resume child.
     internal static Task<bool> PrepareCompiledModelAsync() => CompiledModelReady.Value;
 
-    private static async Task<bool> VerifyCompiledModelAsync()
+    internal static async Task<bool> VerifyCompiledModelAsync()
     {
         using var span = TestTrace.ChunkSpan("retirement worker prepare compiled model");
         try
@@ -57,7 +57,9 @@ internal static class WorktreeRetirementCrashWorker
             var path = await ProbeGeneratedModel.RequireSelectedStagedArtifactAsync();
 
             var options = TestDbFixture.CreateDbContextOptions("Host=unused");
-            using var runtime = new AppDbContext(options);
+            // Unmapped SQL queries can add ad-hoc entity types to the cached runtime model.
+            using var runtime = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
+                .EnableServiceProviderCaching(false).Options);
             using var compiled = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
                 .UseModel(LoadCompiledModel(path)).Options);
             var differences = ProbeModelComparison.Differences(runtime.Model, compiled.Model);

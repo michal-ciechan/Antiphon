@@ -10460,9 +10460,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 627,
+      "classes": 628,
       "reason": "cap",
-      "owed": 602,
+      "owed": 603,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11074,15 +11074,16 @@
         "WorktreeResidueRecoveryTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
+        "WorktreeRetirementCrashWorkerModelTests",
         "WorktreeRetirementRaceTests",
         "ZombieCensusServiceTests"
       ]
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 626,
+      "classes": 627,
       "reason": "cap",
-      "owed": 601,
+      "owed": 602,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11693,6 +11694,7 @@
         "WorktreeResidueRecoveryTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
+        "WorktreeRetirementCrashWorkerModelTests",
         "WorktreeRetirementRaceTests",
         "ZombieCensusServiceTests"
       ]
@@ -11733,9 +11735,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 627,
+      "classes": 628,
       "reason": "cap",
-      "owed": 602,
+      "owed": 603,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -12347,6 +12349,7 @@
         "WorktreeResidueRecoveryTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
+        "WorktreeRetirementCrashWorkerModelTests",
         "WorktreeRetirementRaceTests",
         "ZombieCensusServiceTests"
       ]
@@ -16650,9 +16653,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 533,
+      "classes": 534,
       "reason": "cap",
-      "owed": 508,
+      "owed": 509,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -17170,6 +17173,7 @@
         "WorktreeResidueCandidateRowTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepTests",
+        "WorktreeRetirementCrashWorkerModelTests",
         "WorktreeRetirementRaceTests",
         "ZombieCensusServiceTests"
       ]
@@ -45862,7 +45866,8 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/WorktreeRetirementCrashWorker.cs",
       "classes": [
-        "WorktreeResidueRecoveryTests"
+        "WorktreeResidueRecoveryTests",
+        "WorktreeRetirementCrashWorkerModelTests"
       ]
     },
     {
