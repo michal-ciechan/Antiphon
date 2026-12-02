@@ -11,7 +11,7 @@ internal interface IHerdrDisposalBackend
     Task<HerdrDisposalPresence> PresenceAsync(HerdrPaneDisposalPreview reviewed, CancellationToken cancellationToken);
 }
 
-internal sealed class HerdrDisposalBackend(HerdrClient client, SessionRunnerRuntime runtime,
+internal sealed class HerdrDisposalBackend(HerdrClient client, IHerdrRunnerHost runtime,
     HerdrDisposalLocatorStore locators, IHerdrDisposalProcessInspector processes) : IHerdrDisposalBackend
 {
     public async Task<HerdrDisposalObservation> InspectAsync(string paneId, bool labels, CancellationToken cancellationToken)

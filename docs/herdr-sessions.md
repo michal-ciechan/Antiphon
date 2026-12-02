@@ -53,11 +53,11 @@ Activation requires both server and runner restart after the normal review/landi
 |---|---|
 | The lane, its constraints, why `PtyHost` is `0` | `server/Domain/Enums/SessionBackend.cs` |
 | The Kind refusal gate (create / PATCH / channel-bind / launch) | `IHerdrLane.ValidateSessionBackendPairing` (`HerdrLane` over `HerdrAgentKindMap`) |
-| Pane placement | `src/Antiphon.SessionRunner/HerdrPaneAllocator.cs` |
-| Launch, input, kill, status refresh | `src/Antiphon.SessionRunner/HerdrPaneChild.cs` |
-| Restart adoption bar | `SessionRunnerRuntime.AdoptHerdrSessionsAsync` |
+| Pane placement | `src/Antiphon.SessionRunner.Herdr/HerdrPaneAllocator.cs` |
+| Launch, input, kill, status refresh | `src/Antiphon.SessionRunner.Herdr/HerdrPaneChild.cs` |
+| Restart adoption bar | `HerdrRunnerBackend.AdoptHerdrSessionsAsync` (`src/Antiphon.SessionRunner.Herdr/HerdrRunnerBackend.cs`) |
 | Delivery ceilings | `SessionDeliveryProfile` + `DelegationSettings.HerdrCeilings` |
-| Event pump | `src/Antiphon.SessionRunner/HerdrEventPumpService.cs` |
+| Event pump | `src/Antiphon.SessionRunner.Herdr/HerdrEventPumpService.cs` |
 | Live probe results | `.antiphon/card-0160-probe-results.md` |
 | Runner-side Herdr tests | `tests/Antiphon.Herdr.Tests`, the manual `herdr` suite: it runs only when the Herdr integration is deliberately tested (`dotnet run --project tests/Antiphon.Herdr.Tests`), never in default, nightly or rc qualification (owner decision 2026-12-01). The shared fakes stay in `tests/Antiphon.SessionRunner.Tests` |
 
@@ -172,7 +172,7 @@ linked sources under `server/` stay on `P-SERVER`.
 
 ### Herdr boundary in the session runner (slice 7)
 
-Inside `src/Antiphon.SessionRunner` (no project split yet), non-Herdr runner code reaches Herdr only
+Inside `src/Antiphon.SessionRunner` (slice 8 below moved the Herdr side into its own project), non-Herdr runner code reaches Herdr only
 through the internal `IHerdrRunnerBackend` (`IHerdrRunnerBackend.cs`), implemented by the sealed
 `HerdrRunnerBackend` that each `SessionRunnerRuntime` builds from its constructor's `HerdrClient?`
 (`SessionRunnerRuntime.Herdr`). The operations, by group:
@@ -212,6 +212,50 @@ reference to a runner Herdr type (every `Herdr*`/`IHerdr*` type a runner `Herdr*
 except `IHerdrRunnerBackend`) from a file not named `Herdr*.cs` or `IHerdrRunnerBackend.cs` that has no
 row in `tests/Antiphon.Tests.Invariants/herdr-runner-boundary-allowlist.txt`, and on a stale row. Each
 row carries its R-groups; the list only shrinks.
+
+### Herdr project in the session runner (slice 8)
+
+The runner's Herdr backend is its own assembly, `src/Antiphon.SessionRunner.Herdr` (namespace
+`Antiphon.SessionRunner`, so type names are unchanged). It holds every former runner `Herdr*.cs` file,
+`IHerdrRunnerBackend`, `HerdrRunnerBackend`, `HerdrRunnerComposition` and `NativeResumeGuard` (its
+refusal is the Herdr launch refusal; the pty-host Grok launch calls it through the static
+`IHerdrRunnerBackend.RequireNativeResume`). The dependency runs one way: the runner references the Herdr
+project and the new `src/Antiphon.SessionRunner.Abstractions`; the Herdr project references the
+abstractions, the contracts, `Antiphon.Agents.Pty` and `Antiphon.PtyHost.Protocol`, never the runner.
+
+The cycle is broken by two ports the Herdr project declares and the runner implements:
+
+- `IHerdrRunnerHost` / `IHerdrRunnerHost<TSession>`: what the backend, the hosted services, the disposal
+  service and the routes need from the runtime (the backend, the pane-set event, live panes, the event
+  stream, `Get`/`GetTranscript`, the three Herdr routes, the session registry, startup diagnostics, the
+  workspace owner census, the creation markers, the session factories, the owned-process stop and the
+  best-effort delete). `SessionRunnerRuntime` implements it in `SessionRunnerRuntime.HerdrHost.cs` with
+  members that forward to the runtime member the backend called before; the two session factories sit
+  in `SessionRunnerRuntime.RunnerSession.cs` beside the `RunnerSession` factories they wrap.
+  `TSession` is `RunnerSession`, so the registry is still the runtime's own `ConcurrentDictionary` with
+  the same atomic operations. DI resolves `IHerdrRunnerHost` to the runtime singleton
+  (`AddHerdrRunner<SessionRunnerRuntime>`).
+- `IHerdrRunnerSession`: the existing `RunnerSession` members the backend and the event pump call (launch,
+  attach, adopt, pending completion, verify, stamp, surface refresh, agent status, the Herdr state
+  accessors). The calls and the locks they take are unchanged.
+
+`Antiphon.SessionRunner.Abstractions` holds what both sides need and names no Herdr type: `ISessionChild`
+and its records, `IProcessLivenessProbe`, `SessionRunnerSettings`, `RunnerStartupDiagnostics`,
+`LaunchEnvTokens`, `TranscriptWorkingState`, `RunnerServerSentEvent`, `PhoneHomeAdmissionException`,
+`IRunnerWorkspaceOwnership` (the census members of `RunnerWorkspaceUseGate`), and two helpers moved
+verbatim with forwarders left behind: `RunnerWorkspacePaths` (link-following resolution and workspace
+normalisation, from `RunnerWorkspaceService` and `RunnerWorkspaceUseGate`) and `NativeSessionHomes`
+(`GROK_HOME` with its test pin, Claude's projects root, the Grok session locator, from the transcript
+tailers).
+
+What stays in the runner, and why: the Herdr state of each session on `RunnerSession` (its critical
+sections also write the session's non-Herdr state, so an opaque Herdr session-state object needs a
+callback port into each section; a later slice), and the runtime constructor's `HerdrClient?`
+parameter (DI and the hand-built runtimes). The Herdr project grants `InternalsVisibleTo` to the runner
+for those references. `HerdrRunnerBoundaryGuardTests` now takes the Herdr types from the Herdr project,
+scans the runner and the abstractions with no file-name exemption (a runner `Herdr*.cs` file fails),
+exempts only the three ports, and checks the project references (abstractions and the Herdr project
+never reference the runner). The allow-list keeps its ten rows.
 
 ## Pwsh cache (CARD-1813)
 

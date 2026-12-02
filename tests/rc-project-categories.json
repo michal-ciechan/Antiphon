@@ -112,7 +112,17 @@
       "codex-runner",
       "server"
     ],
+    "src/Antiphon.SessionRunner.Abstractions/Antiphon.SessionRunner.Abstractions.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "shared-pty-runner"
+    ],
     "src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj": [
+      "claude-runner",
+      "codex-runner",
+      "shared-pty-runner"
+    ],
+    "src/Antiphon.SessionRunner.Herdr/Antiphon.SessionRunner.Herdr.csproj": [
       "claude-runner",
       "codex-runner",
       "shared-pty-runner"

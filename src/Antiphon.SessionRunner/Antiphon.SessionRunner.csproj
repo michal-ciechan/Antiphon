@@ -40,6 +40,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
     <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <!-- Herdr extraction slice 8: the types the runner shares with its Herdr backend, and the backend
+         itself (reached through IHerdrRunnerBackend; docs/herdr-sessions.md). -->
+    <ProjectReference Include="..\Antiphon.SessionRunner.Abstractions\Antiphon.SessionRunner.Abstractions.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Herdr\Antiphon.SessionRunner.Herdr.csproj" />
     <!-- The pty-host ships inside the runner's output; hosts are shadow-copied from there at launch. -->
     <ProjectReference Include="..\Antiphon.PtyHost\Antiphon.PtyHost.csproj" />
     <ProjectReference Include="..\Antiphon.PtyHost.Client\Antiphon.PtyHost.Client.csproj" />

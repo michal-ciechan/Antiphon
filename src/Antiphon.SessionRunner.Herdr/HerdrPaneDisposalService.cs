@@ -13,10 +13,10 @@ namespace Antiphon.SessionRunner;
 /// classify and compare, then call protocol-20 pane.close. External activity AFTER that final
 /// observation can still be closed. This is the operator-accepted non-atomic limitation.
 /// </summary>
-public sealed class HerdrPaneDisposalService
+internal sealed class HerdrPaneDisposalService
 {
     private readonly IHerdrDisposalBackend _backend;
-    private readonly SessionRunnerRuntime _runtime;
+    private readonly IHerdrRunnerHost _runtime;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly HerdrDisposalLocatorStore _locators;
@@ -27,12 +27,12 @@ public sealed class HerdrPaneDisposalService
     private readonly Dictionary<Guid, Review> _previews = [];
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _operations = new();
 
-    public HerdrPaneDisposalService(HerdrClient client, SessionRunnerRuntime runtime,
+    public HerdrPaneDisposalService(HerdrClient client, IHerdrRunnerHost runtime,
         IOptions<SessionRunnerSettings> settings, TimeProvider time, ILogger<HerdrPaneDisposalService>? logger = null)
         : this(runtime, settings.Value.SessionLogPath, time, null, null, null, logger)
     { _backend = new HerdrDisposalBackend(client, runtime, _locators, new HerdrDisposalProcessInspector()); }
 
-    internal HerdrPaneDisposalService(SessionRunnerRuntime runtime, string root, TimeProvider time,
+    internal HerdrPaneDisposalService(IHerdrRunnerHost runtime, string root, TimeProvider time,
         IHerdrDisposalBackend? backend, IHerdrDisposalReceiptStore? receipts = null,
         HerdrDisposalLocatorStore? locators = null, ILogger? logger = null)
     {

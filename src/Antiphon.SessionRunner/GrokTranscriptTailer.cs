@@ -104,41 +104,18 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
             "updates.jsonl");
     }
 
-    private static readonly AsyncLocal<string?> GrokHomeOverride = new();
-
     /// <summary>
     /// CARD-0213 test seam: pin <see cref="ResolveGrokHome"/> for this async context without
-    /// mutating process-wide <c>GROK_HOME</c> (other suites run in parallel).
+    /// mutating process-wide <c>GROK_HOME</c> (other suites run in parallel). Lives in
+    /// <see cref="NativeSessionHomes"/> (Herdr extraction slice 8) so the Herdr pane child reads the same pin.
     /// </summary>
-    internal static IDisposable OverrideGrokHome(string home)
-    {
-        var previous = GrokHomeOverride.Value;
-        GrokHomeOverride.Value = home;
-        return new OverrideScope(() => GrokHomeOverride.Value = previous);
-    }
+    internal static IDisposable OverrideGrokHome(string home) => NativeSessionHomes.OverrideGrokHome(home);
 
     /// <summary>
     /// CARD-0213: <c>GROK_HOME</c> from the launch env, else this process, else <c>~/.grok</c>.
     /// </summary>
-    public static string ResolveGrokHome(IReadOnlyDictionary<string, string>? launchEnv = null)
-    {
-        if (!string.IsNullOrWhiteSpace(GrokHomeOverride.Value))
-            return GrokHomeOverride.Value;
-
-        string? grokHome = null;
-        launchEnv?.TryGetValue("GROK_HOME", out grokHome);
-        if (string.IsNullOrWhiteSpace(grokHome))
-            grokHome = Environment.GetEnvironmentVariable("GROK_HOME");
-        if (string.IsNullOrWhiteSpace(grokHome))
-            grokHome = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok");
-        return grokHome;
-    }
-
-    private sealed class OverrideScope(Action restore) : IDisposable
-    {
-        public void Dispose() => restore();
-    }
+    public static string ResolveGrokHome(IReadOnlyDictionary<string, string>? launchEnv = null) =>
+        NativeSessionHomes.ResolveGrokHome(launchEnv);
 
     /// <summary>
     /// CARD-0213 / CARD-0383: locate <c>{GROK_HOME}/sessions/*/{id:D}/</c> by GUID match.
@@ -146,14 +123,10 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
     /// and the runner share one on-disk existence check.
     /// </summary>
     public static string? TryLocateSessionDirectory(string grokHome, Guid nativeId) =>
-        GrokNativeSessionStore.TryLocateSessionDirectory(grokHome, nativeId);
+        NativeSessionHomes.TryLocateGrokSessionDirectory(grokHome, nativeId);
 
     /// <summary>URL-encoded cwd folder that is the parent of a located session directory.</summary>
-    public static string? EncodedCwdOf(string sessionDirectory)
-    {
-        var parent = Directory.GetParent(sessionDirectory)?.Name;
-        return string.IsNullOrEmpty(parent) ? null : parent;
-    }
+    public static string? EncodedCwdOf(string sessionDirectory) => NativeSessionHomes.EncodedCwdOf(sessionDirectory);
 
     public void Start() => _loop = Task.Run(() => RunAsync(_cts.Token));
 

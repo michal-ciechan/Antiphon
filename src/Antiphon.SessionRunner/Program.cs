@@ -132,7 +132,7 @@ builder.Services.PostConfigure<SessionRunnerSettings>(settings =>
 });
 // Herdr settings (SessionRunner:Herdr, validated on start), client and pane-disposal service (slice 7:
 // HerdrRunnerComposition; Enabled defaults false).
-builder.Services.AddHerdrRunner(builder.Configuration);
+builder.Services.AddHerdrRunner<SessionRunnerRuntime>(builder.Configuration);
 builder.Services.AddSingleton(sp => new RunnerStartupDiagnostics(
     sp.GetRequiredService<ILogger<RunnerStartupDiagnostics>>(),
     Environment.GetEnvironmentVariable("ANTIPHON_STARTUP_ATTEMPT"),

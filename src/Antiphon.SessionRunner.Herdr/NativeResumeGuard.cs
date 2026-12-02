@@ -36,7 +36,7 @@ internal static class NativeResumeGuard
         if (!TryReadResumeId(request.Args, out var resumeId))
             return;
 
-        var grokHome = GrokTranscriptTailer.ResolveGrokHome(request.Env);
+        var grokHome = NativeSessionHomes.ResolveGrokHome(request.Env);
         var presence = GrokNativeSessionStore.Probe(grokHome, resumeId);
         if (presence == NativeSessionPresence.Found)
             return;
@@ -63,7 +63,7 @@ internal static class NativeResumeGuard
         if (!TryReadResumeId(request.Args, out var resumeId))
             return;
 
-        var projects = TranscriptTailer.ResolveProjectsRoot(request.Env);
+        var projects = NativeSessionHomes.ResolveClaudeProjectsRoot(request.Env);
         try
         {
             if (Directory.Exists(projects)

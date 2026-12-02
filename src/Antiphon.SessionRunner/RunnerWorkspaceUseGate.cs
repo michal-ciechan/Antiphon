@@ -7,7 +7,7 @@ namespace Antiphon.SessionRunner;
 /// C1032_FenceCreationOrders exercise its lock before session/pane/repository admission.
 /// No production composition installs it in S3.
 /// </summary>
-public sealed class RunnerWorkspaceUseGate(RunnerWorkspaceRemovalJournal journal)
+public sealed class RunnerWorkspaceUseGate(RunnerWorkspaceRemovalJournal journal) : IRunnerWorkspaceOwnership
 {
     internal RunnerWorkspaceRemovalJournal RemovalJournal => journal;
     // One runner-local admission lane also serializes Git registration changes in a common repository.
@@ -88,6 +88,9 @@ public sealed class RunnerWorkspaceUseGate(RunnerWorkspaceRemovalJournal journal
         return new Lease(_admission);
     }
 
+    Task<IAsyncDisposable> IRunnerWorkspaceOwnership.AcquireRetainedUseAsync(string? path, Guid id, string generation,
+        Func<bool> stillOwned, CancellationToken ct) => AcquireRetainedUseAsync(path, id, generation, stillOwned, ct);
+
     public void CompleteCensus() => _censusReady = !_censusUnknown;
     public void MarkCensusUnknown() => _censusUnknown = true;
 
@@ -159,12 +162,7 @@ public sealed class RunnerWorkspaceUseGate(RunnerWorkspaceRemovalJournal journal
         finally { _admission.Release(); }
     }
 
-    internal static string? Normalize(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return null;
-        var resolved = RunnerWorkspaceService.TryResolveFinal(path);
-        return resolved is null ? null : Path.TrimEndingDirectorySeparator(resolved);
-    }
+    internal static string? Normalize(string path) => RunnerWorkspacePaths.Normalize(path);
 
     internal static bool Overlaps(string left, string right)
     {

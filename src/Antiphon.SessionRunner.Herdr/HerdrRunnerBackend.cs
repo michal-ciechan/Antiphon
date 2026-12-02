@@ -1,21 +1,23 @@
 using Antiphon.SessionRunner.Contracts;
-using RunnerSession = Antiphon.SessionRunner.SessionRunnerRuntime.RunnerSession;
 
 namespace Antiphon.SessionRunner;
 
 /// <summary>
 /// The runner's Herdr backend behind <see cref="IHerdrRunnerBackend"/> (Herdr extraction slice 7). It
 /// holds the Herdr client, the placement coordinator and the named-tab resolver, and the Herdr branches
-/// that used to sit inline in <see cref="SessionRunnerRuntime"/>: launch, attach, inspect and placement
-/// check, startup adoption and the pending retry, the verified read and label following, and sidecar
-/// bookkeeping. The session registry, launch gates, workspace admission and absence evidence stay in the
-/// runtime; this class reaches them through the runtime's internal members, in the same order and under
-/// the same locks as before. The Herdr state of each session (its pane child, sidecars and placement
-/// claim) stays on <see cref="RunnerSession"/>.
+/// that used to sit inline in the session runtime: launch, attach, inspect and placement check, startup
+/// adoption and the pending retry, the verified read and label following, and sidecar bookkeeping. The
+/// session registry, launch gates, workspace admission and absence evidence stay in the runtime; since
+/// slice 8 this class lives in the Herdr assembly and reaches them through
+/// <see cref="IHerdrRunnerHost{TSession}"/>, in the same order and under the same locks as before.
+/// <typeparamref name="TSession"/> is the runtime's session class, so the registry is the runtime's own
+/// dictionary. The Herdr state of each session (its pane child, sidecars and placement claim) stays on the
+/// session (<see cref="IHerdrRunnerSession"/>).
 /// </summary>
-internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
+internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
+    where TSession : class, IHerdrRunnerSession
 {
-    private readonly SessionRunnerRuntime _runtime;
+    private readonly IHerdrRunnerHost<TSession> _runtime;
     private readonly HerdrClient? _herdrClient;
     private readonly SessionRunnerSettings _settings;
     private readonly ILogger _logger;
@@ -24,7 +26,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
     private readonly HerdrPlacementCoordinator _placement = new();
     private readonly HerdrNamedTabResolver _namedTabs = new(HerdrNamedTabResolver.HostLabelComparer);
 
-    internal HerdrRunnerBackend(SessionRunnerRuntime runtime, HerdrClient? herdrClient, SessionRunnerSettings settings,
+    internal HerdrRunnerBackend(IHerdrRunnerHost<TSession> runtime, HerdrClient? herdrClient, SessionRunnerSettings settings,
         ILogger logger, IProcessLivenessProbe processLiveness, TimeProvider labelClock)
     {
         _runtime = runtime;
@@ -58,7 +60,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
 
     // ---- R2 ------------------------------------------------------------------------------------
 
-    public async Task LaunchAsync(RunnerSession session, RunnerLaunchRequest request, CancellationToken ct)
+    public async Task LaunchAsync(IHerdrRunnerSession session, RunnerLaunchRequest request, CancellationToken ct)
     {
         // CARD-1813 A-5: a herdr pane inherits the herdr server's XDG_CACHE_HOME.
         // The per-session cache is pty-host only. See docs/herdr-sessions.md.
@@ -340,7 +342,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
 
     // ---- R4 ------------------------------------------------------------------------------------
 
-    public void RecordWorkspaceCensus(RunnerWorkspaceUseGate gate, IProcessLivenessProbe probe)
+    public void RecordWorkspaceCensus(IRunnerWorkspaceOwnership gate, IProcessLivenessProbe probe)
     {
         var herdrRoot = HerdrPaneSidecar.DirectoryFor(_settings.SessionLogPath);
         if (Directory.Exists(herdrRoot))
@@ -394,8 +396,8 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
                             sidecar.ChildStartedAtUtc ?? sidecar.LaunchedAtUtc), HerdrOwnerGeneration(sidecar));
                 if (_runtime.WorkspaceUseGate.IsRetiring(sidecar.Cwd))
                 {
-                    sessions.TryAdd(sidecar.SessionId, RunnerSession.CreatePendingHerdr(
-                        sidecar, _settings, _runtime.Events, _logger, _processLiveness, _placement,
+                    sessions.TryAdd(sidecar.SessionId, _runtime.NewPendingHerdrSession(
+                        sidecar, _placement,
                         "workspace_ownership_conflict"));
                     continue;
                 }
@@ -405,8 +407,8 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
                 if (sidecar.AcceptedStartedAt is { } sidecarGeneration
                     && !SessionGeneration.Equal(existingHerdr.AcceptedStartedAt, sidecarGeneration))
                 {
-                    _ = RunnerSession.CreateAdoptedHerdrExited(
-                        sidecar, _settings, _runtime.Events, _logger, HerdrExitReasons.RestartPresumedDead);
+                    _ = _runtime.NewAdoptedHerdrExitedSession(
+                        sidecar, HerdrExitReasons.RestartPresumedDead);
                 }
 
                 continue;
@@ -434,8 +436,8 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
                     RegisterHerdrExited(sidecar, HerdrExitReasons.ChildGone);
                     break;
                 case HerdrBarVerdict.Unreachable:
-                    var pending = RunnerSession.CreatePendingHerdr(
-                        sidecar, _settings, _runtime.Events, _logger, _processLiveness, _placement);
+                    var pending = _runtime.NewPendingHerdrSession(
+                        sidecar, _placement, HerdrPendingReasons.Unreachable);
                     sessions.TryAdd(sidecar.SessionId, pending);
                     _logger.LogWarning(
                         "Herdr unreachable while adopting session {SessionId}; registered Pending ({Reason}); sidecar retained",
@@ -526,7 +528,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
     }
 
     private async Task RetryPendingHerdrAsync(
-        RunnerSession session, IProcessLivenessProbe probe, CancellationToken ct)
+        TSession session, IProcessLivenessProbe probe, CancellationToken ct)
     {
         var sidecar = session.PendingSidecar;
         if (sidecar is null || _herdrClient is null)
@@ -590,8 +592,8 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
             return false;
         }
 
-        var killed = SessionRunnerRuntime.KillPidBestEffort(pid, _runtime.StopIntents, sidecar.SessionId, sidecar.AcceptedStartedAt ?? DateTime.MinValue,
-            ProcessStopTarget.Child, sidecar.ChildStartedAtUtc, sidecar.ChildLinuxIdentity, _logger);
+        var killed = _runtime.KillPidBestEffort(pid, sidecar.SessionId, sidecar.AcceptedStartedAt ?? DateTime.MinValue,
+            ProcessStopTarget.Child, sidecar.ChildStartedAtUtc, sidecar.ChildLinuxIdentity);
         _logger.LogWarning(killed
             ? "HerdrOrphanedChildKilled: pane {PaneId} session {SessionId} pid {Pid}; kill issued and exit observed"
             : "HerdrOrphanedChildStopUnconfirmed: pane {PaneId} session {SessionId} pid {Pid}; stop refused, failed or exit unobserved",
@@ -654,7 +656,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
 
     private void RegisterHerdrExited(HerdrPaneSidecar sidecar, string reason)
     {
-        var exited = RunnerSession.CreateAdoptedHerdrExited(sidecar, _settings, _runtime.Events, _logger, reason);
+        var exited = _runtime.NewAdoptedHerdrExitedSession(sidecar, reason);
         _runtime.SessionTable.TryAdd(sidecar.SessionId, exited);
         HerdrPaneSidecar.Retire(_settings.SessionLogPath, sidecar.SessionId, reason);
         _logger.LogWarning(
@@ -669,7 +671,7 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
     /// answering. CARD-0186 S3: stamps <see cref="RunnerSessionDto.HerdrVerifiedAtUtc"/> after a
     /// passing liveness verify. List() stays cheap (no herdr calls) and reports the last stamp.
     /// </summary>
-    public async Task<RunnerSessionDto> ReadVerifiedAsync(RunnerSession session, CancellationToken ct)
+    public async Task<RunnerSessionDto> ReadVerifiedAsync(IHerdrRunnerSession session, CancellationToken ct)
     {
         if (session.LabelChild?.LabelObservationInFlight == true) return session.ToDto();
         if (_herdrClient is not null)
@@ -681,11 +683,11 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
         return session.ToDto() with { LabelObservation = observation };
     }
 
-    private bool OwnsLabelSession(RunnerSession session) =>
+    private bool OwnsLabelSession(IHerdrRunnerSession session) =>
         _runtime.SessionTable.TryGetValue(session.ToDto().SessionId, out var current) && ReferenceEquals(current, session)
         && session.ToDto().Status == "Running";
 
-    public Task ObserveLabelsAsync(RunnerSession session, CancellationToken ct) =>
+    public Task ObserveLabelsAsync(IHerdrRunnerSession session, CancellationToken ct) =>
         session.LabelChild is { } child && OwnsLabelSession(session)
             ? child.FollowLabelsAsync(_labelClock, () => OwnsLabelSession(session), ct) : Task.CompletedTask;
 
@@ -704,5 +706,5 @@ internal sealed class HerdrRunnerBackend : IHerdrRunnerBackend
         File.Exists(HerdrPaneSidecar.PathFor(_settings.SessionLogPath, sessionId));
 
     public void ForgetSidecar(Guid sessionId) =>
-        SessionRunnerRuntime.TryDeleteFile(HerdrPaneSidecar.PathFor(_settings.SessionLogPath, sessionId));
+        _runtime.DeleteFileBestEffort(HerdrPaneSidecar.PathFor(_settings.SessionLogPath, sessionId));
 }

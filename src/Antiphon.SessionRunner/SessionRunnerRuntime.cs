@@ -397,8 +397,6 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         return result;
     }
 
-    internal readonly record struct LiveHerdrPane(Guid SessionId, string PaneId, RunnerSession Session);
-
     /// <summary>The Herdr pane backend (slice 7): the only way runner code reaches Herdr behaviour.</summary>
     internal IHerdrRunnerBackend Herdr => _herdr;
 
@@ -661,7 +659,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
         EnsureGrokRulesArgvSafe(request, useHerdr);
         if (!useHerdr && string.Equals(request.TranscriptFormat, TranscriptFormats.Grok, StringComparison.OrdinalIgnoreCase))
-            NativeResumeGuard.Require(request.SessionId, request, HerdrAgentKinds.Grok, _logger);
+            IHerdrRunnerBackend.RequireNativeResume(request.SessionId, request, HerdrAgentKinds.Grok, _logger);
         if (useHerdr && request.Herdr is null)
             throw new ArgumentException("Herdr launch requires HerdrLaunchOptions.", nameof(request));
         if (useHerdr)
@@ -2162,8 +2160,6 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         return session;
     }
 }
-
-public sealed record RunnerServerSentEvent(string EventName, string Json);
 
 public sealed class SessionRunnerEventHub
 {

@@ -1527,16 +1527,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     /// Claude's transcript root is <c>{CLAUDE_CONFIG_DIR}/projects</c>, else <c>~/.claude/projects</c>.
     /// The launch environment is the one the child writes into. Process environment is only the fallback.
     /// </summary>
-    public static string ResolveProjectsRoot(IReadOnlyDictionary<string, string>? launchEnv)
-    {
-        string? configDir = null;
-        launchEnv?.TryGetValue("CLAUDE_CONFIG_DIR", out configDir);
-        if (string.IsNullOrWhiteSpace(configDir))
-            configDir = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        if (string.IsNullOrWhiteSpace(configDir))
-            configDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
-        return Path.Combine(configDir, "projects");
-    }
+    public static string ResolveProjectsRoot(IReadOnlyDictionary<string, string>? launchEnv) =>
+        NativeSessionHomes.ResolveClaudeProjectsRoot(launchEnv);
 
     public async ValueTask DisposeAsync()
     {

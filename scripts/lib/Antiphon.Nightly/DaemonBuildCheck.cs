@@ -59,7 +59,9 @@ namespace Antiphon.Nightly
             new DaemonBuildTarget("session-runner", 17204, new[]
             {
                 "src/Antiphon.SessionRunner",
+                "src/Antiphon.SessionRunner.Abstractions",
                 "src/Antiphon.SessionRunner.Contracts",
+                "src/Antiphon.SessionRunner.Herdr",
                 "src/Antiphon.Observability",
                 "src/Antiphon.GitInProcess",
                 "src/Antiphon.GitApi",

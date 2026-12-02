@@ -839,113 +839,14 @@ public sealed partial class RunnerWorkspaceService
         return false;
     }
 
-    /// <summary>Follow directory and file links. Null when a link cannot be resolved.</summary>
-    internal static string? TryResolveFinal(string path) => TryResolveFinal(path, ResolveFinalTarget);
+    /// <summary>Follow directory and file links. Null when a link cannot be resolved (moved to <see cref="RunnerWorkspacePaths"/>, Herdr extraction slice 8).</summary>
+    internal static string? TryResolveFinal(string path) => RunnerWorkspacePaths.TryResolveFinal(path);
 
-    /// <summary>
-    /// <see cref="TryResolveFinal(string)"/> over a final-target resolver seam, so a test can stand in for a
-    /// platform resolution failure that the local file system cannot produce.
-    /// </summary>
-    internal static string? TryResolveFinal(string path, Func<FileSystemInfo, FileSystemInfo?> resolveFinal)
-    {
-        string full;
-        try
-        {
-            full = Path.GetFullPath(path);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
+    /// <summary><see cref="RunnerWorkspacePaths.TryResolveFinal(string, Func{FileSystemInfo, FileSystemInfo?})"/>.</summary>
+    internal static string? TryResolveFinal(string path, Func<FileSystemInfo, FileSystemInfo?> resolveFinal) =>
+        RunnerWorkspacePaths.TryResolveFinal(path, resolveFinal);
 
-        var root = Path.GetPathRoot(full);
-        if (string.IsNullOrEmpty(root))
-            return full;
-        var segments = full[root.Length..].Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        var current = root;
-        for (var i = 0; i < segments.Length; i++)
-        {
-            var candidate = Path.Combine(current, segments[i]);
-            if (IsSymbolicLink(candidate))
-            {
-                if (!TryResolveLinkTarget(candidate, resolveFinal, out var resolved))
-                    return null;
-                current = resolved;
-                continue;
-            }
-
-            FileSystemInfo? info = Directory.Exists(candidate)
-                ? new DirectoryInfo(candidate)
-                : File.Exists(candidate) ? new FileInfo(candidate) : null;
-            if (info is null)
-                return Path.GetFullPath(Path.Combine(current, Path.Combine(segments[i..])));
-            current = Path.GetFullPath(info.FullName);
-        }
-
-        return Path.GetFullPath(current);
-    }
-
-    /// <summary>
-    /// True when <paramref name="path"/> is a symlink or junction. <see cref="File.Exists"/> is
-    /// false for a dangling link, so it cannot answer this.
-    /// </summary>
-    private static bool IsSymbolicLink(string path) =>
-        LinkTargetOf(new FileInfo(path)) is not null
-        || LinkTargetOf(new DirectoryInfo(path)) is not null;
-
-    private static string? LinkTargetOf(FileSystemInfo info)
-    {
-        try
-        {
-            return info.LinkTarget;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Follow the link to a target that exists. An unresolved link, including a dangling one,
-    /// returns false so the caller refuses the write.
-    /// </summary>
-    private static bool TryResolveLinkTarget(
-        string path, Func<FileSystemInfo, FileSystemInfo?> resolveFinal, out string resolved)
-    {
-        resolved = "";
-        FileSystemInfo? final = null;
-        foreach (FileSystemInfo info in new FileSystemInfo[] { new DirectoryInfo(path), new FileInfo(path) })
-        {
-            try
-            {
-                var found = resolveFinal(info);
-                if (found is not null)
-                {
-                    final = found;
-                    break;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A file/directory mismatch throws. The other shape may still resolve the same link. Windows
-                // denies the final open of a file link to a directory: unresolved, so the caller refuses.
-            }
-        }
-
-        if (final is null)
-            return false;
-        var full = Path.GetFullPath(final.FullName);
-        // The target path, not the link. Exists is false when the final target was never created.
-        if (!Directory.Exists(full) && !File.Exists(full))
-            return false;
-        resolved = full;
-        return true;
-    }
-
-    private static FileSystemInfo? ResolveFinalTarget(FileSystemInfo info) =>
-        info.ResolveLinkTarget(returnFinalTarget: true);
+    private static bool IsSymbolicLink(string path) => RunnerWorkspacePaths.IsSymbolicLink(path);
 
     internal static bool IsInside(string candidate, string root)
     {

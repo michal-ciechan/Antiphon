@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 8 (owner decision 2026-12-01): the session runner's Herdr pane backend
+    in its own assembly. It holds the Herdr client and transport, the pane child, sidecars, allocator,
+    placement coordinator, label following, launch script and guards, the disposal service, the hosted
+    services, the runner composition and HerdrRunnerBackend behind IHerdrRunnerBackend. It references the
+    runner abstractions, never the runner itself: it reaches the runtime through IHerdrRunnerHost and a
+    runner session through IHerdrRunnerSession, both implemented by the runner. The runner references this
+    project. Namespace stays Antiphon.SessionRunner.
+    Owner: docs/herdr-sessions.md "Herdr project in the session runner (slice 8)".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.SessionRunner</RootNamespace>
+    <AssemblyName>Antiphon.SessionRunner.Herdr</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The implicit usings the runner (Sdk.Web) compiled these files with. -->
+    <Using Include="System.Net.Http.Json" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The runner keeps a session's Herdr state on RunnerSession (the guard's allow-list rows). -->
+    <InternalsVisibleTo Include="Antiphon.SessionRunner" />
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.SessionRunner.Abstractions\Antiphon.SessionRunner.Abstractions.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.PtyHost.Protocol\Antiphon.PtyHost.Protocol.csproj" />
+  </ItemGroup>
+</Project>

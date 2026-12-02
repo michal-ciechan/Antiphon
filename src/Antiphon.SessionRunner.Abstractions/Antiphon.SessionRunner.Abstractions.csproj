@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 8 (owner decision 2026-12-01): the session-runner types that both the
+    runner core (src/Antiphon.SessionRunner) and its Herdr backend (src/Antiphon.SessionRunner.Herdr) use:
+    the ISessionChild seam, the process-liveness probe, the runner settings, startup diagnostics, the event
+    record, the admission refusal, launch env tokens, transcript working state and the workspace-path and
+    native-session-home helpers. It names no Herdr type and references no runner project, so the runner can
+    reference the Herdr project without a cycle. Namespace stays Antiphon.SessionRunner.
+    Owner: docs/herdr-sessions.md "Herdr project in the session runner (slice 8)".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.SessionRunner</RootNamespace>
+    <AssemblyName>Antiphon.SessionRunner.Abstractions</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The implicit usings the runner (Sdk.Web) compiled these files with. -->
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.SessionRunner" />
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Herdr" />
+    <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+    <ProjectReference Include="..\Antiphon.PtyHost.Protocol\Antiphon.PtyHost.Protocol.csproj" />
+    <ProjectReference Include="..\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />
+    <ProjectReference Include="..\Antiphon.PtyHost.Client\Antiphon.PtyHost.Client.csproj" />
+  </ItemGroup>
+</Project>

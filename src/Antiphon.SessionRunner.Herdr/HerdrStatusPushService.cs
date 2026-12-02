@@ -9,16 +9,16 @@ namespace Antiphon.SessionRunner;
 /// CARD-0163: mirrors the file-ordered transcript judgement into Herdr's display-only metadata.
 /// It never reports an agent state, sends input, or reads its own labels back as evidence.
 /// </summary>
-public sealed class HerdrStatusPushService : BackgroundService
+internal sealed class HerdrStatusPushService : BackgroundService
 {
     private static readonly string[] HerdrStates = ["idle", "working", "blocked", "done", "unknown"];
-    private readonly SessionRunnerRuntime _runtime;
+    private readonly IHerdrRunnerHost _runtime;
     private readonly HerdrClient _client;
     private readonly HerdrSettings _settings;
     private readonly ILogger<HerdrStatusPushService> _logger;
     private readonly ConcurrentDictionary<Guid, PushState> _states = new();
 
-    public HerdrStatusPushService(SessionRunnerRuntime runtime, HerdrClient client,
+    public HerdrStatusPushService(IHerdrRunnerHost runtime, HerdrClient client,
         IOptions<HerdrSettings> settings, ILogger<HerdrStatusPushService> logger)
     {
         _runtime = runtime;

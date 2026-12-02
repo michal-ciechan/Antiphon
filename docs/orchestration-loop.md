@@ -1841,7 +1841,7 @@ Claude Code receives `--append-system-prompt <text>` and Codex `-c developer_ins
 Grok receives a `GrokRulesPayload`: the runner writes it to a runner-owned `rules.md` and passes
 `--rules` with a bootstrap instruction naming that file (`GrokRulesTransport.Bootstrap`;
 `src/Antiphon.SessionRunner/SessionRunnerRuntime.cs`). A Herdr-backed session's launch arguments
-are written into a launch script (`src/Antiphon.SessionRunner/HerdrLaunchScript.cs`).
+are written into a launch script (`src/Antiphon.SessionRunner.Herdr/HerdrLaunchScript.cs`).
 
 | Behaviour | Test | What it asserts |
 |---|---|---|

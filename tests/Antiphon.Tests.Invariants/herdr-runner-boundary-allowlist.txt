@@ -1,23 +1,30 @@
-# Herdr boundary allow-list for the session runner (owner decision 2026-12-01, Herdr extraction slice 7;
-# HerdrRunnerBoundaryGuardTests; docs/herdr-sessions.md "Herdr boundary in the session runner").
-# Non-Herdr runner files that still name a runner Herdr type (any Herdr*/IHerdr* type a runner
-# Herdr*.cs file declares, except IHerdrRunnerBackend). Do not add rows to make a new reference pass:
-# move it behind IHerdrRunnerBackend. The list only shrinks; a stale row fails.
+# Herdr boundary allow-list for the session runner (owner decision 2026-12-01, Herdr extraction slices 7 and 8;
+# HerdrRunnerBoundaryGuardTests; docs/herdr-sessions.md "Herdr boundary in the session runner" and "Herdr
+# project in the session runner"). Since slice 8 the runner's Herdr backend is the Antiphon.SessionRunner.Herdr
+# assembly. Runner files (src/Antiphon.SessionRunner and src/Antiphon.SessionRunner.Abstractions) that still name
+# a Herdr type: any Herdr*/IHerdr* type the Herdr project declares, except the ports IHerdrRunnerBackend,
+# IHerdrRunnerHost and IHerdrRunnerSession. Do not add rows to make a new reference pass: move it behind a
+# port. The list only shrinks; a stale row fails.
 # R-groups: R1 enabled/capabilities, R2 launch a pane, R3 attach/inspect/placement check, R4 adopt after
 # restart, R5 pane alive / verified stamp, R6 kill/dispose + retire sidecar, R7 labels, R8 hosted
 # services, R9 unavailable -> 503, R10 absence evidence / temp sweep paths.
 #
 # R1: the runtime's public constructor still takes the client (third parameter). DI resolves HerdrClient
 # into it and over 130 hand-built constructions (tests, isolated hosts) use that signature; it goes when
-# the project split registers IHerdrRunnerBackend in DI instead.
+# DI hands the runtime its IHerdrRunnerBackend instead (a later slice; the runtime now passes itself to
+# IHerdrRunnerBackend.Create as the IHerdrRunnerHost).
 R1 | src/Antiphon.SessionRunner/SessionRunnerRuntime.cs | HerdrClient
 #
 # RunnerSession (nested in SessionRunnerRuntime; its own partial file since slice 7) keeps the Herdr
 # state of a session: the pane child behind ISessionChild, the pending/retired sidecars and the
 # placement claim, read and written under the session's _gate lock and the pane lease on the same
 # paths as its pty-host state (launch, attach, adopt, verify, write/resize/kill while Pending, kill of
-# a Pending pane, label snapshot retirement). Moving it would change that locking, so it stays for the
-# project-split slice, which extracts a Herdr session-state object behind ISessionChild.
+# a Pending pane, label snapshot retirement). Slice 8 left it in place: the Herdr branches of those
+# critical sections also write the session's non-Herdr state (child, backend, screen, tailer, status,
+# events), so an opaque Herdr session-state object needs a callback port into each section; that is its
+# own slice. The backend reaches these members through IHerdrRunnerSession, which RunnerSession
+# implements, and the two IHerdrRunnerHost session factories sit in this file beside the RunnerSession
+# factories they wrap (HerdrPaneSidecar, HerdrPlacementCoordinator: no new names).
 R2+R3+R4+R5 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrClient
 R2+R3+R4+R5+R6+R7 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPaneChild
 R2+R3+R4 | src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs | HerdrPaneAllocator

@@ -9,9 +9,15 @@ namespace Antiphon.SessionRunner;
 /// </summary>
 internal static class HerdrRunnerComposition
 {
-    /// <summary>R1: settings, their start-time validation, the client and the pane-disposal service.</summary>
-    internal static IServiceCollection AddHerdrRunner(this IServiceCollection services, IConfiguration configuration)
+    /// <summary>
+    /// R1: settings, their start-time validation, the client and the pane-disposal service. Slice 8:
+    /// <typeparamref name="THost"/> is the runner's session runtime (registered by the runner); the Herdr
+    /// services and routes resolve it as <see cref="IHerdrRunnerHost"/>, the same singleton.
+    /// </summary>
+    internal static IServiceCollection AddHerdrRunner<THost>(this IServiceCollection services, IConfiguration configuration)
+        where THost : class, IHerdrRunnerHost
     {
+        services.AddSingleton<IHerdrRunnerHost>(sp => sp.GetRequiredService<THost>());
         // CARD-0120: the raw client is additive only. No launch or delivery path resolves it until the
         // explicitly separate Herdr backend slices opt a session in; HerdrSettings.Enabled defaults false.
         services.Configure<HerdrSettings>(configuration.GetSection("SessionRunner:Herdr"));
@@ -39,7 +45,7 @@ internal static class HerdrRunnerComposition
     {
         app.MapPost("/herdr/placement/check", async (
             HerdrPlacementCheckRequest request,
-            SessionRunnerRuntime runtime,
+            IHerdrRunnerHost runtime,
             CancellationToken cancellationToken) =>
         {
             try
@@ -58,7 +64,7 @@ internal static class HerdrRunnerComposition
 
         app.MapGet("/herdr/panes/{paneId}", async (
             string paneId,
-            SessionRunnerRuntime runtime,
+            IHerdrRunnerHost runtime,
             CancellationToken cancellationToken) =>
         {
             try
@@ -77,7 +83,7 @@ internal static class HerdrRunnerComposition
 
         app.MapPost("/sessions/attach", async (
             HerdrAttachRequest request,
-            SessionRunnerRuntime runtime,
+            IHerdrRunnerHost runtime,
             CancellationToken cancellationToken) =>
         {
             try

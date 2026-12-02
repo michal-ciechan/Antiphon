@@ -88,7 +88,7 @@
     },
     {
       "partition": "shared",
-      "pattern": "^src/Antiphon\\.(Agents\\.Pty|SessionRunner|SessionRunner\\.Contracts|PtyHost(?:\\.(?:Client|Protocol))?)/.*$",
+      "pattern": "^src/Antiphon\\.(Agents\\.Pty|SessionRunner|SessionRunner\\.Abstractions|SessionRunner\\.Contracts|SessionRunner\\.Herdr|PtyHost(?:\\.(?:Client|Protocol))?)/.*$",
       "sets": [
         "provider.claude.offline",
         "provider.codex.offline",
@@ -161,6 +161,16 @@
       ],
       "full": false,
       "id": "P-SERVER-HERDR"
+    },
+    {
+      "partition": "",
+      "pattern": "^src/Antiphon\\.SessionRunner\\.Herdr/.*$",
+      "sets": [
+        "herdr.remainder",
+        "main.remainder"
+      ],
+      "full": false,
+      "id": "P-RUNNER-HERDR"
     },
     {
       "partition": "",
@@ -3988,7 +3998,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "d771fd66eeb13c66f9ae7beaf0f26b789913a5a9e64ba8a82e74dc22a0e9de3c",
+  "catalogHash": "9f287e7552a0eadc944fb6110e0805a39783ca3fef7ae88227f5a30af92428d5",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

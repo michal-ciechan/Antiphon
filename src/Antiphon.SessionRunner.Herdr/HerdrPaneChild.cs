@@ -160,8 +160,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         var occupant = inspected.Occupant;
         // An unresolvable side is never the admitted workspace: two nulls do not match.
         if (RequiredWorkspacePath is { } expectedWorkspace
-            && (occupant.Cwd is null || RunnerWorkspaceUseGate.Normalize(occupant.Cwd) is not { } occupantWorkspace
-                || occupantWorkspace != RunnerWorkspaceUseGate.Normalize(expectedWorkspace)))
+            && (occupant.Cwd is null || RunnerWorkspacePaths.Normalize(occupant.Cwd) is not { } occupantWorkspace
+                || occupantWorkspace != RunnerWorkspacePaths.Normalize(expectedWorkspace)))
             throw new PhoneHomeAdmissionException("workspace_owner_changed", "Attached workspace changed after admission.", 409);
         if (occupant.Pid != request.ExpectedChildPid)
         {
@@ -191,8 +191,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         string? grokEncodedCwd = null;
         if (isGrok)
         {
-            var grokHome = GrokTranscriptTailer.ResolveGrokHome();
-            var located = GrokTranscriptTailer.TryLocateSessionDirectory(grokHome, inspected.NativeSessionId!.Value);
+            var grokHome = NativeSessionHomes.ResolveGrokHome();
+            var located = NativeSessionHomes.TryLocateGrokSessionDirectory(grokHome, inspected.NativeSessionId!.Value);
             if (located is null)
             {
                 throw new HerdrLaunchException(
@@ -201,7 +201,7 @@ internal sealed partial class HerdrPaneChild : ISessionChild
             }
 
             grokUpdatesPath = Path.Combine(located, "updates.jsonl");
-            grokEncodedCwd = GrokTranscriptTailer.EncodedCwdOf(located);
+            grokEncodedCwd = NativeSessionHomes.EncodedCwdOf(located);
             if (occupant.Cwd is { } processCwd && grokEncodedCwd is not null)
             {
                 string decoded;

@@ -13,7 +13,7 @@ namespace Antiphon.SessionRunner;
 public sealed partial class SessionRunnerRuntime
 {
     /// <summary>Per-session state. Internal so <see cref="HerdrEventPumpService"/> can verify/apply status.</summary>
-    internal sealed class RunnerSession : IAsyncDisposable
+    internal sealed class RunnerSession : IAsyncDisposable, IHerdrRunnerSession
     {
         private ProcessStopIntentStore? _stopIntents;
         internal ProcessStopIntentStore? StopIntents
@@ -209,7 +209,7 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
-        internal DateTime? AcceptedStartedAt => _acceptedStartedAt;
+        public DateTime? AcceptedStartedAt => _acceptedStartedAt;
 
         internal long LastSequence
         {
@@ -222,7 +222,7 @@ public sealed partial class SessionRunnerRuntime
 
         internal ConcurrentQueue<string> BackendInput { get; } = new();
 
-        internal void BindAcceptedGeneration(DateTime? value)
+        public void BindAcceptedGeneration(DateTime? value)
         {
             lock (_gate)
             {
@@ -334,18 +334,18 @@ public sealed partial class SessionRunnerRuntime
         /// <summary>CARD-0162: pane id when this session is on the herdr lane.</summary>
         private HerdrPaneSidecar? _retiredHerdrSidecar;
         private HerdrPlacementCoordinator? _herdrPlacement;
-        internal HerdrPaneChild? LabelChild => _herdrChild as HerdrPaneChild;
-        internal HerdrPaneSidecar? HerdrLocator => (_herdrChild as HerdrPaneChild)?.Sidecar ?? _retiredHerdrSidecar;
-        internal string? HerdrPaneId => (_herdrChild as HerdrPaneChild)?.PaneId ?? _retiredHerdrSidecar?.PaneId;
+        public HerdrPaneChild? LabelChild => _herdrChild as HerdrPaneChild;
+        public HerdrPaneSidecar? HerdrLocator => (_herdrChild as HerdrPaneChild)?.Sidecar ?? _retiredHerdrSidecar;
+        public string? HerdrPaneId => (_herdrChild as HerdrPaneChild)?.PaneId ?? _retiredHerdrSidecar?.PaneId;
 
         /// <summary>CARD-0213: <see cref="HerdrPaneOrigins"/> once known.</summary>
-        internal string? HerdrOrigin => _herdrOrigin;
+        public string? HerdrOrigin => _herdrOrigin;
 
         /// <summary>CARD-0186 S3: adoption is waiting on herdr.</summary>
-        internal bool IsPendingHerdr => _pendingReason is not null;
+        public bool IsPendingHerdr => _pendingReason is not null;
 
         /// <summary>CARD-0186 S3: sidecar retained while pending (herdr might come back).</summary>
-        internal HerdrPaneSidecar? PendingSidecar => _pendingSidecar;
+        public HerdrPaneSidecar? PendingSidecar => _pendingSidecar;
 
         /// <summary>
         /// CARD-0161 / CARD-0164: fold pane.get revision AND the runner content-delta counter into
@@ -378,7 +378,7 @@ public sealed partial class SessionRunnerRuntime
         /// CARD-0162: update the herdr status cache. <paramref name="publishEvent"/> is true for
         /// pump-driven changes (SSE to server); GET refresh updates the cache silently.
         /// </summary>
-        internal void ApplyHerdrAgentStatus(string status, DateTime observedAtUtc, bool publishEvent = true)
+        public void ApplyHerdrAgentStatus(string status, DateTime observedAtUtc, bool publishEvent = true)
         {
             string? previous;
             lock (_gate)
@@ -408,7 +408,7 @@ public sealed partial class SessionRunnerRuntime
         /// child alive is the orphan case (kill by pid, RestartPresumedDead), not a clean close.
         /// Unreachable → no verdict (true). R13: healthy pane + replayed pane_closed → bar passes.
         /// </summary>
-        internal async Task<bool> VerifyHerdrLivenessAsync(HerdrClient client, CancellationToken ct)
+        public async Task<bool> VerifyHerdrLivenessAsync(HerdrClient client, CancellationToken ct)
         {
             if (_herdrChild is not HerdrPaneChild herdr || herdr.PaneId is null || herdr.Sidecar is null)
                 return true;
@@ -991,7 +991,7 @@ public sealed partial class SessionRunnerRuntime
                 Antiphon.Hosting.PwshPrivateCache.DeleteOwned(directory);
         }
 
-        internal void TearDownFailedLaunch()
+        public void TearDownFailedLaunch()
         {
             if (_hostPid <= 0 || _linuxTrackedLaunchMayHaveBeenSent)
                 return;
@@ -1340,7 +1340,7 @@ public sealed partial class SessionRunnerRuntime
         /// CARD-0186 S3: a pending session reached a death verdict (R2–R5 / R7). Sidecar deletion
         /// is the caller's job so the bar's orphan-kill side effects stay in one place.
         /// </summary>
-        internal bool CompletePendingAsExited(string reason, int? exitCode = null)
+        public bool CompletePendingAsExited(string reason, int? exitCode = null)
         {
             lock (_gate)
             {
@@ -1365,7 +1365,7 @@ public sealed partial class SessionRunnerRuntime
         /// positive bar pass. Unreachable / pending / not-herdr never stamp — "I could not ask"
         /// is not evidence of liveness.
         /// </summary>
-        internal async Task<bool> TryStampHerdrVerifiedAsync(HerdrClient client, CancellationToken ct)
+        public async Task<bool> TryStampHerdrVerifiedAsync(HerdrClient client, CancellationToken ct)
         {
             if (_pendingReason is not null)
                 return false;
@@ -2567,4 +2567,15 @@ public sealed partial class SessionRunnerRuntime
             return text.Length > cap ? text[^cap..] : text;
         }
     }
+
+    // Herdr extraction slice 8: the IHerdrRunnerHost session factories, beside the RunnerSession factories
+    // they wrap, with the runtime's settings, events, logger and liveness probe (what HerdrRunnerBackend
+    // passed before the project split).
+
+    RunnerSession IHerdrRunnerHost<RunnerSession>.NewPendingHerdrSession(
+        HerdrPaneSidecar sidecar, HerdrPlacementCoordinator placement, string pendingReason) =>
+        RunnerSession.CreatePendingHerdr(sidecar, _settings, _events, _logger, _processLiveness, placement, pendingReason);
+
+    RunnerSession IHerdrRunnerHost<RunnerSession>.NewAdoptedHerdrExitedSession(HerdrPaneSidecar sidecar, string reason) =>
+        RunnerSession.CreateAdoptedHerdrExited(sidecar, _settings, _events, _logger, reason);
 }

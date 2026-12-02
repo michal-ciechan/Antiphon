@@ -71,13 +71,14 @@
     "runner": {
       "paths": [
         "src/Antiphon.SessionRunner/**",
+        "src/Antiphon.SessionRunner.Abstractions/**",
         "src/Antiphon.SessionRunner.Contracts/**",
         "tests/Antiphon.SessionRunner.Tests/**"
       ]
     },
     "herdr": {
       "paths": [
-        "src/Antiphon.SessionRunner/Herdr*",
+        "src/Antiphon.SessionRunner.Herdr/**",
         "server/Application/Services/Herdr*",
         "docs/herdr-sessions.md"
       ]

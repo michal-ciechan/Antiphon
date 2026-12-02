@@ -9,9 +9,9 @@ namespace Antiphon.SessionRunner;
 /// TRIGGER, never evidence — herdr REPLAYS historical <c>pane_closed</c> to every new subscriber
 /// (measured E5). Registered always; inert unless <see cref="HerdrSettings.Enabled"/>.
 /// </summary>
-public sealed class HerdrEventPumpService : BackgroundService
+internal sealed class HerdrEventPumpService : BackgroundService
 {
-    private readonly SessionRunnerRuntime _runtime;
+    private readonly IHerdrRunnerHost _runtime;
     private readonly HerdrClient _client;
     private readonly HerdrSettings _settings;
     private readonly ILogger<HerdrEventPumpService> _logger;
@@ -19,7 +19,7 @@ public sealed class HerdrEventPumpService : BackgroundService
     internal Func<Task>? TimerFinalizing { get; set; }
 
     public HerdrEventPumpService(
-        SessionRunnerRuntime runtime,
+        IHerdrRunnerHost runtime,
         HerdrClient client,
         IOptions<HerdrSettings> settings,
         ILogger<HerdrEventPumpService> logger,
@@ -161,7 +161,7 @@ public sealed class HerdrEventPumpService : BackgroundService
     }
 
     private static List<HerdrSubscription> BuildSubscriptions(
-        IReadOnlyList<SessionRunnerRuntime.LiveHerdrPane> live)
+        IReadOnlyList<LiveHerdrPane> live)
     {
         var subscriptions = new List<HerdrSubscription>
         {
@@ -175,7 +175,7 @@ public sealed class HerdrEventPumpService : BackgroundService
 
     private async Task HandleEventAsync(
         HerdrEvent evt,
-        Dictionary<string, SessionRunnerRuntime.LiveHerdrPane> byPane,
+        Dictionary<string, LiveHerdrPane> byPane,
         CancellationToken ct)
     {
         if (string.Equals(evt.Name, HerdrEventTypes.PaneClosedWire, StringComparison.Ordinal)

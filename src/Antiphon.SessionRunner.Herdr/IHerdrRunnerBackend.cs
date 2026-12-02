@@ -6,7 +6,9 @@ namespace Antiphon.SessionRunner;
 /// <summary>
 /// Herdr boundary in the session runner (owner decision 2026-12-01; docs/herdr-sessions.md "Herdr
 /// boundary"): non-Herdr runner code reaches the Herdr pane backend only through this interface. The
-/// sealed implementation is <see cref="HerdrRunnerBackend"/>, one per <see cref="SessionRunnerRuntime"/>.
+/// sealed implementation is <see cref="HerdrRunnerBackend{TSession}"/>, one per session runtime; since slice 8
+/// both live in the Antiphon.SessionRunner.Herdr assembly and reach the runtime through
+/// <see cref="IHerdrRunnerHost{TSession}"/>.
 /// The R-groups name the operations (the runner map in docs/herdr-sessions.md). Static members are the
 /// stateless parts every caller needs without a runtime: problem mapping and artifact paths.
 /// <c>HerdrRunnerBoundaryGuardTests</c> keeps the rest of the runner from naming the Herdr types.
@@ -14,9 +16,10 @@ namespace Antiphon.SessionRunner;
 internal interface IHerdrRunnerBackend
 {
     /// <summary>Builds the backend for <paramref name="runtime"/>. A null client is a runner with no Herdr.</summary>
-    static IHerdrRunnerBackend Create(SessionRunnerRuntime runtime, HerdrClient? client, SessionRunnerSettings settings,
-        ILogger logger, IProcessLivenessProbe processLiveness, TimeProvider clock) =>
-        new HerdrRunnerBackend(runtime, client, settings, logger, processLiveness, clock);
+    static IHerdrRunnerBackend Create<TSession>(IHerdrRunnerHost<TSession> runtime, HerdrClient? client,
+        SessionRunnerSettings settings, ILogger logger, IProcessLivenessProbe processLiveness, TimeProvider clock)
+        where TSession : class, IHerdrRunnerSession =>
+        new HerdrRunnerBackend<TSession>(runtime, client, settings, logger, processLiveness, clock);
 
     // R1: enabled and capabilities.
 
@@ -39,7 +42,7 @@ internal interface IHerdrRunnerBackend
     // R2: launch a pane.
 
     /// <summary>Launches the registered <paramref name="session"/> into a Herdr pane (sidecar, child, pane-set change).</summary>
-    Task LaunchAsync(SessionRunnerRuntime.RunnerSession session, RunnerLaunchRequest request, CancellationToken ct);
+    Task LaunchAsync(IHerdrRunnerSession session, RunnerLaunchRequest request, CancellationToken ct);
 
     // R3: attach, inspect, placement check.
 
@@ -58,7 +61,7 @@ internal interface IHerdrRunnerBackend
     // R4: adopt after restart.
 
     /// <summary>Records each retained sidecar's owner in the workspace census (unreadable ones mark it unknown).</summary>
-    void RecordWorkspaceCensus(RunnerWorkspaceUseGate gate, IProcessLivenessProbe probe);
+    void RecordWorkspaceCensus(IRunnerWorkspaceOwnership gate, IProcessLivenessProbe probe);
 
     /// <summary>The startup adoption arm: last-pane retention, then the adoption bar for each sidecar.</summary>
     Task AdoptAtStartupAsync(IProcessLivenessProbe probe, CancellationToken ct);
@@ -69,10 +72,10 @@ internal interface IHerdrRunnerBackend
     // R5: pane alive and the verified stamp; R7: labels.
 
     /// <summary>CARD-0161/0186/0462: the verified read behind GET /sessions/{id}.</summary>
-    Task<RunnerSessionDto> ReadVerifiedAsync(SessionRunnerRuntime.RunnerSession session, CancellationToken ct);
+    Task<RunnerSessionDto> ReadVerifiedAsync(IHerdrRunnerSession session, CancellationToken ct);
 
     /// <summary>CARD-0462: one label observation for a live session this runtime still owns.</summary>
-    Task ObserveLabelsAsync(SessionRunnerRuntime.RunnerSession session, CancellationToken ct);
+    Task ObserveLabelsAsync(IHerdrRunnerSession session, CancellationToken ct);
 
     /// <summary>CARD-0462: one label observation for every live Herdr pane.</summary>
     Task SweepLabelsAsync(CancellationToken ct);
@@ -109,4 +112,10 @@ internal interface IHerdrRunnerBackend
 
     /// <summary>The last-pane record path for <paramref name="sessionId"/>.</summary>
     static string LastPanePathFor(string sessionLogPath, Guid sessionId) => HerdrLastPane.PathFor(sessionLogPath, sessionId);
+
+    // R2/R9: the native resume guard the pty-host Grok launch shares with the Herdr pane child.
+
+    /// <summary>CARD-0383 / GitHub #74: <see cref="NativeResumeGuard.Require"/>; refuses with <see cref="LaunchRefused"/>.</summary>
+    static void RequireNativeResume(Guid sessionId, RunnerLaunchRequest request, string expectedKind, ILogger logger) =>
+        NativeResumeGuard.Require(sessionId, request, expectedKind, logger);
 }

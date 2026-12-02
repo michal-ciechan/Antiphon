@@ -1321,9 +1321,3 @@ public sealed class PhoneHomeCommandDispatcher
     private SemaphoreSlim MutationLock => _slots.MutationLock;
     private (Guid SessionId, Task Finished)? _pendingPlacement;
 }
-
-public sealed class PhoneHomeAdmissionException(string code, string message, int statusCode) : Exception(message)
-{
-    public string Code { get; } = code;
-    public int StatusCode { get; } = statusCode;
-}
