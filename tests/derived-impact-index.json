@@ -485,9 +485,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 235,
+      "classes": 236,
       "reason": "cap",
-      "owed": 210,
+      "owed": 211,
       "first": [
         "StandingSpecialistSeatTests",
         "BlockedTaskParkProjectionTests",
@@ -578,6 +578,7 @@
         "CodexDelegateDispatchTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexMcpBootProbeTests",
+        "CodexProcessSpawnLimitTests",
         "CodexStartupDeliveryTests",
         "CommitOnSettleDocumentationTests",
         "CommitOnSettleScriptTests",
@@ -34396,6 +34397,7 @@
       "classes": [
         "CodexCliVersionProbeTests",
         "CodexGpt62LadderTests",
+        "CodexProcessSpawnLimitTests",
         "RunnerCodexCliEvidenceTests"
       ]
     },
@@ -36535,11 +36537,77 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Codex.Tests/Agents/CodexAdapterLocalShellTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexCliVersionProbeTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Codex.Tests/CodexCliVersionTestFixture.cs",
       "classes": [
         "CodexCliVersionProbeTests",
         "CodexCliVersionWindowsTests",
         "CodexLaunchRefusalTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexCliVersionWindowsTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexCommandLengthHttpAcceptanceTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexLaunchRefusalTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs",
+      "classes": [
+        "CodexProcessSpawnLimitTests"
       ]
     },
     {
