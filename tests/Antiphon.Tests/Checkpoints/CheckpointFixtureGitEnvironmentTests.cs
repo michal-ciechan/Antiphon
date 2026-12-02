@@ -36,7 +36,18 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
     public void child_environment_isolated_without_changing_parent(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var before = ParentEnvironment();
+        // Model a parallel test cleaning up its own process variable between snapshots.
+        var unrelatedVariable = $"ANTIPHON_TEST_FIXTURE_PARENT_{Guid.NewGuid():N}";
+        Dictionary<string, string> before;
+        Environment.SetEnvironmentVariable(unrelatedVariable, "present");
+        try
+        {
+            before = ParentEnvironment();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(unrelatedVariable, null);
+        }
         using var first = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso-a"));
         using var second = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso-b"));
         AssertParentUnchanged(before, ParentEnvironment());
