@@ -37287,6 +37287,112 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrAdoptionSweepTests.cs",
+      "classes": [
+        "HerdrPaneDisposalStopRegressionTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrAttachTests.cs",
+      "classes": [
+        "HerdrPaneDisposalStopRegressionTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrGrokNativeSessionLiveTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowFixture.cs",
+      "classes": [
+        "HerdrClientSurfaceTests",
+        "HerdrLabelFollowSchedulingTests",
+        "HerdrLabelObservationTests",
+        "HerdrLabelSnapshotTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowSchedulingTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrLabelSnapshotTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrLiveSession.cs",
+      "classes": [
+        "HerdrGrokNativeSessionLiveTests",
+        "HerdrNamedTabPlacementLiveTests",
+        "HerdrPaneDisposalEligibilityTests",
+        "HerdrPaneDisposalGuardedLiveTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneChildKillTests.cs",
+      "classes": [
+        "HerdrPaneDisposalStopRegressionTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardTests.cs",
+      "classes": [
+        "HerdrPaneDisposalConcurrencyTests",
+        "HerdrPaneDisposalIdentityTests",
+        "HerdrPaneDisposalStopRegressionTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs",
+      "classes": [
+        "HerdrPaneDisposalEligibilityTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalServiceTests.cs",
+      "classes": [
+        "HerdrPaneDisposalConcurrencyTests",
+        "HerdrPaneDisposalIdentityTests",
+        "HerdrPaneDisposalStopRegressionTests",
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalStopRegressionTests.cs",
+      "classes": [
+        "HerdrProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj",
       "classes": [
         "LiveLaneFingerprintTests",
@@ -37926,75 +38032,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrAdoptionSweepTests.cs",
-      "classes": [
-        "HerdrPaneDisposalStopRegressionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrAttachTests.cs",
-      "classes": [
-        "HerdrPaneDisposalStopRegressionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrGrokNativeSessionLiveTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowFixture.cs",
-      "classes": [
-        "HerdrClientSurfaceTests",
-        "HerdrLabelFollowSchedulingTests",
-        "HerdrLabelObservationTests",
-        "HerdrLabelSnapshotTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowLiveTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowSchedulingTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrLabelSnapshotTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrLiveSession.cs",
-      "classes": [
-        "HerdrGrokNativeSessionLiveTests",
-        "HerdrNamedTabPlacementLiveTests",
-        "HerdrPaneDisposalEligibilityTests",
-        "HerdrPaneDisposalGuardedLiveTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrNamedTabPlacementLiveTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneChildKillTests.cs",
-      "classes": [
-        "HerdrPaneDisposalStopRegressionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalFixture.cs",
       "classes": [
         "HerdrAttachWorkspaceGuardTests",
@@ -38006,37 +38043,6 @@
         "HerdrPaneDisposalServiceTests",
         "HerdrPaneDisposalStopRegressionTests",
         "HerdrTransportTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalGuardTests.cs",
-      "classes": [
-        "HerdrPaneDisposalConcurrencyTests",
-        "HerdrPaneDisposalIdentityTests",
-        "HerdrPaneDisposalStopRegressionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalGuardedLiveTests.cs",
-      "classes": [
-        "HerdrPaneDisposalEligibilityTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalServiceTests.cs",
-      "classes": [
-        "HerdrPaneDisposalConcurrencyTests",
-        "HerdrPaneDisposalIdentityTests",
-        "HerdrPaneDisposalStopRegressionTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalStopRegressionTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
       ]
     },
     {

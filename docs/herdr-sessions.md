@@ -59,6 +59,7 @@ Activation requires both server and runner restart after the normal review/landi
 | Delivery ceilings | `SessionDeliveryProfile` + `DelegationSettings.HerdrCeilings` |
 | Event pump | `src/Antiphon.SessionRunner/HerdrEventPumpService.cs` |
 | Live probe results | `.antiphon/card-0160-probe-results.md` |
+| Runner-side Herdr tests | `tests/Antiphon.Herdr.Tests`, the manual `herdr` suite: it runs only when the Herdr integration is deliberately tested (`dotnet run --project tests/Antiphon.Herdr.Tests`), never in default, nightly or rc qualification (owner decision 2026-12-01). The shared fakes stay in `tests/Antiphon.SessionRunner.Tests` |
 
 ## Pwsh cache (CARD-1813)
 

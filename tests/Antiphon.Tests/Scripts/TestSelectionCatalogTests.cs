@@ -53,7 +53,20 @@ public sealed class TestSelectionCatalogTests
                 && !string.IsNullOrEmpty(r.Reason) && r.Consumers is { Length: 0 }) == 1);
         var authority = ReleaseAuthority.PolicyFromBytes(File.ReadAllBytes(Path.Combine(Repo, "tests", "test-execution-policy.json")));
         var extra = extraSuites.Length;
-        roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra, "C1313 primary-count");
+        // Herdr/Codex extraction slice 1: the opt-in Herdr assembly is a primary project whose suite is manual and is
+        // required by no profile and no default selection (owner decision 2026-12-01).
+        const string herdrProject = "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj";
+        var optIn = File.Exists(Path.Combine(Repo, herdrProject)) ? 1 : 0;
+        if (optIn == 1)
+        {
+            policy.Object.Suites.TryGetValue("herdr", out var herdr).ShouldBeTrue("C1313 herdr-suite");
+            (string.Equals(herdr!.Mode, "manual", StringComparison.Ordinal) && herdr.Project == herdrProject
+                && !rc.Contains("herdr") && !nightly.Contains("herdr") && !(policy.Object.DefaultSuites ?? []).Contains("herdr")
+                && !authority.RequiredSuites.Contains("herdr")
+                && roles.Count(r => r.Project == herdrProject && r.Role == "primary" && r.Consumers is { Length: 0 }) == 1)
+                .ShouldBeTrue("C1313 herdr-opt-in");
+        }
+        roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra + optIn, "C1313 primary-count");
         assembliesOwned.ShouldBeTrue("C1313 standalone-assembly-ownership");
         ownedProbes.Count.ShouldBe(2, "C1313 probe-ownership");
         authority.RequiredSuites.Length.ShouldBe(12 + extra, "C1313 release-authority-suites");

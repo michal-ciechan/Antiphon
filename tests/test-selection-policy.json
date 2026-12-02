@@ -154,6 +154,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Herdr\\.Tests/.*$",
+      "sets": [
+        "herdr.remainder"
+      ],
+      "full": false,
+      "id": "P-HERDR-TESTS"
+    },
+    {
+      "partition": "",
       "pattern": "^(tests/Antiphon\\.Tests\\.Tui/).*$",
       "sets": [
         "tests.tui"
@@ -1180,7 +1189,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -1190,7 +1199,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/HerdrNamedTabPlacementLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -1200,7 +1209,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
       ],
       "sets": [
         "desktop.herdr"
@@ -2748,29 +2757,57 @@
       "categories": [],
       "eligibility": "manual",
       "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Herdr/Codex extraction slice 1 (owner decision 2026-12-01): the opt-in Herdr integration assembly. Edits under it select its remainder, which runs only when the Herdr integration is deliberately tested (suite herdr is manual).",
+      "owner": "CARD-1313",
+      "members": [],
+      "prerequisites": [],
+      "id": "herdr.remainder",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "interaction": "unknown",
+        "desktopUi": "unknown",
+        "broker": false,
+        "api": "none",
+        "nativePty": "unknown",
+        "vendorExecutable": "unknown",
+        "postgres": false,
+        "browser": false,
+        "docker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "manual",
+      "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowLiveTests.cs",
-        "tests/Antiphon.SessionRunner.Tests/HerdrNamedTabPlacementLiveTests.cs",
-        "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
+        "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs",
+        "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.SessionRunner.Tests.HerdrPaneDisposalGuardedLiveTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/HerdrPaneDisposalGuardedLiveTests.cs"
         },
         {
           "class": "Antiphon.SessionRunner.Tests.HerdrLabelFollowLiveTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/HerdrLabelFollowLiveTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/HerdrLabelFollowLiveTests.cs"
         },
         {
           "class": "Antiphon.SessionRunner.Tests.HerdrNamedTabPlacementLiveTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/HerdrNamedTabPlacementLiveTests.cs"
+          "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+          "source": "tests/Antiphon.Herdr.Tests/HerdrNamedTabPlacementLiveTests.cs"
         }
       ],
       "prerequisites": [
@@ -3904,7 +3941,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "2542bd8e040517db528248bdd9aaefd92e053023a53ffa7f89b5d58abc2583f7",
+  "catalogHash": "60b4d441ea7a51fa31b8d5b8905b012caa135cf73f1adc84b23e0e22882ba41a",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

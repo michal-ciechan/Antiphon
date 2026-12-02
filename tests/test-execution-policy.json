@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "4e4121cfdb10a64d1ef4f3d50b4695306a6157bee5d364f0b50837f3d6cb06e4",
+  "policyHash": "2e3f4b76d0ce25d67ce8c16985c96a94385f310bc6b1644649e29f52ef151684",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -507,19 +507,19 @@
           "owner": "CARD-0490"
         },
         {
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrGrokNativeSessionLiveTests",
           "reason": "live desktop session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrLabelFollowLiveTests",
           "reason": "live desktop session",
           "owner": "CARD-0599"
         },
         {
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrNamedTabPlacementLiveTests",
           "reason": "live desktop session",
           "owner": "CARD-0599"
@@ -622,7 +622,7 @@
         },
         {
           "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider.",
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrPaneDisposalGuardedLiveTests",
           "owner": "CARD-1313"
         },
@@ -658,7 +658,7 @@
           "owner": "CARD-1305"
         },
         {
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrLabelFollowSchedulingTests",
           "methods": [
             "Saved_snapshot_reads_while_writer_holds_mutex_on_unix",
@@ -669,7 +669,7 @@
           "owner": "CARD-0462"
         },
         {
-          "suite": "session-runner",
+          "suite": "herdr",
           "class": "HerdrLabelFollowSchedulingTests",
           "methods": [
             "Saved_snapshot_read_times_out_while_writer_holds_mutex",
@@ -1993,6 +1993,7 @@
     "tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj",
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
+    "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
@@ -2088,6 +2089,15 @@
       "processGroup": "e2e",
       "slowRegistry": "tests/Antiphon.E2E/slow-tests-allowlist.txt",
       "reason": "requires fresh client/dist and isolated random runner"
+    },
+    "herdr": {
+      "name": "Antiphon.Herdr.Tests",
+      "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+      "assembly": "Antiphon.Herdr.Tests",
+      "mode": "manual",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Herdr.Tests/slow-tests-allowlist.txt",
+      "reason": "opt-in Herdr integration lane: runs only when the Herdr integration is being tested (owner decision 2026-12-01)"
     },
     "markdown-pdf": {
       "processGroup": "native-dotnet",
@@ -2413,10 +2423,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
       "reason": "Whole-history and recent migration checks share one isolated PostgreSQL fixture in a standalone nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+      "reason": "Herdr/Codex extraction slice 1 (owner decision 2026-12-01): the opt-in Herdr integration assembly, the former Antiphon.SessionRunner.Tests classes whose subject is Herdr. Namespaces stay. Its suite herdr is manual: it runs only when the Herdr integration is being tested, never in default, nightly or rc qualification."
     }
   ],
   "selectionCatalog": {
-    "hash": "2542bd8e040517db528248bdd9aaefd92e053023a53ffa7f89b5d58abc2583f7",
+    "hash": "60b4d441ea7a51fa31b8d5b8905b012caa135cf73f1adc84b23e0e22882ba41a",
     "path": "tests/test-selection-policy.json"
   }
 }

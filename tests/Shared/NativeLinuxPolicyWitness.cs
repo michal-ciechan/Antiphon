@@ -72,7 +72,10 @@ public static class NativeLinuxPolicyWitness
     // ReviewLiveGitHubTests and ClaudeCliLiveTests live-credential gates (105 to 107 legacy records); nothing else changes.
     // Herdr/Codex decoupling slice 0: one class record follows CodexBootWedgeProbeTests, the real-Codex
     // CodexBootPointerCanaryTests (now OptIn) gate (107 to 108 legacy records); nothing else changes.
-    public const string LegacyExclusionDigest = "9979bdc92ca70a9d24eb41a6866fdfff6a36f9d3718234b2eb89bec2eb22b3f8";
+    // Herdr/Codex extraction slice 1: the six Herdr records (three live classes, HerdrPaneDisposalGuardedLiveTests and the
+    // two platform-scoped HerdrLabelFollowSchedulingTests records) move from suite session-runner to the manual herdr suite,
+    // whose assembly now holds those classes. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "cf56801ca6359dfe7256618df59135acfcd27afb5d90d9a0d32e80bc74a80765";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

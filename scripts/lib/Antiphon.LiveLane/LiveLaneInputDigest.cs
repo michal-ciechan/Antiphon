@@ -128,8 +128,12 @@ namespace Antiphon.LiveLane
         /// are unchanged), and the policy hash was resealed.
         /// The Herdr/Codex decoupling slice 0 moved it from 996d0844 to e4334084: the rc profile excludes CodexBootPointerCanaryTests
         /// (now OptIn, as a real-Codex canary), and the policy hash was resealed.
+        /// The Herdr/Codex extraction slice 1 moved it from e4334084 to 1fc9ac54: Antiphon.Herdr.Tests became the manual herdr
+        /// suite (in no default, nightly or rc list) and a primary project, the six Herdr rc exclusion rows moved from suite
+        /// session-runner to herdr, the selection catalog gained herdr.remainder and followed the moved classes' paths, and the
+        /// catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "e43340847da01ad0fba3418e6df76fd38c760ac8b77e874734dc6b7f6d3ad384";
+        public const string Pinned = "1fc9ac548dd8787f39b689f9ee956fb5fa37dbc50a37a927672d17b43d0ce69c";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

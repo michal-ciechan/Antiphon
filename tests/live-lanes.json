@@ -1566,9 +1566,9 @@
       "shapes": [
         "RealCliStub"
       ],
-      "disposition": "diagnostic",
-      "owner": "CARD-1545",
-      "reason": "live-claude diagnostic gate"
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "opt-in real-provider or interactive workflow; needs a live CLI session"
     },
     {
       "project": "Antiphon.Tests",

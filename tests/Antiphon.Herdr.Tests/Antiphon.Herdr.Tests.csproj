@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 1 (owner decision 2026-12-01): the opt-in Herdr integration suite. It holds the
+    former Antiphon.SessionRunner.Tests classes whose subject is the Herdr integration (moved with git mv; namespaces
+    unchanged). The suite is manual in tests/test-execution-policy.json: it runs only when someone deliberately tests
+    the Herdr integration, never in default, nightly or rc qualification.
+    The shared fakes (FakeHerdrServer, FakeHerdrTransport, HerdrPaneDisposalFixture) stay in
+    Antiphon.SessionRunner.Tests, which other assemblies also link, and are linked here.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.SessionRunner.Tests</RootNamespace>
+    <AssemblyName>Antiphon.Herdr.Tests</AssemblyName>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.10.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrServer.cs" Link="TestSupport\FakeHerdrServer.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs" Link="TestSupport\FakeHerdrTransport.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs" Link="TestSupport\HerdrPaneDisposalFixture.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\CodexNpmLayout.cs" Link="TestSupport\CodexNpmLayout.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\ListLogger.cs" Link="TestSupport\ListLogger.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\PowershellProcessProbe.cs" Link="TestSupport\PowershellProcessProbe.cs" />
+    <Compile Include="..\Antiphon.SessionRunner.Tests\SingleThreadContinuationPump.cs" Link="TestSupport\SingleThreadContinuationPump.cs" />
+    <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
+    <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
+    <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
+    <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestSupport\HerdrTestProcess.cs" />
+    <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
+    <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
+    <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
+    <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
+    <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
