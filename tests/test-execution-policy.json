@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "2e3f4b76d0ce25d67ce8c16985c96a94385f310bc6b1644649e29f52ef151684",
+  "policyHash": "218dd80dbb27b0ec43a9d901ec14c44621f86a14ffb6d7be72394a7dd4576350",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -390,31 +390,31 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "agents-pty",
+          "suite": "codex",
           "class": "CodexCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599"
         },
         {
-          "suite": "agents-pty",
+          "suite": "codex",
           "class": "CodexComposerCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599"
         },
         {
-          "suite": "agents-pty",
+          "suite": "codex",
           "class": "CodexDoneDetectionCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599"
         },
         {
-          "suite": "agents-pty",
+          "suite": "codex",
           "class": "CodexMcpBootProbeTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599"
         },
         {
-          "suite": "agents-pty",
+          "suite": "codex",
           "class": "CodexOverlayCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599"
@@ -1994,6 +1994,7 @@
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
+    "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
@@ -2098,6 +2099,15 @@
       "processGroup": "native-dotnet",
       "slowRegistry": "tests/Antiphon.Herdr.Tests/slow-tests-allowlist.txt",
       "reason": "opt-in Herdr integration lane: runs only when the Herdr integration is being tested (owner decision 2026-12-01)"
+    },
+    "codex": {
+      "name": "Antiphon.Agents.Codex.Tests",
+      "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+      "assembly": "Antiphon.Agents.Codex.Tests",
+      "mode": "manual",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Agents.Codex.Tests/slow-tests-allowlist.txt",
+      "reason": "opt-in Codex integration lane: runs only when the Codex integration is being tested (owner decision 2026-12-01)"
     },
     "markdown-pdf": {
       "processGroup": "native-dotnet",
@@ -2429,10 +2439,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj",
       "reason": "Herdr/Codex extraction slice 1 (owner decision 2026-12-01): the opt-in Herdr integration assembly, the former Antiphon.SessionRunner.Tests classes whose subject is Herdr. Namespaces stay. Its suite herdr is manual: it runs only when the Herdr integration is being tested, never in default, nightly or rc qualification."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+      "reason": "Herdr/Codex extraction slice 2 (owner decision 2026-12-01): the opt-in Codex integration assembly, the former Antiphon.SessionRunner.Tests, Antiphon.Agents.Pty.Tests, Antiphon.Tests.Tui, Antiphon.Server.Core.Tests and Antiphon.Server.Runners.Tests classes whose subject is Codex. Namespaces stay. Its suite codex is manual: it runs only when the Codex integration is being tested, never in default, nightly or rc qualification."
     }
   ],
   "selectionCatalog": {
-    "hash": "60b4d441ea7a51fa31b8d5b8905b012caa135cf73f1adc84b23e0e22882ba41a",
+    "hash": "c4113f239703c1345d375c4053f755f88dc9c9ae20e973e0023cea02c098aa63",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -45,6 +45,7 @@
          a passing test sat one file away. -->
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />

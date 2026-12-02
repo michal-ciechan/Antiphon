@@ -36535,6 +36535,20 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexCliVersionTestFixture.cs",
+      "classes": [
+        "CodexCliVersionProbeTests",
+        "CodexCliVersionWindowsTests",
+        "CodexLaunchRefusalTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptNormalizerTests.cs",
+      "classes": [
+        "CodexTranscriptTailerTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -36716,12 +36730,6 @@
     },
     {
       "path": "tests/Antiphon.Agents.Pty.Tests/ClaudeVerifiedDeliveryTests.cs",
-      "classes": [
-        "ProcessSpawnLimitInvariantTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Agents.Pty.Tests/CodexOverlayCanaryTests.cs",
       "classes": [
         "ProcessSpawnLimitInvariantTests"
       ]
@@ -37978,20 +37986,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.SessionRunner.Tests/CodexCliVersionTestFixture.cs",
-      "classes": [
-        "CodexCliVersionProbeTests",
-        "CodexCliVersionWindowsTests",
-        "CodexLaunchRefusalTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/CodexCommandLengthHttpAcceptanceTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.SessionRunner.Tests/CodexNpmLayout.cs",
       "classes": [
         "CodexCliVersionWindowsTests",
@@ -38000,12 +37994,6 @@
         "CodexWindowsLaunchPolicyTests",
         "HerdrLaunchShapeTests",
         "HerdrRunnerSessionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/CodexTranscriptNormalizerTests.cs",
-      "classes": [
-        "CodexTranscriptTailerTests"
       ]
     },
     {
@@ -38464,12 +38452,6 @@
     },
     {
       "path": "tests/Antiphon.Tests.Tui/Agents/ClaudeAdapterLocalShellTests.cs",
-      "classes": [
-        "TuiProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests.Tui/Agents/CodexAdapterLocalShellTests.cs",
       "classes": [
         "TuiProcessSpawnLimitTests"
       ]

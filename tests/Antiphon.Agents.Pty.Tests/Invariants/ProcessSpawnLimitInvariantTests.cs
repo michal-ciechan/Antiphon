@@ -47,7 +47,8 @@ public sealed class ProcessSpawnLimitInvariantTests
             typeof(OrchestratorWorkspaceLayoutCanaryTests),
             typeof(ClaudeSubmitConfirmCanaryTests),
             typeof(ClaudeOverlayCanaryTests),
-            typeof(CodexOverlayCanaryTests),
+            // Herdr/Codex extraction slice 2: the Codex canaries moved to Antiphon.Agents.Codex.Tests, whose
+            // CodexProcessSpawnLimitTests holds them against that assembly's limiter.
             typeof(GrokUsageOverlayCanaryTests),
             typeof(ClaudeTuiModeTests),
             typeof(PtyStressTests),

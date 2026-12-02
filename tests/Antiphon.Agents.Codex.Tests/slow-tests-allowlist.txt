@@ -1,0 +1,6 @@
+## Slow classes in Antiphon.Agents.Codex.Tests (the opt-in Codex integration suite, Herdr/Codex extraction slice 2).
+## Repository entries are fully-qualified class names. Adjacent reason comments are required.
+## Each single-# reason must immediately precede its class; blank lines separate complete pairs.
+
+# CARD-0487: historical allowance, Codex local-shell PTY cost.
+Antiphon.Tests.Agents.CodexAdapterLocalShellTests

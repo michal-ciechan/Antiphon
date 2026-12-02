@@ -533,6 +533,13 @@ synthetic `/api-key` credential hit. See the [measurement record](investigations
 
 ## 6. Codex (OpenAI codex-cli)
 
+**Codex tests (owner decision 2026-12-01).** The tests whose subject is the Codex integration live in
+`tests/Antiphon.Agents.Codex.Tests`, the manual `codex` suite: it runs only when the Codex integration is
+deliberately tested (`dotnet run --project tests/Antiphon.Agents.Codex.Tests`, or one class with
+`--treenode-filter "/*/*/<Class>/*"`), never in default, nightly or rc qualification. The real-CLI canaries in it
+stay `OptIn`. Shared helpers (`CodexNpmLayout`, `CxSession`, `CodexStartupFixtures` and its captures) stay in their
+source test projects and are linked in.
+
 **Launch.** `codex.cmd --no-alt-screen --dangerously-bypass-approvals-and-sandbox
 [--model gpt-6.2-sol] -c model_reasoning_effort=<level> -c disable_paste_burst=true
 [-c developer_instructions=<text>]`

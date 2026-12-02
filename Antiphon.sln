@@ -189,6 +189,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.TimeoutAudit.Tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Herdr.Tests", "tests\Antiphon.Herdr.Tests\Antiphon.Herdr.Tests.csproj", "{3F2C8CB8-DB72-4086-BBB4-90E678345B65}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Agents.Codex.Tests", "tests\Antiphon.Agents.Codex.Tests\Antiphon.Agents.Codex.Tests.csproj", "{F0092B8A-7428-4D12-BB68-F00407678BE0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1231,6 +1233,18 @@ Global
 		{3F2C8CB8-DB72-4086-BBB4-90E678345B65}.Release|x64.Build.0 = Release|Any CPU
 		{3F2C8CB8-DB72-4086-BBB4-90E678345B65}.Release|x86.ActiveCfg = Release|Any CPU
 		{3F2C8CB8-DB72-4086-BBB4-90E678345B65}.Release|x86.Build.0 = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|x64.Build.0 = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Debug|x86.Build.0 = Debug|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|x64.ActiveCfg = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|x64.Build.0 = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|x86.ActiveCfg = Release|Any CPU
+		{F0092B8A-7428-4D12-BB68-F00407678BE0}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1311,5 +1325,6 @@ Global
 		{82305381-B4EA-443A-9AA7-FB824EB0B24F} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{A3839501-6EF3-46EB-AA14-03BBE1BA9123} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{3F2C8CB8-DB72-4086-BBB4-90E678345B65} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{F0092B8A-7428-4D12-BB68-F00407678BE0} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

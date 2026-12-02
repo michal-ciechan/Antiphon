@@ -13,6 +13,7 @@
     <Compile Include="../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
     <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />

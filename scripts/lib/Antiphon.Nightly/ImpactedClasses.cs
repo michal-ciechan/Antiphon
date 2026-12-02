@@ -776,7 +776,15 @@ namespace Antiphon.Nightly
                     || includes.Contains(d.File)).ToArray();
                 if (declarationsInProject.Length == 0) continue;
                 if (!NightlyPolicy.ProfileSuiteRunnable(policy, "rc", suite.Id))
-                    throw new NightlyRefusal("repository-invariant-manual-owner:" + project);
+                {
+                    // Herdr/Codex extraction: an opt-in (manual) assembly may compile a shared invariant by link
+                    // (tests/Shared/TestClassificationGuardTests.cs). Its owners are the rc-runnable projects that also
+                    // compile it, so the manual copy is skipped. An invariant declared under the manual project itself
+                    // has no rc owner and still refuses.
+                    if (declarationsInProject.Any(d => d.File.StartsWith(projectDirectory + "/", StringComparison.Ordinal)))
+                        throw new NightlyRefusal("repository-invariant-manual-owner:" + project);
+                    continue;
+                }
                 var linux = NightlyPolicy.ProfileExclusions(policy, "rc", suite.Id, "linux");
                 var win = NightlyPolicy.ProfileExclusions(policy, "rc", suite.Id, "windows");
                 var portableForProject = new List<ImpactedRow>();

@@ -163,6 +163,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Agents\\.Codex\\.Tests/.*$",
+      "sets": [
+        "codex.remainder"
+      ],
+      "full": false,
+      "id": "P-CODEX-TESTS"
+    },
+    {
+      "partition": "",
       "pattern": "^(tests/Antiphon\\.Tests\\.Tui/).*$",
       "sets": [
         "tests.tui"
@@ -476,7 +485,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "sets": [
         "provider.codex.fake-native",
@@ -769,7 +778,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-live"
@@ -779,7 +788,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexComposerCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-live"
@@ -789,7 +798,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexDoneDetectionCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-live"
@@ -799,7 +808,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexMcpBootProbeTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs"
       ],
       "sets": [
         "provider.codex.tui-live"
@@ -809,7 +818,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexOverlayCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
       ],
       "sets": [
         "provider.codex.tui-live"
@@ -819,7 +828,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/CodexAuthProbeTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexAuthProbeTests.cs"
       ],
       "sets": [
         "provider.codex.server-runner"
@@ -829,7 +838,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/CodexTranscriptNormalizerTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptNormalizerTests.cs"
       ],
       "sets": [
         "provider.codex.server-runner"
@@ -839,7 +848,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptTailerTests.cs"
       ],
       "sets": [
         "provider.codex.server-runner"
@@ -1813,15 +1822,15 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Agents.RunnerCodexAdapterReadyTests",
-          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
-          "source": "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
         }
       ],
       "prerequisites": [
@@ -2193,39 +2202,39 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Agents.Pty.Tests/CodexCanaryTests.cs",
-        "tests/Antiphon.Agents.Pty.Tests/CodexComposerCanaryTests.cs",
-        "tests/Antiphon.Agents.Pty.Tests/CodexDoneDetectionCanaryTests.cs",
-        "tests/Antiphon.Agents.Pty.Tests/CodexMcpBootProbeTests.cs",
-        "tests/Antiphon.Agents.Pty.Tests/CodexOverlayCanaryTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexCanaryTests",
-          "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Pty.Tests/CodexCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexCanaryTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexComposerCanaryTests",
-          "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Pty.Tests/CodexComposerCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexComposerCanaryTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexDoneDetectionCanaryTests",
-          "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Pty.Tests/CodexDoneDetectionCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexDoneDetectionCanaryTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexMcpBootProbeTests",
-          "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Pty.Tests/CodexMcpBootProbeTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexMcpBootProbeTests.cs"
         },
         {
           "class": "Antiphon.Agents.Pty.Tests.CodexOverlayCanaryTests",
-          "project": "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj",
-          "source": "tests/Antiphon.Agents.Pty.Tests/CodexOverlayCanaryTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexOverlayCanaryTests.cs"
         }
       ],
       "prerequisites": [
@@ -2288,33 +2297,33 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.SessionRunner.Tests/CodexAuthProbeTests.cs",
-        "tests/Antiphon.SessionRunner.Tests/CodexTranscriptNormalizerTests.cs",
-        "tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs",
-        "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
+        "tests/Antiphon.Agents.Codex.Tests/CodexAuthProbeTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptNormalizerTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptTailerTests.cs",
+        "tests/Antiphon.Agents.Codex.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.SessionRunner.Tests.CodexAuthProbeTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/CodexAuthProbeTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexAuthProbeTests.cs"
         },
         {
           "class": "Antiphon.SessionRunner.Tests.CodexTranscriptTailerTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/CodexTranscriptTailerTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptTailerTests.cs"
         },
         {
           "class": "Antiphon.SessionRunner.Tests.CodexTranscriptNormalizerTests",
-          "project": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
-          "source": "tests/Antiphon.SessionRunner.Tests/CodexTranscriptNormalizerTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/CodexTranscriptNormalizerTests.cs"
         },
         {
           "class": "Antiphon.Tests.Agents.RunnerCodexAdapterReadyTests",
-          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
-          "source": "tests/Antiphon.Tests.Tui/Agents/RunnerCodexAdapterReadyTests.cs"
+          "project": "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
+          "source": "tests/Antiphon.Agents.Codex.Tests/Agents/RunnerCodexAdapterReadyTests.cs"
         }
       ],
       "prerequisites": [],
@@ -2766,6 +2775,34 @@
       "members": [],
       "prerequisites": [],
       "id": "herdr.remainder",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "interaction": "unknown",
+        "desktopUi": "unknown",
+        "broker": false,
+        "api": "none",
+        "nativePty": "unknown",
+        "vendorExecutable": "unknown",
+        "postgres": false,
+        "browser": false,
+        "docker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "manual",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Herdr/Codex extraction slice 2 (owner decision 2026-12-01): the opt-in Codex integration assembly. Edits under it select its remainder, which runs only when the Codex integration is deliberately tested (suite codex is manual).",
+      "owner": "CARD-1313",
+      "members": [],
+      "prerequisites": [],
+      "id": "codex.remainder",
       "platforms": [
         "any"
       ],
@@ -3941,7 +3978,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "60b4d441ea7a51fa31b8d5b8905b012caa135cf73f1adc84b23e0e22882ba41a",
+  "catalogHash": "c4113f239703c1345d375c4053f755f88dc9c9ae20e973e0023cea02c098aa63",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

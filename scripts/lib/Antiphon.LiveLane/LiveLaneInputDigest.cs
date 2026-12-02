@@ -132,8 +132,13 @@ namespace Antiphon.LiveLane
         /// suite (in no default, nightly or rc list) and a primary project, the six Herdr rc exclusion rows moved from suite
         /// session-runner to herdr, the selection catalog gained herdr.remainder and followed the moved classes' paths, and the
         /// catalog and policy hashes were resealed.
+        /// The Herdr/Codex extraction slice 2 moved it from 1fc9ac54 to 8ef4119e: Antiphon.Agents.Codex.Tests became the manual
+        /// codex suite (in no default, nightly or rc list) and a primary project, the five Codex canary rc exclusion rows moved
+        /// from suite agents-pty to codex, the selection catalog gained codex.remainder and followed the moved classes' paths,
+        /// the nine Codex canary gates left tests/live-lanes.json (their project is not a scanned one), and the catalog and
+        /// policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "1fc9ac548dd8787f39b689f9ee956fb5fa37dbc50a37a927672d17b43d0ce69c";
+        public const string Pinned = "8ef4119eec0fc872b5c64b490ffd97dd979a48d46127d5bf7cf1504b349516de";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

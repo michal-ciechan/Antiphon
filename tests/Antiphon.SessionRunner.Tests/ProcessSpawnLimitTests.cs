@@ -36,7 +36,8 @@ public class ProcessSpawnLimitTests
             typeof(SessionCpuWatchdogTests),
             typeof(SessionLivenessTests),
             typeof(TranscriptAdoptionSafetyTests),
-            typeof(CodexCommandLengthHttpAcceptanceTests),
+            // Herdr/Codex extraction slice 2: CodexCommandLengthHttpAcceptanceTests moved to Antiphon.Agents.Codex.Tests,
+            // whose own CodexProcessSpawnLimitTests holds the Codex classes against that assembly's limiter.
             typeof(RemoteControlConditionalInputTests),
             typeof(RunnerCustodyCrashTests),
             typeof(RunnerCustodyTests),

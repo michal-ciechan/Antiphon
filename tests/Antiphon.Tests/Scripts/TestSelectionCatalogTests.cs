@@ -53,18 +53,22 @@ public sealed class TestSelectionCatalogTests
                 && !string.IsNullOrEmpty(r.Reason) && r.Consumers is { Length: 0 }) == 1);
         var authority = ReleaseAuthority.PolicyFromBytes(File.ReadAllBytes(Path.Combine(Repo, "tests", "test-execution-policy.json")));
         var extra = extraSuites.Length;
-        // Herdr/Codex extraction slice 1: the opt-in Herdr assembly is a primary project whose suite is manual and is
-        // required by no profile and no default selection (owner decision 2026-12-01).
-        const string herdrProject = "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj";
-        var optIn = File.Exists(Path.Combine(Repo, herdrProject)) ? 1 : 0;
-        if (optIn == 1)
+        // Herdr/Codex extraction slices 1 and 2: the opt-in Herdr and Codex assemblies are primary projects whose suites
+        // are manual and are required by no profile and no default selection (owner decision 2026-12-01).
+        var optInSuites = new[]
         {
-            policy.Object.Suites.TryGetValue("herdr", out var herdr).ShouldBeTrue("C1313 herdr-suite");
-            (string.Equals(herdr!.Mode, "manual", StringComparison.Ordinal) && herdr.Project == herdrProject
-                && !rc.Contains("herdr") && !nightly.Contains("herdr") && !(policy.Object.DefaultSuites ?? []).Contains("herdr")
-                && !authority.RequiredSuites.Contains("herdr")
-                && roles.Count(r => r.Project == herdrProject && r.Role == "primary" && r.Consumers is { Length: 0 }) == 1)
-                .ShouldBeTrue("C1313 herdr-opt-in");
+            (Suite: "herdr", Project: "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj"),
+            (Suite: "codex", Project: "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj"),
+        }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
+        var optIn = optInSuites.Length;
+        foreach (var (suiteId, project) in optInSuites)
+        {
+            policy.Object.Suites.TryGetValue(suiteId, out var suite).ShouldBeTrue("C1313 " + suiteId + "-suite");
+            (string.Equals(suite!.Mode, "manual", StringComparison.Ordinal) && suite.Project == project
+                && !rc.Contains(suiteId) && !nightly.Contains(suiteId) && !(policy.Object.DefaultSuites ?? []).Contains(suiteId)
+                && !authority.RequiredSuites.Contains(suiteId)
+                && roles.Count(r => r.Project == project && r.Role == "primary" && r.Consumers is { Length: 0 }) == 1)
+                .ShouldBeTrue("C1313 " + suiteId + "-opt-in");
         }
         roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra + optIn, "C1313 primary-count");
         assembliesOwned.ShouldBeTrue("C1313 standalone-assembly-ownership");

@@ -7,5 +7,3 @@
 Antiphon.Tests.Agents.RawPtyAdapterTests
 # CARD-0487: historical allowance, Claude local-shell PTY cost.
 Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests
-# CARD-0487: historical allowance, Codex local-shell PTY cost.
-Antiphon.Tests.Agents.CodexAdapterLocalShellTests

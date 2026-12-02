@@ -23,7 +23,7 @@ public class TuiProcessSpawnLimitTests
         Type[] expected =
         [
             typeof(Antiphon.Tests.Agents.RawPtyAdapterTests),
-            typeof(Antiphon.Tests.Agents.CodexAdapterLocalShellTests),
+            // Herdr/Codex extraction slice 2: CodexAdapterLocalShellTests moved to Antiphon.Agents.Codex.Tests.
             typeof(Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests),
         ];
         foreach (var type in expected)

@@ -119,6 +119,9 @@
       "codex-runner",
       "shared-pty-runner"
     ],
+    "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj": [
+      "codex-runner"
+    ],
     "tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -274,6 +277,7 @@
   "nonQualificationTests": {
     "scripts/fixtures/nightly/c1375-probe/Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "scripts/fixtures/nightly/c487-probe/Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
+    "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj": "The opt-in Codex integration lane (owner decision 2026-12-01): its manual suite codex runs only when the Codex integration is being tested, never in default, nightly or rc qualification. Not a standalone RC qualification suite.",
     "tests/Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",

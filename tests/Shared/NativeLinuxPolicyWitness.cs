@@ -75,7 +75,10 @@ public static class NativeLinuxPolicyWitness
     // Herdr/Codex extraction slice 1: the six Herdr records (three live classes, HerdrPaneDisposalGuardedLiveTests and the
     // two platform-scoped HerdrLabelFollowSchedulingTests records) move from suite session-runner to the manual herdr suite,
     // whose assembly now holds those classes. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "cf56801ca6359dfe7256618df59135acfcd27afb5d90d9a0d32e80bc74a80765";
+    // Herdr/Codex extraction slice 2: the five Codex canary records (CodexCanaryTests, CodexComposerCanaryTests,
+    // CodexDoneDetectionCanaryTests, CodexMcpBootProbeTests, CodexOverlayCanaryTests) move from suite agents-pty to the
+    // manual codex suite, whose assembly now holds those classes. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "3c139e6b1fd4d553014958e6171974fbe66e5bb7349bfa81ec1378b88f935c6f";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
