@@ -52,8 +52,10 @@ public sealed class WindowsPathSettingsValidationTests
         foreach (var isWindows in new[] { true, false })
         {
             using var provider = BindGitSettings(configuration, isWindows);
+            using var blankProvider = BindGitPath("", isWindows);
 
             ReadGitSettings(provider).WorktreeBasePath.ShouldBe(FallbackPath);
+            ReadGitSettings(blankProvider).WorktreeBasePath.ShouldBe("");
         }
     }
 
