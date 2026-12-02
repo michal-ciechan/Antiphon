@@ -101,10 +101,22 @@ public sealed class LiveLaneFingerprintTests
                 "namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs",
                 "namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs",
             };
-            w.Cases.Check("real-declaration", real1.Status == "unknown" && real1.UnknownReasons.SequenceEqual(fixtureStrings)
+            // Herdr slice 1 (b5f8717dfa) and Codex slice 2 (c25e807be2) moved tests that keep their Antiphon.SessionRunner.Tests
+            // and Antiphon.Agents.Pty.Tests namespaces into the opt-in Herdr and Codex test projects. Neither is an input of the
+            // Claude lane: no closure project references either one or links a file under it (only InternalsVisibleTo grants
+            // name them), and the lane's core rows are Antiphon.LiveClaude.Tests gates (their own live gates are policy-excluded
+            // in tests/live-lanes.json). Their namespace matches stay unknown reasons of the fingerprint, which is already
+            // unknown for the fixture strings, and are not attributed to the declaration while both trees stay outside the
+            // closure and the inventory.
+            var optInTrees = new[] { "tests/Antiphon.Herdr.Tests/", "tests/Antiphon.Agents.Codex.Tests/" };
+            var attributed = real1.UnknownReasons.Where(reason => !optInTrees.Any(tree =>
+                reason.StartsWith("namespace-outside-inputs:" + tree, StringComparison.Ordinal))).ToList();
+            var optInOutside = optInTrees.All(tree => !real1.ClosureProjects.Any(project => project.StartsWith(tree, StringComparison.Ordinal))
+                && !paths.Any(path => path.StartsWith(tree, StringComparison.Ordinal)));
+            w.Cases.Check("real-declaration", real1.Status == "unknown" && attributed.SequenceEqual(fixtureStrings) && optInOutside
                 && real1.SelectedProjects.SequenceEqual(["tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj"])
                 && !real1.ClosureProjects.Any(project => project.StartsWith("scripts/", StringComparison.Ordinal)) && tooling.Count == 0,
-                "reasons=" + string.Join(",", real1.UnknownReasons) + " closure=" + string.Join(",", real1.ClosureProjects.Where(p => p.StartsWith("scripts/", StringComparison.Ordinal)))
+                "reasons=" + string.Join(",", attributed) + " optInOutside=" + optInOutside + " closure=" + string.Join(",", real1.ClosureProjects.Where(p => p.StartsWith("scripts/", StringComparison.Ordinal)))
                 + " tooling=" + string.Join(",", tooling.Take(5)));
         }
         catch (Exception e) when (e is LiveLaneRefusal or InvalidOperationException)
