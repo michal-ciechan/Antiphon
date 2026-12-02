@@ -5,7 +5,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -23,13 +22,13 @@ internal sealed record RefOnlyCommittedSource(TaskWorkspaceContext Workspace, st
         && WorkspaceReservationKey.PathsEqual(snapshot.Primary.CanonicalRepository, context.GitWorkingDirectory)
         && WorkspaceReservationKey.PathsEqual(snapshot.Primary.CanonicalCommonDirectory, context.CommonDirectory!);
 
-    public static async Task<RefOnlyCommittedSource?> ResolveAsync(AppDbContext db, IGitWorkspace git,
+    public static async Task<RefOnlyCommittedSource?> ResolveAsync(TaskWorkspaceContextResolver workspaces, IGitWorkspace git,
         AgentTask task, CancellationToken ct)
     {
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.RefOnly) return null;
         try
         {
-            var context = await new TaskWorkspaceContextResolver(db).ResolveCurrentAsync(task, ct);
+            var context = await workspaces.ResolveCurrentAsync(task, ct);
             var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
             if (!BaselineMatches(task, context, baseline)) return null;
             var evidence = TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync;

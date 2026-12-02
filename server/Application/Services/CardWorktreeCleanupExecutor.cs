@@ -30,9 +30,9 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
         var entry = endpoint.OperationId is null ? "card-admission" : "card-replay";
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:" + entry, endpoint.Target.TaskId, ct);
         var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == endpoint.Target.TaskId, ct);
-        if (endpoint.OperationId is null && await DesktopWorkspaceCleanup.DecideAsync(db, owner, ct) is { } initialDesktop)
+        if (endpoint.OperationId is null && await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), owner, ct) is { } initialDesktop)
             return await RecordDesktopDecisionAsync(endpoint, initialDesktop, ct);
-        if (endpoint.OperationId is not null && await DesktopWorkspaceCleanup.DecideAsync(db, owner, ct) is { } replayDesktop)
+        if (endpoint.OperationId is not null && await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), owner, ct) is { } replayDesktop)
             return await RecordDesktopDecisionAsync(endpoint, replayDesktop, ct);
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:" + entry, endpoint.Target.TaskId, ct);
         if (endpoint.State == CardWorktreeCleanupEndpointState.Complete)
@@ -96,7 +96,7 @@ public sealed class CardWorktreeCleanupExecutor(AppDbContext db, ILandingGit git
                 .OrderByDescending(r => r.RevisionNumber).Select(r => r.Id).FirstOrDefaultAsync(ct);
             var fresh = await db.AgentTasks.FromSqlInterpolated($"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
                 .AsNoTracking().SingleAsync(ct);
-            if (await DesktopWorkspaceCleanup.DecideAsync(db, fresh, ct) is { } intentDesktop)
+            if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), fresh, ct) is { } intentDesktop)
             {
                 await tx.RollbackAsync(ct);
                 await tx.DisposeAsync();

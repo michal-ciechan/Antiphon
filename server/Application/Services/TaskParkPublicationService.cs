@@ -378,7 +378,7 @@ public sealed class TaskParkPublicationService(AppDbContext db, LocalTaskParkPub
         var baseline = TaskProgressJson.TryReadBaseline(task?.ProgressBaselineJson);
         if (task is null || baseline is null
             || (task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout ? baseline.SchemaVersion != 1 : baseline.SchemaVersion != 2)
-            || !await SettlementSyncWorkspaceSnapshot.MatchesParkAsync(db, task, park, resumed: false, ct)) return null;
+            || !await SettlementSyncWorkspaceSnapshot.MatchesParkAsync(new TaskWorkspaceContextResolver(db), task, park, resumed: false, ct)) return null;
         var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == park.SessionId, ct);
         var block = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == park.TaskId && e.Type == AgentTaskEventType.Blocked)
             .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Select(e => e.Id).FirstOrDefaultAsync(ct);

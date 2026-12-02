@@ -111,7 +111,7 @@ public sealed class C0824RefOnlyContinuationTests
                 RunnerId = f.Task.RunnerId, FullRef = f.Git.FullRef, SourceSha = source,
                 PublicationReceiptId = Guid.NewGuid(), EndpointFingerprint = BlockedTaskParkingService.Digest(f.Git.Origin) };
             park.BaselineSha = f.Git.Baseline; park.TaskConcurrencyToken = f.Task.ConcurrencyToken;
-            park.WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(f.Db, f.Task, default);
+            park.WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(f.Db), f.Task, default);
             var registry = await f.Git.RunAsync(f.Git.Desktop, "worktree", "list", "--porcelain");
             f.Git.Git.Clear();
             (await f.Service().RefuseParkResumeAsync(f.Task, park, default)).ShouldBeNull("ref-only-resume-at-S");

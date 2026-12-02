@@ -250,7 +250,7 @@ public class HerdrPlacementSettingsTests
     private static AgentService CreateService(AppDbContext db) =>
         new(
             db,
-            new CardWorkflowRunFactory(db, TimeProvider.System),
+            new CardWorkflowRunFactory(TimeProvider.System),
             new MockEventBus(),
             TimeProvider.System,
             new NoOpDirectoryWriter(),

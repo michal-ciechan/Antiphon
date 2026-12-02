@@ -186,7 +186,7 @@ public sealed class DeliverableBundleService
             .Distinct(StringComparer.Ordinal).ToList();
         var omitted = new List<OmittedSource>();
         var documents = new List<BundledDocument>();
-        var source = db is null ? null : await RefOnlyCommittedSource.ResolveAsync(db, _git, task, ct);
+        var source = db is null ? null : await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(db), _git, task, ct);
         if (source is null)
             return (documents, named.Select(p => new OmittedSource(p, -1, "committed source unavailable")).ToList());
         var repo = source.Workspace.GitWorkingDirectory;

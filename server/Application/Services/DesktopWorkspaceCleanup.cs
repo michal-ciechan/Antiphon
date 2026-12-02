@@ -2,7 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,13 +13,13 @@ internal static class DesktopWorkspaceCleanup
 
     internal static string? Reason(AgentTask task) => DesktopWorkspaceRepresentation.Reason(task);
 
-    internal static async Task<WorktreeRemoval?> DecideAsync(AppDbContext db, AgentTask task, CancellationToken ct)
+    internal static async Task<WorktreeRemoval?> DecideAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, CancellationToken ct)
     {
         if (Reason(task) is not { } reason) return null;
         if (reason != NotRequiredReason) return new(false, false, false, reason);
         try
         {
-            var context = await new TaskWorkspaceContextResolver(db).ResolveAsync(task, ct);
+            var context = await workspaces.ResolveAsync(task, ct);
             return NotRequired(context.BindingId);
         }
         catch (ConflictException ex) { return new(false, false, false, ex.Code ?? "ref_only_binding_invalid"); }

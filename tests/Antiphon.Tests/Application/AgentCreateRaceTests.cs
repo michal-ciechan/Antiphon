@@ -145,7 +145,7 @@ public class AgentCreateRaceTests
     private static AgentService CreateService(AppDbContext db, string tempRoot) =>
         new(
             db,
-            new CardWorkflowRunFactory(db, TimeProvider.System),
+            new CardWorkflowRunFactory(TimeProvider.System),
             new MockEventBus(),
             TimeProvider.System,
             new NoOpDirectoryWriter(),

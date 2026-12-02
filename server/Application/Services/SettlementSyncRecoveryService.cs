@@ -126,7 +126,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
                     return null;
                 var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == debt.TaskId, ct);
                 if (!EpisodeMatches(task, debt)
-                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(db, task!, debt, ct))
+                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(new TaskWorkspaceContextResolver(db), task!, debt, ct))
                 {
                     await TerminalAsync(debt, AgentTaskSyncDebtState.Held,
                         RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, due, ct);
@@ -254,7 +254,7 @@ public sealed class SettlementSyncRecoveryService(AppDbContext db, RemoteWorkspa
             || task.RepoPath != claim.Task.RepoPath
             || task.RunnerId != claim.Task.RunnerId
             || task.RemoteWorktreePath != claim.Task.RemoteWorktreePath
-            || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(db, task, claim.Debt, ct);
+            || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(new TaskWorkspaceContextResolver(db), task, claim.Debt, ct);
         var superseded = result.Reason == RemoteSettlementSyncReasons.RetirementReserved
             || (claim.Task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout
                 && result.Reason == RemoteSettlementSyncReasons.IdentityMismatch && WorktreeMissing(claim.Debt))

@@ -102,7 +102,7 @@ public class ContextCompactionAgentTests
     private static AgentService CreateService(AppDbContext db, IEventBus eventBus) =>
         new(
             db,
-            new CardWorkflowRunFactory(db, TimeProvider.System),
+            new CardWorkflowRunFactory(TimeProvider.System),
             eventBus,
             TimeProvider.System,
             new NoOpDirectoryWriter(),

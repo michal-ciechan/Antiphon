@@ -23,7 +23,7 @@ public sealed record TaskWorkspaceContext(DesktopWorkspaceKind Kind, Guid? Bindi
 public sealed class TaskWorkspaceContextResolver(AppDbContext db)
 {
     internal Task<bool> MatchesParkAsync(AgentTask task, AgentTaskPark park, bool resumed, CancellationToken ct) =>
-        SettlementSyncWorkspaceSnapshot.MatchesParkAsync(db, task, park, resumed, ct);
+        SettlementSyncWorkspaceSnapshot.MatchesParkAsync(this, task, park, resumed, ct);
 
     /// <summary>Validate persisted execution custody without interpreting a remote path on this host.</summary>
     public async Task<TaskWorkspaceContext> RequireRemoteExecutionAsync(AgentTask task, CancellationToken ct)

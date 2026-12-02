@@ -76,9 +76,8 @@ public sealed class ReviewSourceWatcher(
         var configured = settings.Value.Sources;
         // GitHub #68: accepted and rejected upstream commits.
         var names = configured.Select(s => s.Name).ToList();
-        var events = scope.ServiceProvider.GetService<Infrastructure.Data.AppDbContext>() is { } db && names.Count > 0
-            ? await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
-                Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(db.ReviewSourcePinEvents).Where(e => names.Contains(e.SourceName)), ct)
+        var events = scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins && names.Count > 0
+            ? await pins.EventsForAsync(names, ct)
             : [];
         foreach (var gone in _status.Keys.Where(k => configured.All(s => s.Name != k)).ToList())
             _status.TryRemove(gone, out _);

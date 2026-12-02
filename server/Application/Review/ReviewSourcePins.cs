@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -35,11 +34,11 @@ public static class ReviewSourcePins
         events.Any(e => e.SourceName == source.Name && e.Action == Rejected && e.FromSha == fromSha
             && string.Equals(e.ToSha, upstreamSha, StringComparison.OrdinalIgnoreCase));
 
-    public static async Task<Dictionary<string, string>> EffectiveAsync(AppDbContext db, IEnumerable<ReviewSourceSettings> sources, CancellationToken ct)
+    public static async Task<Dictionary<string, string>> EffectiveAsync(IReviewSourcePinStore pins, IEnumerable<ReviewSourceSettings> sources, CancellationToken ct)
     {
         var list = sources.Where(s => !string.IsNullOrWhiteSpace(s.Name)).ToList();
         var names = list.Select(s => s.Name).ToList();
-        var events = names.Count == 0 ? [] : await db.ReviewSourcePinEvents.AsNoTracking().Where(e => names.Contains(e.SourceName)).ToListAsync(ct);
+        var events = names.Count == 0 ? [] : await pins.EventsForAsync(names, ct);
         return list.Select(s => (s.Name, Sha: Effective(s, events))).Where(p => p.Sha is not null)
             .ToDictionary(p => p.Name, p => p.Sha!, StringComparer.Ordinal);
     }
@@ -47,7 +46,7 @@ public static class ReviewSourcePins
 
 /// <summary>GitHub #68: accept or reject a watched source's upstream commit, and read the decisions. Instance-wide access.</summary>
 public sealed class ReviewSourcePinService(
-    AppDbContext db,
+    IReviewSourcePinStore pins,
     ReviewSourceWatcher watcher,
     IOptions<ReviewSettings> settings,
     ReviewViewer viewer,
@@ -63,8 +62,7 @@ public sealed class ReviewSourcePinService(
     public async Task<IReadOnlyList<ReviewSourcePinEventDto>> HistoryAsync(string name, CancellationToken ct)
     {
         Require();
-        return (await db.ReviewSourcePinEvents.AsNoTracking().Where(e => e.SourceName == name).OrderByDescending(e => e.At).ToListAsync(ct))
-            .Select(ToDto).ToList();
+        return (await pins.HistoryAsync(name, ct)).Select(ToDto).ToList();
     }
 
     private async Task<ReviewSourcePinEventDto> DecideAsync(string name, ReviewSourceDecisionRequest request, string action, CancellationToken ct)
@@ -93,8 +91,7 @@ public sealed class ReviewSourcePinService(
             ChangedPaths = status.ChangedPaths.ToList(),
             At = time.GetUtcNow().UtcDateTime,
         };
-        db.ReviewSourcePinEvents.Add(row);
-        await db.SaveChangesAsync(ct);
+        await pins.AddAsync(row, ct);
         await watcher.CheckAsync(ct);
         return ToDto(row);
     }

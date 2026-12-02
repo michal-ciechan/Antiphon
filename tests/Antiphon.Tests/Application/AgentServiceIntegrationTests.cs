@@ -599,7 +599,7 @@ public class AgentServiceIntegrationTests
         await DatabaseSeeder.SeedPipelineDefinitionsAsync(db, PipelineDefinitions.StandardPipeline, CancellationToken.None);
         var definition = await db.PipelineDefinitions.Include(d => d.ActiveRevision)
             .SingleAsync(d => d.Id == PipelineDefinitions.StandardPipelineId);
-        var run = new CardWorkflowRunFactory(db, TimeProvider.System)
+        var run = new CardWorkflowRunFactory(TimeProvider.System)
             .CreateFromRevision(graph.CardA, definition, definition.ActiveRevision!);
         var firstStageId = run.CurrentStageId;
         run.CurrentStageId = null;
@@ -1891,7 +1891,7 @@ public class AgentServiceIntegrationTests
     {
         return new AgentService(
             db,
-            new CardWorkflowRunFactory(db, TimeProvider.System),
+            new CardWorkflowRunFactory(TimeProvider.System),
             eventBus,
             TimeProvider.System,
             directoryWriter ?? new NoOpDirectoryWriter(),

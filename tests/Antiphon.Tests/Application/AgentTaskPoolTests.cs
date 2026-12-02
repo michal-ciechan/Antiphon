@@ -2102,7 +2102,7 @@ public class AgentTaskPoolTests
 
     private static AgentService CreateAgentService(AppDbContext db) => new(
         db,
-        new CardWorkflowRunFactory(db, TimeProvider.System),
+        new CardWorkflowRunFactory(TimeProvider.System),
         new MockEventBus(),
         TimeProvider.System,
         new NoOpDirectoryWriter(),

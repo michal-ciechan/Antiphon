@@ -1602,7 +1602,7 @@ public sealed partial class AgentTaskReplyService
                 SourceSha = owed.RemoteSha,
                 DesktopBeforeSha = owed.DesktopBeforeSha,
                 EndpointFingerprint = owed.EndpointFingerprint,
-                WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(db, task, ct),
+                WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(db), task, ct),
                 State = AgentTaskSyncDebtState.Pending,
                 ReasonCode = RemoteSettlementSyncReasons.LeaseBusy,
                 Attempts = 0,
@@ -3928,7 +3928,7 @@ public sealed partial class AgentTaskReplyService
             var git = services.GetRequiredService<IGitWorkspace>();
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var source = await RefOnlyCommittedSource.ResolveAsync(services.GetRequiredService<AppDbContext>(), git, task, ct);
+                var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(services.GetRequiredService<AppDbContext>()), git, task, ct);
                 if (source is null) return (null, null);
                 sourceSha = source.Sha;
             }
@@ -5317,7 +5317,7 @@ public sealed partial class AgentTaskReplyService
             var rangeEnd = "HEAD";
             if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             {
-                var source = await RefOnlyCommittedSource.ResolveAsync(db, git, task, ct);
+                var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(db), git, task, ct);
                 if (source is null) return ("base unknown", null);
                 gitBase = source.BaselineSha;
                 rangeEnd = source.Sha;
@@ -5639,7 +5639,7 @@ public sealed partial class AgentTaskReplyService
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
             var db = services.GetRequiredService<AppDbContext>();
-            var source = await RefOnlyCommittedSource.ResolveAsync(db, git, task, ct);
+            var source = await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(db), git, task, ct);
             if (source is null) return null;
             // Commits only: the changed-file count would cost a git diff nobody reads.
             return await git.CountCommitsAsync(source.Workspace.GitWorkingDirectory, source.BaselineSha, source.Sha, ct);

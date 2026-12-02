@@ -368,7 +368,7 @@ public sealed class TaskWorktreeRetirementService
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:retire-action", retirement.TaskId, ct);
         var owner = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == retirement.TaskId, ct);
         if (owner is null) return new(false, false, false, "task_absent");
-        if (await DesktopWorkspaceCleanup.DecideAsync(_db, owner, ct) is { } desktop)
+        if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(_db), owner, ct) is { } desktop)
         {
             // No desktop claim, journal or removal is created. A separately owned per-task mirror can still retire.
             // CARD-0824 S4a integration: a system release reads the S4a switch here too (it has not reached the

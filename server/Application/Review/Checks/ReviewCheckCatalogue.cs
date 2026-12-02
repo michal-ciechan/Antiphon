@@ -16,7 +16,7 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 /// with the same id. A file that does not parse is skipped and reported.
 /// </summary>
 public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILogger<ReviewCheckCatalogue> logger, CodeHostRouter? router = null,
-    Infrastructure.Data.AppDbContext? db = null)
+    Interfaces.IReviewSourcePinStore? pins = null)
 {
     public const string RepoChecksDirectory = ".antiphon/review/checks";
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
@@ -44,7 +44,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         // GitHub #67: checks from pinned external sources, a layer between the seeds and the instance.
         var external = router is not null && settings.Value.Sources is { Count: > 0 } configured
             ? await ReviewSources.LoadChecksAsync(router, configured, problems, Add, ct,
-                db is null ? null : await ReviewSourcePins.EffectiveAsync(db, configured, ct))
+                pins is null ? null : await ReviewSourcePins.EffectiveAsync(pins, configured, ct))
             : [];
         var includeSeeds = settings.Value.IncludeSeeds;
         var seeds = includeSeeds || instance.Count + repo.Count + external.Count == 0 ? LoadSeeds(problems) : [];

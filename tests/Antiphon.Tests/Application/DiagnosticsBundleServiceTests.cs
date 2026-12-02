@@ -125,7 +125,7 @@ public class DiagnosticsBundleServiceTests
     {
         var agents = new AgentService(
             db,
-            new CardWorkflowRunFactory(db, TimeProvider.System),
+            new CardWorkflowRunFactory(TimeProvider.System),
             new MockEventBus(),
             TimeProvider.System,
             new NoOpDirectoryWriter(),

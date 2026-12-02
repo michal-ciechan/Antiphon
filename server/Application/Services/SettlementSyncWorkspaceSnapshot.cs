@@ -3,7 +3,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,10 +13,10 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
     string BaselineJson, string RepositoryPath, string IdentityPath,
     string RunnerId, string RemoteWorktreePath)
 {
-    public static async Task<string?> CaptureAsync(AppDbContext db, AgentTask task, CancellationToken ct)
+    public static async Task<string?> CaptureAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, CancellationToken ct)
     {
         if (task.DesktopWorkspaceKind != DesktopWorkspaceKind.RefOnly) return null;
-        var context = await new TaskWorkspaceContextResolver(db).ResolveCurrentAsync(task, ct);
+        var context = await workspaces.ResolveCurrentAsync(task, ct);
         if (context.PreparationState != TaskRefWorkspacePreparationState.Published
             || context.BindingId is not Guid binding || context.BindingRevision is not long revision
             || string.IsNullOrWhiteSpace(task.ProgressBaselineJson)
@@ -28,7 +27,7 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
             context.GitWorkingDirectory, context.IdentityPath, task.RunnerId, task.RemoteWorktreePath));
     }
 
-    public static async Task<bool> MatchesAsync(AppDbContext db, AgentTask task, AgentTaskSyncDebt debt,
+    public static async Task<bool> MatchesAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, AgentTaskSyncDebt debt,
         CancellationToken ct)
     {
         // An existing Checkout debt has no snapshot and keeps its legacy contract. A snapshot
@@ -56,14 +55,14 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
             return false;
         try
         {
-            var current = await new TaskWorkspaceContextResolver(db).ResolveCurrentAsync(task, ct);
+            var current = await workspaces.ResolveCurrentAsync(task, ct);
             return current.PreparationState == TaskRefWorkspacePreparationState.Published
                 && current.BindingRevision == snapshot.BindingRevision;
         }
         catch (ConflictException) { return false; }
     }
 
-    public static async Task<bool> MatchesParkAsync(AppDbContext db, AgentTask task, AgentTaskPark park,
+    public static async Task<bool> MatchesParkAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, AgentTaskPark park,
         bool resumed, CancellationToken ct)
     {
         if (park.WorkspaceSnapshotJson is null)
@@ -89,7 +88,7 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
             || baseline.Primary.LocalSha != park.BaselineSha) return false;
         try
         {
-            var context = await new TaskWorkspaceContextResolver(db).ResolveCurrentAsync(task, ct);
+            var context = await workspaces.ResolveCurrentAsync(task, ct);
             return RefOnlyCommittedSource.BaselineMatches(task, context, baseline)
                 && context.BindingRevision == snapshot.BindingRevision;
         }

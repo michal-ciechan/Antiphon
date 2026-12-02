@@ -62,7 +62,7 @@ internal sealed class HerdrLabelFollowDbFixture : IAsyncDisposable
     public async Task ManualAsync(string? tab = null, string? workspace = null)
     {
         await using var db = Open(); var a = await db.Agents.SingleAsync(a => a.Id == AgentId);
-        var service = new AgentService(db, new CardWorkflowRunFactory(db, TimeProvider.System), new MockEventBus(),
+        var service = new AgentService(db, new CardWorkflowRunFactory(TimeProvider.System), new MockEventBus(),
             TimeProvider.System, new NoDirectories(), NullLogger<AgentService>.Instance);
         await service.UpdateAsync(a.Id, new(a.Name, a.WorkingDirectory, a.Details, a.DefaultWorkflowTemplateId, a.AssignmentPolicy,
             HerdrTabLabel: tab, HerdrWorkspaceLabel: workspace), CancellationToken.None);

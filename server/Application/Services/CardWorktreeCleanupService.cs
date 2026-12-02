@@ -23,7 +23,7 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
         if (executor is null) return new(false, false, false, "cleanup_executor_unavailable");
         var target = await db.CardWorktreeCleanupTargets.Include(t => t.Endpoints).SingleAsync(t => t.Id == targetId, ct);
         var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == target.TaskId, ct);
-        if (await DesktopWorkspaceCleanup.DecideAsync(db, task, ct) is { } desktop)
+        if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), task, ct) is { } desktop)
         {
             if (desktop.DesktopCleanupDisposition == DesktopCleanupDisposition.NotRequired)
             {
@@ -101,7 +101,7 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
             var path = WorkspaceReservationKey.NormalizePath(task.WorktreePath);
             var branch = WorkspaceReservationKey.NormalizeRef(task.WorktreeBranch);
             var identity = Digest(repository + "\n" + path + "\n" + branch);
-            var desktop = await DesktopWorkspaceCleanup.DecideAsync(db, task, ct);
+            var desktop = await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), task, ct);
             var target = existing.SingleOrDefault(t => t.TaskId == task.Id && t.TaskAttempt == task.Attempt && t.WorkspaceIdentity == identity);
             if (target is null)
             {

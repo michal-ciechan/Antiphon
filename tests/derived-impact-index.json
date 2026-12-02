@@ -10433,9 +10433,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 623,
+      "classes": 624,
       "reason": "cap",
-      "owed": 598,
+      "owed": 599,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -10917,6 +10917,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewSourcePinStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -11049,9 +11050,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 622,
+      "classes": 623,
       "reason": "cap",
-      "owed": 597,
+      "owed": 598,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11532,6 +11533,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewSourcePinStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -11697,9 +11699,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 623,
+      "classes": 624,
       "reason": "cap",
-      "owed": 598,
+      "owed": 599,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -12181,6 +12183,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewSourcePinStoreTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "RolePolicyEndpointTests",
@@ -16464,9 +16467,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 529,
+      "classes": 530,
       "reason": "cap",
-      "owed": 504,
+      "owed": 505,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -16871,6 +16874,7 @@
         "ReviewReplyDispatcherTests",
         "ReviewRoundReaderTests",
         "ReviewSignInApiTests",
+        "ReviewSourcePinStoreTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
@@ -30175,6 +30179,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
         "ReviewSignInApiTests",
+        "ReviewSourcePinStoreTests",
         "ReviewSummaryDetailsTests",
         "ReviewThreadRulesTests",
         "ReviewWorkflowApiTests"
@@ -31460,6 +31465,12 @@
       "path": "server/Infrastructure/Data/ReviewRoundReader.cs",
       "classes": [
         "ReviewRoundReaderTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewSourcePinStore.cs",
+      "classes": [
+        "ReviewSourcePinStoreTests"
       ]
     },
     {

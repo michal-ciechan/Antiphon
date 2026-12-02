@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,9 +13,6 @@ public sealed class CardWorkflowRunFactory
     {
         _timeProvider = timeProvider;
     }
-
-    // The database parameter keeps existing hand-built AgentService test graphs compatible.
-    public CardWorkflowRunFactory(AppDbContext db, TimeProvider timeProvider) : this(timeProvider) { }
 
     public CardWorkflowRun CreateFromRevision(
         Card card, PipelineDefinition definition, PipelineDefinitionRevision revision)

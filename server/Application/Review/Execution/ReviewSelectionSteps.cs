@@ -183,7 +183,7 @@ public static class ReviewSelectionSteps
         var sourceProblems = new List<string>();
         var sourceLayers = reviewSettings.Sources is { Count: > 0 } configuredSources
             ? await Checks.ReviewSources.LoadInstructionsAsync(walk.Services.GetRequiredService<CodeHostRouter>(), configuredSources, sourceProblems, ct,
-                await ReviewSourcePins.EffectiveAsync(walk.Db, configuredSources, ct))
+                await ReviewSourcePins.EffectiveAsync(new Infrastructure.Data.ReviewSourcePinStore(walk.Db), configuredSources, ct))
             : [];
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
