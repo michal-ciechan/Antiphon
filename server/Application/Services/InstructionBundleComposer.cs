@@ -216,10 +216,11 @@ public static class InstructionBundleComposer
                 rules = new(composed.Text, GrokRulesTransport.Version, Guid.NewGuid());
                 GrokRulesTransport.Encode(rules, true, grokRulesMaxFileBytes);
             }
-            else if (kind == AgentKind.Codex)
-                args.AddRange([CodexLaunchArgs.ConfigFlag, CodexLaunchArgs.DeveloperInstructions(composed.Text)]);
             else
-                args.AddRange(["--append-system-prompt", composed.Text]);
+                // Codex boundary: a kind with its own instruction channel supplies the argv (static
+                // seam, so the launch-only default registry).
+                args.AddRange(AgentKindIntegrations.Default.For(kind).InstructionArgs(composed.Text)
+                    ?? new[] { "--append-system-prompt", composed.Text });
         }
         var length = WindowsCommandLine.Measure(resolvedExecutable, args);
         if (length > Math.Min(commandLineBudgetChars, 30000))

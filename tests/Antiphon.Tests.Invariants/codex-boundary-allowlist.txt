@@ -1,0 +1,22 @@
+# Codex boundary allow-list (CodexBoundaryGuardTests; docs/agent-kinds.md "Codex boundary").
+# Row: <group> <operation> | <server path> | <Codex type>. The list only shrinks: a row whose
+# reference has gone fails the guard, and a new reference outside the exempt files needs
+# IAgentKindIntegration instead. Groups A (adapter creation) and B (launch composition) are covered
+# by the interface; C-K are later slices: C model ladder, D admission/capability policy, E sign-in
+# preflight, F delivery verification, G transcript/liveness, H usage parsing, I CLI-version
+# evidence, J Codex settings, K workspace.
+
+# B: the provider-endpoint projection is one static switch over Claude, Grok and Codex.
+B provider-endpoint-projection | server/Application/Core/ProviderEndpointProjection.cs | CodexLaunchArgs
+
+# F: delivery verification.
+F delivery-pointer-evidence | server/Application/Services/SessionMessageQueueService.CodexPointers.cs | CodexPointerComposerEvidence
+F delivery-working-indicator | server/Application/Services/SessionMessageQueueService.cs | CodexWorkingIndicator
+F delivery-mcp-boot | server/Application/Services/SessionMessageQueueService.cs | CodexMcpBoot
+
+# H: usage parsing.
+H usage-screen-clean | server/Application/Services/SubscriptionUsageParser.cs | CodexOutputText
+
+# I: CLI-version evidence.
+I cli-version-catalogue | server/Application/Services/SessionRunnerCatalogue.cs | CodexCliObservation
+I cli-version-directory | server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs | CodexCliObservation

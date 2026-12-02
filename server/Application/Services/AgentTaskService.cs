@@ -86,6 +86,7 @@ public sealed class AgentTaskService
     // CARD-1610. Optional. Absent, a Failed task's detail cannot tell a fresh listed seat from
     // an unconfirmed one and reports the release as unknown.
     private readonly SeatOccupancyState? _seats;
+    private readonly IAgentKindIntegrations _kindIntegrations;
 
     public AgentTaskService(
         AppDbContext db,
@@ -131,8 +132,11 @@ public sealed class AgentTaskService
         // CARD-1488. Optional: absent, a cancel has no lease waiter to drop.
         RepositoryLeaseWaiters? leaseWaiters = null,
         // CARD-1470/1467. Optional: absent, the land status has no live memory-floor wait to show.
-        LandVerificationWaits? landWaits = null)
+        LandVerificationWaits? landWaits = null,
+        // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
+        IAgentKindIntegrations? kindIntegrations = null)
     {
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _landWaits = landWaits;
         _leaseWaiters = leaseWaiters;
         _seats = seats;
@@ -3647,7 +3651,7 @@ public sealed class AgentTaskService
     /// </summary>
     private string? LaunchEffort(AgentTask task, AgentModelLevel level) => task.AgentKind switch
     {
-        AgentKind.Codex => CodexLaunchArgs.ReasoningEffort(level),
+        AgentKind.Codex => _kindIntegrations.For(AgentKind.Codex).LaunchEffort(level),
         AgentKind.Grok => GrokLaunchArgs.ReasoningEffort(level),
         AgentKind.ClaudeCode => ClaudeLaunchArgs.Effort(level, task.Role, _settings.ClaudeEffortByRole),
         _ => null,

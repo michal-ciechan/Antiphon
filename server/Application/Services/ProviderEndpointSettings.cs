@@ -43,7 +43,7 @@ public static class ProviderEndpointSettings
         kind is AgentKind.ClaudeCode or AgentKind.Grok or AgentKind.Codex;
 
     /// <summary>Codex names the key variable through <c>env_key</c>, so it must name a key.</summary>
-    public static bool RequiresKeyName(AgentKind kind) => kind == AgentKind.Codex;
+    public static bool RequiresKeyName(AgentKind kind) => AgentKindIntegrations.Default.For(kind).RequiresProviderKeyName;
 
     /// <summary>
     /// Validates one endpoint for <paramref name="kind"/> and returns it normalised (trimmed,

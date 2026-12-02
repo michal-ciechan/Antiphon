@@ -53,7 +53,7 @@ public sealed record ProviderEndpoint(string BaseUrl, string? ApiKeyName)
     /// launch a CLI that authenticates as nobody (plan D-5). Claude and Grok accept a URL-only
     /// endpoint: a key-injecting proxy such as gkp needs no name.
     /// </summary>
-    public static bool RequiresKeyName(AgentKind kind) => kind == AgentKind.Codex;
+    public static bool RequiresKeyName(AgentKind kind) => AgentKindIntegrations.Default.For(kind).RequiresProviderKeyName;
 
     /// <summary>
     /// Validates the setting and returns it normalised (trimmed, trailing slash removed, blank key

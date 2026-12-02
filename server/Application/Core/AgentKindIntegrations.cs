@@ -1,0 +1,60 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Services;
+
+/// <summary>
+/// The registry behind <see cref="IAgentKindIntegrations"/>: the registered integration for a kind,
+/// or <see cref="NeutralAgentKindIntegration"/> for a kind with no kind-specific behaviour in the
+/// operations the boundary covers. Owner: docs/agent-kinds.md "Codex boundary".
+/// </summary>
+public sealed class AgentKindIntegrations : IAgentKindIntegrations
+{
+    private readonly Dictionary<AgentKind, IAgentKindIntegration> _byKind = [];
+
+    public AgentKindIntegrations(IEnumerable<IAgentKindIntegration> integrations)
+    {
+        foreach (var integration in integrations)
+        {
+            if (!_byKind.TryAdd(integration.Kind, integration))
+                throw new InvalidOperationException($"Two agent-kind integrations are registered for {integration.Kind}.");
+        }
+        foreach (var kind in Enum.GetValues<AgentKind>())
+            _byKind.TryAdd(kind, new NeutralAgentKindIntegration(kind));
+    }
+
+    /// <summary>
+    /// The launch-only registry: hand-built services and static callers use it when no registry is
+    /// injected. It creates no adapters; production composition registers the runner forms.
+    /// </summary>
+    public static IAgentKindIntegrations Default { get; } = new AgentKindIntegrations([new CodexAgentKindIntegration()]);
+
+    public IAgentKindIntegration For(AgentKind kind) =>
+        _byKind.TryGetValue(kind, out var integration) ? integration : new NeutralAgentKindIntegration(kind);
+}
+
+/// <summary>A kind with no kind-specific behaviour in the operations the boundary covers.</summary>
+public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindIntegration
+{
+    public AgentKind Kind => kind;
+
+    public IAgentProtocolAdapter? CreateAdapter(AgentAdapterContext context) => null;
+
+    /// <summary>No neutral-kind adapter reports a startup-failure outcome today; appended once if one does.</summary>
+    public string MergeStartupFailureReason(string? existing, string outcome, int? exitCode)
+    {
+        var clause = outcome.Trim();
+        if (string.IsNullOrWhiteSpace(existing))
+            return clause;
+        var head = existing.Trim();
+        return head.Contains(clause, StringComparison.Ordinal) ? head : head + " " + clause;
+    }
+
+    public AgentKindLaunchContribution ComposeLaunch(AgentKindLaunchContext context) => AgentKindLaunchContribution.None;
+
+    public IReadOnlyList<string>? InstructionArgs(string instructions) => null;
+
+    public string? LaunchEffort(AgentModelLevel level) => null;
+
+    public bool RequiresProviderKeyName => false;
+}

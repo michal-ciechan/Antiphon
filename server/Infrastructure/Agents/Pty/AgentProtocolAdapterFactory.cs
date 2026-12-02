@@ -15,6 +15,7 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
     private readonly IOptions<SupervisionSettings>? _supervisionSettings;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly IOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>? _rulesSettings;
+    private readonly IAgentKindIntegrations _integrations;
 
     public AgentProtocolAdapterFactory(
         IOptions<AgentRegistrySettings> options,
@@ -22,7 +23,9 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
         IOptions<SupervisionSettings>? supervisionSettings = null,
         ILoggerFactory? loggerFactory = null,
         IOptions<Antiphon.SessionRunner.Contracts.GrokRulesSettings>? rulesSettings = null,
-        ISessionRunnerDirectory? directory = null)
+        ISessionRunnerDirectory? directory = null,
+        // Codex boundary: optional for hand-built harnesses, which get the runner registry.
+        IAgentKindIntegrations? integrations = null)
     {
         _options = options;
         _sessionRunnerClient = sessionRunnerClient;
@@ -30,6 +33,7 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
         _loggerFactory = loggerFactory;
         _rulesSettings = rulesSettings;
         _directory = directory;
+        _integrations = integrations ?? CodexRunnerAgentKindIntegration.Registry;
     }
 
     public IAgentProtocolAdapter Create(AgentKind kind) => Create(kind, runnerId: null);
@@ -39,15 +43,17 @@ public sealed class AgentProtocolAdapterFactory : IAgentProtocolAdapterFactory
         var client = string.IsNullOrWhiteSpace(runnerId) || _directory is null
             ? _sessionRunnerClient
             : RemoteClient(_directory, runnerId);
+        // Codex boundary: a kind with an integration creates its own adapter; the rest keep their arm.
+        var integrated = _integrations.For(kind).CreateAdapter(
+            new AgentAdapterContext(client, _options, _supervisionSettings, _loggerFactory, _rulesSettings));
+        if (integrated is not null)
+            return integrated;
         return kind switch
         {
             AgentKind.Raw => new RunnerRawAdapter(client),
             AgentKind.ClaudeCode => new RunnerClaudeAdapter(
                 client, _options, _supervisionSettings,
                 _loggerFactory?.CreateLogger<RunnerClaudeAdapter>()),
-            AgentKind.Codex => new RunnerCodexAdapter(
-                client, _options,
-                _loggerFactory?.CreateLogger<RunnerCodexAdapter>()),
             AgentKind.OpenCode => new RunnerOpenCodeAdapter(client, _options),
             AgentKind.Grok => new RunnerGrokAdapter(
                 client, _options, _supervisionSettings,

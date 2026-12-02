@@ -369,6 +369,9 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection("Agents"))
             .ValidateOnStart();
         builder.Services.AddSingleton<AgentRegistry>();
+        // Codex boundary (docs/agent-kinds.md): one integration per kind with kind-specific behaviour.
+        builder.Services.AddSingleton<IAgentKindIntegration, CodexRunnerAgentKindIntegration>();
+        builder.Services.AddSingleton<IAgentKindIntegrations, AgentKindIntegrations>();
         builder.Services.AddSingleton<IAgentProtocolAdapterFactory, AgentProtocolAdapterFactory>();
         builder.Services.AddSingleton<IValidateOptions<OperatorSettings>, OperatorSettingsValidator>();
         builder.Services.AddOptions<OperatorSettings>()

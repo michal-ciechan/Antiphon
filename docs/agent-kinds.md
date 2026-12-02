@@ -651,6 +651,51 @@ test helper and must never write into the user's normal Codex home.
 - Bracketed-paste and large-body behaviour are **unmeasured**, so the conservative spill policy
   applies and briefs/refinements travel by file.
 
+### Codex boundary
+
+Owner decision 2026-12-01: Codex moves into its own project(s), and the rest of the server reaches
+Codex-specific behaviour only through `IAgentKindIntegration`
+(`server/Application/Interfaces/IAgentKindIntegration.cs`, Core layer). The interface is per agent
+kind, resolved through `IAgentKindIntegrations.For(kind)`; a kind with no kind-specific behaviour in
+the covered operations gets `NeutralAgentKindIntegration`. `AgentKind.Codex` as an enum value for
+routing, settings and display is generic plumbing and stays. Today it covers:
+
+- A, adapter creation: `CreateAdapter(AgentAdapterContext)` (the factory's runner client, registry
+  and supervision options, logger factory and Grok rules settings). `AgentProtocolAdapterFactory`
+  asks the integration first and keeps its own arms for Raw, Claude, OpenCode and Grok.
+  `MergeStartupFailureReason` replaces `AgentSessionService`'s direct call to
+  `CodexAccountBootstrap.MergeFailureReason`.
+- B, launch composition: `ComposeLaunch(AgentKindLaunchContext)` returns the kind's flags (Codex's
+  effort, paste-burst and update-check `-c` overrides), whether the CLI takes `--name`, and whether
+  it launches with the composed bundle; `InstructionArgs` is the kind's own instruction channel
+  (Codex's `-c developer_instructions=`). `AgentSessionLaunchComposer` and `AgentTaskDispatcher`
+  both use it, so the once-duplicated Codex block lives in one place; `InstructionBundleComposer`'s
+  pin payload uses `InstructionArgs` too. `LaunchEffort` backs `AgentTaskService`'s escalation
+  effort text, and `RequiresProviderKeyName` backs both `RequiresKeyName` statics.
+
+The Codex implementation is `CodexAgentKindIntegration` (`server/Application/Core`, launch
+composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
+`CodexRunnerAgentKindIntegration` (`server/Infrastructure/Agents/Pty`, Runners layer), which adds the
+`RunnerCodexAdapter` and is the form production composition registers. Hand-built services use
+`AgentKindIntegrations.Default` (launch only) and the factory uses
+`CodexRunnerAgentKindIntegration.Registry`. Argv and environment are unchanged for every kind.
+
+What stays, and why: the provider-endpoint projection (one static switch over Claude, Grok and
+Codex), `PhoneHomeLaunchPolicy`'s Codex environment refusals and the legacy `"codex"` last-resort
+relaunch definition name (enum and string plumbing, not Codex types), and the Claude and Grok
+launch arms, which are not Codex.
+
+The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`: a syntax-token scan of
+`server/**/*.cs` for the Codex-specific types and statics (launch args, account bootstrap, CLI
+observation and probe descriptor, the adapters, submit confirmation and options, startup capture and
+readiness, the screen detectors and pointer composer evidence). Files named `Codex*` or
+`RunnerCodex*`, `IAgentKindIntegration.cs`, `server/Composition/**` and the runner wire boundary
+are exempt. Every other reference needs a row in `codex-boundary-allowlist.txt`, tagged with its
+group; a stale row fails, so the list only shrinks. Remaining groups for later slices: C model
+ladder, D admission and capability policy, E sign-in preflight, F delivery verification (the
+largest), G transcript and liveness, H usage parsing, I CLI-version evidence, J Codex settings, K
+workspace (`.codex/config.toml`).
+
 ## 7. Pointing a CLI at a different API endpoint
 
 Production redirects use the provider endpoint setting in the project's or agent's **LLM endpoint**

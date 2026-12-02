@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -22,6 +23,7 @@ public sealed class AgentSessionLaunchComposer
     private readonly AgentTuiLaunchResolver? _launchResolver;
     private readonly ILogger<AgentSessionLaunchComposer> _logger;
     private readonly PolicyRefreshSettings _policyRefresh;
+    private readonly IAgentKindIntegrations _kindIntegrations;
 
     public AgentSessionLaunchComposer(
         AppDbContext db,
@@ -29,9 +31,12 @@ public sealed class AgentSessionLaunchComposer
         AgentRegistry agentRegistry,
         ILogger<AgentSessionLaunchComposer> logger,
         AgentTuiLaunchResolver? launchResolver = null,
-        IOptions<SupervisionSettings>? supervisionSettings = null)
+        IOptions<SupervisionSettings>? supervisionSettings = null,
+        // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
+        IAgentKindIntegrations? kindIntegrations = null)
     {
         _db = db;
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _delegationSettings = delegationSettings.Value;
         _agentRegistry = agentRegistry;
         _logger = logger;
@@ -67,27 +72,20 @@ public sealed class AgentSessionLaunchComposer
         var profileKind = await PeekProfileKindAsync(agent, ct);
         var isClaudeCode = profileKind == AgentKind.ClaudeCode;
         var isGrok = profileKind == AgentKind.Grok;
-        var isCodex = profileKind == AgentKind.Codex;
+        // Codex boundary: the kind's own launch flags and instruction channel (docs/agent-kinds.md).
+        var integration = profileKind is { } kind ? _kindIntegrations.For(kind) : null;
+        var contribution = integration?.ComposeLaunch(new AgentKindLaunchContext(agent.ModelLevel))
+            ?? AgentKindLaunchContribution.None;
         var extraArgs = new List<string>();
         string? composedStamp = null;
         GrokRulesPayload? rulesPayload = null;
-        if (isClaudeCode || isGrok || isCodex)
+        if (isClaudeCode || isGrok || contribution.TakesComposedInstructions)
         {
             var sessionName = agent.Name.Trim();
             if (isClaudeCode && sessionName.Length > 0)
                 extraArgs.AddRange(["--name", sessionName]);
 
-            if (isCodex)
-            {
-                extraArgs.AddRange([
-                    CodexLaunchArgs.ConfigFlag,
-                    CodexLaunchArgs.ReasoningEffortOverride(agent.ModelLevel),
-                    CodexLaunchArgs.ConfigFlag,
-                    CodexLaunchArgs.DisablePasteBurst,
-                    CodexLaunchArgs.ConfigFlag,
-                    CodexLaunchArgs.DisableUpdateCheck,
-                ]);
-            }
+            extraArgs.AddRange(contribution.Args);
 
             if (isGrok)
             {
@@ -127,9 +125,8 @@ public sealed class AgentSessionLaunchComposer
                 {
                     InstructionBundleComposer.EnsureWithinCommandLineBudget(
                         composed with { Text = rendered }, extraArgs, _delegationSettings.CommandLineBudgetChars, $"Agent '{agent.Name}'");
-                    extraArgs.AddRange(isCodex
-                        ? [CodexLaunchArgs.ConfigFlag, CodexLaunchArgs.DeveloperInstructions(rendered)]
-                        : new[] { "--append-system-prompt", rendered });
+                    extraArgs.AddRange(integration?.InstructionArgs(rendered)
+                        ?? new[] { "--append-system-prompt", rendered });
                 }
             }
         }

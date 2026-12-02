@@ -55,6 +55,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private readonly ILogger<AgentSessionService> _logger;
     private readonly ChannelInboundWakeSignal? _channelInboundWake;
     private readonly IHerdrLane _herdr;
+    private readonly IAgentKindIntegrations _kindIntegrations;
 
     /// <summary>
     /// Provenance of the kill <see cref="LaunchInteractiveProcessAsync"/> just issued for the
@@ -99,9 +100,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IOptions<PhoneHomeRunnerSettings>? phoneHome = null,
         ChannelInboundWakeSignal? channelInboundWake = null,
         // Herdr boundary: optional for hand-built harnesses, which get a lane over this service's own context.
-        IHerdrLane? herdrLane = null)
+        IHerdrLane? herdrLane = null,
+        // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
+        IAgentKindIntegrations? kindIntegrations = null)
     {
         _db = db;
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _worktreeManager = worktreeManager;
         _hookService = hookService;
         _adapterFactory = adapterFactory;
@@ -496,7 +500,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (!string.IsNullOrWhiteSpace(startupFailure))
             {
                 session.FailureReason = ColumnText.Clip(
-                    CodexAccountBootstrap.MergeFailureReason(session.FailureReason, startupFailure, session.ExitCode),
+                    // The adapter that reported the outcome was created for session.AgentKind.
+                    _kindIntegrations.For(session.AgentKind)
+                        .MergeStartupFailureReason(session.FailureReason, startupFailure, session.ExitCode),
                     2000);
             }
 

@@ -72,6 +72,40 @@ public class AgentProtocolAdapterFactoryTests
         Should.Throw<ArgumentOutOfRangeException>(() => factory.Create((AgentKind)999));
     }
 
+    // Codex boundary: the Codex adapter comes from the kind integration, not a factory arm.
+    [Test]
+    public async Task Create_takes_the_adapter_from_the_injected_kind_integration()
+    {
+        var sentinel = new RunnerRawAdapter(new ThrowingSessionRunnerClient());
+        var factory = new AgentProtocolAdapterFactory(
+            Options.Create(new AgentRegistrySettings()), new ThrowingSessionRunnerClient(),
+            integrations: new Antiphon.Server.Application.Services.AgentKindIntegrations([new FixedIntegration(AgentKind.Codex, sentinel)]));
+
+        await using var adapter = factory.Create(AgentKind.Codex);
+        adapter.ShouldBeSameAs(sentinel);
+    }
+
+    [Test]
+    public void Create_has_no_codex_arm_without_a_codex_integration()
+    {
+        var factory = new AgentProtocolAdapterFactory(
+            Options.Create(new AgentRegistrySettings()), new ThrowingSessionRunnerClient(),
+            integrations: new Antiphon.Server.Application.Services.AgentKindIntegrations([]));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => factory.Create(AgentKind.Codex));
+    }
+
+    private sealed class FixedIntegration(AgentKind kind, IAgentProtocolAdapter adapter) : IAgentKindIntegration
+    {
+        public AgentKind Kind => kind;
+        public IAgentProtocolAdapter? CreateAdapter(AgentAdapterContext context) => adapter;
+        public string MergeStartupFailureReason(string? existing, string outcome, int? exitCode) => outcome;
+        public AgentKindLaunchContribution ComposeLaunch(AgentKindLaunchContext context) => AgentKindLaunchContribution.None;
+        public IReadOnlyList<string>? InstructionArgs(string instructions) => null;
+        public string? LaunchEffort(AgentModelLevel level) => null;
+        public bool RequiresProviderKeyName => false;
+    }
+
     private sealed class ThrowingSessionRunnerClient : ISessionRunnerClient
     {
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>
