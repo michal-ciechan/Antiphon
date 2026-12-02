@@ -10,7 +10,10 @@ public static class CheckpointFileReader
     public const int DocumentLimit = 4 * 1024 * 1024;
     public const int SourceLimit = 1024 * 1024;
     public const long ContentLimit = 1L << 30; // Content stamps stream; receipt reads keep their 64 MiB bound.
-    // A three-second silence window measures the read. Bytes that return after it has elapsed
+    // A three-second silence window measures the read. It opens when the first read is issued:
+    // the worker start, stat, open, inspect and stream setup before it are bounded only by the
+    // overall budget (CARD-2082 follow-up: a loaded chunk start spent 3s there and a prompt
+    // 278-byte read was refused as read-stalled: 0 of 278). Bytes that return after it has elapsed
     // are not progress, and the window is not widened. A zero-byte stall before any byte is
     // retried once inside the overall budget. A clean end of file is accepted only when the
     // bytes read equal the inspected size and the retained handle still has that size.
@@ -111,6 +114,7 @@ public static class CheckpointFileReader
         var buffer = new byte[ReadChunk];
         var zeroStallRetried = false;
         budget.BindHolder(() => context.Io is ICheckpointReadHolders holders ? holders.Holder(path) : null);
+        budget.BeginRead();
         try
         {
             // One byte past the limit is requested so a file that grows during the read is still refused.
@@ -176,6 +180,7 @@ public static class CheckpointFileReader
         private TimeSpan _overall;
         private Exception? _refusal;
         private bool _completed;
+        private bool _reading;
         private Func<string?>? _holder;
         private bool _holderResolved;
         private string? _holderText;
@@ -261,6 +266,19 @@ public static class CheckpointFileReader
 
         public void BindHolder(Func<string?> holder) => _holder = holder;
 
+        // Opens the silence window once, when the first read is about to be issued. Setup before it
+        // is bounded by the overall budget only, so scheduler or JIT delay is not a stall.
+        public void BeginRead()
+        {
+            lock (_gate)
+            {
+                if (_reading) return;
+                _reading = true;
+                _progress = _time.GetTimestamp();
+                Monitor.PulseAll(_gate);
+            }
+        }
+
         public void Progress(int count)
         {
             lock (_gate)
@@ -319,8 +337,9 @@ public static class CheckpointFileReader
         // All state accesses below are under _gate. A short read never extends _started.
         private TimeSpan Remaining()
         {
-            var stall = StallDeadline - _time.GetElapsedTime(_progress);
             var overall = _overall - _time.GetElapsedTime(_started);
+            if (!_reading) return overall;
+            var stall = StallDeadline - _time.GetElapsedTime(_progress);
             return stall < overall ? stall : overall;
         }
 
@@ -328,7 +347,7 @@ public static class CheckpointFileReader
         {
             if (_caller.IsCancellationRequested) return new OperationCanceledException(_caller);
             if (_time.GetElapsedTime(_started) >= _overall) return OverallRefusal();
-            if (_time.GetElapsedTime(_progress) >= StallDeadline)
+            if (_reading && _time.GetElapsedTime(_progress) >= StallDeadline)
                 return new ReadStalledException(FormatStall());
             return null;
         }
