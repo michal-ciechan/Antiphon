@@ -1,6 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -10,22 +9,19 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class SubscriptionUsageReader
 {
-    private readonly AppDbContext _db;
+    private readonly ISubscriptionUsageSampleReader _samples;
     private readonly TimeProvider _time;
 
-    public SubscriptionUsageReader(AppDbContext db, TimeProvider time)
+    public SubscriptionUsageReader(ISubscriptionUsageSampleReader samples, TimeProvider time)
     {
-        _db = db;
+        _samples = samples;
         _time = time;
     }
 
     public async Task<IReadOnlyList<SubscriptionUsageSnapshot>> GetLatestAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var parsed = await _db.SubscriptionUsageSamples.AsNoTracking()
-            .Where(s => s.ParseStatus == SubscriptionUsageParseStatus.Parsed
-                && s.RemainingPercent != null)
-            .ToListAsync(ct);
+        var parsed = await _samples.ParsedAsync(ct);
 
         return parsed
             .GroupBy(s => (s.Provider, s.SubscriptionKey))
@@ -38,13 +34,7 @@ public sealed class SubscriptionUsageReader
         AgentKind provider, string subscriptionKey, CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var row = await _db.SubscriptionUsageSamples.AsNoTracking()
-            .Where(s => s.Provider == provider
-                && s.SubscriptionKey == subscriptionKey
-                && s.ParseStatus == SubscriptionUsageParseStatus.Parsed
-                && s.RemainingPercent != null)
-            .OrderByDescending(s => s.ObservedAt)
-            .FirstOrDefaultAsync(ct);
+        var row = await _samples.LatestParsedAsync(provider, subscriptionKey, ct);
         return row is null ? null : ToSnapshot(row, now);
     }
 

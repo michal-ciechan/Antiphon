@@ -248,7 +248,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             sp.GetRequiredService<IRemoteSettlementSync>(),
             sp.GetRequiredService<TaskWorkspaceContextResolver>()));
         services.AddSingleton<CapacityRecoveryService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<AgentTaskLandQueue>();
         services.AddScoped<AgentTaskLandService>();

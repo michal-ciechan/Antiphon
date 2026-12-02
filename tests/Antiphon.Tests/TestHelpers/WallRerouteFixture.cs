@@ -249,7 +249,7 @@ internal static class WallRerouteFixture
         });
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
@@ -297,7 +297,7 @@ internal static class WallRerouteFixture
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-wall-reroute-wt"),
             });
-            services.AddScoped<ModelAvailability>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddScoped<RoutingPinService>();
             services.AddScoped<ComplexityRoutingService>();
             services.AddScoped<AgentTaskService>();

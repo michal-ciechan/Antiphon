@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -11,12 +9,13 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-1432 S2 (R2, D-3): after a land's terminal result is committed, and while its repository
 /// lease is still held, delete that task's superseded <c>refs/antiphon/land/&lt;task&gt;/</c> and
 /// <c>refs/antiphon/progress/&lt;task&gt;/</c> refs in one old-value-checked transaction. A protected
-/// task (<see cref="AntiphonRefProtection"/>) loses only its observation pins. An unprotected task
+/// task (<see cref="IRefProtectionReader"/>) loses only its observation pins. An unprotected task
 /// keeps the recovery pins of its latest landing operation and of every Refused one (Review 9e126982
 /// D1: CARD-0448 V-26 and the refused-retry pin rule) and loses everything else. A failure is a
 /// warning and never changes the land outcome; the S3 sweep is the backstop.
 /// </summary>
-public sealed class LandRefRetention(AppDbContext db, ILandingGit git, ILogger logger)
+public sealed class LandRefRetention(
+    IRefProtectionReader protection, ILandingOperationReader landingOperations, ILandingGit git, ILogger logger)
 {
     public const string ListFormat = "--format=%(refname) %(objectname)";
 
@@ -36,7 +35,7 @@ public sealed class LandRefRetention(AppDbContext db, ILandingGit git, ILogger l
             }
             var refs = Parse(listed.Output);
             if (refs.Count == 0) return [];
-            var isProtected = (await AntiphonRefProtection.QueryAsync(db, [task.Id], ct)).Contains(task.Id);
+            var isProtected = (await protection.ProtectedTaskIdsAsync([task.Id], ct)).Contains(task.Id);
             HashSet<Guid> retained = isProtected ? [] : await RetainedOperationsAsync(task, ct);
             var deletes = refs.Where(r => IsDeletable(r.Ref, task.Id, isProtected, retained)).ToList();
             if (deletes.Count == 0) return [];
@@ -65,8 +64,7 @@ public sealed class LandRefRetention(AppDbContext db, ILandingGit git, ILogger l
     /// </summary>
     public async Task<HashSet<Guid>> RetainedOperationsAsync(AgentTask task, CancellationToken ct)
     {
-        var landings = await db.AgentTaskLandings.AsNoTracking().Where(o => o.TaskId == task.Id)
-            .Select(o => new { o.Id, o.Phase, o.CreatedAt, o.UpdatedAt }).ToListAsync(ct);
+        var landings = await landingOperations.OperationsAsync(task.Id, ct);
         var retained = new HashSet<Guid>(landings.Where(o => o.Phase == LandPhase.Refused).Select(o => o.Id));
         var latest = landings.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.UpdatedAt).FirstOrDefault();
         if (latest is not null) retained.Add(latest.Id);

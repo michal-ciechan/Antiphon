@@ -125,7 +125,7 @@ public sealed partial class ChannelOutboundDeliveryTests
         await using (var db = world.Db())
         {
             var outbound = world.Outbound(db);
-            var channels = new ChatChannelService(db, TimeProvider.System,
+            var channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), TimeProvider.System,
                 world.Harness.Messaging, world.Settings, outbound);
             if (caller == "proactive")
                 await channels.SendAsync(world.ChannelId, "Proactive source.md notice", CancellationToken.None);
@@ -148,7 +148,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                     TimeProvider.System, NullLogger<AttentionService>.Instance);
                 var projection = new AwayDigestProjection(db, attention,
-                    new SubscriptionUsageReader(db, TimeProvider.System),
+                    new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
                     Options.Create(new DelegationSettings()));
                 var notifier = new AwayDigestNotifier(db, projection, channels,
                     Options.Create(new DigestSettings { TimeZone = "Europe/London" }),

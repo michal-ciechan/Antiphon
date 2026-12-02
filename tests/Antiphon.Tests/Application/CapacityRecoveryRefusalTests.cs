@@ -183,7 +183,7 @@ public class CapacityRecoveryRefusalTests
             MaxConcurrentTasks = 512,
         }));
         services.AddSingleton<CapacityRecoveryService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();

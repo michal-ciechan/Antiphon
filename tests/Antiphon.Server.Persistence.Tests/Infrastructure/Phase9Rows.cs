@@ -96,4 +96,20 @@ internal static class Phase9Rows
             CostPricingVersion = pricingVersion,
         };
     }
+
+    public static AgentTaskLanding Landing(Guid taskId, LandPhase phase, DateTime created) => new()
+    {
+        Id = Guid.NewGuid(), TaskId = taskId, SchemaVersion = 3, Active = true, Phase = phase,
+        Publication = LandPublicationOutcome.Unconfirmed, RepositoryPath = "/repo", WorktreePath = "/trees/x",
+        CommonDirectory = "/repo/.git", GitDirectory = "/repo/.git", SourceFullRef = "refs/heads/feat/x",
+        TargetFullRef = "refs/heads/master", DestinationFullRef = "refs/heads/master",
+        OriginalSourceSha = new string('a', 40), TargetBeforeSha = new string('b', 40),
+        CreatedAt = created, UpdatedAt = created,
+    };
+
+    public static AgentTaskSyncDebt Debt(Guid taskId, AgentTaskSyncDebtState state) => new()
+    {
+        Id = Guid.NewGuid(), TaskId = taskId, Attempt = 1, SettlementEventId = Guid.NewGuid(), State = state,
+        CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+    };
 }

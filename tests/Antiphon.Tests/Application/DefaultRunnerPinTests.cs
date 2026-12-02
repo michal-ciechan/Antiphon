@@ -678,7 +678,7 @@ public sealed class DefaultRunnerPinTests
     internal static AgentTaskService RoutedService(DefaultRunnerKit kit, AppDbContext db)
     {
         var settings = Options.Create(kit.Settings);
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

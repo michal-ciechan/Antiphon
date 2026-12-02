@@ -405,7 +405,7 @@ public sealed class ComplexityChainRaceTests
         var options = Options.Create(new DelegationSettings());
         clock ??= TimeProvider.System;
         return new ComplexityRoutingService(
-            db, options, clock, new ModelAvailability(db, clock, NullLogger<ModelAvailability>.Instance));
+            db, options, clock, new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), clock, NullLogger<ModelAvailability>.Instance));
     }
 
     private static ComplexityChainService Service(AppDbContext db, TimeProvider? clock = null) =>

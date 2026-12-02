@@ -105,12 +105,12 @@ internal static class AgentControlServiceFixture
             services.AddSingleton(workspace);
         if (includeQuotaGate)
         {
-            services.AddScoped<SubscriptionUsageReader>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
             services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
             services.AddScoped<SubscriptionQuotaGate>();
         }
         if (includeModelAvailability)
-            services.AddScoped<ModelAvailability>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddSingleton<Antiphon.Server.Application.Interfaces.IDirectoryWriter>(
             new Antiphon.Server.Infrastructure.FileSystem.FileSystemDirectoryWriter(new System.IO.Abstractions.FileSystem()));
         services.AddScoped<BoardService>();

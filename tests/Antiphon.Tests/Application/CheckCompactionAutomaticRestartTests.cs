@@ -369,7 +369,7 @@ public class CheckCompactionAutomaticRestartTests
             // Production always has the CARD-0136 gate behind it; with no sample it is inert, so
             // every case below runs against the same graph the server builds.
             quota: new SubscriptionQuotaGate(
-                new SubscriptionUsageReader(db, clock),
+                new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), clock),
                 Options.Create(new SubscriptionQuotaGateSettings()),
                 clock,
                 NullLogger<SubscriptionQuotaGate>.Instance));

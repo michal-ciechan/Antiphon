@@ -736,7 +736,7 @@ public sealed class WorktreeDefaultCallerTests
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<ApiErrorRecoveryService>();
             services.AddSingleton<CapacityRecoveryService>();
-            services.AddScoped<ModelAvailability>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();

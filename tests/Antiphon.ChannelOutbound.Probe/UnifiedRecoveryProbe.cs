@@ -94,7 +94,7 @@ internal static class UnifiedRecoveryProbe
             return service;
         });
         services.AddSingleton<ChannelReplyDispatcher>();
-        services.AddScoped<ChatChannelService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddSingleton<ChannelOutboundDiscoveryService>();
         services.AddSingleton<ChannelOutboundWorkCursor>();
         services.AddScoped<ChannelOutboundDeliveryPump>(sp => new(

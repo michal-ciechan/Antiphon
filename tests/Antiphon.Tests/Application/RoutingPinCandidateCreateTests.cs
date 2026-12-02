@@ -607,7 +607,7 @@ public sealed class RoutingPinCandidateCreateTests
     private static AgentTaskService Service(AppDbContext db, TempWorkspace workspace)
     {
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(db, settings, TimeProvider.System, availability);
         return new AgentTaskService(
             db,

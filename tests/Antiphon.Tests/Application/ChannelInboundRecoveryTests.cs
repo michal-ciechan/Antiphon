@@ -549,7 +549,7 @@ public sealed partial class ChannelInboundRecoveryTests
         await using (var pageDb = Db(schema.ConnectionString))
         {
             var notifier = new IncidentPageNotifier(pageDb,
-                new ChatChannelService(pageDb, clock, h.Messaging), Options.Create(digest),
+                new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(pageDb), clock, h.Messaging), Options.Create(digest),
                 clock, NullLogger<IncidentPageNotifier>.Instance);
             await notifier.SweepAsync(Ct);
             await notifier.SweepAsync(Ct);
@@ -557,7 +557,7 @@ public sealed partial class ChannelInboundRecoveryTests
         await using (var retryDb = Db(schema.ConnectionString))
         {
             var retry = new IncidentPageNotifier(retryDb,
-                new ChatChannelService(retryDb, clock, h.Messaging), Options.Create(digest),
+                new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(retryDb), clock, h.Messaging), Options.Create(digest),
                 clock, NullLogger<IncidentPageNotifier>.Instance);
             await retry.SweepAsync(Ct);
             (await retryDb.AgentIncidents.CountAsync(i => i.AgentId == h.AgentId
@@ -2892,7 +2892,7 @@ public sealed partial class ChannelInboundRecoveryTests
                             },
                         },
                     }));
-                services.AddScoped<SubscriptionUsageReader>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddSingleton<IAgentProtocolAdapterFactory>(new FixedAdapterFactory(launchAdapter));

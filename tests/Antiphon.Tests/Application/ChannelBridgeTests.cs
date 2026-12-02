@@ -1022,7 +1022,7 @@ public class ChannelBridgeTests
             },
             ConfigureServices = s =>
             {
-                s.AddScoped<ModelAvailability>();
+                s.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); s.AddScoped<ModelAvailability>();
                 s.AddSingleton<ChannelInboundDebouncer>();
             },
         });
@@ -1176,7 +1176,7 @@ public class ChannelBridgeTests
         }
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
-        services.AddScoped<ChatChannelService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         var outboundRoot = Path.Combine(Path.GetTempPath(), $"ChannelBridgeTests-outbound-{Guid.NewGuid():N}");
         services.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(new ChannelOutboundSettings
         {

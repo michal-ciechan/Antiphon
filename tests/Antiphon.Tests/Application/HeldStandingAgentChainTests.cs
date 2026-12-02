@@ -236,7 +236,7 @@ public class HeldStandingAgentChainTests
         {
             MaxDepth = 5, MaxTasksPerRoot = 40, AllowedRoots = [],
         });
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

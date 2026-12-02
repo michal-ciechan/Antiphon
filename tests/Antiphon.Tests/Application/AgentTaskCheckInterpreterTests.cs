@@ -1161,7 +1161,7 @@ public class AgentTaskCheckInterpreterTests
                     new SpecialistExecutionEvidenceReader(Options.Create(new SupervisionSettings())));
                 services.AddScoped<IModelAvailability, NeverHeld>();
                 services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings { Enabled = false }));
-                services.AddScoped<SubscriptionUsageReader>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
                 services.AddScoped<StandingSpecialistHealthService>();

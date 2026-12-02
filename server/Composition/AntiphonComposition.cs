@@ -872,8 +872,10 @@ internal static class AntiphonComposition
         // the supervisor hosted service's per-tick scope.
         builder.Services.AddSingleton<PolicyRefreshService>();
         builder.Services.AddSingleton<SubscriptionUsageMonitorService>();
+        builder.Services.AddScoped<ISubscriptionUsageSampleReader, SubscriptionUsageSampleReader>();
         builder.Services.AddScoped<SubscriptionUsageReader>();
         builder.Services.AddScoped<SubscriptionQuotaGate>();
+        builder.Services.AddScoped<IModelAvailabilityStore, ModelAvailabilityStore>();
         builder.Services.AddScoped<ModelAvailability>();
         builder.Services.AddScoped<IModelAvailability>(sp => sp.GetRequiredService<ModelAvailability>());
         // CARD-0305: per-card/stage routing pins. Scoped like the availability reader it hands off to.
@@ -929,6 +931,7 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ChannelOutboundSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddAntiphonMessaging(builder.Configuration);
+        builder.Services.AddScoped<IChatChannelStore, ChatChannelStore>();
         builder.Services.AddScoped<ChatChannelService>();
         builder.Services.AddScoped<ChannelOutboundService>();
         if (builder.Configuration.GetValue<bool>("ChannelOutbound:UnifiedRecoveryEnabled"))

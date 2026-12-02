@@ -206,7 +206,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddSingleton<PolicyRefreshService>();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddSingleton<CapacityRecoveryService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<ComplexityChainService>();
         services.AddSingleton<ChannelReplyDispatcher>();
@@ -232,7 +232,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 sp.GetRequiredService<ChannelReplyPreparation>(),
                 cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>());
         });
-        services.AddScoped<ChatChannelService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSupervisorService>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();

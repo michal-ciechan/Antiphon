@@ -4,8 +4,6 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -25,7 +23,9 @@ namespace Antiphon.Server.Application.Services;
 /// write time. A ref that is only packed has no per-ref time and is counted as ageUnknown.
 /// </para>
 /// </summary>
-public sealed class RepositoryMaintenanceService(AppDbContext db, ILandingGit git, ILogger logger)
+public sealed class RepositoryMaintenanceService(
+    IAgentTaskSnapshotReader tasks, IRefProtectionReader protection, ILandingOperationReader landingOperations,
+    ILandingGit git, ILogger logger)
 {
     internal static readonly TimeSpan TransientStaleAge = TimeSpan.FromHours(24);
     private const int StaleRefLogCap = 20;
@@ -69,10 +69,9 @@ public sealed class RepositoryMaintenanceService(AppDbContext db, ILandingGit gi
             if (byTask.Count == 0) return [];
 
             var ids = byTask.Keys.ToList();
-            var tasks = await db.AgentTasks.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
-            var known = tasks.ToDictionary(t => t.Id);
-            var protectedIds = await AntiphonRefProtection.QueryAsync(db, ids, ct);
-            var retention = new LandRefRetention(db, git, logger);
+            var known = (await tasks.ListAsync(ids, ct)).ToDictionary(t => t.Id);
+            var protectedIds = await protection.ProtectedTaskIdsAsync(ids, ct);
+            var retention = new LandRefRetention(protection, landingOperations, git, logger);
             var deletes = new List<(string Ref, string Oid)>();
             foreach (var (taskId, rows) in byTask)
             {

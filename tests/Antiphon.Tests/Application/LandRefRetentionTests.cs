@@ -92,7 +92,7 @@ public sealed class LandRefRetentionTests
         db.AgentTaskLandings.AddRange(refused, superseded, latest);
         db.AgentTaskLandRequests.Add(Request(task.Id, LandRequestState.Completed));
         await db.SaveChangesAsync();
-        (await AntiphonRefProtection.QueryAsync(db, [task.Id], CancellationToken.None)).ShouldBeEmpty("the task is not protected");
+        (await new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db).ProtectedTaskIdsAsync([task.Id], CancellationToken.None)).ShouldBeEmpty("the task is not protected");
 
         string Prefix(AgentTaskLanding o) => $"refs/antiphon/land/{task.Id:N}/{o.Id:N}/";
         var request = $"refs/antiphon/land/{task.Id:N}/{Guid.NewGuid():N}/";
@@ -114,7 +114,7 @@ public sealed class LandRefRetentionTests
         foreach (var name in kept.Concat(dropped))
             await fixture.RequiredAsync(fixture.Repository, "update-ref", name, fixture.SeedSha);
 
-        var deleted = await new LandRefRetention(db, fixture.Git, NullLogger.Instance)
+        var deleted = await new LandRefRetention(new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db), new Antiphon.Server.Infrastructure.Data.LandingOperationReader(db), fixture.Git, NullLogger.Instance)
             .ReleaseAsync(task, new HeldLease(fixture.Repository), CancellationToken.None);
 
         deleted.ShouldNotBeNull().Order(StringComparer.Ordinal).ToArray().ShouldBe(dropped.Order(StringComparer.Ordinal).ToArray());
@@ -153,7 +153,7 @@ public sealed class LandRefRetentionTests
         foreach (var name in kept.Concat(dropped))
             await fixture.RequiredAsync(fixture.Repository, "update-ref", name, fixture.SeedSha);
 
-        var deleted = await new LandRefRetention(db, fixture.Git, NullLogger.Instance)
+        var deleted = await new LandRefRetention(new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db), new Antiphon.Server.Infrastructure.Data.LandingOperationReader(db), fixture.Git, NullLogger.Instance)
             .ReleaseAsync(task, new HeldLease(fixture.Repository), CancellationToken.None);
 
         deleted.ShouldNotBeNull().Order(StringComparer.Ordinal).ToArray().ShouldBe(dropped.Order(StringComparer.Ordinal).ToArray());
@@ -255,11 +255,11 @@ public sealed class LandRefRetentionTests
         }
         await db.SaveChangesAsync();
 
-        (await AntiphonRefProtection.QueryAsync(db, [id], CancellationToken.None)).Contains(id).ShouldBe(expected, clause);
-        (await AntiphonRefProtection.QueryAsync(db, null, CancellationToken.None)).Contains(id).ShouldBe(expected, clause + " (whole set)");
+        (await new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db).ProtectedTaskIdsAsync([id], CancellationToken.None)).Contains(id).ShouldBe(expected, clause);
+        (await new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db).ProtectedTaskIdsAsync(null, CancellationToken.None)).Contains(id).ShouldBe(expected, clause + " (whole set)");
         // The owner is protected only by its own live request or interrupted landing; a filter for it never reports the other task.
         var ownerProtected = clause is "request-recovery-source" or "landing-recovery-source";
-        (await AntiphonRefProtection.QueryAsync(db, [owner], CancellationToken.None))
+        (await new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db).ProtectedTaskIdsAsync([owner], CancellationToken.None))
             .ShouldBe(ownerProtected ? [owner] : [], clause + " (owner)");
     }
 

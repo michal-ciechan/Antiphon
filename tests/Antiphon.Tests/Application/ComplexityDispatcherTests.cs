@@ -537,7 +537,7 @@ public class ComplexityDispatcherTests
         });
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
@@ -548,7 +548,7 @@ public class ComplexityDispatcherTests
     {
         var db = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

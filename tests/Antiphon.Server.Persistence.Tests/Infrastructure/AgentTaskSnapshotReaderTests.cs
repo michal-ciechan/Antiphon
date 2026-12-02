@@ -23,5 +23,7 @@ public sealed class AgentTaskSnapshotReaderTests
         found.Goal.ShouldBe(task.Goal);
         db.ChangeTracker.Entries().ShouldBeEmpty("the snapshot is untracked");
         (await reader.FindAsync(Guid.NewGuid(), CancellationToken.None)).ShouldBeNull();
+        (await reader.ListAsync([task.Id, Guid.NewGuid()], CancellationToken.None)).ShouldHaveSingleItem().Id.ShouldBe(task.Id);
+        db.ChangeTracker.Entries().ShouldBeEmpty("the list is untracked");
     }
 }

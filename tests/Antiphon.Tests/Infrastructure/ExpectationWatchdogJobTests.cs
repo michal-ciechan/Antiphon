@@ -248,7 +248,7 @@ public sealed class ExpectationWatchdogJobTests
                 sp.GetRequiredService<IServiceScopeFactory>(), Clock));
             services.AddSingleton<Antiphon.Server.Application.Interfaces.ISessionRunnerDirectory>(
                 sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
-            services.AddScoped<SubscriptionUsageReader>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
             services.AddSingleton<IModelAvailability, OpenModel>();
             services.AddSingleton<AgentTuiRunnerCatalog>();
             if (includeObservation) services.AddScoped<ExpectationObservationAdapter>();

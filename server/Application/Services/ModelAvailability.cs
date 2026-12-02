@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -34,20 +32,20 @@ public sealed class ModelAvailability : IModelAvailability
     internal const int RawTextCap = 2000;
     internal const int ReasonCap = 400;
 
-    private readonly AppDbContext _db;
+    private readonly IModelAvailabilityStore _holds;
     private readonly TimeProvider _time;
     private readonly ILogger<ModelAvailability> _logger;
     private readonly TimeSpan _modelCapFallbackHold;
     private readonly IServiceProvider? _services;
 
     public ModelAvailability(
-        AppDbContext db,
+        IModelAvailabilityStore holds,
         TimeProvider time,
         ILogger<ModelAvailability> logger,
         IOptions<SupervisionSettings>? settings = null,
         IServiceProvider? services = null)
     {
-        _db = db;
+        _holds = holds;
         _time = time;
         _logger = logger;
         _services = services;
@@ -85,11 +83,7 @@ public sealed class ModelAvailability : IModelAvailability
     {
         var now = UtcNow();
         await SweepExpiredAsync(now, ct);
-        return await _db.ModelAvailabilityHolds
-            .Where(h => h.ClearedAt == null && (h.DisabledUntil == null || h.DisabledUntil > now))
-            .OrderBy(h => h.Kind)
-            .ThenBy(h => h.ModelAlias)
-            .ToListAsync(ct);
+        return await _holds.ListLiveAsync(now, ct);
     }
 
     public Task<IReadOnlyList<string>> ListAvailableAsync(CancellationToken ct) =>
@@ -114,11 +108,7 @@ public sealed class ModelAvailability : IModelAvailability
 
     public async Task<int> SweepExpiredAsync(DateTime now, CancellationToken ct)
     {
-        var rows = await _db.ModelAvailabilityHolds
-            .Where(h => h.ClearedAt == null && (
-                (h.DisabledUntil != null && h.DisabledUntil <= now)
-                || (h.DisabledUntil == null && h.Source == ModelAvailabilitySource.AutoDetected)))
-            .ToListAsync(ct);
+        var rows = await _holds.ListSweepableAsync(now, ct);
         if (rows.Count == 0)
             return 0;
 
@@ -130,7 +120,7 @@ public sealed class ModelAvailability : IModelAvailability
                 cleared++;
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _holds.SaveAsync(ct);
         if (cleared > 0)
         {
             foreach (var row in rows)
@@ -186,9 +176,7 @@ public sealed class ModelAvailability : IModelAvailability
 
         var now = UtcNow();
         var canonical = alias.Trim().ToLowerInvariant();
-        var existing = await _db.ModelAvailabilityHolds
-            .FirstOrDefaultAsync(
-                h => h.Kind == kind && h.ModelAlias == canonical && h.ClearedAt == null, ct);
+        var existing = await _holds.FindOpenAsync(kind, canonical, ct);
 
         if (existing is null)
         {
@@ -207,10 +195,10 @@ public sealed class ModelAvailability : IModelAvailability
                 Revision = 1,
                 EvidenceRecoveryId = evidenceRecoveryId,
             };
-            _db.ModelAvailabilityHolds.Add(row);
+            _holds.Add(row);
             if (saveChanges)
             {
-                await _db.SaveChangesAsync(ct);
+                await _holds.SaveAsync(ct);
                 SignalHold(kind, canonical);
             }
             _logger.LogInformation(
@@ -237,7 +225,7 @@ public sealed class ModelAvailability : IModelAvailability
 
         if (saveChanges)
         {
-            await _db.SaveChangesAsync(ct);
+            await _holds.SaveAsync(ct);
             SignalHold(kind, canonical);
         }
 
@@ -281,9 +269,7 @@ public sealed class ModelAvailability : IModelAvailability
             }
         }
 
-        var existing = await _db.ModelAvailabilityHolds
-            .FirstOrDefaultAsync(
-                h => h.Kind == parsedKind && h.ModelAlias == canonical && h.ClearedAt == null, ct);
+        var existing = await _holds.FindOpenAsync(parsedKind, canonical, ct);
 
         var cappedReason = Cap(string.IsNullOrWhiteSpace(reason) ? "manual hold" : reason, ReasonCap)
             ?? "manual hold";
@@ -303,8 +289,8 @@ public sealed class ModelAvailability : IModelAvailability
                 SourceTaskId = null,
                 Reason = cappedReason,
             };
-            _db.ModelAvailabilityHolds.Add(row);
-            await _db.SaveChangesAsync(ct);
+            _holds.Add(row);
+            await _holds.SaveAsync(ct);
             SignalHold(parsedKind, canonical);
             _logger.LogInformation(
                 "Manual hold {Kind}/{Alias} until {Until} ({Reason})",
@@ -322,7 +308,7 @@ public sealed class ModelAvailability : IModelAvailability
         existing.Reason = cappedReason;
         existing.Revision++;
         existing.EvidenceRecoveryId = null;
-        await _db.SaveChangesAsync(ct);
+        await _holds.SaveAsync(ct);
         SignalHold(parsedKind, canonical);
         _logger.LogInformation(
             "Manual hold {Kind}/{Alias} until {Until} ({Reason}) — converted in place",
@@ -338,15 +324,13 @@ public sealed class ModelAvailability : IModelAvailability
     {
         var parsedKind = ParseHoldKind(kind);
         var canonical = ParseHoldAlias(parsedKind, alias);
-        var existing = await _db.ModelAvailabilityHolds
-            .FirstOrDefaultAsync(
-                h => h.Kind == parsedKind && h.ModelAlias == canonical && h.ClearedAt == null, ct);
+        var existing = await _holds.FindOpenAsync(parsedKind, canonical, ct);
         if (existing is null)
             return;
 
         if (TryClear(existing, UtcNow(), ModelAvailabilityClearCause.OperatorCleared))
         {
-            await _db.SaveChangesAsync(ct);
+            await _holds.SaveAsync(ct);
             SignalHold(parsedKind, canonical);
         }
         _logger.LogInformation("Cleared hold {Kind}/{Alias}", parsedKind, canonical);
@@ -393,11 +377,7 @@ public sealed class ModelAvailability : IModelAvailability
             ? alias
             : alias.Trim().ToLowerInvariant();
         // Kind-wide '*' is stored as '*' and ORs with a per-alias hold (CARD-0309).
-        var rows = await _db.ModelAvailabilityHolds
-            .Where(h => h.Kind == kind
-                && h.ClearedAt == null
-                && (h.ModelAlias == canonical || h.ModelAlias == ModelAlias.KindWide))
-            .ToListAsync(ct);
+        var rows = await _holds.ListOpenForAliasAsync(kind, canonical, ModelAlias.KindWide, ct);
 
         ModelAvailabilityHold? live = null;
         var dirty = false;
@@ -415,7 +395,7 @@ public sealed class ModelAvailability : IModelAvailability
         }
 
         if (dirty)
-            await _db.SaveChangesAsync(ct);
+            await _holds.SaveAsync(ct);
         return live;
     }
 
@@ -443,10 +423,7 @@ public sealed class ModelAvailability : IModelAvailability
     private async Task<IReadOnlyList<string>> ListAvailableAsync(DateTime now, CancellationToken ct)
     {
         await SweepExpiredAsync(now, ct);
-        var held = await _db.ModelAvailabilityHolds.AsNoTracking()
-            .Where(h => h.ClearedAt == null && (h.DisabledUntil == null || h.DisabledUntil > now))
-            .Select(h => new { h.Kind, h.ModelAlias })
-            .ToListAsync(ct);
+        var held = await _holds.LiveKeysAsync(now, ct);
 
         var kindWide = held
             .Where(h => h.ModelAlias == ModelAlias.KindWide)

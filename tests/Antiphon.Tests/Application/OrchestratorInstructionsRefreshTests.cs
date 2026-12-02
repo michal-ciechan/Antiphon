@@ -881,7 +881,7 @@ public class OrchestratorInstructionsRefreshTests
                 services.AddScoped<DispatchConcurrencySettingsService>();
                 services.AddScoped<HostBudgetService>();
                 services.AddScoped<RoutingPinService>();
-                services.AddScoped<ModelAvailability>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
                 services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
                     sp.GetRequiredService<ISessionRunnerClient>(),
                     Options.Create(new PhoneHomeRunnerSettings { Enabled = false }),

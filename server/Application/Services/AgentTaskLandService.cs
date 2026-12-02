@@ -591,7 +591,8 @@ public sealed class AgentTaskLandService
         {
             await _db.Entry(request).ReloadAsync(ct);
             if (request.IsPending) return;
-            await new LandRefRetention(_db, _landingGit!, _logger).ReleaseAsync(task, lease, ct);
+            await new LandRefRetention(new RefProtectionReader(_db), new LandingOperationReader(_db), _landingGit!, _logger)
+                .ReleaseAsync(task, lease, ct);
         }
         catch (Exception ex)
         {

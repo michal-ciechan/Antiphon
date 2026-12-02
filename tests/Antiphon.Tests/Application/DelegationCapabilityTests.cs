@@ -484,7 +484,7 @@ public class DelegationCapabilityTests
 
     private static SubscriptionQuotaGate CreateGate(AppDbContext db) =>
         new(
-            new SubscriptionUsageReader(db, TimeProvider.System),
+            new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
             Options.Create(new SubscriptionQuotaGateSettings()),
             TimeProvider.System,
             NullLogger<SubscriptionQuotaGate>.Instance);
@@ -510,7 +510,7 @@ public class DelegationCapabilityTests
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
             quotaGate: quotaGate,
-            modelAvailability: new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance));
+            modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance));
     }
 
     private sealed class Harness : IAsyncDisposable

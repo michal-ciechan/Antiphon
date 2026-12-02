@@ -470,7 +470,7 @@ public sealed class MatrixDefaultComplexityCreateTests
         public AgentTaskService Service(AppDbContext? routingDb = null)
         {
             var options = Options.Create(Settings);
-            var availability = new ModelAvailability(Db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+            var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(Db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
             return new(Db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), options,
                 new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance,
                 modelAvailability: availability, routingPins: Pins,

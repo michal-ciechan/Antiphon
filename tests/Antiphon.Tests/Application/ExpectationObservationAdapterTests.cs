@@ -139,7 +139,7 @@ public sealed class ExpectationObservationAdapterTests
             Options.Create(new PhoneHomeRunnerSettings { Enabled = true, AllowedRunnerId = "server2" }),
             services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
         var adapter = new ExpectationObservationAdapter(db, directory,
-            new SubscriptionUsageReader(db, TimeProvider.System), new NeverHeld(),
+            new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System), new NeverHeld(),
             new AgentTuiRunnerCatalog(), Options.Create(new SubscriptionQuotaGateSettings()),
             TimeProvider.System, journalInspector: inspector);
         var observed = await adapter.ObserveAsync(world.Directive, CancellationToken.None);

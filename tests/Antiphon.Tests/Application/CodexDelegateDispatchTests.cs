@@ -882,7 +882,7 @@ public class CodexDelegateDispatchTests
         new RecordingSessionStopper(),
         TimeProvider.System,
         NullLogger<AgentTaskService>.Instance,
-        modelAvailability: new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance));
+        modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance));
 
     private static (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) CreateHarness(
         int? budgetChars = null, bool withCodexDefinition = true)

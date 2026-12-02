@@ -109,7 +109,7 @@ public static class OverdueSweepHarness
         services.AddSingleton<DelegateBindRefusalRecovery>();
         // CARD-0353 S2 step 5: the repeat hold. Scoped like production; absent, the hold arm is
         // simply not armed and the rest of the boot tail behaves identically.
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         // CARD-0153 S2's workspace arm, which CARD-0353 S2 reuses as the boot arm's second,
         // independent guard: files that moved mean the kill is off.
         services.AddScoped<AgentReviewCheckpointService>();

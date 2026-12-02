@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -15,19 +13,19 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-0022 reader + AutoDetected writer. Isolated schema so ListAvailable / Require / IsHeld
-/// do not read other suites' ModelAvailabilityHolds (CARD-0336). The CARD-0309 outrank contract
-/// is green here so a later Manual writer layers on the same table.
+/// CARD-0022 reader + AutoDetected writer. Each test owns its own in-memory hold table (CARD-1729 Phase 9; it
+/// was an isolated schema per test, CARD-0336) so ListAvailable / Require / IsHeld read no other suite's holds; the
+/// EF store has its own Postgres test. The CARD-0309 outrank contract is green here so a later Manual writer layers
+/// on the same table.
 /// </summary>
-[Category("Integration")]
-[NotInParallel]
+[Category("Unit")]
 public class ModelAvailabilityTests
 {
     [Test]
     public async Task IsHeld_is_true_only_for_the_paused_alias()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -40,7 +38,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -48,7 +46,7 @@ public class ModelAvailabilityTests
     public async Task Historical_codex_sol_hold_keeps_its_exact_model_meaning()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -63,7 +61,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -71,7 +69,7 @@ public class ModelAvailabilityTests
     public async Task Kind_wide_star_holds_every_alias_of_that_kind()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -89,7 +87,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -97,7 +95,7 @@ public class ModelAvailabilityTests
     public async Task Lazy_IsHeld_clears_an_expired_timed_hold()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -107,11 +105,11 @@ public class ModelAvailabilityTests
             (await availability.IsHeldAsync(AgentKind.ClaudeCode, "fable", CancellationToken.None)).ShouldBeFalse();
 
             await using var verify = CreateContext(schema);
-            (await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id)).ClearedAt.ShouldNotBeNull();
+            (verify.Rows.Snapshot().Single(h => h.Id == id)).ClearedAt.ShouldNotBeNull();
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -121,7 +119,7 @@ public class ModelAvailabilityTests
         var id = Guid.NewGuid();
         var until = DateTime.UtcNow.AddHours(2);
         until = new DateTime(until.Year, until.Month, until.Day, until.Hour, until.Minute, 0, DateTimeKind.Utc);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -143,7 +141,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -152,7 +150,7 @@ public class ModelAvailabilityTests
     {
         var id = Guid.NewGuid();
         var thursday = new DateTime(2026, 9, 4, 0, 0, 0, DateTimeKind.Utc);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -184,7 +182,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -192,7 +190,7 @@ public class ModelAvailabilityTests
     public async Task Auto_detected_does_not_fill_an_open_ended_manual_DisabledUntil()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -223,7 +221,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -233,7 +231,7 @@ public class ModelAvailabilityTests
         var id = Guid.NewGuid();
         var until = DateTime.UtcNow.AddDays(3);
         var thursday = new DateTime(until.Year, until.Month, until.Day, 0, 0, 0, DateTimeKind.Utc);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -254,14 +252,14 @@ public class ModelAvailabilityTests
             dto.Reason.ShouldContain("weekly cap");
 
             await using var verify = CreateContext(schema);
-            var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+            var row = verify.Rows.Snapshot().Single(h => h.Id == id);
             row.Source.ShouldBe(ModelAvailabilitySource.Manual);
             row.DisabledUntil.ShouldBe(thursday);
             row.ClearedAt.ShouldBeNull();
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -269,7 +267,7 @@ public class ModelAvailabilityTests
     public async Task ListAvailable_omits_held_aliases_and_keeps_the_rest()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -289,7 +287,7 @@ public class ModelAvailabilityTests
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -299,13 +297,12 @@ public class ModelAvailabilityTests
         var id = Guid.NewGuid();
         var now = new DateTimeOffset(2026, 9, 3, 12, 0, 0, TimeSpan.Zero);
         var time = new FakeTimeProvider(now);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
-            await db.ModelAvailabilityHolds
-                .Where(h => h.Kind == AgentKind.ClaudeCode && h.ModelAlias == "fable" && h.ClearedAt == null)
-                .ExecuteDeleteAsync();
+            foreach (var open in db.Rows.Snapshot().Where(h => h.Kind == AgentKind.ClaudeCode && h.ModelAlias == "fable" && h.ClearedAt == null))
+                db.Rows.Delete(open.Id);
             var availability = Service(db, time);
             var written = await availability.UpsertAutoDetectedAsync(
                 AgentKind.ClaudeCode,
@@ -326,11 +323,11 @@ public class ModelAvailabilityTests
                 .ShouldBeFalse();
 
             await using var verify = CreateContext(schema);
-            (await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id)).ClearedAt.ShouldNotBeNull();
+            (verify.Rows.Snapshot().Single(h => h.Id == id)).ClearedAt.ShouldNotBeNull();
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -345,7 +342,7 @@ public class ModelAvailabilityTests
         {
             ApiErrorRecovery = new ApiErrorRecoverySettings { ModelCapFallbackHoldHours = 4 },
         });
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -365,13 +362,13 @@ public class ModelAvailabilityTests
                 .ShouldBeFalse();
 
             await using var verify = CreateContext(schema);
-            var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+            var row = verify.Rows.Snapshot().Single(h => h.Id == id);
             row.DisabledUntil.ShouldBe(hitAt.AddHours(4));
             row.ClearedAt.ShouldNotBeNull();
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -382,7 +379,7 @@ public class ModelAvailabilityTests
         var now = new DateTimeOffset(2026, 9, 3, 12, 0, 0, TimeSpan.Zero);
         var hitAt = now.UtcDateTime;
         var time = new FakeTimeProvider(now);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -403,13 +400,13 @@ public class ModelAvailabilityTests
                 .ShouldBeTrue();
 
             await using var verify = CreateContext(schema);
-            var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+            var row = verify.Rows.Snapshot().Single(h => h.Id == id);
             row.DisabledUntil.ShouldBe(hitAt.AddHours(6));
             row.ClearedAt.ShouldBeNull();
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
@@ -419,7 +416,7 @@ public class ModelAvailabilityTests
         var id = Guid.NewGuid();
         var now = new DateTimeOffset(2026, 9, 3, 18, 0, 0, TimeSpan.Zero);
         var time = new FakeTimeProvider(now);
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         try
         {
@@ -440,24 +437,23 @@ public class ModelAvailabilityTests
             (await availability.SweepExpiredAsync(CancellationToken.None)).ShouldBe(0);
 
             await using var verify = CreateContext(schema);
-            var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+            var row = verify.Rows.Snapshot().Single(h => h.Id == id);
             row.DisabledUntil.ShouldBeNull();
             row.ClearedAt.ShouldBeNull();
             row.Source.ShouldBe(ModelAvailabilitySource.Manual);
         }
         finally
         {
-            await db.ModelAvailabilityHolds.Where(h => h.Id == id).ExecuteDeleteAsync();
+            db.Rows.Delete(id);
         }
     }
 
-    private static async Task ReplaceHoldAsync(AppDbContext db, ModelAvailabilityHold hold)
+    private static Task ReplaceHoldAsync(InMemoryModelAvailabilityStore db, ModelAvailabilityHold hold)
     {
-        await db.ModelAvailabilityHolds
-            .Where(h => h.Kind == hold.Kind && h.ModelAlias == hold.ModelAlias && h.ClearedAt == null)
-            .ExecuteDeleteAsync();
-        db.ModelAvailabilityHolds.Add(hold);
-        await db.SaveChangesAsync();
+        foreach (var open in db.Rows.Snapshot().Where(h => h.Kind == hold.Kind && h.ModelAlias == hold.ModelAlias && h.ClearedAt == null))
+            db.Rows.Delete(open.Id);
+        db.Rows.Insert(hold);
+        return Task.CompletedTask;
     }
 
     [Test]
@@ -478,7 +474,7 @@ public class ModelAvailabilityTests
     public async Task Card0412_V06_clear_stamps_pending_once()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         await ReplaceHoldAsync(db, Hold(id, "opus", until: DateTime.UtcNow.AddHours(1)));
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 9, 6, 12, 0, 0, TimeSpan.Zero));
@@ -488,7 +484,7 @@ public class ModelAvailabilityTests
         DateTime? firstPending;
         await using (var mid = CreateContext(schema))
         {
-            var stamped = await mid.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+            var stamped = mid.Rows.Snapshot().Single(h => h.Id == id);
             firstCleared = stamped.ClearedAt;
             firstPending = stamped.ReleasePendingAt;
         }
@@ -497,7 +493,7 @@ public class ModelAvailabilityTests
         await availability.ClearAsync("ClaudeCode", "opus", CancellationToken.None);
 
         await using var verify = CreateContext(schema);
-        var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+        var row = verify.Rows.Snapshot().Single(h => h.Id == id);
         row.ClearedAt.ShouldBe(firstCleared);
         row.ClearCause.ShouldBe(ModelAvailabilityClearCause.OperatorCleared);
         row.ReleasePendingAt.ShouldBe(firstPending);
@@ -514,12 +510,12 @@ public class ModelAvailabilityTests
         var listId = Guid.NewGuid();
         var manualOpen = Guid.NewGuid();
         var manualTimed = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
         await ReplaceHoldAsync(db, Hold(sweepId, "opus", until: DateTime.UtcNow.AddSeconds(-2)));
-        db.ModelAvailabilityHolds.Add(Hold(lazyId, "sonnet", until: DateTime.UtcNow.AddSeconds(-2)));
-        db.ModelAvailabilityHolds.Add(Hold(listId, "haiku", until: DateTime.UtcNow.AddSeconds(-2)));
-        db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+        db.Rows.Insert(Hold(lazyId, "sonnet", until: DateTime.UtcNow.AddSeconds(-2)));
+        db.Rows.Insert(Hold(listId, "haiku", until: DateTime.UtcNow.AddSeconds(-2)));
+        db.Rows.Insert(new ModelAvailabilityHold
         {
             Id = manualOpen,
             Kind = AgentKind.ClaudeCode,
@@ -530,7 +526,7 @@ public class ModelAvailabilityTests
             Reason = "open-ended",
             Revision = 1,
         });
-        db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+        db.Rows.Insert(new ModelAvailabilityHold
         {
             Id = manualTimed,
             Kind = AgentKind.ClaudeCode,
@@ -541,21 +537,20 @@ public class ModelAvailabilityTests
             Reason = "timed manual",
             Revision = 1,
         });
-        await db.SaveChangesAsync();
 
         (await Service(db).SweepExpiredAsync(CancellationToken.None)).ShouldBeGreaterThanOrEqualTo(1);
         (await Service(db).IsHeldAsync(AgentKind.ClaudeCode, "sonnet", CancellationToken.None)).ShouldBeFalse();
         await Service(db).ListHeldAsync(CancellationToken.None);
 
         await using var verify = CreateContext(schema);
-        (await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == sweepId)).ClearCause
+        (verify.Rows.Snapshot().Single(h => h.Id == sweepId)).ClearCause
             .ShouldBe(ModelAvailabilityClearCause.Expired);
-        (await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == lazyId)).ReleasePendingAt.ShouldNotBeNull();
-        (await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == listId)).ClearCause
+        (verify.Rows.Snapshot().Single(h => h.Id == lazyId)).ReleasePendingAt.ShouldNotBeNull();
+        (verify.Rows.Snapshot().Single(h => h.Id == listId)).ClearCause
             .ShouldBe(ModelAvailabilityClearCause.Expired);
-        var open = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == manualOpen);
+        var open = verify.Rows.Snapshot().Single(h => h.Id == manualOpen);
         open.ClearedAt.ShouldBeNull();
-        var timed = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == manualTimed);
+        var timed = verify.Rows.Snapshot().Single(h => h.Id == manualTimed);
         timed.ClearedAt.ShouldNotBeNull();
         timed.ClearCause.ShouldBe(ModelAvailabilityClearCause.Expired);
     }
@@ -564,9 +559,9 @@ public class ModelAvailabilityTests
     public async Task Card0412_V06_legacy_autodetected_null_normalizes_and_expires()
     {
         var id = Guid.NewGuid();
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var schema = new InMemoryRows<ModelAvailabilityHold>(h => h.Id);
         await using var db = CreateContext(schema);
-        db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+        db.Rows.Insert(new ModelAvailabilityHold
         {
             Id = id,
             Kind = AgentKind.ClaudeCode,
@@ -577,11 +572,10 @@ public class ModelAvailabilityTests
             Reason = "legacy",
             Revision = 1,
         });
-        await db.SaveChangesAsync();
 
         (await Service(db).IsHeldAsync(AgentKind.ClaudeCode, "opus", CancellationToken.None)).ShouldBeFalse();
         await using var verify = CreateContext(schema);
-        var row = await verify.ModelAvailabilityHolds.SingleAsync(h => h.Id == id);
+        var row = verify.Rows.Snapshot().Single(h => h.Id == id);
         row.ClearedAt.ShouldNotBeNull();
         row.ClearCause.ShouldBe(ModelAvailabilityClearCause.Expired);
         row.ReleasePendingAt.ShouldNotBeNull();
@@ -589,7 +583,7 @@ public class ModelAvailabilityTests
     }
 
     private static ModelAvailability Service(
-        AppDbContext db, TimeProvider? time = null, IOptions<SupervisionSettings>? settings = null) =>
+        InMemoryModelAvailabilityStore db, TimeProvider? time = null, IOptions<SupervisionSettings>? settings = null) =>
         new(db, time ?? TimeProvider.System, NullLogger<ModelAvailability>.Instance, settings);
 
     private static ModelAvailabilityHold Hold(Guid id, string alias, DateTime? until) => new()
@@ -603,6 +597,5 @@ public class ModelAvailabilityTests
         Reason = until is null ? "Fable 5 per-model cap (no reset stated)" : "session-limit resets 18:10 Europe/London",
     };
 
-    private static AppDbContext CreateContext(IsolatedTestSchema schema) =>
-        new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+    private static InMemoryModelAvailabilityStore CreateContext(InMemoryRows<ModelAvailabilityHold> schema) => new(schema);
 }

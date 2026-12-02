@@ -163,9 +163,9 @@ public sealed class RequiredSingleCandidateRefusalTests
         public Task<AgentTaskCreatedDto> Create(CreateAgentTaskRequest? request = null)
         {
             var settings = Options.Create(new DelegationSettings { AllowedRoots = [Path] });
-            var availability = new ModelAvailability(Db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+            var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(Db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
             var gate = new SubscriptionQuotaGate(
-                new SubscriptionUsageReader(Db, TimeProvider.System),
+                new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(Db), TimeProvider.System),
                 Options.Create(new SubscriptionQuotaGateSettings()),
                 TimeProvider.System,
                 NullLogger<SubscriptionQuotaGate>.Instance);

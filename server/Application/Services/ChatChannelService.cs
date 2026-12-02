@@ -5,9 +5,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Settings;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -23,18 +21,18 @@ public sealed class ChatChannelService
 {
     private const int PreviewMaxChars = 200;
 
-    private readonly AppDbContext _db;
+    private readonly IChatChannelStore _store;
     private readonly TimeProvider _timeProvider;
     private readonly IAntiphonMessagingProducer _producer;
     private readonly ChannelOutboundSettings _outbound;
     private readonly ChannelOutboundService? _outboundSender;
     private readonly IHerdrLane _herdr;
 
-    public ChatChannelService(AppDbContext db, TimeProvider timeProvider, IAntiphonMessagingProducer producer,
+    public ChatChannelService(IChatChannelStore store, TimeProvider timeProvider, IAntiphonMessagingProducer producer,
         IOptions<ChannelOutboundSettings>? outbound = null, ChannelOutboundService? outboundSender = null,
         IHerdrLane? herdrLane = null)
     {
-        _db = db;
+        _store = store;
         _timeProvider = timeProvider;
         _producer = producer;
         _outbound = outbound?.Value ?? new ChannelOutboundSettings();
@@ -44,11 +42,7 @@ public sealed class ChatChannelService
 
     public async Task<IReadOnlyList<ChatChannelDto>> GetAllAsync(CancellationToken ct)
     {
-        var channels = await _db.ChatChannels
-            .AsNoTracking()
-            .Include(c => c.Agent)
-            .OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt)
-            .ToListAsync(ct);
+        var channels = await _store.ListWithAgentsAsync(ct);
         return channels.Select(ToDto).ToList();
     }
 
@@ -58,9 +52,7 @@ public sealed class ChatChannelService
 
     public async Task<ChatChannelDto> UpdateAsync(Guid id, UpdateChatChannelRequest request, CancellationToken ct)
     {
-        var channel = await _db.ChatChannels
-            .Include(c => c.Agent)
-            .FirstOrDefaultAsync(c => c.Id == id, ct)
+        var channel = await _store.FindTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(ChatChannel), id);
 
         if (request.UnbindAgent)
@@ -71,7 +63,7 @@ public sealed class ChatChannelService
         }
         else if (request.AgentId is Guid agentId)
         {
-            var agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == agentId, ct)
+            var agent = await _store.FindAgentAsync(agentId, ct)
                 ?? throw new NotFoundException(nameof(Agent), agentId);
             // Kind refusal still runs here so a herdr×OpenCode/Raw pair cannot be created by bind.
             // AlwaysOn / channel-bound arms were lifted (CARD-0186); Grok/Codex by CARD-0187.
@@ -101,7 +93,7 @@ public sealed class ChatChannelService
 
         if (channel.OutboundAgentProfile is not null &&
             (request.OutboundAgentProfile is not null || request.AgentId is not null))
-            await ValidateOutboundBindingAsync(_db, _outbound, channel, ct);
+            await ValidateOutboundBindingAsync(_store, _outbound, channel, ct);
 
         if (request.ClearAlertMinSeverity)
             channel.AlertMinSeverity = null;
@@ -112,7 +104,7 @@ public sealed class ChatChannelService
             channel.DigestEnabled = digestEnabled;
 
         channel.UpdatedAt = UtcNow();
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return ToDto(channel);
     }
 
@@ -130,9 +122,7 @@ public sealed class ChatChannelService
     /// <summary>Targeted send options for server-composed channel messages.</summary>
     public async Task SendAsync(Guid id, string text, ChannelSendOptions? options, CancellationToken ct)
     {
-        var channel = await _db.ChatChannels
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == id, ct)
+        var channel = await _store.FindAsync(id, ct)
             ?? throw new NotFoundException(nameof(ChatChannel), id);
 
         if (!channel.Enabled)
@@ -168,14 +158,7 @@ public sealed class ChatChannelService
     /// </summary>
     public Task StampLastReplyAsync(string provider, string conversationId, string? preview, CancellationToken ct)
     {
-        var now = UtcNow();
-        var truncated = Truncate(preview);
-        return _db.ChatChannels
-            .Where(c => c.Provider == provider && c.ExternalId == conversationId)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(c => c.LastReplyAt, now)
-                .SetProperty(c => c.LastReplyPreview, truncated)
-                .SetProperty(c => c.UpdatedAt, now), ct);
+        return _store.StampLastReplyAsync(provider, conversationId, UtcNow(), Truncate(preview), ct);
     }
 
     /// <summary>
@@ -187,10 +170,7 @@ public sealed class ChatChannelService
         ChannelMessage message, CancellationToken ct)
     {
         var now = UtcNow();
-        var channel = await _db.ChatChannels
-            .Include(c => c.Agent)
-            .FirstOrDefaultAsync(
-                c => c.Provider == message.Channel && c.ExternalId == message.Conversation.Id, ct);
+        var channel = await _store.FindByConversationAsync(message.Channel, message.Conversation.Id, ct);
 
         if (channel is not null && channel.LastChannelMessageId == message.ChannelMessageId)
             return (channel, true);
@@ -204,7 +184,7 @@ public sealed class ChatChannelService
                 ExternalId = message.Conversation.Id,
                 CreatedAt = now,
             };
-            _db.ChatChannels.Add(channel);
+            _store.Add(channel);
         }
 
         channel.Kind = MapKind(message.Conversation.Kind);
@@ -218,7 +198,7 @@ public sealed class ChatChannelService
         channel.MessageCount++;
         channel.UpdatedAt = now;
 
-        await _db.SaveChangesAsync(ct);
+        await _store.SaveAsync(ct);
         return (channel, false);
     }
 
@@ -244,7 +224,7 @@ public sealed class ChatChannelService
     {
         if (name is null || !_outbound.Profiles.TryGetValue(name, out var profile))
             return null;
-        var agent = _db.Agents.AsNoTracking().FirstOrDefault(a => a.Id == profile.AgentId);
+        var agent = _store.FindAgentSnapshot(profile.AgentId);
         string revision = "unavailable";
         if (agent is not null && TryGetPromptPath(agent, profile.PromptFile, out var path)
             && File.Exists(path))
@@ -259,7 +239,7 @@ public sealed class ChatChannelService
     }
 
     internal static async Task ValidateOutboundBindingAsync(
-        AppDbContext db, ChannelOutboundSettings outbound, ChatChannel channel, CancellationToken ct)
+        IChatChannelStore store, ChannelOutboundSettings outbound, ChatChannel channel, CancellationToken ct)
     {
         var name = channel.OutboundAgentProfile!;
         if (!outbound.Profiles.TryGetValue(name, out var profile))
@@ -267,16 +247,14 @@ public sealed class ChatChannelService
         if (!channel.Enabled || channel.AgentId is null)
             throw new ValidationException(nameof(channel.OutboundAgentProfile),
                 "An outbound profile requires an enabled channel bound to an agent.");
-        var inbound = await db.Agents.Include(a => a.Board)
-            .SingleOrDefaultAsync(a => a.Id == channel.AgentId, ct);
-        var converter = await db.Agents.Include(a => a.Board)
-            .SingleOrDefaultAsync(a => a.Id == profile.AgentId, ct);
+        var inbound = await store.FindAgentWithBoardAsync(channel.AgentId.Value, ct);
+        var converter = await store.FindAgentWithBoardAsync(profile.AgentId, ct);
         if (inbound?.Board?.ProjectId != profile.ProjectId || converter?.Board?.ProjectId != profile.ProjectId
             || converter.Id == inbound.Id || converter.IsPoolDelegate || converter.AlwaysOn
             || !AgentTaskService.DelegatableKinds.Contains(converter.Kind))
             throw new ValidationException(nameof(channel.OutboundAgentProfile),
                 "Inbound and conversion agents must be distinct, delegatable agents in the profile project.");
-        if (await db.ChatChannels.AnyAsync(c => c.AgentId == converter.Id, ct))
+        if (await store.AnyChannelBoundToAsync(converter.Id, ct))
             throw new ValidationException(nameof(channel.OutboundAgentProfile),
                 "The conversion agent is bound to an inbound channel.");
         if (!TryGetPromptPath(converter, profile.PromptFile, out var promptPath) || !File.Exists(promptPath))

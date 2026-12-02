@@ -132,7 +132,7 @@ public class ModelAvailabilityDispatcherTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-model-hold-wt"),
         });
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

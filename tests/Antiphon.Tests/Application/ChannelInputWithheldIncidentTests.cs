@@ -538,7 +538,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         };
         await using var pageDb = Db(schema.ConnectionString);
         var notifier = new IncidentPageNotifier(pageDb,
-            new ChatChannelService(pageDb, clock, h.Messaging), Options.Create(digest),
+            new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(pageDb), clock, h.Messaging), Options.Create(digest),
             clock, NullLogger<IncidentPageNotifier>.Instance);
         await notifier.SweepAsync(ct);
         await notifier.SweepAsync(ct);

@@ -287,7 +287,7 @@ internal sealed class C544World : IAsyncDisposable
         });
         services.AddSingleton<CapacityRecoveryService>();
         services.AddSingleton<ApiErrorRecoveryService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentReviewCheckpointService>();

@@ -130,8 +130,6 @@ Antiphon.Tests.Application.ProjectReadinessBatchTests
 Antiphon.Tests.SmokeTests
 # CARD-0487: historical allowance, API key launch path.
 Antiphon.Tests.ApiKeys.ApiKeyLaunchPathTests
-# CARD-0487: historical allowance, TUI launch resolver.
-Antiphon.Tests.AgentTui.AgentTuiLaunchResolverTests
 # CARD-0487: historical allowance, AttentionService aggregate cost.
 Antiphon.Tests.Application.AttentionServiceTests
 # CARD-0487: historical allowance, delivery watchdog waits.

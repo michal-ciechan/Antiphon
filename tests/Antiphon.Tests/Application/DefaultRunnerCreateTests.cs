@@ -388,12 +388,12 @@ internal sealed class DefaultRunnerKit
         TimeProvider.System,
         NullLogger<AgentTaskService>.Instance,
         modelAvailability: withRouting
-            ? new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance) : null,
+            ? new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance) : null,
         routingPins: withRouting
             ? new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance) : null,
         complexityRouting: withRouting
             ? new ComplexityRoutingService(db, Options.Create(Settings), TimeProvider.System,
-                new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance)) : null,
+                new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance)) : null,
         registrySettings: (registry ?? Registry) is { } configured ? Options.Create(configured) : null,
         phoneHome: new PhoneHomeLaunchPolicy(Options.Create(PhoneHome)),
         runners: RealDirectory ?? (WithDirectory ? Directory : null),
