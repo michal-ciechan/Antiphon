@@ -30,6 +30,19 @@ public sealed class RcBoundaryPackTests
     private static readonly string GoldenDirectory = Path.Combine(Repo, "scripts", "fixtures", "rc-boundary-pack-golden");
 
     [Test]
+    public void HerdrLayerKeepsItsBoundaryWhenPacked()
+    {
+        var rows = new NightlyCaseRows();
+        var boundary = RcBoundary.ClassBoundary(RcBoundary.ReadMap(Repo), "antiphon",
+            "tests/Antiphon.Tests/Other/HerdrTests.cs", "\"server/Application/Services/HerdrLane.cs\"");
+        var chunk = Packed(rows, "herdr", [FixtureNode("HerdrTests")], Map(("HerdrTests", boundary))).Single();
+        var id = Str(chunk, "id");
+        rows.Check(Str(chunk, "boundary") == "herdr", "Herdr test was assigned to another boundary", id);
+        rows.Check(id.StartsWith("b-herdr-", StringComparison.Ordinal) && RcBoundary.IsChunkId(id), "Herdr chunk id rejected", id);
+        rows.ShouldAllPass();
+    }
+
+    [Test]
     public void TwoBoundariesAndPrefixCollisionsStaySeparate()
     {
         var rows = new NightlyCaseRows();
