@@ -833,7 +833,7 @@ public class AgentSessionLaunchFailureTests
                     sweep.ServiceProvider.GetRequiredService<AppDbContext>(), host.Local,
                     sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
                     new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
-                    new HerdrPendingAlertState(), new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
+                    new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
                     Options.Create(new SessionReconciliationSettings { CensusAlertEnabled = false }), TimeProvider.System,
                     NullLogger<SessionReconciliationService>.Instance, sweep.ServiceProvider.GetRequiredService<ILaunchOwnership>(),
                     host.Directory, sweep.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>());

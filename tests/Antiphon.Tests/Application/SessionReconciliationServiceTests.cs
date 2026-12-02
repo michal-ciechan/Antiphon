@@ -2392,7 +2392,6 @@ public class SessionReconciliationServiceTests
             new RunnerReachabilityState(),
             reAdoptions ?? new SessionReAdoptionState(),
             generationCompat ?? new SessionGenerationCompatState(),
-            pendingAlerts ?? new HerdrPendingAlertState(),
             // Default OFF for every pre-existing case: the census is global by nature and these
             // tests share a database, so a suite that had not thought about it must not start
             // raising census alerts as a side effect of other tests' rows.
@@ -2412,7 +2411,8 @@ public class SessionReconciliationServiceTests
             time ?? TimeProvider.System,
             logger ?? NullLogger<SessionReconciliationService>.Instance,
             ownership,
-            directory);
+            directory,
+            herdrLane: HerdrLane.ForContext(db, pendingAlerts));
 
     /// <summary>A runner that reports one session Running, with a real process behind it.</summary>
     private static FakeRunnerClient RunnerRunning(

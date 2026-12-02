@@ -138,7 +138,6 @@ public class PhoneHomeReconciliationTests
             new RunnerReachabilityState(),
             new SessionReAdoptionState(),
             new SessionGenerationCompatState(),
-            new HerdrPendingAlertState(),
             new NullCensus(),
             new PtyHostCensusAlertState(),
             Options.Create(new SessionReconciliationSettings { Enabled = true, StartingGraceMs = 0 }),

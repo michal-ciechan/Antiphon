@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Options;
@@ -51,7 +52,6 @@ public sealed class AgentSupervisorHostedService : BackgroundService
     private readonly PolicyRefreshService _policyRefresh;
     private readonly ApiErrorRecoveryService _apiErrorRecovery;
     private readonly CapacityRecoveryService _capacityRecovery;
-    private readonly HerdrStatusCorroborationService _herdrCorroboration;
     private readonly OrchestratorInvestigationSweepService _investigation;
     private readonly QueuedInputWatchdogService _queuedInput;
     private readonly BootReplyWatchdogService _bootReply;
@@ -74,7 +74,6 @@ public sealed class AgentSupervisorHostedService : BackgroundService
         PolicyRefreshService policyRefresh,
         ApiErrorRecoveryService apiErrorRecovery,
         CapacityRecoveryService capacityRecovery,
-        HerdrStatusCorroborationService herdrCorroboration,
         OrchestratorInvestigationSweepService investigation,
         QueuedInputWatchdogService queuedInput,
         BootReplyWatchdogService bootReply,
@@ -87,7 +86,6 @@ public sealed class AgentSupervisorHostedService : BackgroundService
         _policyRefresh = policyRefresh;
         _apiErrorRecovery = apiErrorRecovery;
         _capacityRecovery = capacityRecovery;
-        _herdrCorroboration = herdrCorroboration;
         _investigation = investigation;
         _queuedInput = queuedInput;
         _bootReply = bootReply;
@@ -198,7 +196,10 @@ public sealed class AgentSupervisorHostedService : BackgroundService
                         && DateTime.UtcNow - _lastHerdrCorroborationSweepUtc >= herdrPeriod)
                     {
                         _lastHerdrCorroborationSweepUtc = DateTime.UtcNow;
-                        var disagreements = await _herdrCorroboration.SweepAsync(stoppingToken);
+                        // Herdr boundary: this hosted service is a singleton, so it reaches the
+                        // scoped lane through the tick's scope (as AgentSessionRuntime does).
+                        var disagreements = await scope.ServiceProvider.GetRequiredService<IHerdrLane>()
+                            .CorroborateStatusAsync(stoppingToken);
                         if (disagreements > 0)
                         {
                             _logger.LogWarning(

@@ -52,7 +52,6 @@ public sealed class SessionReconciliationService
     private readonly RunnerReachabilityState _reachability;
     private readonly SessionReAdoptionState _reAdoptions;
     private readonly SessionGenerationCompatState _generationCompat;
-    private readonly HerdrPendingAlertState _pendingAlerts;
     private readonly IPtyHostCensusProbe _census;
     private readonly PtyHostCensusAlertState _censusAlerts;
     private readonly SessionReconciliationSettings _settings;
@@ -71,7 +70,6 @@ public sealed class SessionReconciliationService
         RunnerReachabilityState reachability,
         SessionReAdoptionState reAdoptions,
         SessionGenerationCompatState generationCompat,
-        HerdrPendingAlertState pendingAlerts,
         IPtyHostCensusProbe census,
         PtyHostCensusAlertState censusAlerts,
         IOptions<SessionReconciliationSettings> settings,
@@ -80,6 +78,9 @@ public sealed class SessionReconciliationService
         ILaunchOwnership? ownership = null,
         ISessionRunnerDirectory? directory = null,
         WorkspaceUseAdmission? workspaceAdmission = null,
+        // Herdr boundary: production resolves the scoped lane, which carries the singleton
+        // HerdrUnreachable pending-alert clock (this service is scoped per sweep, so the clock
+        // cannot live here). A hand-built harness gets a lane with a fresh clock of its own.
         IHerdrLane? herdrLane = null)
     {
         _db = db;
@@ -89,7 +90,6 @@ public sealed class SessionReconciliationService
         _reachability = reachability;
         _reAdoptions = reAdoptions;
         _generationCompat = generationCompat;
-        _pendingAlerts = pendingAlerts;
         _census = census;
         _censusAlerts = censusAlerts;
         _settings = settings.Value;
@@ -98,7 +98,7 @@ public sealed class SessionReconciliationService
         _ownership = ownership;
         _directory = directory;
         _workspaceAdmission = workspaceAdmission;
-        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
+        _herdr = herdrLane ?? HerdrLane.ForContext(db);
     }
 
     /// <summary>Runs one reconciliation sweep. Returns the number of rows it had to correct.</summary>
@@ -487,12 +487,12 @@ public sealed class SessionReconciliationService
         var pending = runnerSessions
             .Where(s => !string.IsNullOrEmpty(s.Pending))
             .ToList();
-        _pendingAlerts.RetainOnly(pending.Select(s => s.SessionId).ToHashSet());
+        _herdr.RetainPendingAlerts(pending.Select(s => s.SessionId).ToHashSet());
 
         foreach (var runnerSession in pending)
         {
             var alertAfter = TimeSpan.FromMinutes(Math.Max(0, _settings.HerdrPendingAlertMinutes));
-            if (!_pendingAlerts.TryRaise(runnerSession.SessionId, now, alertAfter, alertAfter))
+            if (!_herdr.TryRaisePendingAlert(runnerSession.SessionId, now, alertAfter, alertAfter))
                 continue;
 
             var agent = await FindOwningAgentAsync(runnerSession.SessionId, ct);

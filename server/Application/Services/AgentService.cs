@@ -82,12 +82,12 @@ public sealed class AgentService
         // CARD-1235: answers the live overlay of sessions bound to a phone-home runner. Optional for
         // the same reason; without it such a session's runner state stays unknown.
         ISessionRunnerDirectory? runnerDirectory = null,
-        // Herdr boundary (slice 3): optional for hand-built harnesses; pairing needs no scope.
+        // Herdr boundary: optional for hand-built harnesses, which get a lane over this service's own context.
         IHerdrLane? herdrLane = null)
     {
         _states = states;
         _runnerDirectory = runnerDirectory;
-        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
+        _herdr = herdrLane ?? HerdrLane.ForContext(db);
         _phoneHome = phoneHome;
         _sessions = sessions;
         _runtime = runtime;
@@ -660,7 +660,7 @@ public sealed class AgentService
 
         await using var placementTransaction = _db.Database.CurrentTransaction is null
             ? await _db.Database.BeginTransactionAsync(ct) : null;
-        var agent = await HerdrPlacementLock.LoadAsync(_db, id, ct)
+        var agent = await _herdr.LoadForPlacementEditAsync(id, ct)
             ?? throw new NotFoundException(nameof(Agent), id);
 
         // CARD-0160 / CARD-0187: resolve the REQUEST's final SessionBackend / Kind BEFORE any field

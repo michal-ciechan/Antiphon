@@ -114,7 +114,7 @@ public sealed class WorktreeRetirementRaceTests
             var reconciliation = new SessionReconciliationService(db, new BridgeQueueHarness.EmptyRunnerClient(),
                 world.Provider.GetRequiredService<IEventBus>(), scope.ServiceProvider.GetRequiredService<IAlertService>(),
                 new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
-                new HerdrPendingAlertState(), new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
+                new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
                 Options.Create(settings), clock, NullLogger<SessionReconciliationService>.Instance, world.LaunchQueue);
             await reconciliation.ScanAsync(ct);
             var pending = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id, ct);

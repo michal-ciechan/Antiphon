@@ -53,6 +53,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
     // do not silently reroute.
     private readonly ModelAvailability? _modelAvailability;
     private readonly ISessionRunnerClient? _sessionRunner;
+    // Attach only (attach-inspect group, a later Herdr-boundary slice): the adopted pane's
+    // workspace key is resolved only when DI supplies this resolver. Production composition does
+    // not register it, so production attaches send "none"; the attach slice decides.
     private readonly HerdrLaunchContextResolver? _herdrContext;
     private readonly PolicyRefreshService? _policyRefresh;
     private readonly OrchestratorWorkspaceWarningService? _workspaceWarning;
@@ -542,9 +545,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 AgentKind = spec.Kind,
                 SpecialistLaunchEvidenceJson = specialistLaunchEvidence,
             };
-            var paneTitle = HerdrLaunchContextResolver.PaneTitleFor(agent, probe);
-            var resolver = _herdrContext ?? new HerdrLaunchContextResolver(_db);
-            spec = spec with { Herdr = await resolver.ResolveAsync(probe, agent, paneTitle, ct) };
+            spec = spec with { Herdr = await _herdr.ResolveLaunchOptionsAsync(probe, agent, ct) };
         }
 
         AgentSession? previous = null;
@@ -830,17 +831,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 // runs. Never set on the resume arm (same id) or on card spawns.
                 if (agent.SessionBackend == SessionBackend.Herdr)
                 {
-                    spec = spec with
-                    {
-                        Herdr = spec.Herdr is { } existing
-                            ? existing with { ReusePaneOfSessionId = previousSessionId }
-                            : new HerdrLaunchOptions(
-                                WorkspaceKey: "none",
-                                WorkspaceLabel: "Antiphon",
-                                WorkspaceCwd: null,
-                                PaneTitle: "agent",
-                                ReusePaneOfSessionId: previousSessionId),
-                    };
+                    spec = spec with { Herdr = _herdr.ReusePaneOf(spec.Herdr, previousSessionId) };
                 }
             }
 
@@ -1148,22 +1139,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
     {
         if (agent.SessionBackend != SessionBackend.Herdr)
             return;
-        if (string.IsNullOrWhiteSpace(spec.Herdr?.TabLabel))
-            return;
         if (_sessionRunner is null)
             return;
 
-        var caps = await _sessionRunner.GetCapabilitiesAsync(ct);
-        if (caps?.Features is not { } features
-            || !features.Contains(RunnerCapabilityFeatures.HerdrNamedTabPlacement, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new ConflictException(
-                $"The session runner does not advertise {RunnerCapabilityFeatures.HerdrNamedTabPlacement}. Rebuild and restart it: scripts/antiphon restart-session-runner.",
-                HerdrProblemTypes.Refused);
-        }
-
-        await _sessionRunner.CheckHerdrPlacementAsync(
-            new HerdrPlacementCheckRequest(sessionId, spec.Herdr), ct);
+        await _herdr.PreflightNamedPlacementAsync(_sessionRunner, spec.Herdr, sessionId, ct);
     }
 
     // The agent's last interactive session is resumable when it is the same session-identity kind
