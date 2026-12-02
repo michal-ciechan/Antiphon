@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.ValueObjects;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -18,7 +16,7 @@ public sealed partial class WorkflowDefinitionLoader
 
     private static readonly Regex TemplateVariableRegex = CreateTemplateVariableRegex();
 
-    private readonly AppDbContext _db;
+    private readonly IBoardWorkflowStore _store;
     private readonly IWorkflowFileStore _fileStore;
     private readonly IFileSystemWatcher _fileWatcher;
     private readonly IEventBus _eventBus;
@@ -26,14 +24,14 @@ public sealed partial class WorkflowDefinitionLoader
     private readonly TimeProvider _timeProvider;
 
     public WorkflowDefinitionLoader(
-        AppDbContext db,
+        IBoardWorkflowStore store,
         IWorkflowFileStore fileStore,
         IFileSystemWatcher fileWatcher,
         IEventBus eventBus,
         WorkflowDefinitionVersionGate versionGate,
         TimeProvider timeProvider)
     {
-        _db = db;
+        _store = store;
         _fileStore = fileStore;
         _fileWatcher = fileWatcher;
         _eventBus = eventBus;
@@ -258,10 +256,7 @@ public sealed partial class WorkflowDefinitionLoader
 
     private async Task<Board> LoadBoardAsync(Guid boardId, CancellationToken ct)
     {
-        return await _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.WorkflowDefinitions)
-            .FirstOrDefaultAsync(b => b.Id == boardId, ct)
+        return await _store.FindBoardAsync(boardId, ct)
             ?? throw new NotFoundException(nameof(Board), boardId);
     }
 
@@ -315,10 +310,7 @@ public sealed partial class WorkflowDefinitionLoader
         // kind fails the save (ValidationException) and leaves the board unchanged.
         ApplyTrackerKindFromContent(board, content, now);
 
-        var definitions = await _db.BoardWorkflowDefinitions
-            .Where(d => d.BoardId == board.Id)
-            .OrderBy(d => d.Version)
-            .ToListAsync(ct);
+        var definitions = await _store.DefinitionsAsync(board.Id, ct);
         var active = definitions
             .Where(d => d.IsActive)
             .OrderByDescending(d => d.Version)
@@ -327,7 +319,7 @@ public sealed partial class WorkflowDefinitionLoader
         {
             // Content unchanged, but TrackerKind may still need persisting (e.g. DB was hand-edited
             // out of lockstep with the YAML — keep the derived index honest on every save).
-            await _db.SaveChangesAsync(ct);
+            await _store.SaveAsync(ct);
             return active;
         }
 
@@ -351,8 +343,8 @@ public sealed partial class WorkflowDefinitionLoader
         };
         board.WorkflowDefinitions.Add(definition);
         board.UpdatedAt = now;
-        _db.BoardWorkflowDefinitions.Add(definition);
-        await _db.SaveChangesAsync(ct);
+        _store.AddDefinition(definition);
+        await _store.SaveAsync(ct);
         return definition;
     }
 

@@ -408,7 +408,7 @@ public class ApiKeyLaunchPathTests
             Definitions = { ["test"] = new AgentDefinition { Kind = nameof(AgentKind.Raw), Exe = "cmd.exe" } },
         }));
         var apiKeys = new ApiKeyEnvResolver(
-            db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+            new Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
         return await AgentLaunchResolution.ResolveForAgentAsync(
             agent,
@@ -453,7 +453,9 @@ public class ApiKeyLaunchPathTests
         services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.AddSingleton<AgentTuiMetrics>();
         services.AddSingleton<AgentTuiRunnerCatalog>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IApiKeyEnvironmentReader, Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader>();
         services.AddScoped<ApiKeyEnvResolver>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
         services.AddScoped<AgentTuiLaunchResolver>();
         return services.BuildServiceProvider();
     }

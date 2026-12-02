@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -31,16 +29,16 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class ApiKeyEnvResolver
 {
-    private readonly AppDbContext _db;
+    private readonly IApiKeyEnvironmentReader _rows;
     private readonly IApiKeyProtector _protector;
     private readonly ILogger<ApiKeyEnvResolver> _logger;
 
     public ApiKeyEnvResolver(
-        AppDbContext db,
+        IApiKeyEnvironmentReader rows,
         IApiKeyProtector protector,
         ILogger<ApiKeyEnvResolver> logger)
     {
-        _db = db;
+        _rows = rows;
         _protector = protector;
         _logger = logger;
     }
@@ -55,11 +53,7 @@ public sealed class ApiKeyEnvResolver
         if (boardId is not { } id)
             return null;
 
-        return await _db.Boards
-            .AsNoTracking()
-            .Where(b => b.Id == id)
-            .Select(b => (Guid?)b.ProjectId)
-            .FirstOrDefaultAsync(ct);
+        return await _rows.ProjectIdForBoardAsync(id, ct);
     }
 
     /// <summary>
@@ -73,11 +67,7 @@ public sealed class ApiKeyEnvResolver
         if (projectId is not { } id)
             return AgentLaunchEnv.Empty;
 
-        var json = await _db.Projects
-            .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => p.DefaultLaunchEnvJson)
-            .FirstOrDefaultAsync(ct);
+        var json = await _rows.ProjectDefaultLaunchEnvJsonAsync(id, ct);
 
         return AgentLaunchEnv.Parse(json);
     }
@@ -94,11 +84,7 @@ public sealed class ApiKeyEnvResolver
         if (projectId is not { } id)
             return ProviderEndpoint.NoEndpoints;
 
-        var json = await _db.Projects
-            .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => p.ProviderEndpointsJson)
-            .FirstOrDefaultAsync(ct);
+        var json = await _rows.ProjectProviderEndpointsJsonAsync(id, ct);
 
         return ProviderEndpoint.ParseMap(json);
     }
@@ -188,12 +174,7 @@ public sealed class ApiKeyEnvResolver
         if (referenced.Count == 0)
             return new ApiKeyEnvironmentResolution(env, []);
 
-        var candidates = await _db.ApiKeys
-            .AsNoTracking()
-            .Where(k => (k.ProjectId == null || k.ProjectId == projectId)
-                        && referenced.Contains(k.Name))
-            .Select(k => new { k.Id, k.Name, k.ProjectId, k.Ciphertext })
-            .ToListAsync(ct);
+        var candidates = await _rows.KeysAsync(projectId, referenced, ct);
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var keyName in referenced)

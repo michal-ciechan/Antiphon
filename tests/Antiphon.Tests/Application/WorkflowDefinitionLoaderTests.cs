@@ -4,17 +4,19 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.WorkflowDefinitions;
 using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-[Category("Integration")]
-[NotInParallel("Board")]
+/// <summary>
+/// Workflow definition parsing and versioning. The board and definition rows live in in-memory tables per test
+/// (CARD-1729 Phase 9); the EF board store has its own Postgres test.
+/// </summary>
+[Category("Unit")]
 public class WorkflowDefinitionLoaderTests
 {
     [Test]
@@ -150,7 +152,7 @@ public class WorkflowDefinitionLoaderTests
     [Test]
     public async Task Loader_invalid_reload_keeps_last_good()
     {
-        await using var db = CreateContext();
+        var tables = new InMemoryBoardWorkflowTables();
         var tempRoot = NewTempRoot();
         try
         {
@@ -162,13 +164,12 @@ public class WorkflowDefinitionLoaderTests
                 Work on {{ issue.title }}.
                 """;
             var active = NewDefinition(graph.Board, version: 1, activeContent, isActive: true);
-            db.Add(graph.Project);
-            await db.SaveChangesAsync();
+            tables.Seed(graph.Project);
 
             var fileStore = new FakeWorkflowFileStore { Content = "---\nname: Broken\nWork on {{ issue.title }}" };
             var eventBus = new MockEventBus();
             var loader = new WorkflowDefinitionLoader(
-                db,
+                tables.Open(),
                 fileStore,
                 new FakeFileSystemWatcher(),
                 eventBus,
@@ -180,11 +181,7 @@ public class WorkflowDefinitionLoaderTests
             result.ShouldNotBeNull();
             result!.DefinitionId.ShouldBe(active.Id);
             result.Version.ShouldBe(1);
-            await using var verify = CreateContext();
-            var definitions = await verify.BoardWorkflowDefinitions
-                .Where(d => d.BoardId == graph.Board.Id)
-                .OrderBy(d => d.Version)
-                .ToListAsync();
+            var definitions = tables.DefinitionsOf(graph.Board.Id);
             definitions.Count.ShouldBe(1);
             definitions.Single().IsActive.ShouldBeTrue();
             definitions.Single().Content.ShouldBe(activeContent);
@@ -197,7 +194,6 @@ public class WorkflowDefinitionLoaderTests
         }
         finally
         {
-            await CleanupProjectsByTempRootAsync(tempRoot);
             DeleteDirectoryBestEffort(tempRoot);
         }
     }
@@ -205,7 +201,7 @@ public class WorkflowDefinitionLoaderTests
     [Test]
     public async Task Loader_get_reconciles_file_changes_against_active_definition()
     {
-        await using var db = CreateContext();
+        var tables = new InMemoryBoardWorkflowTables();
         var tempRoot = NewTempRoot();
         try
         {
@@ -223,11 +219,10 @@ public class WorkflowDefinitionLoaderTests
                 Work on {{ workspace.branch }}.
                 """;
             NewDefinition(graph.Board, version: 1, activeContent, isActive: true);
-            db.Add(graph.Project);
-            await db.SaveChangesAsync();
+            tables.Seed(graph.Project);
 
             var loader = new WorkflowDefinitionLoader(
-                db,
+                tables.Open(),
                 new FakeWorkflowFileStore { Content = fileContent },
                 new FakeFileSystemWatcher(),
                 new MockEventBus(),
@@ -240,11 +235,7 @@ public class WorkflowDefinitionLoaderTests
             result.Name.ShouldBe("From Disk");
             result.Content.ShouldBe(fileContent);
 
-            await using var verify = CreateContext();
-            var definitions = await verify.BoardWorkflowDefinitions
-                .Where(d => d.BoardId == graph.Board.Id)
-                .OrderBy(d => d.Version)
-                .ToListAsync();
+            var definitions = tables.DefinitionsOf(graph.Board.Id);
             definitions.Count.ShouldBe(2);
             definitions[0].IsActive.ShouldBeFalse();
             definitions[1].IsActive.ShouldBeTrue();
@@ -252,7 +243,6 @@ public class WorkflowDefinitionLoaderTests
         }
         finally
         {
-            await CleanupProjectsByTempRootAsync(tempRoot);
             DeleteDirectoryBestEffort(tempRoot);
         }
     }
@@ -277,26 +267,21 @@ public class WorkflowDefinitionLoaderTests
                 Work on {{ workspace.branch }}.
                 """;
 
-            await using (var setup = CreateContext())
-            {
-                NewDefinition(graph.Board, version: 1, activeContent, isActive: true);
-                setup.Add(graph.Project);
-                await setup.SaveChangesAsync();
-            }
+            var tables = new InMemoryBoardWorkflowTables();
+            NewDefinition(graph.Board, version: 1, activeContent, isActive: true);
+            tables.Seed(graph.Project);
 
             var gate = new WorkflowDefinitionVersionGate();
             var fileStore = new FakeWorkflowFileStore { Content = fileContent };
-            await using var firstDb = CreateContext();
-            await using var secondDb = CreateContext();
             var firstLoader = new WorkflowDefinitionLoader(
-                firstDb,
+                tables.Open(),
                 fileStore,
                 new FakeFileSystemWatcher(),
                 new MockEventBus(),
                 gate,
                 TimeProvider.System);
             var secondLoader = new WorkflowDefinitionLoader(
-                secondDb,
+                tables.Open(),
                 fileStore,
                 new FakeFileSystemWatcher(),
                 new MockEventBus(),
@@ -308,11 +293,7 @@ public class WorkflowDefinitionLoaderTests
                 secondLoader.GetAsync(graph.Board.Id, CancellationToken.None));
 
             results.Select(r => r.Version).ShouldAllBe(version => version == 2);
-            await using var verify = CreateContext();
-            var definitions = await verify.BoardWorkflowDefinitions
-                .Where(d => d.BoardId == graph.Board.Id)
-                .OrderBy(d => d.Version)
-                .ToListAsync();
+            var definitions = tables.DefinitionsOf(graph.Board.Id);
             definitions.Count.ShouldBe(2);
             definitions[0].IsActive.ShouldBeFalse();
             definitions[1].IsActive.ShouldBeTrue();
@@ -320,7 +301,6 @@ public class WorkflowDefinitionLoaderTests
         }
         finally
         {
-            await CleanupProjectsByTempRootAsync(tempRoot);
             DeleteDirectoryBestEffort(tempRoot);
         }
     }
@@ -328,16 +308,15 @@ public class WorkflowDefinitionLoaderTests
     [Test]
     public async Task Loader_update_requires_local_repository_path_to_write_file()
     {
-        await using var db = CreateContext();
+        var tables = new InMemoryBoardWorkflowTables();
         var tempRoot = NewTempRoot();
         try
         {
             var graph = NewGraph(tempRoot, localRepositoryPath: null);
-            db.Add(graph.Project);
-            await db.SaveChangesAsync();
+            tables.Seed(graph.Project);
 
             var loader = new WorkflowDefinitionLoader(
-                db,
+                tables.Open(),
                 new WorkflowFileStore(),
                 new FakeFileSystemWatcher(),
                 new MockEventBus(),
@@ -358,15 +337,11 @@ public class WorkflowDefinitionLoaderTests
             ex.Errors[nameof(Project.LocalRepositoryPath)].Single()
                 .ShouldBe("Project local repository path is required to save WORKFLOW.md.");
 
-            await using var verify = CreateContext();
-            var definitions = await verify.BoardWorkflowDefinitions
-                .Where(d => d.BoardId == graph.Board.Id)
-                .ToListAsync();
+            var definitions = tables.DefinitionsOf(graph.Board.Id);
             definitions.ShouldBeEmpty();
         }
         finally
         {
-            await CleanupProjectsByTempRootAsync(tempRoot);
             DeleteDirectoryBestEffort(tempRoot);
         }
     }
@@ -407,8 +382,6 @@ public class WorkflowDefinitionLoaderTests
             DeleteDirectoryBestEffort(tempRoot);
         }
     }
-
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 
     private static Graph NewGraph(string tempRoot) =>
         NewGraph(tempRoot, Path.Combine(tempRoot, "repo"));
@@ -468,27 +441,6 @@ public class WorkflowDefinitionLoaderTests
 
     private static string NewTempRoot() =>
         Path.Combine(Path.GetTempPath(), $"antiphon-workflow-loader-tests-{Guid.NewGuid():N}");
-
-    private static async Task CleanupProjectsByTempRootAsync(string tempRoot)
-    {
-        await using var db = CreateContext();
-        var projectIds = await db.Projects
-            .Where(p => p.LocalRepositoryPath != null && p.LocalRepositoryPath.StartsWith(tempRoot))
-            .Select(p => p.Id)
-            .ToListAsync();
-        if (projectIds.Count == 0)
-            return;
-
-        var boardIds = await db.Boards
-            .Where(b => projectIds.Contains(b.ProjectId))
-            .Select(b => b.Id)
-            .ToListAsync();
-
-        await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
-        await db.BoardColumns.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
-        await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync();
-        await db.Projects.Where(p => projectIds.Contains(p.Id)).ExecuteDeleteAsync();
-    }
 
     private static void DeleteDirectoryBestEffort(string path)
     {

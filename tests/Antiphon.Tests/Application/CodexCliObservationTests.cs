@@ -700,6 +700,7 @@ public sealed class CodexCliObservationTests
                     services.AddSingleton<IAgentTuiSecretProtector, RecordingLaunchSecretProtector>();
                     services.AddSingleton<AgentTuiMetrics>();
                     services.AddSingleton<AgentTuiRunnerCatalog>();
+                    services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
                     services.AddScoped<AgentTuiLaunchResolver>();
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     if (git is not null) services.RemoveAll<IWorktreeManager>();

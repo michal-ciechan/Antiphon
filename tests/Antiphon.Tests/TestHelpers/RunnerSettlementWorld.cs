@@ -211,6 +211,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             WorktreeAddTimeoutSeconds = 180,
         });
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(Schema.ConnectionString).AddInterceptors(Interceptors));
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTaskSnapshotReader, Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader>();
         services.AddScoped<ReviewEvidenceBindingService>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();

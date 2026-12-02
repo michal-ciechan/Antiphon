@@ -89,7 +89,7 @@ internal sealed class ReviewRecoveryWorld : IAsyncDisposable
         ReviewEvidenceRecoveryRequest? request = null, ITaskProgressGit? git = null, params IInterceptor[] interceptors)
     {
         await using var db = Db(interceptors);
-        return await new ReviewEvidenceRecoveryService(db, new(db, git ?? World.Git.Git), git ?? World.Git.Git,
+        return await new ReviewEvidenceRecoveryService(db, new(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), git ?? World.Git.Git), git ?? World.Git.Git,
             TimeProvider.System, boundary ?? new()).RebindAsync(ReviewId, request ?? Request, Actor, CancellationToken.None);
     }
     public async Task<List<StageOutcome>> RowsAsync()

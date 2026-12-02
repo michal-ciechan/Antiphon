@@ -45,7 +45,7 @@ public sealed class AgentTuiSecretMigratorTests
             migrated.ActiveRevision.NonSecretEnvironmentJson)!;
         storedEnvironment[name].ShouldBe($"{{{{key:{name}}}}}");
         var resolved = await new ApiKeyEnvResolver(
-            verify, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
+            new Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader(verify), new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance)
             .ResolveAsync(storedEnvironment, null, "migration parity", CancellationToken.None);
 
         // This is the migration gate: process environments are byte-identical before and after.

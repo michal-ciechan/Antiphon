@@ -163,7 +163,7 @@ public sealed class ReviewEvidenceRebindingTests
         var realGit = new TaskProgressGit(leases);
         await using var w = await World.CreateAsync(fixture.Repository, fixture.SourceRef, fixture.SeedSha,
             await realGit.EndpointFingerprintAsync(fixture.Repository, CancellationToken.None));
-        var binder = new ReviewEvidenceBindingService(w.Db, realGit);
+        var binder = new ReviewEvidenceBindingService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(w.Db), realGit);
         var report = Block(w.Subject.Id, fixture.SeedSha);
         var positive = await binder.PrepareRepairAsync(w.Review, StageOutcomeKind.Clean, report, false, null, null, CancellationToken.None);
         positive.Bound.ShouldBeTrue("real-exact-ref");
@@ -212,7 +212,7 @@ public sealed class ReviewEvidenceRebindingTests
         await using var w = await World.CreateAsync(fixture.Repository, fixture.SourceRef, fixture.SeedSha, fingerprint);
         await using var lease = (await leases.TryAcquireAsync(fixture.Repository, CancellationToken.None)).ShouldNotBeNull();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var c = await new ReviewEvidenceBindingService(w.Db, git).PrepareRepairAsync(w.Review, StageOutcomeKind.Clean,
+        var c = await new ReviewEvidenceBindingService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(w.Db), git).PrepareRepairAsync(w.Review, StageOutcomeKind.Clean,
             Block(w.Subject.Id, fixture.SeedSha), false, null, lease, deadline.Token);
         git.NestedAcquireCalls.ShouldBe(0, "G30");
         git.UnderLeaseCalls.ShouldBe(1, "G30");
@@ -370,7 +370,7 @@ public sealed class ReviewEvidenceRebindingTests
         }
         public AppDbContext FreshContext() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
         public Task<ReviewEvidenceBindingService.Candidate> PrepareAsync(string? report = null, bool stored = false,
-            RemoteSettlementSyncResult? sync = null) => new ReviewEvidenceBindingService(Db, Git)
+            RemoteSettlementSyncResult? sync = null) => new ReviewEvidenceBindingService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(Db), Git)
             .PrepareRepairAsync(Review, StageOutcomeKind.Clean, report ?? Report, stored, sync, null, CancellationToken.None);
         private static AgentTask TaskRow(string repo, Guid card, AgentTaskRole role, string branch)
         {

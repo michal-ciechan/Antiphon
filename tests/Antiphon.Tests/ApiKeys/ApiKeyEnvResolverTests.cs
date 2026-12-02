@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
@@ -21,8 +19,10 @@ namespace Antiphon.Tests.ApiKeys;
 /// (worktrees are sibling directories, so a prefix match would silently mis-scope a secret). A
 /// pinned standing agent WITH a board gets that project's keys, which is what makes the
 /// "delegate on a project-specific credential" case actually work.</para>
+///
+/// <para>Rows live in an in-memory reader per test (CARD-1729 Phase 9); the EF reader has its own Postgres test.</para>
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public class ApiKeyEnvResolverTests
 {
     private static CancellationToken Ct => CancellationToken.None;
@@ -30,7 +30,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_global_key_resolves_for_a_launch_with_no_project()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var name = await AddKeyAsync(db, projectId: null, value: "sk-global");
 
@@ -45,7 +45,7 @@ public class ApiKeyEnvResolverTests
     {
         // The override feature. The narrower scope wins — the same rule every other override in this
         // codebase follows (an agent's compaction overrides beat the installation settings).
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         var name = NewName();
@@ -60,7 +60,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_project_launch_falls_back_to_the_global_key_when_the_project_has_none()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         var name = await AddKeyAsync(db, projectId: null, value: "sk-global");
@@ -76,7 +76,7 @@ public class ApiKeyEnvResolverTests
         // This is the rule stated as a NEGATIVE, which is the half that matters: a delegate with no
         // board must not reach a project key by any route, or a secret scoped to one repository
         // would leak into work on another.
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         var name = await AddKeyAsync(db, projectId: project.Id, value: "sk-project");
@@ -92,7 +92,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_key_scoped_to_a_DIFFERENT_project_is_not_found_either()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var mine = await AddProjectAsync(db);
         var theirs = await AddProjectAsync(db);
@@ -108,7 +108,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task an_unknown_key_names_the_key_and_the_scopes_searched_and_carries_no_value()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         // A real key exists under a different name, so a message that leaked "the nearest value"
@@ -132,24 +132,23 @@ public class ApiKeyEnvResolverTests
     {
         // Deleting a project cascades its keys; an agent still referencing one must fail, not launch
         // with the literal token or with the variable quietly dropped.
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var name = await AddKeyAsync(db, projectId: null, value: "sk-going-away");
         var env = Env(("K", $"{{{{key:{name}}}}}"));
         (await sut.ResolveAsync(env, null, "test", Ct))["K"].ShouldBe("sk-going-away");
 
-        db.ApiKeys.RemoveRange(await db.ApiKeys.Where(k => k.Name == name).ToListAsync(Ct));
-        await db.SaveChangesAsync(Ct);
+        foreach (var key in db.ApiKeys.Snapshot().Where(k => k.Name == name))
+            db.ApiKeys.Delete(key.Id);
 
-        await using var fresh = NewDb();
         await Should.ThrowAsync<ConflictException>(
-            NewResolver(fresh).ResolveAsync(env, null, "test", Ct));
+            NewResolver(db).ResolveAsync(env, null, "test", Ct));
     }
 
     [Test]
     public async Task several_tokens_in_one_value_and_several_values_all_resolve()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var a = await AddKeyAsync(db, null, "AAA");
         var b = await AddKeyAsync(db, null, "BBB");
@@ -170,7 +169,7 @@ public class ApiKeyEnvResolverTests
     {
         // Every launch in the installation until somebody writes a placeholder takes this path, so
         // it must not cost a query — and it must not rewrite the dictionary either.
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var env = Env(("A", "1"), ("B", "{not a placeholder}"));
 
@@ -182,7 +181,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_malformed_placeholder_names_the_variable_it_was_typed_into()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
 
         var ex = await Should.ThrowAsync<ConflictException>(
@@ -195,7 +194,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_placeholder_in_a_launch_ARGUMENT_is_refused_rather_than_resolved()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var name = await AddKeyAsync(db, null, "sk-should-never-reach-argv");
         var spec = NewSpec(args: ["--header", $"Bearer {{{{key:{name}}}}}"]);
@@ -210,7 +209,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task the_project_scope_comes_from_the_agents_board()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var project = await AddProjectAsync(db);
         var board = await AddBoardAsync(db, project.Id);
@@ -229,7 +228,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task an_agent_with_no_board_resolves_global_only()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var poolDelegate = new Agent { Id = Guid.NewGuid(), Name = "delegate", BoardId = null };
 
@@ -239,10 +238,10 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_decrypt_failure_is_a_503_naming_the_key_and_not_the_ciphertext()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var name = NewName();
         // Ciphertext this protector cannot read: written under a different row id.
-        db.ApiKeys.Add(new ApiKey
+        db.ApiKeys.Insert(new ApiKey
         {
             Id = Guid.NewGuid(),
             Name = name,
@@ -251,7 +250,6 @@ public class ApiKeyEnvResolverTests
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
-        await db.SaveChangesAsync(Ct);
 
         var ex = await Should.ThrowAsync<ServiceUnavailableException>(
             NewResolver(db).ResolveAsync(Env(("K", $"{{{{key:{name}}}}}")), null, "agent 'x'", Ct));
@@ -264,7 +262,7 @@ public class ApiKeyEnvResolverTests
     [Test]
     public async Task a_resolved_value_that_would_not_fit_an_environment_variable_is_refused_by_length()
     {
-        await using var db = NewDb();
+        var db = new InMemoryApiKeyEnvironmentReader();
         var sut = NewResolver(db);
         var name = await AddKeyAsync(db, null, new string('k', 3900));
 
@@ -280,20 +278,18 @@ public class ApiKeyEnvResolverTests
 
     private static string NewName() => $"res-{Guid.NewGuid():N}";
 
-    private static AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions());
-
-    private static ApiKeyEnvResolver NewResolver(AppDbContext db) =>
+    private static ApiKeyEnvResolver NewResolver(InMemoryApiKeyEnvironmentReader db) =>
         new(db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
     private static IReadOnlyDictionary<string, string> Env(params (string Name, string Value)[] pairs) =>
         pairs.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
 
-    private static async Task<string> AddKeyAsync(
-        AppDbContext db, Guid? projectId, string value, string? name = null)
+    private static Task<string> AddKeyAsync(
+        InMemoryApiKeyEnvironmentReader db, Guid? projectId, string value, string? name = null)
     {
         var keyName = name ?? NewName();
         var id = Guid.NewGuid();
-        db.ApiKeys.Add(new ApiKey
+        db.ApiKeys.Insert(new ApiKey
         {
             Id = id,
             Name = keyName,
@@ -303,11 +299,10 @@ public class ApiKeyEnvResolverTests
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
-        await db.SaveChangesAsync(Ct);
-        return keyName;
+        return Task.FromResult(keyName);
     }
 
-    private static async Task<Project> AddProjectAsync(AppDbContext db)
+    private static Task<Project> AddProjectAsync(InMemoryApiKeyEnvironmentReader db)
     {
         var now = DateTime.UtcNow;
         var project = new Project
@@ -319,12 +314,11 @@ public class ApiKeyEnvResolverTests
             CreatedAt = now,
             UpdatedAt = now,
         };
-        db.Projects.Add(project);
-        await db.SaveChangesAsync(Ct);
-        return project;
+        db.Projects.Insert(project);
+        return Task.FromResult(project);
     }
 
-    private static async Task<Board> AddBoardAsync(AppDbContext db, Guid projectId)
+    private static Task<Board> AddBoardAsync(InMemoryApiKeyEnvironmentReader db, Guid projectId)
     {
         var now = DateTime.UtcNow;
         var board = new Board
@@ -335,9 +329,8 @@ public class ApiKeyEnvResolverTests
             CreatedAt = now,
             UpdatedAt = now,
         };
-        db.Boards.Add(board);
-        await db.SaveChangesAsync(Ct);
-        return board;
+        db.Boards.Insert(board);
+        return Task.FromResult(board);
     }
 
     private static AgentLaunchSpec NewSpec(

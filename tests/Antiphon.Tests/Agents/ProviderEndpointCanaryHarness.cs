@@ -27,6 +27,7 @@ internal static class ProviderEndpointCanaryHarness
             connectionString: connectionString, configureServices: services =>
             {
                 services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IApiKeyEnvironmentReader, Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader>();
                 services.AddScoped<ApiKeyEnvResolver>();
                 configure?.Invoke(services);
             });

@@ -186,7 +186,7 @@ public class WorkflowTrackerActivationTests
             var eventBus = new MockEventBus();
             var fileStore = new FakeWorkflowFileStore();
             var loader = new WorkflowDefinitionLoader(
-                db,
+                new Antiphon.Server.Infrastructure.Data.BoardWorkflowStore(db),
                 fileStore,
                 new FakeFileSystemWatcher(),
                 eventBus,
@@ -251,7 +251,7 @@ public class WorkflowTrackerActivationTests
                 Work on {{ issue.title }}.
                 """;
             var loader = new WorkflowDefinitionLoader(
-                db,
+                new Antiphon.Server.Infrastructure.Data.BoardWorkflowStore(db),
                 new FakeWorkflowFileStore { Content = fileContent },
                 new FakeFileSystemWatcher(),
                 new MockEventBus(),
@@ -327,7 +327,7 @@ public class WorkflowTrackerActivationTests
 
     private static WorkflowDefinitionLoader NewLoader(AppDbContext db, TimeProvider clock) =>
         new(
-            db,
+            new Antiphon.Server.Infrastructure.Data.BoardWorkflowStore(db),
             new FakeWorkflowFileStore(),
             new FakeFileSystemWatcher(),
             new MockEventBus(),

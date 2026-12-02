@@ -1018,7 +1018,7 @@ public sealed class LaunchEnvLayersIntegrationTests
             Definitions = { ["test"] = new AgentDefinition { Kind = nameof(AgentKind.Raw), Exe = "cmd.exe" } },
         }));
         var apiKeys = new ApiKeyEnvResolver(
-            db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+            new Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
         var resolved = await AgentLaunchResolution.ResolveForAgentAsync(
             agent,
@@ -1400,7 +1400,7 @@ public sealed class LaunchEnvLayersIntegrationTests
     }
 
     private static ApiKeyEnvResolver ApiKeys(AppDbContext db) => new(
-        db, new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
+        new Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<ApiKeyEnvResolver>.Instance);
 
     private static AgentTaskService CreateTaskService(
         AppDbContext db,
@@ -1446,6 +1446,7 @@ public sealed class LaunchEnvLayersIntegrationTests
         if (withApiKeys)
         {
             services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IApiKeyEnvironmentReader, Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader>();
             services.AddScoped<ApiKeyEnvResolver>();
         }
 

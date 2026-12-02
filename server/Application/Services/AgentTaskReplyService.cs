@@ -5562,7 +5562,7 @@ public sealed partial class AgentTaskReplyService
             duration = (int)Math.Clamp(Math.Round((completed - dispatched).TotalSeconds), 0, int.MaxValue);
 
         var binder = services.GetService<ReviewEvidenceBindingService>()
-            ?? new ReviewEvidenceBindingService(db, services.GetService<ITaskProgressGit>());
+            ?? new ReviewEvidenceBindingService(new AgentTaskSnapshotReader(db), services.GetService<ITaskProgressGit>());
         var binding = repairing
             ? await binder.PrepareRepairAsync(task, outcome, report, false, sync, null, ct)
             : await binder.PrepareFirstSettlementAsync(task, outcome, reviewEvidence, ct);

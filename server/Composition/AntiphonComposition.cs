@@ -580,6 +580,7 @@ internal static class AntiphonComposition
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
         builder.Services.AddScoped<AgentTaskDispatcher>();
         builder.Services.AddSingleton<AgentTaskReplyService>();
+        builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();
         builder.Services.AddScoped<ReviewEvidenceRecoveryService>();
         builder.Services.AddOptions<CheckpointReceiptSettings>()
@@ -765,6 +766,7 @@ internal static class AntiphonComposition
         // clock — AgentTaskDispatcher is scoped, so an instance map would never suppress a tick.
         builder.Services.AddSingleton<DeferredReportSweepMarks>();
         builder.Services.AddSingleton<WorkflowDefinitionVersionGate>();
+        builder.Services.AddScoped<IBoardWorkflowStore, BoardWorkflowStore>();
         builder.Services.AddScoped<WorkflowDefinitionLoader>();
         builder.Services.AddScoped<WorkflowEngine>();
         builder.Services.AddScoped<CascadeService>();
@@ -986,12 +988,14 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentTuiProfileService>();
         builder.Services.AddScoped<AgentTuiProfileImporter>();
         builder.Services.AddScoped<AgentTuiSecretMigrator>();
+        builder.Services.AddScoped<IAgentTuiProfileReader, AgentTuiProfileReader>();
         builder.Services.AddScoped<AgentTuiLaunchResolver>();
         // CARD-0106: API key store CRUD. The protector itself is registered by
         // DataProtectionKeyRingSetup.Configure, alongside the key ring both stores share.
         builder.Services.AddScoped<ApiKeyService>();
         builder.Services.AddScoped<DelegationCapabilityService>();
         // CARD-0106 S2: launch-time placeholder resolution. Scoped, because it reads the key store.
+        builder.Services.AddScoped<IApiKeyEnvironmentReader, ApiKeyEnvironmentReader>();
         builder.Services.AddScoped<ApiKeyEnvResolver>();
         // CARD-0166 S2: tracker token_key -> ApiKeys resolution (project then global), env-var fallback.
         builder.Services.AddScoped<TrackerTokenResolver>();
@@ -1166,6 +1170,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IRunnerStateStore, DbRunnerStateStore>();
         builder.Services.AddScoped<RunnerStateService>();
         // CARD-0727 D-6: the drain row is mirrored before recovery, so a restart does not un-drain.
+        // A host whose test composition drops the database resolves no reader, and the loader starts empty.
+        builder.Services.AddScoped<IRunnerStateReader>(sp =>
+            sp.GetService<AppDbContext>() is { } runnerStateDb ? new RunnerStateReader(runnerStateDb) : null!);
         builder.Services.AddHostedService<RunnerStateLoader>();
         builder.Services.AddHostedService<PhoneHomeRecoveryPump>();
         builder.Services.AddHostedService<RunnerAlarmHostedService>();

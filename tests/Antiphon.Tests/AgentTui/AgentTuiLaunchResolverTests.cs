@@ -8,10 +8,9 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -27,8 +26,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolve_omits_model_argument_when_agent_has_no_exact_model()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, revision) = await SeedProfileAsync(provider, AgentKind.OpenCode);
         var agent = new Agent
         {
@@ -50,8 +48,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolve_appends_exact_model_as_separate_arguments()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, revision) = await SeedProfileAsync(
             provider,
             AgentKind.OpenCode,
@@ -75,8 +72,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Grok_resolve_appends_model_and_uses_structured_activity()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, revision) = await SeedProfileAsync(
             provider,
             AgentKind.Grok,
@@ -104,8 +100,7 @@ public sealed class AgentTuiLaunchResolverTests
     public async Task Resolve_injects_managed_secrets_and_keeps_wrapper_profiles_secret_free()
     {
         var protector = new RecordingLaunchSecretProtector();
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString, protector);
+        await using var provider = BuildProvider(protector);
         var (managed, _) = await SeedProfileAsync(
             provider,
             AgentKind.OpenCode,
@@ -141,8 +136,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolve_fails_closed_for_disabled_profile_and_unknown_model()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(
             provider,
             AgentKind.OpenCode,
@@ -177,8 +171,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task T1_blank_model_argument_name_suppresses_the_tier_alias()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(
             provider,
             AgentKind.Grok,
@@ -206,8 +199,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task T2_declared_model_argument_appends_the_tier_alias_once()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.Grok);
         var agent = new Agent
         {
@@ -231,8 +223,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task ModelTier_maps_against_the_resolved_profile_kind_and_omits_raw()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (grok, _) = await SeedProfileAsync(provider, AgentKind.Grok);
         var (codex, _) = await SeedProfileAsync(provider, AgentKind.Codex);
         var (raw, _) = await SeedProfileAsync(provider, AgentKind.Raw);
@@ -253,8 +244,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Explicit_TierModelAlias_wins_over_ModelTier()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.Grok);
 
         var resolved = await ResolveAsync(provider, new Agent { Id = Guid.NewGuid(), Name = "Grok", TuiProfileId = profile.Id },
@@ -267,8 +257,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task T4_exact_model_on_a_blank_field_profile_is_model_argument_unsupported()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(
             provider,
             AgentKind.Grok,
@@ -292,8 +281,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolve_uses_installation_default_when_agent_has_no_profile()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         await AssertNoProfilesAsync(provider);
         var defaultName = $"Default OpenCode {Guid.NewGuid():N}";
         await SeedProfileAsync(
@@ -317,10 +305,8 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolver_test_schemas_start_profile_empty_and_do_not_share_profiles()
     {
-        await using var firstSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var firstProvider = BuildProvider(firstSchema.ConnectionString);
-        await using var secondSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var secondProvider = BuildProvider(secondSchema.ConnectionString);
+        await using var firstProvider = BuildProvider();
+        await using var secondProvider = BuildProvider();
 
         await AssertNoProfilesAsync(firstProvider);
         await AssertNoProfilesAsync(secondProvider);
@@ -365,8 +351,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task Resolve_expands_dollar_env_on_profile_args_and_leaves_extra_args_literal()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(
             provider,
             AgentKind.Grok,
@@ -444,8 +429,7 @@ public sealed class AgentTuiLaunchResolverTests
         // provider endpoint anywhere: exactly these names and values, exactly these arguments. An
         // exact list rather than the resolver compared with itself, so a wiring that projected
         // anything without a setting (a default, an empty value, an argument) fails it.
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode, arguments: ["--auto", "--mini"]);
 
         var expectedEnv = Sorted(
@@ -506,8 +490,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task C0167_project_endpoint_outranks_project_default_env_on_the_same_name()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode, arguments: ["--auto"]);
         var agent = new Agent { Id = Guid.NewGuid(), Name = "Project-endpoint", TuiProfileId = profile.Id };
 
@@ -538,8 +521,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task C0167_agent_launch_env_outranks_project_endpoint()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode);
         var agent = new Agent { Id = Guid.NewGuid(), Name = "Agent-env", TuiProfileId = profile.Id };
         var map = C0167Map((AgentKind.ClaudeCode, new ProviderEndpoint(C0167Url, C0167KeyName)));
@@ -574,8 +556,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task C0167_agent_endpoint_outranks_agent_launch_env_and_override_outranks_all()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode);
         var map = C0167Map((AgentKind.ClaudeCode, new ProviderEndpoint(C0167Url, C0167KeyName)));
         // A URL-only endpoint: a key-injecting proxy of the agent's own.
@@ -642,8 +623,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task C0167_direct_mode_suppresses_the_project_endpoint()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode);
         var map = C0167Map((AgentKind.ClaudeCode, new ProviderEndpoint(C0167Url, C0167KeyName)));
         var agent = new Agent
@@ -684,8 +664,7 @@ public sealed class AgentTuiLaunchResolverTests
     public async Task C0167_codex_endpoint_appends_five_args_after_extra_args_and_tripwire_passes()
     {
         var log = new List<RecordingLogEntry>();
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString, withApiKeys: true, log: log);
+        await using var provider = BuildProvider(withApiKeys: true, log: log);
         await SeedApiKeyAsync(provider, C0167KeyName, C0167Sentinel);
         var (profile, _) = await SeedProfileAsync(provider, AgentKind.Codex, arguments: ["--profile-arg"]);
         var agent = new Agent { Id = Guid.NewGuid(), Name = "Codex-endpoint", TuiProfileId = profile.Id };
@@ -736,8 +715,7 @@ public sealed class AgentTuiLaunchResolverTests
     public async Task C0167_sentinel_key_value_reaches_env_and_nothing_else()
     {
         var log = new List<RecordingLogEntry>();
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString, withApiKeys: true, log: log);
+        await using var provider = BuildProvider(withApiKeys: true, log: log);
         await SeedApiKeyAsync(provider, C0167KeyName, C0167Sentinel);
         var (claude, _) = await SeedProfileAsync(provider, AgentKind.ClaudeCode, arguments: ["--auto"]);
         var agent = new Agent { Id = Guid.NewGuid(), Name = "Sentinel-agent", TuiProfileId = claude.Id };
@@ -818,8 +796,7 @@ public sealed class AgentTuiLaunchResolverTests
     [Test]
     public async Task C0167_unsupported_kind_refuses_at_resolve()
     {
-        await using var isolatedSchema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var provider = BuildProvider(isolatedSchema.ConnectionString);
+        await using var provider = BuildProvider();
         var (openCode, _) = await SeedProfileAsync(provider, AgentKind.OpenCode);
         var endpointJson = ProviderEndpoint.Serialize(new ProviderEndpoint(C0167Url, C0167KeyName));
 
@@ -886,14 +863,16 @@ public sealed class AgentTuiLaunchResolverTests
     }
 
     private static ServiceProvider BuildProvider(
-        string connectionString,
         RecordingLaunchSecretProtector? protector = null,
         bool withApiKeys = false,
         List<RecordingLogEntry>? log = null)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(
-            connectionString));
+        // CARD-1729 Phase 9: each provider owns its own in-memory profile and key tables, so seeds cannot leak.
+        services.AddSingleton<InMemoryAgentTuiProfileReader>();
+        services.AddSingleton<IAgentTuiProfileReader>(sp => sp.GetRequiredService<InMemoryAgentTuiProfileReader>());
+        services.AddSingleton<InMemoryApiKeyEnvironmentReader>();
+        services.AddSingleton<IApiKeyEnvironmentReader>(sp => sp.GetRequiredService<InMemoryApiKeyEnvironmentReader>());
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton(protector ?? new RecordingLaunchSecretProtector());
         services.AddSingleton<IAgentTuiSecretProtector>(sp =>
@@ -914,12 +893,10 @@ public sealed class AgentTuiLaunchResolverTests
         return services.BuildServiceProvider();
     }
 
-    private static async Task SeedApiKeyAsync(ServiceProvider provider, string name, string value, Guid? projectId = null)
+    private static Task SeedApiKeyAsync(ServiceProvider provider, string name, string value, Guid? projectId = null)
     {
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var id = Guid.NewGuid();
-        db.ApiKeys.Add(new ApiKey
+        provider.GetRequiredService<InMemoryApiKeyEnvironmentReader>().ApiKeys.Insert(new ApiKey
         {
             Id = id,
             Name = name,
@@ -929,18 +906,17 @@ public sealed class AgentTuiLaunchResolverTests
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
-        await db.SaveChangesAsync();
+        return Task.CompletedTask;
     }
 
-    private static async Task AssertNoProfilesAsync(ServiceProvider provider)
+    private static Task AssertNoProfilesAsync(ServiceProvider provider)
     {
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        (await db.AgentTuiProfiles.AnyAsync()).ShouldBeFalse(
-            "each resolver test must use a new schema, so profile seeds cannot leak to another test");
+        provider.GetRequiredService<InMemoryAgentTuiProfileReader>().Profiles.Snapshot().ShouldBeEmpty(
+            "each resolver test must use its own store, so profile seeds cannot leak to another test");
+        return Task.CompletedTask;
     }
 
-    private static async Task<(AgentTuiProfile Profile, AgentTuiProfileRevision Revision)> SeedProfileAsync(
+    private static Task<(AgentTuiProfile Profile, AgentTuiProfileRevision Revision)> SeedProfileAsync(
         ServiceProvider provider,
         AgentKind kind,
         string? displayName = null,
@@ -953,9 +929,8 @@ public sealed class AgentTuiLaunchResolverTests
         string? modelArgumentName = "--model",
         string[]? arguments = null)
     {
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var protector = scope.ServiceProvider.GetRequiredService<RecordingLaunchSecretProtector>();
+        var tables = provider.GetRequiredService<InMemoryAgentTuiProfileReader>();
+        var protector = provider.GetRequiredService<RecordingLaunchSecretProtector>();
         var now = DateTime.UtcNow;
         displayName ??= $"Launch profile {Guid.NewGuid():N}";
         var profile = new AgentTuiProfile
@@ -969,8 +944,6 @@ public sealed class AgentTuiLaunchResolverTests
             CreatedAt = now,
             UpdatedAt = now
         };
-        db.AgentTuiProfiles.Add(profile);
-        await db.SaveChangesAsync();
 
         var revision = new AgentTuiProfileRevision
         {
@@ -989,13 +962,12 @@ public sealed class AgentTuiLaunchResolverTests
             Guidance = "Launch test",
             CreatedAt = now
         };
-        db.AgentTuiProfileRevisions.Add(revision);
-        await db.SaveChangesAsync();
-
+        tables.Revisions.Insert(revision);
         profile.ActiveRevisionId = revision.Id;
+        tables.Profiles.Insert(profile);
         foreach (var secretName in secretNames ?? [])
         {
-            db.AgentTuiSecrets.Add(new AgentTuiSecret
+            tables.Secrets.Insert(new AgentTuiSecret
             {
                 Id = Guid.NewGuid(),
                 ProfileId = profile.Id,
@@ -1009,7 +981,7 @@ public sealed class AgentTuiLaunchResolverTests
 
         foreach (var model in models ?? [])
         {
-            db.AgentTuiModels.Add(new AgentTuiModel
+            tables.Models.Insert(new AgentTuiModel
             {
                 Id = Guid.NewGuid(),
                 ProfileId = profile.Id,
@@ -1022,8 +994,7 @@ public sealed class AgentTuiLaunchResolverTests
             });
         }
 
-        await db.SaveChangesAsync();
-        return (profile, revision);
+        return Task.FromResult((profile, revision));
     }
 }
 

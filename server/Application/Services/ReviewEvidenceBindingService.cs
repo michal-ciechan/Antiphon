@@ -6,13 +6,11 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Prepares report-derived coordinates without writing outcomes or holding a database lock.</summary>
-public sealed class ReviewEvidenceBindingService(AppDbContext db, ITaskProgressGit? git = null)
+public sealed class ReviewEvidenceBindingService(IAgentTaskSnapshotReader tasks, ITaskProgressGit? git = null)
 {
     public sealed record Candidate(
         Guid? SubjectTaskId, string? ReviewedSourceSha, bool? ReviewedSourceClean,
@@ -40,7 +38,7 @@ public sealed class ReviewEvidenceBindingService(AppDbContext db, ITaskProgressG
             return empty with { Warnings = [evidence.Warning ?? "Review settled without usable review evidence."] };
         if (review.FollowUpOfTaskId is { } follow && follow != named)
             return empty with { Warnings = ["Review evidence subject does not match the follow-up subject."] };
-        var subject = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == named, ct);
+        var subject = await tasks.FindAsync(named, ct);
         if (subject is null || subject.Workspace != WorkspaceMode.Worktree || !SubjectAuthorized(review, subject))
             return empty with { Warnings = ["Review evidence named a subject that is not an authorized Worktree landing owner."] };
 
@@ -82,7 +80,8 @@ public sealed class ReviewEvidenceBindingService(AppDbContext db, ITaskProgressG
         };
         if (evidence.ReviewedSourceClean != true)
             return Refuse("review_evidence_source_not_clean");
-        var subject = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == candidate.SubjectTaskId, ct);
+        var subject = (candidate.SubjectTaskId is Guid subjectId ? await tasks.FindAsync(subjectId, ct) : null)
+            ?? throw new InvalidOperationException("Sequence contains no elements");
         if (subject.RepoPath != candidate.ReviewedRepositoryPath || FullRef(subject.WorktreeBranch) != candidate.ReviewedSourceRef)
             return Refuse("review_evidence_subject_changed");
         if (!SameRepository(review.RepoPath, subject.RepoPath))

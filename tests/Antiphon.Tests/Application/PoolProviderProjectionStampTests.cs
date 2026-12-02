@@ -353,6 +353,7 @@ public sealed class PoolProviderProjectionStampTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c0167-stamp-wt"),
         });
         services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IApiKeyEnvironmentReader, Antiphon.Server.Infrastructure.Data.ApiKeyEnvironmentReader>();
         services.AddScoped<ApiKeyEnvResolver>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         if (boundary is not null)

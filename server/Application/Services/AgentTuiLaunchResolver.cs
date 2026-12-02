@@ -8,8 +8,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -217,7 +215,7 @@ public sealed class AgentTuiLaunchResolver
     ];
 
     private const int MaximumEnvironmentValueLength = 4000;
-    private readonly AppDbContext _db;
+    private readonly IAgentTuiProfileReader _profiles;
     private readonly IAgentTuiSecretProtector _secretProtector;
     private readonly AgentTuiMetrics _metrics;
     private readonly AgentTuiRunnerCatalog _runnerCatalog;
@@ -230,14 +228,14 @@ public sealed class AgentTuiLaunchResolver
     private readonly ILogger<AgentTuiLaunchResolver> _logger;
 
     public AgentTuiLaunchResolver(
-        AppDbContext db,
+        IAgentTuiProfileReader profiles,
         IAgentTuiSecretProtector secretProtector,
         AgentTuiMetrics metrics,
         AgentTuiRunnerCatalog runnerCatalog,
         ApiKeyEnvResolver? apiKeyEnvResolver = null,
         ILogger<AgentTuiLaunchResolver>? logger = null)
         : this(
-            db,
+            profiles,
             secretProtector,
             metrics,
             runnerCatalog,
@@ -248,7 +246,7 @@ public sealed class AgentTuiLaunchResolver
     }
 
     internal AgentTuiLaunchResolver(
-        AppDbContext db,
+        IAgentTuiProfileReader profiles,
         IAgentTuiSecretProtector secretProtector,
         AgentTuiMetrics metrics,
         AgentTuiRunnerCatalog runnerCatalog,
@@ -256,7 +254,7 @@ public sealed class AgentTuiLaunchResolver
         ApiKeyEnvResolver? apiKeyEnvResolver = null,
         ILogger<AgentTuiLaunchResolver>? logger = null)
     {
-        _db = db;
+        _profiles = profiles;
         _secretProtector = secretProtector;
         _metrics = metrics;
         _runnerCatalog = runnerCatalog;
@@ -597,19 +595,10 @@ public sealed class AgentTuiLaunchResolver
         Guid? profileId,
         CancellationToken cancellationToken)
     {
-        IQueryable<AgentTuiProfile> query = _db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(profile => profile.ActiveRevision)
-            .Include(profile => profile.Secrets)
-            .Include(profile => profile.Models)
-            .AsSplitQuery();
-
         AgentTuiProfile? profile;
         if (profileId is { } selectedId)
         {
-            profile = await query.SingleOrDefaultAsync(
-                candidate => candidate.Id == selectedId,
-                cancellationToken);
+            profile = await _profiles.FindAsync(selectedId, cancellationToken);
             if (profile is null)
             {
                 throw new NotFoundException(nameof(AgentTuiProfile), selectedId);
@@ -617,9 +606,7 @@ public sealed class AgentTuiLaunchResolver
         }
         else
         {
-            profile = await query.SingleOrDefaultAsync(
-                candidate => candidate.IsDefault,
-                cancellationToken);
+            profile = await _profiles.FindDefaultAsync(cancellationToken);
             if (profile is null)
             {
                 throw new ConflictException(

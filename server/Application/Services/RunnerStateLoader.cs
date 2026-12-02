@@ -1,8 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -33,10 +31,10 @@ public sealed class RunnerStateLoader : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var scope = _scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetService<AppDbContext>();
-        if (db is null)
+        var states = scope.ServiceProvider.GetService<IRunnerStateReader>();
+        if (states is null)
             return;
-        var rows = await db.SessionRunnerStates.AsNoTracking().ToListAsync(cancellationToken);
+        var rows = await states.ListAsync(cancellationToken);
         foreach (var row in rows)
         {
             try

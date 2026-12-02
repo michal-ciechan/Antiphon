@@ -76,6 +76,42 @@ internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
         }
     }
 
+    /// <summary>
+    /// Writes onto the stored row only the column values that differ between <paramref name="original"/> (the row as
+    /// it was read) and <paramref name="current"/>, as an ORM's changed-property UPDATE does; columns another writer
+    /// changed meanwhile survive. False when no row has the key.
+    /// </summary>
+    public bool UpdateChanged(T original, T current)
+    {
+        lock (_gate)
+        {
+            var stored = _rows.FirstOrDefault(existing => key(existing) == key(current));
+            if (stored is null)
+                return false;
+            foreach (var property in Columns)
+            {
+                var now = property.GetValue(current);
+                if (!Equals(property.GetValue(original), now))
+                    property.SetValue(stored, now);
+            }
+            return true;
+        }
+    }
+
+    /// <summary>The scalar, writable properties of <typeparamref name="T"/>: what a table stores.</summary>
+    private static readonly PropertyInfo[] Columns = typeof(T)
+        .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+        .Where(p => p.CanRead && p.CanWrite && IsColumn(p.PropertyType))
+        .ToArray();
+
+    private static bool IsColumn(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return underlying.IsPrimitive || underlying.IsEnum || underlying == typeof(string) || underlying == typeof(decimal)
+            || underlying == typeof(DateTime) || underlying == typeof(DateTimeOffset) || underlying == typeof(Guid)
+            || underlying == typeof(TimeSpan);
+    }
+
     /// <summary>Edits the stored row in place, as a test editing the database directly would.</summary>
     public void Edit(Guid id, Action<T> edit)
     {

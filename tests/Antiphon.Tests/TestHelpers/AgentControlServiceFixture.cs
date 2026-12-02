@@ -79,6 +79,7 @@ internal static class AgentControlServiceFixture
             services.AddSingleton<IAgentTuiSecretProtector, NoOpAgentTuiSecretProtector>();
             services.AddSingleton<AgentTuiMetrics>();
             services.AddSingleton<AgentTuiRunnerCatalog>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IAgentTuiProfileReader, Antiphon.Server.Infrastructure.Data.AgentTuiProfileReader>();
             services.AddScoped<AgentTuiLaunchResolver>();
         }
         services.AddSingleton<IWorktreeManager>(new FakeWorktreeManager(Path.Combine(tempRoot, "worktrees")));
