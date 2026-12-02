@@ -95,7 +95,8 @@ public sealed class ChannelOutboundMetadataRepairTests
         await w.TickAsync(fault); // Keep the old projection pending while materializing the new reply.
         await w.TickAsync(fault);
         await using (var db = w.Db())
-            await new ChannelOutboundMetadataRepair(db, w.Files, w.Clock).RepairAsync(newer, default);
+            await new ChannelOutboundMetadataRepair(new ChannelOutboundMetadataStore(db), new EfUnitOfWork(db),
+                new EfRowLocks(db), new EfSetBasedWriter(db), w.Files, w.Clock).RepairAsync(newer, default);
         await w.TickAsync();
         (await w.LoadAsync(old)).MetadataAppliedAt.ShouldNotBeNull();
         (await w.ChannelAsync()).LastReplyAt.ShouldBe((await w.LoadAsync(newer)).PublishedAt);

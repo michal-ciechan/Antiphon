@@ -20,7 +20,12 @@ public sealed record TaskWorkspaceContext(DesktopWorkspaceKind Kind, Guid? Bindi
     public long? BindingRevision { get; init; }
 }
 
-public sealed class TaskWorkspaceContextResolver(AppDbContext db)
+public interface ITaskWorkspaceContextReader
+{
+    Task<TaskWorkspaceContext> ResolveAsync(AgentTask task, CancellationToken ct);
+}
+
+public sealed class TaskWorkspaceContextResolver(AppDbContext db) : ITaskWorkspaceContextReader
 {
     internal Task<bool> MatchesParkAsync(AgentTask task, AgentTaskPark park, bool resumed, CancellationToken ct) =>
         SettlementSyncWorkspaceSnapshot.MatchesParkAsync(this, task, park, resumed, ct);

@@ -393,6 +393,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<WorkspaceSlotRoleGate>();
         builder.Services.AddSingleton<RefOnlyDesktopGate>();
         builder.Services.AddScoped<TaskWorkspaceContextResolver>();
+        builder.Services.AddScoped<ITaskWorkspaceContextReader>(sp => sp.GetRequiredService<TaskWorkspaceContextResolver>());
+        builder.Services.AddScoped<ICardWorktreeCleanupStore, CardWorktreeCleanupStore>();
+        builder.Services.AddScoped<CardWorktreeCleanupService>();
         builder.Services.AddScoped<RefOnlyDesktopProvisioner>();
         builder.Services.AddScoped<RemoteWorkspaceService>();
         // CARD-0657 D-1: the pre-attribution sync the completion evaluator prepares through.
@@ -954,6 +957,8 @@ internal static class AntiphonComposition
             builder.Services.AddSingleton<ChannelOutboundDiscoveryService>();
         }
         builder.Services.AddScoped<OutboundConversionTaskRunner>();
+        builder.Services.AddScoped<IChannelOutboundMetadataStore, ChannelOutboundMetadataStore>();
+        builder.Services.AddScoped<ChannelOutboundMetadataRepair>();
         builder.Services.AddScoped<ChannelOutboundDeliveryPump>();
         builder.Services.AddSingleton<ChannelOutboundWorkCursor>();
         builder.Services.AddScoped<ChannelOutboundFailureRecorder>();

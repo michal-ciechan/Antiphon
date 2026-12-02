@@ -85,10 +85,14 @@ internal sealed class InMemoryUnitOfWork(InMemoryDatabase database) : IUnitOfWor
         _discards.Add(discard);
     }
 
-    public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null)
+    public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true)
     {
         if (_transaction is not null)
+        {
+            if (!joinExisting)
+                throw new InvalidOperationException("A transaction is already open.");
             return Task.FromResult<ITransactionScope>(JoinedScope.Instance);
+        }
         LastIsolation = isolation;
         _transaction = new OwnedScope(this, Database.Capture());
         return Task.FromResult<ITransactionScope>(_transaction);
@@ -101,14 +105,14 @@ internal sealed class InMemoryUnitOfWork(InMemoryDatabase database) : IUnitOfWor
         return Task.CompletedTask;
     }
 
-    public async Task<SaveOutcome> TrySaveAsync(CancellationToken ct)
+    public async Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true)
     {
         try
         {
             await SaveAsync(ct);
             return SaveOutcome.Saved;
         }
-        catch (InMemoryWriteConflict conflict)
+        catch (InMemoryWriteConflict conflict) when (captureConcurrencyConflict || conflict.Outcome is SaveOutcome.DuplicateKey)
         {
             return conflict.Outcome;
         }

@@ -13,7 +13,7 @@ internal static class DesktopWorkspaceCleanup
 
     internal static string? Reason(AgentTask task) => DesktopWorkspaceRepresentation.Reason(task);
 
-    internal static async Task<WorktreeRemoval?> DecideAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, CancellationToken ct)
+    internal static async Task<WorktreeRemoval?> DecideAsync(ITaskWorkspaceContextReader workspaces, AgentTask task, CancellationToken ct)
     {
         if (Reason(task) is not { } reason) return null;
         if (reason != NotRequiredReason) return new(false, false, false, reason);

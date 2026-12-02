@@ -380,7 +380,8 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
     public async Task DiscoverAsync()
     {
         await using var db = Card.Host.CreateContext();
-        await new CardWorktreeCleanupService(db, Card.Host.Clock).DiscoverAsync(Card.CardId, CancellationToken.None);
+        await new CardWorktreeCleanupService(new CardWorktreeCleanupStore(db), new EfUnitOfWork(db),
+            new TaskWorkspaceContextResolver(db), Card.Host.Clock).DiscoverAsync(Card.CardId, CancellationToken.None);
         var endpoints = await db.CardWorktreeCleanupEndpoints.AsNoTracking().Where(e => e.MirrorBindingId != null
             && e.Target.TaskId == Card.TaskId).ToListAsync();
         endpoints.ShouldNotBeEmpty("S7 must discover independently bound mirror endpoints");

@@ -17,17 +17,19 @@ public interface IUnitOfWork
     /// transaction and rolls back if disposed uncommitted; a joined scope's commit and rollback do nothing, because
     /// the caller that owns the transaction decides. <paramref name="isolation"/> applies only to an owned transaction
     /// (null is the provider default, Read Committed on Postgres), exactly as an explicit BeginTransaction did.
+    /// With <paramref name="joinExisting"/> false, an already open transaction is an error.
     /// </summary>
-    Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null);
+    Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true);
 
     /// <summary>Commits the tracked changes. A failure throws, as SaveChanges does.</summary>
     Task SaveAsync(CancellationToken ct);
 
     /// <summary>
     /// Commits the tracked changes, returning a duplicate-key or concurrency conflict as a typed outcome instead of
-    /// throwing. Any other failure still throws.
+    /// throwing. Set <paramref name="captureConcurrencyConflict"/> to false to preserve the original concurrency
+    /// exception. Any other failure still throws.
     /// </summary>
-    Task<SaveOutcome> TrySaveAsync(CancellationToken ct);
+    Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true);
 
     /// <summary>Forgets every tracked change and instance (after a rollback or a failed save).</summary>
     void Discard();

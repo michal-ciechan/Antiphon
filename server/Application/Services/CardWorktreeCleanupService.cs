@@ -4,9 +4,7 @@ using System.Text;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,23 +12,24 @@ namespace Antiphon.Server.Application.Services;
 /// Inventories exact task attempts for a Done generation. Discovery never grants deletion
 /// authority and continues after every known endpoint completes, including after restart.
 /// </summary>
-public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clock, CardWorktreeCleanupExecutor? executor = null)
+public sealed class CardWorktreeCleanupService(ICardWorktreeCleanupStore store, IUnitOfWork unitOfWork,
+    ITaskWorkspaceContextReader workspaces, TimeProvider clock, CardWorktreeCleanupExecutor? executor = null)
 {
     internal Func<CancellationToken, Task>? BeforeInventorySaveAsync { get; set; }
 
     public async Task<WorktreeRemoval> TryCleanupLocalAsync(Guid targetId, Guid? runId, CancellationToken ct)
     {
         if (executor is null) return new(false, false, false, "cleanup_executor_unavailable");
-        var target = await db.CardWorktreeCleanupTargets.Include(t => t.Endpoints).SingleAsync(t => t.Id == targetId, ct);
-        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == target.TaskId, ct);
-        if (await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), task, ct) is { } desktop)
+        var target = await store.ReadTargetWithEndpointsAsync(targetId, ct);
+        var task = await store.ReadTaskAsync(target.TaskId, ct);
+        if (await DesktopWorkspaceCleanup.DecideAsync(workspaces, task, ct) is { } desktop)
         {
             if (desktop.DesktopCleanupDisposition == DesktopCleanupDisposition.NotRequired)
             {
                 target.DesktopWorkspaceKind = task.DesktopWorkspaceKind;
                 target.TaskRefWorkspaceBindingId = task.TaskRefWorkspaceBindingId;
                 target.DesktopCleanupDisposition = DesktopCleanupDisposition.NotRequired;
-                await db.SaveChangesAsync(ct);
+                await unitOfWork.SaveAsync(ct);
             }
             return desktop;
         }
@@ -43,8 +42,8 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
                 WorktreePath = target.WorktreePath, SourceFullRef = target.SourceFullRef, UpdatedAt = clock.GetUtcNow().UtcDateTime
             };
             target.Endpoints.Add(endpoint);
-            db.CardWorktreeCleanupEndpoints.Add(endpoint);
-            await db.SaveChangesAsync(ct);
+            store.Add(endpoint);
+            await unitOfWork.SaveAsync(ct);
         }
         return await executor.TryAsync(endpoint.Id, runId, ct);
     }
@@ -53,29 +52,26 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
     {
         // Inventory is non-destructive. Uniqueness converges competing callbacks; deletion
         // admission must independently serialize with the card writer and workspace users.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Id == cardId, ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        var card = await store.FindCardAsync(cardId, ct);
         if (card is null || card.Status != CardStatus.Done)
         {
             await RevokeUnissuedAsync(cardId, null, ct);
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             return [];
         }
 
         // Archive/content edits are not generations. A Done-to-Done column move does not
         // manufacture another authority; the last transition into Done owns the generation.
-        var revision = await db.CardRevisions.AsNoTracking()
-            .Where(r => r.CardId == cardId && r.ToStatus == CardStatus.Done && r.FromStatus != CardStatus.Done)
-            .OrderByDescending(r => r.RevisionNumber).FirstOrDefaultAsync(ct);
+        var revision = await store.FindDoneRevisionAsync(cardId, ct);
         if (revision is null)
         {
             await transaction.CommitAsync(ct);
             return []; // A legacy status without an immutable move is not deletion authority.
         }
         await RevokeUnissuedAsync(cardId, revision.Id, ct);
-        var cleanup = await db.CardWorktreeCleanups.SingleOrDefaultAsync(
-            r => r.CardId == cardId && r.DoneRevisionId == revision.Id, ct);
+        var cleanup = await store.FindCleanupAsync(cardId, revision.Id, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         if (cleanup is null)
         {
@@ -84,16 +80,13 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
                 Id = Guid.NewGuid(), CardId = cardId, DoneRevisionId = revision.Id,
                 DoneAt = revision.CreatedAt, CreatedAt = now
             };
-            db.CardWorktreeCleanups.Add(cleanup);
+            store.Add(cleanup);
         }
-        var existing = await db.CardWorktreeCleanupTargets
-            .Where(t => t.CleanupId == cleanup.Id).ToListAsync(ct);
-        var tasks = await db.AgentTasks.AsNoTracking().Where(t => t.CardId == cardId).ToListAsync(ct);
+        var existing = await store.ReadTargetsAsync(cleanup.Id, ct);
+        var tasks = await store.ReadCardTasksAsync(cardId, ct);
         var taskIds = tasks.Select(t => t.Id).ToArray();
-        var bindings = await db.TaskWorktreeMirrorBindings.AsNoTracking()
-            .Where(b => taskIds.Contains(b.TaskId) && b.BindingId != Guid.Empty).ToListAsync(ct);
-        var mirrorEndpoints = await db.CardWorktreeCleanupEndpoints
-            .Where(e => e.Target.CleanupId == cleanup.Id && e.MirrorBindingId != null).ToListAsync(ct);
+        var bindings = await store.ReadMirrorBindingsAsync(taskIds, ct);
+        var mirrorEndpoints = await store.ReadMirrorEndpointsAsync(cleanup.Id, ct);
         var current = new List<Guid>();
         foreach (var task in tasks)
         {
@@ -101,7 +94,7 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
             var path = WorkspaceReservationKey.NormalizePath(task.WorktreePath);
             var branch = WorkspaceReservationKey.NormalizeRef(task.WorktreeBranch);
             var identity = Digest(repository + "\n" + path + "\n" + branch);
-            var desktop = await DesktopWorkspaceCleanup.DecideAsync(new TaskWorkspaceContextResolver(db), task, ct);
+            var desktop = await DesktopWorkspaceCleanup.DecideAsync(workspaces, task, ct);
             var target = existing.SingleOrDefault(t => t.TaskId == task.Id && t.TaskAttempt == task.Attempt && t.WorkspaceIdentity == identity);
             if (target is null)
             {
@@ -114,7 +107,7 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
                     DesktopCleanupDisposition = desktop?.DesktopCleanupDisposition ?? DesktopCleanupDisposition.Required,
                     ExclusionReason = ClassifyOwnership(task, path, branch) ?? desktop?.Residue
                 };
-                db.CardWorktreeCleanupTargets.Add(target);
+                store.Add(target);
                 if (target.ExclusionReason is null && desktop is null)
                     target.Endpoints.Add(new CardWorktreeCleanupEndpoint
                     {
@@ -151,7 +144,7 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
                             DesktopCleanupDisposition = desktop?.DesktopCleanupDisposition ?? DesktopCleanupDisposition.Required
                         };
                         existing.Add(mirrorTarget);
-                        db.CardWorktreeCleanupTargets.Add(mirrorTarget);
+                        store.Add(mirrorTarget);
                     }
                 }
                 if (mirrorEndpoints.Any(e => e.TargetId == mirrorTarget.Id && e.MirrorBindingId == binding.Id)) continue;
@@ -165,37 +158,27 @@ public sealed class CardWorktreeCleanupService(AppDbContext db, TimeProvider clo
                     State = CardWorktreeCleanupEndpointState.Pending
                 };
                 mirrorEndpoints.Add(mirror);
-                db.CardWorktreeCleanupEndpoints.Add(mirror);
+                store.Add(mirror);
             }
         }
         cleanup.LastDiscoveredAt = now;
         if (BeforeInventorySaveAsync is not null) await BeforeInventorySaveAsync(ct);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        if (await unitOfWork.TrySaveAsync(ct, captureConcurrencyConflict: false) is SaveOutcome.DuplicateKey)
         {
             // Another discovery committed this generation/attempt first. Read its durable
             // result after rolling back our whole inventory; no failed tracked row survives.
             await transaction.RollbackAsync(ct);
             await transaction.DisposeAsync();
-            db.ChangeTracker.Clear();
-            return await db.CardWorktreeCleanupTargets.AsNoTracking()
-                .Where(t => t.Cleanup.CardId == cardId && t.Cleanup.DoneRevisionId == revision.Id)
-                .Select(t => t.Id).ToListAsync(ct);
+            unitOfWork.Discard();
+            return await store.ReadCommittedTargetIdsAsync(cardId, revision.Id, ct);
         }
+        await transaction.CommitAsync(ct);
         return current;
     }
 
     private async Task RevokeUnissuedAsync(Guid cardId, Guid? currentRevision, CancellationToken ct)
     {
-        var endpoints = await db.CardWorktreeCleanupEndpoints
-            .Where(e => e.Target.Cleanup.CardId == cardId
-                && (currentRevision == null || e.Target.Cleanup.DoneRevisionId != currentRevision)
-                && e.OperationId == null && e.State != CardWorktreeCleanupEndpointState.Revoked)
-            .ToListAsync(ct);
+        var endpoints = await store.ReadRevocableEndpointsAsync(cardId, currentRevision, ct);
         foreach (var endpoint in endpoints)
         {
             endpoint.State = CardWorktreeCleanupEndpointState.Revoked;

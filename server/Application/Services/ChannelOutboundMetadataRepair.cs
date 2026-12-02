@@ -2,19 +2,17 @@ using Antiphon.Messaging;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Repairs projections of committed acceptance. This service cannot publish.</summary>
-public sealed class ChannelOutboundMetadataRepair(AppDbContext db, IChannelOutboundFileStore files,
-    TimeProvider clock)
+public sealed class ChannelOutboundMetadataRepair(IChannelOutboundMetadataStore store, IUnitOfWork unitOfWork,
+    IRowLocks rowLocks, ISetBasedWriter writer, IChannelOutboundFileStore files, TimeProvider clock)
 {
     public async Task RepairAsync(Guid id, CancellationToken ct)
     {
-        db.ChangeTracker.Clear();
-        var delivery = await db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == id, ct);
+        unitOfWork.Discard();
+        var delivery = await store.ReadAsync(id, ct);
         if (delivery.State != ChannelOutboundDeliveryState.Published || delivery.MetadataAppliedAt != null)
             return;
         var acceptedAt = delivery.PublishedAt
@@ -33,33 +31,25 @@ public sealed class ChannelOutboundMetadataRepair(AppDbContext db, IChannelOutbo
 
         // File I/O is complete before the short projection transaction. The conditional
         // channel update is the ordering fence even for two repair owners racing.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var current = await db.ChannelOutboundDeliveries.FromSqlInterpolated(
-                $"SELECT * FROM \"ChannelOutboundDeliveries\" WHERE \"Id\" = {id} FOR UPDATE")
-            .SingleAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        if (!await rowLocks.LockAsync<ChannelOutboundDelivery>(id, ct))
+            throw new InvalidOperationException("Sequence contains no elements.");
+        var current = await store.ReadTrackedAsync(id, ct);
         if (current.State != ChannelOutboundDeliveryState.Published || current.MetadataAppliedAt != null
             || current.Version != delivery.Version)
             return;
         var preview = reply.Text is { Length: > 200 } text ? text[..200] : reply.Text;
-        await db.ChatChannels.Where(c => c.Id == delivery.ChannelId
-                && (c.LastReplyAt == null || c.LastReplyAt <= acceptedAt)
-                && !db.ChannelOutboundDeliveries.Any(d => d.ChannelId == c.Id
-                    && d.State == ChannelOutboundDeliveryState.Published
-                    && (d.PublishedAt > acceptedAt || d.PublishedAt == acceptedAt
-                        && (d.CreatedAt > delivery.CreatedAt || d.CreatedAt == delivery.CreatedAt && d.Id.CompareTo(id) > 0))))
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastReplyAt, acceptedAt)
-                .SetProperty(c => c.LastReplyPreview, preview)
-                .SetProperty(c => c.UpdatedAt, c => c.UpdatedAt > acceptedAt ? c.UpdatedAt : acceptedAt), ct);
+        await store.UpdatePreviewAsync(delivery, acceptedAt, preview, ct);
         foreach (var bundle in bundles)
         {
             if (!ChannelOutboundDeliveryPump.HasCompleteFrozenSourceAttachments(bundle.Directory, bundle.Manifest, reply.Attachments))
                 continue;
-            await db.AgentTasks.Where(t => t.Id == bundle.TaskId && t.DeliverableDeliveredAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.DeliverableDeliveredAt, acceptedAt), ct);
+            await writer.UpdateAsync<AgentTask>(t => t.Id == bundle.TaskId && t.DeliverableDeliveredAt == null,
+                [ColumnValue<AgentTask>.Of(t => t.DeliverableDeliveredAt, (DateTime?)acceptedAt)], ct);
         }
         current.MetadataAppliedAt = clock.GetUtcNow().UtcDateTime;
         current.Version++;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
     }
 }

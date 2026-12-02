@@ -18,9 +18,9 @@ public sealed class EfUnitOfWork(AppDbContext db) : IUnitOfWork
 {
     public bool InTransaction => db.Database.CurrentTransaction is not null;
 
-    public async Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null)
+    public async Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true)
     {
-        if (db.Database.CurrentTransaction is not null)
+        if (joinExisting && db.Database.CurrentTransaction is not null)
             return JoinedScope.Instance;
         var transaction = isolation is { } level
             ? await db.Database.BeginTransactionAsync(level, ct)
@@ -30,14 +30,14 @@ public sealed class EfUnitOfWork(AppDbContext db) : IUnitOfWork
 
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 
-    public async Task<SaveOutcome> TrySaveAsync(CancellationToken ct)
+    public async Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true)
     {
         try
         {
             await db.SaveChangesAsync(ct);
             return SaveOutcome.Saved;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException) when (captureConcurrencyConflict)
         {
             return new SaveOutcome.ConcurrencyConflict();
         }

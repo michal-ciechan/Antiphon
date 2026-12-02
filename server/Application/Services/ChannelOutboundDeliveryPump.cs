@@ -29,6 +29,7 @@ public sealed class ChannelOutboundDeliveryPump
     private readonly ChannelReplyPreparation? _preparation;
     private readonly ChannelOutboundFailureRecorder _failures;
     private readonly ChannelOutboundWorkCursor _cursor;
+    private readonly ChannelOutboundMetadataRepair _repair;
 
     // Test-only, per-instance stop point. Production leaves this null. Write-boundary
     // callbacks run after commit; before-conversion-claim runs after the worker's
@@ -42,7 +43,8 @@ public sealed class ChannelOutboundDeliveryPump
         IOptions<ChannelOutboundSettings>? outboundSettings = null,
         ChannelReplyPreparation? preparation = null,
         ChannelOutboundFailureRecorder? failures = null,
-        ChannelOutboundWorkCursor? cursor = null)
+        ChannelOutboundWorkCursor? cursor = null,
+        ChannelOutboundMetadataRepair? repair = null)
     {
         _db = db;
         _runner = runner;
@@ -55,6 +57,8 @@ public sealed class ChannelOutboundDeliveryPump
         _preparation = preparation;
         _failures = failures ?? new ChannelOutboundFailureRecorder(db, clock);
         _cursor = cursor ?? new ChannelOutboundWorkCursor();
+        _repair = repair ?? new ChannelOutboundMetadataRepair(new ChannelOutboundMetadataStore(db),
+            new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db), files, clock);
     }
 
     public async Task<int> TickAsync(CancellationToken ct)
@@ -101,7 +105,6 @@ public sealed class ChannelOutboundDeliveryPump
         }
         if (unified)
         {
-            var repair = new ChannelOutboundMetadataRepair(_db, _files, _clock);
             for (var page = 0; page < pages; page++)
             {
                 var query = _db.ChannelOutboundDeliveries.AsNoTracking().Where(d =>
@@ -115,7 +118,7 @@ public sealed class ChannelOutboundDeliveryPump
                 if (candidates.Count == 0) { _cursor.Repair = null; break; }
                 foreach (var candidate in candidates)
                 {
-                    try { await repair.RepairAsync(candidate.Id, ct); }
+                    try { await _repair.RepairAsync(candidate.Id, ct); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     { _logger.LogWarning(ex, "Accepted outbound delivery {DeliveryId} needs metadata repair", candidate.Id); }
                     finally { _db.ChangeTracker.Clear(); }

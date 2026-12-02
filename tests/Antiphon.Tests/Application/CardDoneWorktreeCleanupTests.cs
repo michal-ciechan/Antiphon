@@ -343,7 +343,7 @@ public sealed class CardDoneWorktreeCleanupTests
         await DoneAsync(schema, cardId, doneId);
         await using (var first = Connect(schema))
         {
-            var ids = await new CardWorktreeCleanupService(first, TimeProvider.System).DiscoverAsync(cardId, CancellationToken.None);
+            var ids = await Cleanup(first).DiscoverAsync(cardId, CancellationToken.None);
             ids.ShouldHaveSingleItem();
             var endpoint = await first.CardWorktreeCleanupEndpoints.SingleAsync();
             endpoint.State = CardWorktreeCleanupEndpointState.Complete;
@@ -357,7 +357,7 @@ public sealed class CardDoneWorktreeCleanupTests
             await writer.SaveChangesAsync();
         }
         await using (var restarted = Connect(schema))
-            await new CardWorktreeCleanupService(restarted, TimeProvider.System).DiscoverAsync(cardId, CancellationToken.None);
+            await Cleanup(restarted).DiscoverAsync(cardId, CancellationToken.None);
         await using var observer = Connect(schema);
         var targetAttempts = await observer.CardWorktreeCleanupTargets.OrderBy(t => t.TaskAttempt).Select(t => t.TaskAttempt).ToArrayAsync();
         targetAttempts.ShouldBe(new[] { 1, 2 });
@@ -375,7 +375,7 @@ public sealed class CardDoneWorktreeCleanupTests
         var foreignTaskId = await SeedTaskAsync(schema, foreignCardId);
         await DoneAsync(schema, cardId, doneId);
         await using (var writer = Connect(schema))
-            await new CardWorktreeCleanupService(writer, TimeProvider.System).DiscoverAsync(cardId, CancellationToken.None);
+            await Cleanup(writer).DiscoverAsync(cardId, CancellationToken.None);
         await using var observer = Connect(schema);
         var targets = await observer.CardWorktreeCleanupTargets.Select(t => t.TaskId).ToArrayAsync();
         targets.ShouldNotContain(foreignTaskId);
@@ -404,13 +404,15 @@ public sealed class CardDoneWorktreeCleanupTests
             if (Interlocked.Increment(ref arrived) == 2) bothReady.TrySetResult();
             await bothReady.Task.WaitAsync(ct);
         }
-        await Task.WhenAll(
-            new CardWorktreeCleanupService(first, TimeProvider.System) { BeforeInventorySaveAsync = Barrier }.DiscoverAsync(cardId, CancellationToken.None),
-            new CardWorktreeCleanupService(second, TimeProvider.System) { BeforeInventorySaveAsync = Barrier }.DiscoverAsync(cardId, CancellationToken.None));
+        var results = await Task.WhenAll(
+            Cleanup(first, Barrier).DiscoverAsync(cardId, CancellationToken.None),
+            Cleanup(second, Barrier).DiscoverAsync(cardId, CancellationToken.None));
         await using var observer = Connect(schema);
         var generationRows = await observer.CardWorktreeCleanups.ToListAsync();
         generationRows.Count.ShouldBe(1);
-        (await observer.CardWorktreeCleanupTargets.CountAsync()).ShouldBe(1);
+        var target = await observer.CardWorktreeCleanupTargets.SingleAsync();
+        results[0].ShouldBe([target.Id]);
+        results[1].ShouldBe([target.Id]);
         (await observer.CardWorktreeCleanupEndpoints.CountAsync()).ShouldBe(1);
         (await observer.CardWorktreeCleanupEndpoints.CountAsync(e => e.OperationId != null)).ShouldBe(0);
     }
@@ -448,6 +450,10 @@ public sealed class CardDoneWorktreeCleanupTests
         committedObligations.ShouldHaveSingleItem().ShouldBe(revision.Id);
         (await restarted.Cards.SingleAsync(c => c.Id == cardId)).Status.ShouldBe(CardStatus.Done);
     }
+
+    private static CardWorktreeCleanupService Cleanup(AppDbContext db, Func<CancellationToken, Task>? beforeSave = null) =>
+        new(new CardWorktreeCleanupStore(db), new EfUnitOfWork(db), new TaskWorkspaceContextResolver(db), TimeProvider.System)
+        { BeforeInventorySaveAsync = beforeSave };
 
     private static AppDbContext Connect(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
