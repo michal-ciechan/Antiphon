@@ -97,12 +97,17 @@ internal static class LinuxOnlyCensus
         bool KnownSuite(string id) => suiteDirs.Any(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
 
         var rowKeys = new List<string>();
+        var classRows = new HashSet<string>(StringComparer.Ordinal);
+        var rowMethods = new HashSet<(string Id, string Method)>();
         var rows = policy.Profiles != null && policy.Profiles.TryGetValue("rc", out var rc) ? rc.Exclusions : [];
         foreach (var row in rows.Where(r => (r.Reason ?? "").StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)))
         {
-            var methods = row.Methods.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal);
-            var key = row.Suite + "|" + row.Class + "|" + string.Join(",", methods);
+            var id = row.Suite + "|" + row.Class;
+            var methods = row.Methods.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal).ToArray();
+            var key = id + "|" + string.Join(",", methods);
             rowKeys.Add(key);
+            if (methods.Length == 0) classRows.Add(id);
+            foreach (var method in methods) rowMethods.Add((id, method));
             if (row.Platform != "windows") problems.Add("row-platform:" + key);
             if (!Owner.IsMatch(row.Owner ?? "")) problems.Add("row-owner:" + key);
             if (!KnownSuite(row.Suite ?? "")) problems.Add("row-suite:" + key);
@@ -253,23 +258,25 @@ internal static class LinuxOnlyCensus
         }
 
         // A class row is satisfied by a class marker or by method markers: the compiled witness then proves every case of
-        // the class is marked. A method row must name exactly the marked methods of a class with no class marker.
+        // the class is marked. Compare method rows by coverage across all rows so frozen rows can have supplemental rows.
         var markerKeys = classMarkers.Select(k => k + "|").ToList();
+        var markedMethods = new HashSet<(string Id, string Method)>();
         foreach (var (id, methods) in methodMarkers)
-            if (!classSeen.Contains(id)) markerKeys.Add(id + "|" + string.Join(",", methods));
-        foreach (var key in markerKeys.OrderBy(k => k, StringComparer.Ordinal))
         {
-            var classKey = key.Substring(0, key.LastIndexOf('|') + 1);
-            if (!rowKeys.Contains(key, StringComparer.Ordinal) && !rowKeys.Contains(classKey, StringComparer.Ordinal)) problems.Add("marker-without-row:" + key);
+            if (classSeen.Contains(id)) continue;
+            markerKeys.Add(id + "|" + string.Join(",", methods));
+            foreach (var method in methods) markedMethods.Add((id, method));
         }
-        foreach (var key in rowKeys.OrderBy(k => k, StringComparer.Ordinal))
-        {
-            var id = key.Substring(0, key.LastIndexOf('|'));
-            var found = key.EndsWith('|')
-                ? classSeen.Contains(id) || methodMarkers.Any(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase))
-                : markerKeys.Contains(key, StringComparer.Ordinal);
-            if (!found) problems.Add("row-without-marker:" + key);
-        }
+
+        var markersWithoutRows = classMarkers.Where(id => !classRows.Contains(id)).Select(id => id + "|")
+            .Concat(markedMethods.Except(rowMethods).Where(m => !classRows.Contains(m.Id)).Select(m => m.Id + "|" + m.Method));
+        problems.AddRange(markersWithoutRows.OrderBy(k => k, StringComparer.Ordinal).Select(k => "marker-without-row:" + k));
+
+        var rowsWithoutMarkers = classRows.Where(id => !classSeen.Contains(id)
+                && !methodMarkers.Any(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase))).Select(id => id + "|")
+            .Concat(rowMethods.Except(markedMethods).Select(m => m.Id + "|" + m.Method));
+        problems.AddRange(rowsWithoutMarkers.OrderBy(k => k, StringComparer.Ordinal).Select(k => "row-without-marker:" + k));
+
         if (catalog != null)
         {
             foreach (var path in routedPaths.Concat(markerFiles))
