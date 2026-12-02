@@ -52,11 +52,18 @@ public sealed class GitRepositoryProbeBoundaryTests
             .Where(file => !file.Path.Split('/').Any(part =>
                 part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal) || part.StartsWith('.')));
 
+        // An Include is a `;`-separated item list (CARD-1729 P7 re-includes LocalGitCodeHost.cs;ReviewIntakeGit.cs after
+        // removing Infrastructure\Git\**). Each entry is one file; an entry under server/ is already walked, so it is read once.
+        var walked = files.ToList();
+        var seen = walked.Select(file => Path.GetFullPath(file.File)).ToHashSet(StringComparer.Ordinal);
         var project = XDocument.Load(Path.Combine(server, "Antiphon.Server.csproj"));
         var linked = project.Descendants("Compile").Select(item => item.Attribute("Include"))
             .OfType<XAttribute>()
-            .Select(include => (Path: include.Value.Replace('\\', '/'), File: Path.Combine(server, include.Value)));
-        return files.Concat(linked).Select(file => (file.Path, File.ReadAllText(file.File))).ToList();
+            .SelectMany(include => include.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(entry => Path.GetFullPath(Path.Combine(server, entry.Replace('\\', Path.DirectorySeparatorChar))))
+            .Where(seen.Add)
+            .Select(file => (Path: Path.GetRelativePath(server, file).Replace('\\', '/'), File: file));
+        return walked.Concat(linked.ToList()).Select(file => (file.Path, File.ReadAllText(file.File))).ToList();
     }
 
     private static List<string> FindViolations(CSharpCompilation compilation)

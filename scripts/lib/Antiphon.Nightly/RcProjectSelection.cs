@@ -335,8 +335,9 @@ namespace Antiphon.Nightly
                         if (documents[blob] is Exception failure) throw new GraphFault(failure.Message);
                         var document = (XmlDocument)documents[blob];
                         foreach (var node in Elements(document, "//*[local-name()='ProjectReference']"))
+                        foreach (var entry in ItemEntries(node.GetAttribute("Include")))
                         {
-                            var target = Resolve(input, node.GetAttribute("Include"), project.Path, false);
+                            var target = Resolve(input, entry, project.Path, false);
                             if (!graph.Projects.ContainsKey(target)) throw new GraphFault("missing-reference:" + input);
                             references.Add(target);
                         }
@@ -345,8 +346,8 @@ namespace Antiphon.Nightly
                         if (Elements(document, "//*[local-name()='PackageReference' and @Include]").Any(n => string.Equals(n.GetAttribute("Include"), "TUnit", StringComparison.OrdinalIgnoreCase)))
                             project.HasTests = true;
                         foreach (var node in Elements(document, "//*[@Include and (local-name()='Compile' or local-name()='Content' or local-name()='None' or local-name()='EmbeddedResource' or local-name()='AdditionalFiles') and not(ancestor::*[local-name()='Target'])]"))
+                        foreach (var include in ItemEntries(node.GetAttribute("Include")))
                         {
-                            var include = node.GetAttribute("Include");
                             // NuGet's Pkg properties name restored package binaries, not repository files; packages are owned elsewhere.
                             if (PackageProperty.IsMatch(include)) continue;
                             var target = Resolve(input, include, project.Path, true);
@@ -427,6 +428,17 @@ namespace Antiphon.Nightly
                     if (project.References.Contains(current, StringComparer.Ordinal) && seen.Add(project.Path)) queue.Enqueue(project.Path);
             }
             return TestSelectionJson.Sorted(seen.ToArray());
+        }
+
+        /// <summary>
+        /// The entries of an item list (Include): MSBuild splits it on `;`, trims each entry and drops empty ones, so
+        /// `a.cs;b.cs` names two items (server/Antiphon.Server.csproj, CARD-1729 P7). A list with no entry is one empty entry,
+        /// which Resolve refuses as unresolved-input. Update and Remove lists are not read: the graph never narrows an input set.
+        /// </summary>
+        public static IEnumerable<string> ItemEntries(string include)
+        {
+            var entries = (include ?? "").Split(';').Select(entry => entry.Trim()).Where(entry => entry.Length > 0).ToArray();
+            return entries.Length == 0 ? new[] { "" } : entries;
         }
 
         /// <summary>

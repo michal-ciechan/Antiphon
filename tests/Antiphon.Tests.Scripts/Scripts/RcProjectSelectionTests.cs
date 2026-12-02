@@ -667,6 +667,33 @@ public sealed class RcProjectSelectionTests
         rows.ShouldAllPass(3);
     }
 
+    /// <summary>
+    /// rc restart sweep fe3d9068 (CARD-1729 P7): an item's Include is a `;`-separated list, as at
+    /// server/Antiphon.Server.csproj (`LocalGitCodeHost.cs;ReviewIntakeGit.cs`). Each entry resolves on its own (MSBuild trims
+    /// the entries and drops empty ones); an unresolvable entry inside a list still faults.
+    /// </summary>
+    [Test]
+    public void Semicolon_item_lists_resolve_each_entry()
+    {
+        using var fx = new Repo();
+        fx.Baseline();
+        fx.Put("tests/Server/Second.cs", "second");
+        fx.Put("tests/Runner/Runner.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../../src/Runner/Runner.csproj\" />"
+            + "<Compile Include=\"../Server/Linked.cs; ../Server/Second.cs;;\" /></ItemGroup></Project>");
+        var listed = RcProjectSelection.Read(fx.Root, fx.Commit());
+        var rows = new NightlyCaseRows();
+        rows.Check(!listed.FallbackReasons.Any(r => r.StartsWith("graph:tests/Runner/Runner.csproj:", StringComparison.Ordinal))
+            && Same(listed.Projects["tests/Runner/Runner.csproj"].Inputs, "tests/Server/Linked.cs", "tests/Server/Second.cs"),
+            "list-entries-resolve", string.Join(",", listed.FallbackReasons) + " inputs=" + string.Join(",", listed.Projects["tests/Runner/Runner.csproj"].Inputs));
+        fx.Put("tests/Runner/Runner.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><Compile Include=\"../Server/Linked.cs;$(Unknown)/X.cs\" /></ItemGroup></Project>");
+        var dynamic = RcProjectSelection.Read(fx.Root, fx.Commit());
+        rows.Check(dynamic.FallbackReasons.Contains("graph:tests/Runner/Runner.csproj:unresolved-input:tests/Runner/Runner.csproj"),
+            "dynamic-entry-faults", string.Join(",", dynamic.FallbackReasons));
+        rows.ShouldAllPass(2);
+    }
+
     // CARD-1836 S2 (CP-2, V-2, R-2, R-3, G-5..G-7): both index blobs and both project graphs select; the unrelated chunk carries.
     [Test, Timeout(60_000)]
     public void Removed_harness_edges_select_both_graphs_and_keep_the_unrelated_chunk(CancellationToken cancellationToken)

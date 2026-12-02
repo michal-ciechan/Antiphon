@@ -70,12 +70,25 @@ internal static class DerivedImpactIndexBuilder
         ["HasWindowsSpecificsAttribute"] = PlatformDeclaration.HasWindowsSpecifics,
     };
 
-    internal static DerivedImpactIndex Build(string repoRoot)
+    /// <summary>The index of the checkout at repoRoot. phase, when given, receives each phase's name and wall time in order.</summary>
+    internal static DerivedImpactIndex Build(string repoRoot, Action<string, TimeSpan>? phase = null)
     {
-        var scans = ScanAll(repoRoot, out var tracked);
+        var lap = Stopwatch.StartNew();
+        void Phase(string name)
+        {
+            phase?.Invoke(name, lap.Elapsed);
+            lap.Restart();
+        }
+
+        var tracked = TrackedPaths(repoRoot);
+        Phase("git-ls-files");
+        var scans = ScanTracked(repoRoot, tracked);
+        Phase("parse");
         var hits = CollectHits(scans, tracked);
+        Phase("hits");
 
         var lanes = ClassifyLanes(scans, ReadOverrideNames(repoRoot));
+        Phase("lanes");
         var windowsOnly = lanes.WindowsOnly;
         var linuxOnly = lanes.LinuxOnly;
         Console.WriteLine(
@@ -116,6 +129,7 @@ internal static class DerivedImpactIndexBuilder
             edges.Add(new ImpactEdge(path, ranked.Select(item => item.Name).Order(StringComparer.Ordinal).ToArray()));
         }
 
+        Phase("edges");
         var document = new IndexDocument
         {
             schema = 1,
@@ -146,6 +160,7 @@ internal static class DerivedImpactIndexBuilder
             throw new InvalidOperationException(
                 "derived-impact index is " + utf8.Length.ToString() + " bytes, over the " + ByteLimit.ToString() + " limit.");
 
+        Phase("serialize");
         return new DerivedImpactIndex(
             1, Cap, Allowlist, windowsOnly.ToArray(), linuxOnly.ToArray(), capped, edges, utf8);
     }
@@ -551,6 +566,11 @@ internal static class DerivedImpactIndexBuilder
     private static FileScan[] ScanAll(string repoRoot, out HashSet<string> tracked)
     {
         tracked = TrackedPaths(repoRoot);
+        return ScanTracked(repoRoot, tracked);
+    }
+
+    private static FileScan[] ScanTracked(string repoRoot, HashSet<string> tracked)
+    {
         var sources = new List<string>();
         foreach (var path in tracked)
         {
