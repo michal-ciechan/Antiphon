@@ -15,6 +15,7 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
 {
     [Test] [Arguments(false)] [Arguments(true)] public async Task Isolated_backend_closes_only_reviewed_incarnation(bool occupied)
     {
+        LiveFixture.SkipIfNotEligible();
         await using var h = new LiveFixture(); await h.StartAsync();
         if (occupied) await h.StartOwnedCodexDummyAsync();
         var p = await h.PreviewAsync(); p.Eligible.ShouldBeTrue(); p.AtomicClose.ShouldBeFalse();
@@ -25,6 +26,7 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
     }
     [Test] public async Task Isolated_backend_recovers_lost_close_result()
     {
+        LiveFixture.SkipIfNotEligible();
         await using var h = new LiveFixture(); await h.StartAsync(); var p = await h.PreviewAsync(); var request = h.Request(p);
         h.Backend.DropAfterClose = true;
         (await h.Service.ExecuteAsync(request, default)).Outcome.ShouldBe("Unknown");
@@ -34,8 +36,8 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
         receipt!.Outcome.ShouldBe("AlreadyAbsent"); h.Backend.Closes.ShouldBe(1);
         await h.Client.PaneGetAsync(h.Sentinel, default);
     }
-    [Test] public Task C461_G083_Foreign_after_runner_inspection() => ForeignAtFinalCheck(false);
-    [Test] public Task C461_G084_External_tree_race_at_teardown() => ForeignAtFinalCheck(true);
+    [Test] public Task C461_G083_Foreign_after_runner_inspection() { LiveFixture.SkipIfNotEligible(); return ForeignAtFinalCheck(false); }
+    [Test] public Task C461_G084_External_tree_race_at_teardown() { LiveFixture.SkipIfNotEligible(); return ForeignAtFinalCheck(true); }
     private static async Task ForeignAtFinalCheck(bool background)
     {
         await using var h = new LiveFixture(); await h.StartAsync(); var p = await h.PreviewAsync();
@@ -70,6 +72,7 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
     }
     [Test] public async Task C461_G085_Backend_rpc_fence()
     {
+        LiveFixture.SkipIfNotEligible();
         await using var h = new LiveFixture(); await h.StartAsync(); var p = await h.PreviewAsync();
         var finalInspection = h.Backend.Inspections + 2;
         h.Backend.BeforeInspect = async n =>
@@ -109,6 +112,11 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
             if (!File.Exists(executable))
                 throw new SkipTestException($"installed stock Herdr binary not found at {executable}");
         }
+
+        /// <summary>The live-lane gate (tests/live-lanes.json): each test calls it first, so the gate scan sees its
+        /// SkipIfNotEligible shape. StartAsync checks the same prerequisites again before it creates anything.</summary>
+        internal static void SkipIfNotEligible() =>
+            EnsureEligible(Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag), InstalledExecutablePath);
 
         internal static string InstalledExecutablePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Herdr", "bin", "herdr.exe");

@@ -94,6 +94,129 @@
   ],
   "gates": [
     {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexCanaryTests",
+      "method": "One_real_turn_writes_UserMessage_AgentMessage_token_count_and_task_complete",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexCanaryTests",
+      "method": "The_rollout_is_lazy_and_Enter_on_an_empty_composer_submits_nothing",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexCanaryTests",
+      "method": "The_TUI_does_not_print_its_session_id_and_a_typed_newline_does_not_submit",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexComposerCanaryTests",
+      "method": "Composer_submit_contract_on_the_modern_backend",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexDoneDetectionCanaryTests",
+      "method": "Turn_lifecycle_contract_on_the_modern_backend",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexMcpBootProbeTests",
+      "method": "Baseline_repo_cwd_incident_shape",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexMcpBootProbeTests",
+      "method": "Baseline_scratch_cwd",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexMcpBootProbeTests",
+      "method": "Suppressed_repo_cwd",
+      "arguments": [],
+      "shapes": [
+        "Explicit"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
+      "project": "Antiphon.Agents.Codex.Tests",
+      "namespace": "Antiphon.Agents.Pty.Tests",
+      "class": "CodexOverlayCanaryTests",
+      "method": "Esc_on_an_idle_empty_composer_is_a_noop_and_a_body_still_renders",
+      "arguments": [],
+      "shapes": [
+        "Explicit",
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "headed or real-provider experiment owned by its own canary workflow"
+    },
+    {
       "project": "Antiphon.Agents.Pty.Tests",
       "namespace": "Antiphon.Agents.Pty.Tests",
       "class": "ClaudeAppendSystemPromptCanaryTests",
@@ -1233,6 +1356,166 @@
       "disposition": "policy-excluded",
       "owner": "CARD-1313",
       "reason": "Only these methods launch real Claude; other methods retain Windows/Node/native prerequisites."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrGrokNativeSessionLiveTests",
+      "method": "Arm_A_unknown_resume_is_refused_before_allocation",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrGrokNativeSessionLiveTests",
+      "method": "Arm_B_create_is_detected_as_grok",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrGrokNativeSessionLiveTests",
+      "method": "Arm_C_resume_of_the_created_directory_is_detected",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrGrokNativeSessionLiveTests",
+      "method": "Arm_D_detect_timeout_on_an_idle_shell_keeps_the_pane_for_relaunch",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrLabelFollowLiveTests",
+      "method": "Owned_tab_and_workspace_getters_support_rename_follow_validation",
+      "arguments": [],
+      "shapes": [
+        "ANTIPHON_HEADED_TESTS"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrNamedTabPlacementLiveTests",
+      "method": "Live_herdr_creates_reuses_and_refuses_on_a_labelled_tab",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-0599",
+      "reason": "live desktop session"
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "C461_G083_Foreign_after_runner_inspection",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "C461_G084_External_tree_race_at_teardown",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "C461_G085_Backend_rpc_fence",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "Isolated_backend_closes_only_reviewed_incarnation",
+      "arguments": [
+        "false"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "Isolated_backend_closes_only_reviewed_incarnation",
+      "arguments": [
+        "true"
+      ],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
+    },
+    {
+      "project": "Antiphon.Herdr.Tests",
+      "namespace": "Antiphon.SessionRunner.Tests",
+      "class": "HerdrPaneDisposalGuardedLiveTests",
+      "method": "Isolated_backend_recovers_lost_close_result",
+      "arguments": [],
+      "shapes": [
+        "SkipIfNotEligible"
+      ],
+      "disposition": "policy-excluded",
+      "owner": "CARD-1313",
+      "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider."
     },
     {
       "project": "Antiphon.LiveClaude.Tests",

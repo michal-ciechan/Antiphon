@@ -1,5 +1,8 @@
 // The live-lane gate scan of live-lane-manifest.ps1 (CARD-1545 S1a, V-3), compiled in W2-nightly S23. A gate is a
-// test in tests/Antiphon.Tests, tests/Antiphon.Agents.Pty.Tests or tests/Antiphon.LiveClaude.Tests (the live Claude
+// test in tests/Antiphon.Tests, tests/Antiphon.Tests.Checkpoints, tests/Antiphon.Agents.Pty.Tests,
+// tests/Antiphon.Agents.Codex.Tests and tests/Antiphon.Herdr.Tests (the opt-in Codex and Herdr assemblies of the
+// Herdr/Codex extraction, slices 2 and 1: their real-Codex canaries and headed Herdr live classes stay catalogued) or
+// tests/Antiphon.LiveClaude.Tests (the live Claude
 // core lane's own project since unit 60 of the remaining-ps1 plan) that is kept off the ordinary rosters: an
 // [Explicit] class or method, or a body that reads ANTIPHON_HEADED_TESTS, calls SkipIfNotEligible or uses
 // RealCliStub. The catalog in tests/live-lanes.json gives every gate a disposition (core, policy-excluded or
@@ -150,7 +153,16 @@ namespace Antiphon.Nightly
     public static class LiveLaneGateScan
     {
         // The scanned projects, in scan order.
-        private static readonly string[] Projects = { "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Agents.Pty.Tests", LiveLaneRoster.LiveClaudeProject };
+        private static readonly string[] Projects =
+        {
+            "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Agents.Pty.Tests", CodexProject, HerdrProject,
+            LiveLaneRoster.LiveClaudeProject,
+        };
+        // Herdr/Codex extraction slices 1 and 2: the opt-in assemblies that hold the real-Codex canaries and the headed
+        // Herdr live classes. Their gates stay catalogued with the dispositions of their rc exclusion rows.
+        private const string CodexProject = "Antiphon.Agents.Codex.Tests";
+        private const string HerdrProject = "Antiphon.Herdr.Tests";
+        private static readonly string[] OptInSuiteProjects = { CodexProject, HerdrProject };
         private const string HeadedFlag = "ANTIPHON_HEADED_TESTS";
 
         // A file is read only when its raw text names a shape (-notmatch: ignoring case).
@@ -169,6 +181,8 @@ namespace Antiphon.Nightly
         private static readonly Regex TestsPath = new Regex(@"tests[/\\]Antiphon\.Tests[/\\]", RegexOptions.IgnoreCase);
         private static readonly Regex TestsName = new Regex(@"Antiphon\.Tests", RegexOptions.IgnoreCase);
         private static readonly Regex PtyName = new Regex(@"Antiphon\.Agents\.Pty\.Tests", RegexOptions.IgnoreCase);
+        private static readonly Regex CodexName = new Regex(@"tests[/\\]Antiphon\.Agents\.Codex\.Tests[/\\]", RegexOptions.IgnoreCase);
+        private static readonly Regex HerdrName = new Regex(@"tests[/\\]Antiphon\.Herdr\.Tests[/\\]", RegexOptions.IgnoreCase);
         private static readonly Regex LiveClaudeName = new Regex(@"tests[/\\]Antiphon\.LiveClaude\.Tests[/\\]", RegexOptions.IgnoreCase);
 
         // Get-ChildItem's listing: Win32 wildcards ignoring case, nothing skipped by the enumerator (hidden entries are
@@ -249,6 +263,8 @@ namespace Antiphon.Nightly
                 || normalized.Contains("/Antiphon.Tests.Checkpoints/", StringComparison.OrdinalIgnoreCase))
                 project = "Antiphon.Tests.Checkpoints";
             if (PtyName.IsMatch(path)) project = "Antiphon.Agents.Pty.Tests";
+            if (CodexName.IsMatch(path)) project = CodexProject;
+            if (HerdrName.IsMatch(path)) project = HerdrProject;
             if (LiveClaudeName.IsMatch(path)) project = LiveLaneRoster.LiveClaudeProject;
             var raw = File.ReadAllText(path);
             if (!Candidate.IsMatch(raw)) return;
@@ -422,6 +438,10 @@ namespace Antiphon.Nightly
             PolicyProfile rc = null;
             if (policy.Object.Profiles != null) policy.Object.Profiles.TryGetValue("rc", out rc);
             foreach (var id in rc?.RequiredSuites ?? new string[0]) ids.Add(id ?? "");
+            // Herdr/Codex extraction: the manual suites of the scanned opt-in assemblies are in no default or rc list,
+            // but their rc exclusion rows still give their gates a disposition.
+            foreach (var suite in policy.Object.Suites ?? new Dictionary<string, PolicySuite>())
+                if (OptInSuiteProjects.Contains(suite.Value?.Assembly ?? "", StringComparer.OrdinalIgnoreCase)) ids.Add(suite.Key ?? "");
             ids.RemoveAll(string.IsNullOrWhiteSpace);
             var compare = CultureInfo.CurrentCulture.CompareInfo;
             ids.Sort((a, b) => compare.Compare(a, b, CompareOptions.IgnoreCase));
