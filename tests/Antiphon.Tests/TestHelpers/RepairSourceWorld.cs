@@ -244,7 +244,7 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
             sp.GetRequiredService<IWorkspaceProgressProbe>(),
             ProgressClock));
         services.AddSingleton<CapacityRecoveryService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddSingleton(Options.Create(new DeliverablesSettings
         {
         }));

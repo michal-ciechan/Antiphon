@@ -99,7 +99,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         ISessionRunnerDirectory? directory = null,
         IOptions<PhoneHomeRunnerSettings>? phoneHome = null,
         ChannelInboundWakeSignal? channelInboundWake = null,
-        // Herdr boundary (slice 3): optional for hand-built harnesses; pairing and evidence need no scope.
+        // Herdr boundary: optional for hand-built harnesses, which get a lane over this service's own context.
         IHerdrLane? herdrLane = null)
     {
         _db = db;
@@ -110,7 +110,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         _eventBus = eventBus;
         _messageQueue = messageQueue;
         _channelInboundWake = channelInboundWake;
-        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
+        _herdr = herdrLane ?? HerdrLane.ForContext(db);
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _verification = supervision.Value.DeliveryVerification;
@@ -788,14 +788,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 && new RestartFailurePolicy().Classify(ex) != RestartFailureKind.Infrastructure
                 && resumeMode == AgentSessionResumeMode.Resume
                 && (IsClaudeSessionNotFound(adapter, ex)
-                    || ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing or HerdrProblemTypes.ClaudeNativeSessionMissing });
+                    || _herdr.IsNativeSessionMissing(ex));
             _pendingStartupFailureOutcome = adapter?.StartupFailureOutcome;
             if (adapter is not null)
                 _pendingCleanupKill = await KillAndDisposeAsync(adapter, acceptedGeneration, session);
 
             if (resumeTargetMissing)
             {
-                throw ex is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing or HerdrProblemTypes.ClaudeNativeSessionMissing }
+                throw _herdr.IsNativeSessionMissing(ex)
                     ? new ResumeTargetMissingException(ex.Message)
                     : new ResumeTargetMissingException();
             }
@@ -2782,34 +2782,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         // this process was actually launched on. A resume restamps the snapshot from the agent
         // first (CARD-0186), so a PATCH takes effect on the next crash-restart.
         var backend = session.SessionBackend;
-        HerdrLaunchOptions? herdr = null;
-        if (backend == SessionBackend.Herdr)
-        {
-            var agent = await ResolveOwningAgentAsync(session, ct);
-            var paneTitle = HerdrLaunchContextResolver.PaneTitleFor(agent, session);
-            herdr = await new HerdrLaunchContextResolver(_db)
-                .ResolveAsync(session, agent, paneTitle, ct);
-            // Session-row kind, the same value the tailer format is derived from — the two cannot
-            // disagree. Null AgentKind on the wire still means Claude (old-server compat).
-            if (_herdr.TryMapKind(session.AgentKind, out var herdrKind))
-                herdr = herdr with { AgentKind = herdrKind };
-            // CARD-0211: slug is the herdr-addressable identity, independent of PaneTitle.
-            // Null when the session has no owning agent (D3) — the runner then does not rename.
-            herdr = herdr with
-            {
-                AgentSlug = string.IsNullOrWhiteSpace(agent?.Slug) ? null : agent.Slug,
-            };
-            // CARD-0224 / CARD-0384: preserve queued ReusePaneOfSessionId and TabLabel via `with`
-            // rather than rebuilding a partial options record that can drop new fields.
-            if (launchSpec.Herdr is { } queued)
-            {
-                herdr = herdr with
-                {
-                    ReusePaneOfSessionId = queued.ReusePaneOfSessionId,
-                    TabLabel = queued.TabLabel,
-                };
-            }
-        }
+        // The lane resolves workspace placement, herdr kind, slug, and keeps the queued pane
+        // reuse and tab label (CARD-0160 / CARD-0211 / CARD-0224 / CARD-0384).
+        var herdr = backend == SessionBackend.Herdr
+            ? await _herdr.ResolveRunnerLaunchOptionsAsync(
+                session, await ResolveOwningAgentAsync(session, ct), launchSpec.Herdr, ct)
+            : null;
 
         // CARD-0490: a session bound to a remote runner launches in the runner's own filesystem.
         // The host path in session.Cwd names nothing inside the container, and the phone-home

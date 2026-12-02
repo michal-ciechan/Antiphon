@@ -19,8 +19,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.AgentTui;
 
-[Category("Integration")]
-[Category("Slow")]
+/// <summary>Runner-profile launch resolution over in-memory profile and key tables (CARD-1729 Phase 9).</summary>
+[Category("Unit")]
 public sealed class AgentTuiLaunchResolverTests
 {
     [Test]

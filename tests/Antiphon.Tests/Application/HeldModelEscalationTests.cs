@@ -262,5 +262,5 @@ public class HeldModelEscalationTests
             stopper,
             TimeProvider.System,
             NullLogger<AgentTaskService>.Instance,
-            modelAvailability: new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance));
+            modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance));
 }

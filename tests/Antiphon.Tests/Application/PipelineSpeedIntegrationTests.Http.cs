@@ -33,7 +33,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             await using var host = await PipelineHandoffPilotTests.PilotHost.CreateAsync(services =>
             {
                 services.AddScoped<DelegationOpenGate>();
-                services.AddScoped<SubscriptionUsageReader>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
                 services.AddScoped<SubscriptionQuotaGate>();
             }, settings => { settings.MaxConcurrentTasks = 512; settings.RolePolicy["Code"].RecommendedInFlight = 1; });

@@ -101,7 +101,7 @@ public sealed partial class ChannelOutboundDeadlineTests
         services.AddSingleton<DelegationWorkspaceResolver>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider();
     }
@@ -431,10 +431,10 @@ public sealed partial class ChannelOutboundDeadlineTests
                     Trigger = ChannelOutboundTrigger.EveryAgentReply,
                 };
             var quota = guarded ? new SubscriptionQuotaGate(
-                new SubscriptionUsageReader(db, Clock),
+                new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), Clock),
                 Options.Create(new SubscriptionQuotaGateSettings()), Clock,
                 NullLogger<SubscriptionQuotaGate>.Instance) : null;
-            var model = guarded ? new ModelAvailability(db, Clock,
+            var model = guarded ? new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), Clock,
                 NullLogger<ModelAvailability>.Instance) : null;
             var registry = new AgentRegistrySettings { GrokCredentialProbeEnabled = true };
             registry.Definitions["grok"] = new AgentDefinition

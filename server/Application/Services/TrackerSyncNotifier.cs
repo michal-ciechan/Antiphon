@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -25,16 +23,19 @@ public sealed class TrackerSyncNotifier
     /// <summary>The <c>tracker:</c> block key naming the channel — a GUID or an exact title.</summary>
     public const string NotifyChannelOptionKey = "notify_channel";
 
-    private readonly AppDbContext _db;
+    private readonly IBoardWorkflowStore _boards;
+    private readonly IChatChannelStore _channelRows;
     private readonly ChatChannelService _channels;
     private readonly ILogger<TrackerSyncNotifier> _logger;
 
     public TrackerSyncNotifier(
-        AppDbContext db,
+        IBoardWorkflowStore boards,
+        IChatChannelStore channelRows,
         ChatChannelService channels,
         ILogger<TrackerSyncNotifier> logger)
     {
-        _db = db;
+        _boards = boards;
+        _channelRows = channelRows;
         _channels = channels;
         _logger = logger;
     }
@@ -57,9 +58,7 @@ public sealed class TrackerSyncNotifier
 
         foreach (var boardResult in changed)
         {
-            var board = await _db.Boards
-                .Include(b => b.WorkflowDefinitions)
-                .FirstOrDefaultAsync(b => b.Id == boardResult.BoardId, ct);
+            var board = await _boards.FindBoardAsync(boardResult.BoardId, ct);
             IssueTrackerConfig? config = null;
             if (board is not null)
                 IssueTrackerConfigParser.TryParse(board, out config, out _);
@@ -154,11 +153,11 @@ public sealed class TrackerSyncNotifier
     {
         if (Guid.TryParse(target, out var id))
         {
-            var byId = await _db.ChatChannels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+            var byId = await _channelRows.FindAsync(id, ct);
             return byId is null ? (null, "channel_not_found") : (byId, null);
         }
 
-        var all = await _db.ChatChannels.AsNoTracking().ToListAsync(ct);
+        var all = await _channelRows.ListAsync(ct);
         var matches = all
             .Where(c => string.Equals(c.Title, target, StringComparison.OrdinalIgnoreCase))
             .ToList();

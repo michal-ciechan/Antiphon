@@ -953,7 +953,7 @@ public partial class HerdrAlwaysOnChannelParityTests
                 sp.GetRequiredService<ChannelReplyPreparation>(),
                 cursor: sp.GetRequiredService<ChannelOutboundWorkCursor>());
         });
-        services.AddScoped<ChatChannelService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<ExternalTrackerSyncService>();

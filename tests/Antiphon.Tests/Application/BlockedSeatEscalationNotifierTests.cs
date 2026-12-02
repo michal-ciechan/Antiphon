@@ -228,7 +228,7 @@ public class BlockedSeatEscalationNotifierTests
             Db = db;
             Clock = clock;
             Messaging = messaging;
-            _channels = new ChatChannelService(db, clock, messaging);
+            _channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), clock, messaging);
             Notifier = BuildNotifier();
         }
 
@@ -242,7 +242,7 @@ public class BlockedSeatEscalationNotifierTests
             var attention = new AttentionSettings();
             var harness = new Harness(schema, db, clock, messaging, digest, attention);
             if (producer is not null)
-                harness._channels = new ChatChannelService(db, clock, producer);
+                harness._channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), clock, producer);
             harness.Notifier = harness.BuildNotifier();
             return harness;
         }
@@ -257,7 +257,7 @@ public class BlockedSeatEscalationNotifierTests
         public void ReplaceProducer(FakeAntiphonMessagingClient producer)
         {
             Messaging = producer;
-            _channels = new ChatChannelService(Db, Clock, producer);
+            _channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(Db), Clock, producer);
             Notifier = BuildNotifier();
         }
 

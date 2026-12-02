@@ -245,7 +245,7 @@ public partial class StandingSessionSelectionTests
             var modelHoldId = Guid.NewGuid();
             await using var f = CreateFixture(s =>
             {
-                s.AddScoped<ModelAvailability>(); s.AddScoped<SubscriptionUsageReader>(); s.AddScoped<SubscriptionQuotaGate>();
+                s.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); s.AddScoped<ModelAvailability>(); s.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); s.AddScoped<SubscriptionUsageReader>(); s.AddScoped<SubscriptionQuotaGate>();
                 s.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
             }, adapter);
             await f.SeedAsync(held: true);

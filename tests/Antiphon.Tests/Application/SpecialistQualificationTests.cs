@@ -110,7 +110,7 @@ public class SpecialistQualificationTests
                 services.AddSingleton<IHostApplicationLifetime>(lifetime);
                 services.AddScoped<IModelAvailability, Available>();
                 services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings { Enabled = false }));
-                services.AddScoped<SubscriptionUsageReader>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                 services.AddScoped<SubscriptionQuotaGate>();
                 services.AddScoped<SpecialistRequestService>();
                 services.AddScoped<DelegationWorkspaceResolver>();

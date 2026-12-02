@@ -400,7 +400,7 @@ public class ComplexityChainRoleTests
     {
         settings ??= new DelegationSettings();
         var options = Options.Create(settings);
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(
             db, options, TimeProvider.System, availability);
         return new ComplexityChainService(
@@ -410,7 +410,7 @@ public class ComplexityChainRoleTests
     private static ComplexityRoutingService Routing(AppDbContext db, DelegationSettings? settings = null)
     {
         settings ??= new DelegationSettings();
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new ComplexityRoutingService(
             db, Options.Create(settings), TimeProvider.System, availability);
     }

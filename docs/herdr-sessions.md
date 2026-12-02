@@ -65,16 +65,51 @@ Activation requires both server and runner restart after the normal review/landi
 
 Owner decision 2026-12-01: Herdr moves into its own project(s). `IHerdrLane`
 (`server/Application/Interfaces/IHerdrLane.cs`, implemented by the scoped `HerdrLane`) is the only
-way non-Herdr server code reaches Herdr behaviour. Today it covers kind/backend pairing
-(`SupportsKind`, `TryMapKind`, `ValidateSessionBackendPairing`), the supervision hold
-(`ObserveSupervisionAsync`, `HeldCode`, `HeldMessage`, `HeldHeadline`) and failure evidence
-(`RecordExitEvidence`, `RecordLaunchFailureEvidence`). Later slices extend it to launch options,
-placement, attach/inspect, disposal, delivery ceilings, reconciliation, status overlay, labels and
-backend flags. Herdr files may keep using each other directly; policies that read Herdr columns
-on domain entities (for example `AgentSupervisionState.HerdrFailureHeldAt`) stay as they are.
-`HerdrBoundaryGuardTests` fails on a new direct reference to a Herdr server type from a non-Herdr
-file, and on a stale row in `tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt`, which
-lists the sites the later slices move and may only shrink.
+way non-Herdr server code reaches Herdr behaviour. Today it covers:
+
+- kind/backend pairing: `SupportsKind`, `TryMapKind`, `ValidateSessionBackendPairing`;
+- the supervision hold: `ObserveSupervisionAsync`, `HeldCode`, `HeldMessage`, `HeldHeadline`;
+- failure evidence and exit classification: `RecordExitEvidence`, `RecordLaunchFailureEvidence`,
+  `IsNativeSessionMissing`;
+- launch options: `ResolveLaunchOptionsAsync` (workspace placement and pane title for a start),
+  `ResolveRunnerLaunchOptionsAsync` (the options a queued launch sends to the runner: herdr kind,
+  slug, queued pane reuse and tab label), `ReusePaneOf` (a Fresh launch keeps the previous pane);
+- placement: `LoadForPlacementEditAsync` (the row lock shared with label following) and
+  `PreflightNamedPlacementAsync` (named-tab capability check and runner placement check);
+- reconciliation: `RetainPendingAlerts`, `TryRaisePendingAlert` (the HerdrUnreachable pending-alert
+  clock);
+- status overlay: `CorroborateStatusAsync` (one HerdrStatusDisagreement sweep).
+
+The lane is scoped: the hold, launch-option resolution and the placement lock use the caller's
+`AppDbContext` and transaction. The pending-alert clock (`HerdrPendingAlertState`) and status
+corroboration are singletons injected into the lane, so the clock survives the per-sweep
+reconciliation scope. A singleton caller (the supervisor hosted service, `AgentSessionRuntime`)
+resolves the lane from its own scope. Hand-built harnesses use `HerdrLane.Create`,
+`HerdrLane.ForContext(db)` or `HerdrLane.PolicyOnly`. Herdr files may keep using each other
+directly; policies that read Herdr columns on domain entities (for example
+`AgentSupervisionState.HerdrFailureHeldAt`) stay as they are.
+
+`HerdrBoundaryGuardTests` (server-free, syntax tokens only, so comments and strings do not count)
+fails on a reference from a non-exempt server file that has no row in
+`tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt`, and on a stale row. A reference is
+an identifier naming a Herdr server service type, a Herdr wire/contract type (`HerdrProblemTypes`,
+`HerdrPendingReasons`, `HerdrLaunchOptions`, `HerdrPaneDisposalCodes`, `HerdrExitReasons`,
+`HerdrPaneOrigins`, `HerdrAttachRequest`, `HerdrPaneInspectDto`, `HerdrNativeSessionSources`), a
+Herdr method of `ISessionRunnerClient` (`InspectHerdrPaneAsync`, `AttachHerdrAsync`,
+`CheckHerdrPlacementAsync` and the four pane-disposal methods), or a member access
+`RunnerCapabilityFeatures.Herdr*`. Exempt files: any file whose name starts with `Herdr` (including
+`HerdrLane.cs`), `IHerdrLane.cs`, everything under `server/Composition/`, and the runner wire
+boundary: `ISessionRunnerClient.cs`, `Dtos/AgentLaunchSpec.cs` (it carries the launch options to
+the runner), and under `server/Infrastructure/Agents/SessionRunner/` the `SessionRunnerHttpClient`,
+`RunnerScopedSessionRunnerClient`, `RoutingSessionRunnerClient`, `PhoneHome*RunnerClient` and
+`RunnerContractMapper` files. The allow-list may only shrink; its remaining groups are the later
+slices:
+
+- attach-inspect: the attach flow in `AgentControlService` and its endpoint, including the
+  attach-only workspace-key lookup through `HerdrLaunchContextResolver` (it runs only when DI
+  supplies that resolver; production composition does not register it, so a production attach
+  sends workspace key `none`);
+- delivery-ceilings: the Herdr-unreachable input deferral in `SessionMessageQueueService`.
 
 ## Pwsh cache (CARD-1813)
 

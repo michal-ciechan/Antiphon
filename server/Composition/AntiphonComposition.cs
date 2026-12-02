@@ -744,6 +744,7 @@ internal static class AntiphonComposition
         // reset every 15s and bound nothing (CARD-0056).
         builder.Services.AddSingleton<SessionReAdoptionState>();
         builder.Services.AddSingleton<SessionGenerationCompatState>();
+        // Reached only through the scoped IHerdrLane, which holds this singleton clock.
         builder.Services.AddSingleton<HerdrPendingAlertState>();
         // CARD-0102 / coverage plan P0-3: the pty-host census the reconciliation sweep reports on.
         // Singletons for the same reason SessionReAdoptionState is one - the dedup window is per
@@ -871,8 +872,10 @@ internal static class AntiphonComposition
         // the supervisor hosted service's per-tick scope.
         builder.Services.AddSingleton<PolicyRefreshService>();
         builder.Services.AddSingleton<SubscriptionUsageMonitorService>();
+        builder.Services.AddScoped<ISubscriptionUsageSampleReader, SubscriptionUsageSampleReader>();
         builder.Services.AddScoped<SubscriptionUsageReader>();
         builder.Services.AddScoped<SubscriptionQuotaGate>();
+        builder.Services.AddScoped<IModelAvailabilityStore, ModelAvailabilityStore>();
         builder.Services.AddScoped<ModelAvailability>();
         builder.Services.AddScoped<IModelAvailability>(sp => sp.GetRequiredService<ModelAvailability>());
         // CARD-0305: per-card/stage routing pins. Scoped like the availability reader it hands off to.
@@ -928,6 +931,7 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ChannelOutboundSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddAntiphonMessaging(builder.Configuration);
+        builder.Services.AddScoped<IChatChannelStore, ChatChannelStore>();
         builder.Services.AddScoped<ChatChannelService>();
         builder.Services.AddScoped<ChannelOutboundService>();
         if (builder.Configuration.GetValue<bool>("ChannelOutbound:UnifiedRecoveryEnabled"))

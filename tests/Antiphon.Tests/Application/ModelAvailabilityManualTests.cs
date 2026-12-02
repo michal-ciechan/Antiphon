@@ -324,7 +324,7 @@ public class ModelAvailabilityManualTests
     }
 
     private static ModelAvailability Service(AppDbContext db) =>
-        new(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        new(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

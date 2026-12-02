@@ -356,7 +356,7 @@ public sealed class SubscriptionQuotaGateDispatchTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-quota-wt"),
         });
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<SubscriptionUsageReader>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
         services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
         services.AddScoped<SubscriptionQuotaGate>();
         services.AddScoped<AgentTaskDispatcher>();

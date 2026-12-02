@@ -287,7 +287,7 @@ public sealed class ComplexityEffectiveHttpTests(ComplexityChainApiWebAppFactory
     private static ComplexityChainService Service(AppDbContext db, DelegationSettings? settings = null)
     {
         var options = Options.Create(settings ?? new DelegationSettings());
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(db, options, TimeProvider.System, availability);
         var pins = new RoutingPinService(db, TimeProvider.System, NullLogger<RoutingPinService>.Instance, routing);
         return new(db, TimeProvider.System, routing, options, NullLogger<ComplexityChainService>.Instance, pins);

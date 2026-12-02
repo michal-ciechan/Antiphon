@@ -269,7 +269,7 @@ public class AgentSessionBackendTests
         db.ChatChannels.Add(channel);
         await db.SaveChangesAsync();
 
-        var channels = new ChatChannelService(db, TimeProvider.System, new FakeAntiphonMessagingClient());
+        var channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), TimeProvider.System, new FakeAntiphonMessagingClient());
         var bound = await channels.UpdateAsync(
             channel.Id,
             new UpdateChatChannelRequest(AgentId: created.Id),
@@ -341,7 +341,7 @@ public class AgentSessionBackendTests
         db.ChatChannels.Add(channel);
         await db.SaveChangesAsync();
 
-        var channels = new ChatChannelService(db, TimeProvider.System, new FakeAntiphonMessagingClient());
+        var channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), TimeProvider.System, new FakeAntiphonMessagingClient());
         var bound = await channels.UpdateAsync(
             channel.Id,
             new UpdateChatChannelRequest(AgentId: created.Id),

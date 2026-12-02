@@ -80,7 +80,7 @@ public sealed class RepositoryMaintenanceTests
         foreach (var name in kept.Concat(dropped))
             await fixture.RequiredAsync(fixture.Repository, "update-ref", name, fixture.SeedSha);
 
-        var deleted = await new RepositoryMaintenanceService(db, fixture.Git, NullLogger.Instance)
+        var deleted = await new RepositoryMaintenanceService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db), new Antiphon.Server.Infrastructure.Data.LandingOperationReader(db), fixture.Git, NullLogger.Instance)
             .SweepRefsAsync(fixture.Repository, CancellationToken.None);
 
         deleted.ShouldNotBeNull().Order(StringComparer.Ordinal).ToArray()
@@ -116,7 +116,7 @@ public sealed class RepositoryMaintenanceTests
 
         var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, ct);
         var children = Path.Combine(common, "antiphon", "children");
-        var sweeping = new RepositoryMaintenanceService(db, fixture.Git, NullLogger.Instance)
+        var sweeping = new RepositoryMaintenanceService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db), new Antiphon.Server.Infrastructure.Data.LandingOperationReader(db), fixture.Git, NullLogger.Instance)
             .SweepRefsAsync(fixture.Repository, ct);
 
         string? path = null;
@@ -177,7 +177,7 @@ public sealed class RepositoryMaintenanceTests
         await AgeRefAsync(fixture, unrelated, TimeSpan.FromHours(25));
 
         var logger = new RecordingLogger();
-        var deleted = await new RepositoryMaintenanceService(db, fixture.Git, logger)
+        var deleted = await new RepositoryMaintenanceService(new Antiphon.Server.Infrastructure.Data.AgentTaskSnapshotReader(db), new Antiphon.Server.Infrastructure.Data.RefProtectionReader(db), new Antiphon.Server.Infrastructure.Data.LandingOperationReader(db), fixture.Git, logger)
             .SweepRefsAsync(fixture.Repository, CancellationToken.None);
 
         deleted.ShouldNotBeNull().ShouldBe([dropped]);

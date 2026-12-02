@@ -665,7 +665,7 @@ public class ApiErrorRecoveryServiceTests
             holdId = hold.Id;
             var originalResolved = (await db.ApiErrorRecoveries.SingleAsync(r => r.AgentSessionId == h.SessionId))
                 .ResolvedAt;
-            await new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance)
+            await new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance)
                 .ClearAsync("ClaudeCode", hold.ModelAlias, CancellationToken.None);
             hold = await db.ModelAvailabilityHolds.SingleAsync(x => x.Id == holdId);
             clearedAt = hold.ClearedAt;
@@ -713,7 +713,7 @@ public class ApiErrorRecoveryServiceTests
                 x => x.SourceSessionId == h.SessionId && x.ClearedAt == null);
             holdId = hold.Id;
             time.SetUtcNow(new DateTimeOffset(hold.DisabledUntil!.Value.AddMinutes(1), TimeSpan.Zero));
-            await new ModelAvailability(db, time, NullLogger<ModelAvailability>.Instance)
+            await new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), time, NullLogger<ModelAvailability>.Instance)
                 .SweepExpiredAsync(CancellationToken.None);
             hold = await db.ModelAvailabilityHolds.SingleAsync(x => x.Id == holdId);
             hold.ClearedAt.ShouldNotBeNull();
@@ -927,7 +927,7 @@ public class ApiErrorRecoveryServiceTests
                 x => x.SourceSessionId == h.SessionId && x.ClearedAt == null);
             holdId = hold.Id;
             alias = hold.ModelAlias;
-            await new ModelAvailability(db, time, NullLogger<ModelAvailability>.Instance)
+            await new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), time, NullLogger<ModelAvailability>.Instance)
                 .UpsertManualAsync("ClaudeCode", alias, manualUntil, "operator pin", CancellationToken.None);
             var holdAfterManual = await db.ModelAvailabilityHolds.SingleAsync(x => x.Id == holdId);
             var recovery = await db.ApiErrorRecoveries.SingleAsync(r => r.AgentSessionId == h.SessionId);

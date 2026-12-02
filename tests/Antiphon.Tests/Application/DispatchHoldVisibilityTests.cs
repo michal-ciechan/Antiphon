@@ -688,7 +688,7 @@ public sealed partial class DispatchHoldVisibilityTests
         });
         services.AddSingleton<CapacityRecoveryService>();
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<RoutingPinService>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();

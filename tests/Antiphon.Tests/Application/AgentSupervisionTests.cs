@@ -656,7 +656,10 @@ public class AgentSupervisionTests
             services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSupervisorService>(sp, supervisorTimeProvider));
         services.AddScoped<HerdrSupervisionStateService>();
         if (includeModelAvailability)
+        {
+            services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
             services.AddScoped<ModelAvailability>();
+        }
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         var fakeRunner = new FakeSessionRunnerClient();

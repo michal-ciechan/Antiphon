@@ -615,7 +615,7 @@ public sealed class CodexCliObservationTests
         public AgentTaskService.Caller Caller => new(null, null, Root);
         public AgentTaskService Service => new(Db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
             Options.Create(Settings), new MockEventBus(), new RecordingSessionStopper(), Clock, NullLogger<AgentTaskService>.Instance,
-            modelAvailability: new ModelAvailability(Db, Clock, NullLogger<ModelAvailability>.Instance),
+            modelAvailability: new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(Db), Clock, NullLogger<ModelAvailability>.Instance),
             registrySettings: Options.Create(Registry()), phoneHome: new PhoneHomeLaunchPolicy(Options.Create(new PhoneHomeRunnerSettings
             {
                 Enabled = true, AllowedRunnerId = "runner-a", AllowDelegatedTasks = true, HostWorkspaceRoot = Root,

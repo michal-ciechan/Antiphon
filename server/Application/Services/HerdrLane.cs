@@ -5,26 +5,49 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// In-process <see cref="IHerdrLane"/>: delegates to the Herdr services and policies without
-/// changing their behaviour. Scoped, because the supervision hold shares the caller's
-/// <see cref="AppDbContext"/> and transaction.
+/// changing their behaviour. Scoped, because the supervision hold, launch-option resolution and
+/// the placement row lock share the caller's <see cref="AppDbContext"/> and transaction. The
+/// pending-alert clock and status corroboration are singletons injected here: a scoped service
+/// may depend on a singleton, and the clock must outlive the per-sweep reconciliation scope.
 /// </summary>
 public sealed class HerdrLane : IHerdrLane
 {
+    private readonly AppDbContext? _db;
     private readonly HerdrSupervisionStateService? _supervision;
+    private readonly HerdrPendingAlertState? _pendingAlerts;
+    private readonly HerdrStatusCorroborationService? _corroboration;
 
-    public HerdrLane(HerdrSupervisionStateService supervision) => _supervision = supervision;
+    public HerdrLane(
+        AppDbContext db,
+        HerdrSupervisionStateService supervision,
+        HerdrPendingAlertState pendingAlerts,
+        HerdrStatusCorroborationService? corroboration = null)
+    {
+        _db = db;
+        _supervision = supervision;
+        _pendingAlerts = pendingAlerts;
+        _corroboration = corroboration;
+    }
+
+    private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts)
+    {
+        _db = db;
+        _pendingAlerts = pendingAlerts;
+    }
 
     private HerdrLane() { }
 
     /// <summary>
-    /// Pairing, headline and evidence only, for callers outside a request scope and for hand-built
-    /// harnesses. Supervision observation throws: it needs the caller's database context.
+    /// Pairing, headline, evidence and launch-option shaping only, for callers outside a request
+    /// scope and for hand-built harnesses. Members that need the database, the supervision state,
+    /// the pending-alert clock or the corroboration sweep throw.
     /// </summary>
     public static IHerdrLane PolicyOnly { get; } = new HerdrLane();
 
@@ -32,7 +55,17 @@ public sealed class HerdrLane : IHerdrLane
     public static IHerdrLane Create(
         AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
         AgentSessionLaunchQueue launchQueue, IEventBus? eventBus = null) =>
-        new HerdrLane(new HerdrSupervisionStateService(db, settings, clock, launchQueue, eventBus));
+        new HerdrLane(
+            db, new HerdrSupervisionStateService(db, settings, clock, launchQueue, eventBus),
+            new HerdrPendingAlertState());
+
+    /// <summary>
+    /// A lane over the caller's own context without the supervision hold, for services built
+    /// without DI. <paramref name="pendingAlerts"/> defaults to a fresh clock owned by this lane;
+    /// pass a shared one when several hand-built sweeps must see the same pending episode.
+    /// </summary>
+    public static IHerdrLane ForContext(AppDbContext db, HerdrPendingAlertState? pendingAlerts = null) =>
+        new HerdrLane(db, pendingAlerts ?? new HerdrPendingAlertState());
 
     public bool SupportsKind(AgentKind kind) => HerdrAgentKindMap.TryMap(kind, out _);
 
@@ -72,7 +105,91 @@ public sealed class HerdrLane : IHerdrLane
     public void RecordLaunchFailureEvidence(AgentSession session, Exception failure) =>
         HerdrSupervisionFailureEvidence.Record(session, HerdrSupervisionFailureEvidence.FromLaunchFailure(failure));
 
+    public bool IsNativeSessionMissing(Exception failure) =>
+        failure is ConflictException { Code: HerdrProblemTypes.GrokNativeSessionMissing or HerdrProblemTypes.ClaudeNativeSessionMissing };
+
+    public Task<HerdrLaunchOptions> ResolveLaunchOptionsAsync(
+        AgentSession session, Agent? agent, CancellationToken cancellationToken) =>
+        new HerdrLaunchContextResolver(Db)
+            .ResolveAsync(session, agent, HerdrLaunchContextResolver.PaneTitleFor(agent, session), cancellationToken);
+
+    public async Task<HerdrLaunchOptions> ResolveRunnerLaunchOptionsAsync(
+        AgentSession session, Agent? agent, HerdrLaunchOptions? queued, CancellationToken cancellationToken)
+    {
+        var herdr = await ResolveLaunchOptionsAsync(session, agent, cancellationToken);
+        // Session-row kind, the same value the tailer format is derived from: the two cannot
+        // disagree. Null AgentKind on the wire still means Claude (old-server compat).
+        if (TryMapKind(session.AgentKind, out var herdrKind))
+            herdr = herdr with { AgentKind = herdrKind };
+        // CARD-0211: slug is the herdr-addressable identity, independent of PaneTitle.
+        // Null when the session has no owning agent (D3): the runner then does not rename.
+        herdr = herdr with
+        {
+            AgentSlug = string.IsNullOrWhiteSpace(agent?.Slug) ? null : agent.Slug,
+        };
+        // CARD-0224 / CARD-0384: preserve queued ReusePaneOfSessionId and TabLabel via `with`
+        // rather than rebuilding a partial options record that can drop new fields.
+        if (queued is not null)
+        {
+            herdr = herdr with
+            {
+                ReusePaneOfSessionId = queued.ReusePaneOfSessionId,
+                TabLabel = queued.TabLabel,
+            };
+        }
+        return herdr;
+    }
+
+    public HerdrLaunchOptions ReusePaneOf(HerdrLaunchOptions? options, Guid previousSessionId) =>
+        options is { } existing
+            ? existing with { ReusePaneOfSessionId = previousSessionId }
+            : new HerdrLaunchOptions(
+                WorkspaceKey: "none",
+                WorkspaceLabel: "Antiphon",
+                WorkspaceCwd: null,
+                PaneTitle: "agent",
+                ReusePaneOfSessionId: previousSessionId);
+
+    public Task<Agent?> LoadForPlacementEditAsync(Guid agentId, CancellationToken cancellationToken) =>
+        HerdrPlacementLock.LoadAsync(Db, agentId, cancellationToken);
+
+    public async Task PreflightNamedPlacementAsync(
+        ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, CancellationToken cancellationToken)
+    {
+        if (options is null || string.IsNullOrWhiteSpace(options.TabLabel))
+            return;
+
+        var caps = await runner.GetCapabilitiesAsync(cancellationToken);
+        if (caps?.Features is not { } features
+            || !features.Contains(RunnerCapabilityFeatures.HerdrNamedTabPlacement, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ConflictException(
+                $"The session runner does not advertise {RunnerCapabilityFeatures.HerdrNamedTabPlacement}. Rebuild and restart it: scripts/antiphon restart-session-runner.",
+                HerdrProblemTypes.Refused);
+        }
+
+        await runner.CheckHerdrPlacementAsync(new HerdrPlacementCheckRequest(sessionId, options), cancellationToken);
+    }
+
+    public void RetainPendingAlerts(IReadOnlySet<Guid> stillPending) => PendingAlerts.RetainOnly(stillPending);
+
+    public bool TryRaisePendingAlert(Guid sessionId, DateTime nowUtc, TimeSpan alertAfter, TimeSpan dedupWindow) =>
+        PendingAlerts.TryRaise(sessionId, nowUtc, alertAfter, dedupWindow);
+
+    public Task<int> CorroborateStatusAsync(CancellationToken cancellationToken) =>
+        (_corroboration ?? throw new InvalidOperationException(
+            "This Herdr lane has no status corroboration; resolve IHerdrLane from the service provider."))
+        .SweepAsync(cancellationToken);
+
     private HerdrSupervisionStateService Supervision => _supervision
         ?? throw new InvalidOperationException(
             "This Herdr lane has no supervision state; resolve IHerdrLane from the request scope.");
+
+    private AppDbContext Db => _db
+        ?? throw new InvalidOperationException(
+            "This Herdr lane has no database context; resolve IHerdrLane from the request scope or use HerdrLane.ForContext.");
+
+    private HerdrPendingAlertState PendingAlerts => _pendingAlerts
+        ?? throw new InvalidOperationException(
+            "This Herdr lane has no pending-alert clock; resolve IHerdrLane from the service provider.");
 }

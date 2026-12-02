@@ -618,7 +618,7 @@ public class AgentTaskAgentKindTests
 
     private static SubscriptionQuotaGate CreateGate(AppDbContext db) =>
         new(
-            new SubscriptionUsageReader(db, TimeProvider.System),
+            new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
             Options.Create(new SubscriptionQuotaGateSettings()),
             TimeProvider.System,
             NullLogger<SubscriptionQuotaGate>.Instance);

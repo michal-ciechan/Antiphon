@@ -2063,9 +2063,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 142,
+      "classes": 143,
       "reason": "cap",
-      "owed": 117,
+      "owed": 118,
       "first": [
         "LiveLaneIsolationTests",
         "OpenCodeAdapterTests",
@@ -2136,6 +2136,7 @@
         "GrokRulesTransportCompatibilityTests",
         "GrokStartupReadyOrderingTests",
         "HerdrAlwaysOnChannelParityTests",
+        "HerdrBoundaryGuardTests",
         "HttpResilienceRegistrationTests",
         "LaunchEnvLayersIntegrationTests",
         "LiveLaneIsolationTests",
@@ -9869,24 +9870,25 @@
     },
     {
       "path": "server/Domain/Entities/ChatChannel.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
+        "ChatChannelServiceTests",
         "DecisionCardNotifierTests",
         "ExpectationLedgerTests",
         "GrokRulesHerdrAcceptanceTests",
         "OutboundConversionTaskTests",
         "ProjectReadinessTests",
         "QueuedInputWatchdogTests",
-        "SessionReconciliationServiceTests",
-        "TaskPlatformDispatchTests"
+        "SessionReconciliationServiceTests"
       ],
       "owedClasses": [
         "ChannelContractsTests",
         "ChannelOutboundContractTests",
         "ChannelOutboundDurabilitySchemaTests",
         "ChannelOutboundMetadataRepairTests",
+        "ChatChannelServiceTests",
         "DecisionCardNotifierTests",
         "ExpectationLedgerTests",
         "GrokRulesHerdrAcceptanceTests",
@@ -9902,9 +9904,9 @@
     },
     {
       "path": "server/Domain/Entities/ModelAvailabilityHold.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "DefaultRunnerRerouteTests",
         "DelegationCapabilityTests",
@@ -9924,6 +9926,7 @@
         "MatrixDefaultComplexityCreateTests",
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityHttpTests",
+        "ModelAvailabilityStoreTests",
         "PolicyRefreshServiceTests",
         "RequiredSingleCandidateRefusalTests",
         "RoutingExhaustedPlacementTests",
@@ -10403,6 +10406,18 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "HerdrBoundaryGuardTests"
+      ],
+      "owedClasses": [
+        "HerdrBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs",
       "classes": 28,
       "reason": "cap",
@@ -10420,9 +10435,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 621,
+      "classes": 623,
       "reason": "cap",
-      "owed": 596,
+      "owed": 598,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -10663,7 +10678,7 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyDurabilityTests",
-        "ChatChannelServiceTests",
+        "ChatChannelStoreTests",
         "CheckCompactionAttentionTests",
         "CheckCompactionAutomaticRestartTests",
         "CheckCompactionContinuationTests",
@@ -10789,6 +10804,7 @@
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
+        "LandingOperationReaderTests",
         "LandingProtocolHarnessTests",
         "LaunchEnvLayersIntegrationTests",
         "LegacyMigrationChainTests",
@@ -10801,7 +10817,7 @@
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityHttpTests",
         "ModelAvailabilityManualTests",
-        "ModelAvailabilityTests",
+        "ModelAvailabilityStoreTests",
         "MultiRunnerRecoveryTests",
         "MutationAdmissionTests",
         "MutationDispatchTests",
@@ -10876,6 +10892,7 @@
         "QueuedInputWatchdogTests",
         "QuotaEvidenceWireTests",
         "ReadyGateFailureNoticeDeliveryTests",
+        "RefProtectionReaderTests",
         "RemoteCompletionSpillTests",
         "RemoteControlModalPersistenceTests",
         "RemoteExecutableLaunchTests",
@@ -10982,6 +10999,7 @@
         "SubscriptionQuotaGateDispatchTests",
         "SubscriptionUsageHttpTests",
         "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageSampleReaderTests",
         "TaskDeadlinePolicyTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
@@ -11003,7 +11021,6 @@
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerSyncEndpointTests",
-        "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
         "TranscriptUsageReaderTests",
@@ -11034,9 +11051,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 620,
+      "classes": 622,
       "reason": "cap",
-      "owed": 595,
+      "owed": 597,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11277,7 +11294,7 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyDurabilityTests",
-        "ChatChannelServiceTests",
+        "ChatChannelStoreTests",
         "CheckCompactionAttentionTests",
         "CheckCompactionAutomaticRestartTests",
         "CheckCompactionContinuationTests",
@@ -11402,6 +11419,7 @@
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
+        "LandingOperationReaderTests",
         "LandingProtocolHarnessTests",
         "LaunchEnvLayersIntegrationTests",
         "LegacyMigrationChainTests",
@@ -11414,7 +11432,7 @@
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityHttpTests",
         "ModelAvailabilityManualTests",
-        "ModelAvailabilityTests",
+        "ModelAvailabilityStoreTests",
         "MultiRunnerRecoveryTests",
         "MutationAdmissionTests",
         "MutationDispatchTests",
@@ -11489,6 +11507,7 @@
         "QueuedInputWatchdogTests",
         "QuotaEvidenceWireTests",
         "ReadyGateFailureNoticeDeliveryTests",
+        "RefProtectionReaderTests",
         "RemoteCompletionSpillTests",
         "RemoteControlModalPersistenceTests",
         "RemoteExecutableLaunchTests",
@@ -11595,6 +11614,7 @@
         "SubscriptionQuotaGateDispatchTests",
         "SubscriptionUsageHttpTests",
         "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageSampleReaderTests",
         "TaskDeadlinePolicyTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
@@ -11616,7 +11636,6 @@
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerSyncEndpointTests",
-        "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
         "TranscriptUsageReaderTests",
@@ -11646,10 +11665,43 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 621,
+      "path": "server/Infrastructure/Data/ModelAvailabilityStore.cs",
+      "classes": 40,
       "reason": "cap",
-      "owed": 596,
+      "owed": 15,
+      "first": [
+        "RoutingPinCreateTests",
+        "AgentSupervisionTests",
+        "AgentTaskReplyIntegrationTests",
+        "CapacityRecoveryRefusalTests",
+        "CapacityRecoveryTaskTests",
+        "ChannelBridgeTests",
+        "DispatchHoldVisibilityTests",
+        "EfCompiledQueryCacheTests"
+      ],
+      "owedClasses": [
+        "AgentSupervisionTests",
+        "AgentTaskReplyIntegrationTests",
+        "CapacityRecoveryRefusalTests",
+        "CapacityRecoveryTaskTests",
+        "ChannelBridgeTests",
+        "DispatchHoldVisibilityTests",
+        "EfCompiledQueryCacheTests",
+        "ModelAvailabilityDispatcherTests",
+        "OrchestratorInstructionsRefreshTests",
+        "OutputDistillationDispatchTests",
+        "RepositoryMutationLeaseOwnerTests",
+        "RoutingExhaustedPlacementTests",
+        "RoutingPinCreateTests",
+        "StandingSessionSelectionTests",
+        "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
+      "classes": 623,
+      "reason": "cap",
+      "owed": 598,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11890,7 +11942,7 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelPromptCorrelationTests",
         "ChannelReplyDurabilityTests",
-        "ChatChannelServiceTests",
+        "ChatChannelStoreTests",
         "CheckCompactionAttentionTests",
         "CheckCompactionAutomaticRestartTests",
         "CheckCompactionContinuationTests",
@@ -12016,6 +12068,7 @@
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
         "LandReplacementApprovalTests",
+        "LandingOperationReaderTests",
         "LandingProtocolHarnessTests",
         "LaunchEnvLayersIntegrationTests",
         "LegacyMigrationChainTests",
@@ -12028,7 +12081,7 @@
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityHttpTests",
         "ModelAvailabilityManualTests",
-        "ModelAvailabilityTests",
+        "ModelAvailabilityStoreTests",
         "MultiRunnerRecoveryTests",
         "MutationAdmissionTests",
         "MutationDispatchTests",
@@ -12103,6 +12156,7 @@
         "QueuedInputWatchdogTests",
         "QuotaEvidenceWireTests",
         "ReadyGateFailureNoticeDeliveryTests",
+        "RefProtectionReaderTests",
         "RemoteCompletionSpillTests",
         "RemoteControlModalPersistenceTests",
         "RemoteExecutableLaunchTests",
@@ -12209,6 +12263,7 @@
         "SubscriptionQuotaGateDispatchTests",
         "SubscriptionUsageHttpTests",
         "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageSampleReaderTests",
         "TaskDeadlinePolicyTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
@@ -12230,7 +12285,6 @@
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerSyncEndpointTests",
-        "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
         "TranscriptUsageReaderTests",
@@ -12967,9 +13021,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 448,
+      "classes": 449,
       "reason": "cap",
-      "owed": 423,
+      "owed": 424,
       "first": [
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
@@ -13191,6 +13245,7 @@
         "GrokStartupReadyOrderingTests",
         "GrokTranscriptTailerTests",
         "HerdrAlwaysOnChannelParityTests",
+        "HerdrBoundaryGuardTests",
         "HerdrClientSurfaceTests",
         "HerdrEventPumpTests",
         "HerdrGkpLaunchGuardTests",
@@ -16411,9 +16466,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 527,
+      "classes": 529,
       "reason": "cap",
-      "owed": 502,
+      "owed": 504,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -16607,7 +16662,7 @@
         "ChannelOutboundTrailingRecoveryTests",
         "ChannelOutboundUnifiedPathTests",
         "ChannelPromptCorrelationTests",
-        "ChatChannelServiceTests",
+        "ChatChannelStoreTests",
         "CheckCompactionAttentionTests",
         "CheckCompactionAutomaticRestartTests",
         "CheckCompactionContinuationTests",
@@ -16722,6 +16777,7 @@
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandRefRetentionTests",
+        "LandingOperationReaderTests",
         "LegacyCheckNotePublicationTests",
         "LegacyMigrationChainTests",
         "LinkedUnattemptedQueueWakeTests",
@@ -16731,7 +16787,7 @@
         "ModelAvailabilityCreateTests",
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityManualTests",
-        "ModelAvailabilityTests",
+        "ModelAvailabilityStoreTests",
         "MultiRunnerRecoveryTests",
         "MutationAdmissionTests",
         "MutationDispatchTests",
@@ -16796,6 +16852,7 @@
         "QuotaEvidenceWireTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "ReceiptFailureDeliveryTests",
+        "RefProtectionReaderTests",
         "RefocusBriefIdentityTests",
         "RemoteCompletionSpillTests",
         "RemoteControlMaintenanceQueueTests",
@@ -16887,6 +16944,7 @@
         "StandingSpecialistSeatTests",
         "StandingSpecialistStoreTests",
         "SubscriptionQuotaGateDispatchTests",
+        "SubscriptionUsageSampleReaderTests",
         "TaskCeilingCreateBindingTests",
         "TaskDeadlinePolicyTests",
         "TaskInputAttentionCostTests",
@@ -16905,7 +16963,6 @@
         "TestSchemaSnapshotTests",
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
-        "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "TranscriptPromptSpanTests",
         "TranscriptUsageReaderTests",
@@ -21368,6 +21425,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/ISessionRunnerClient.cs",
+      "classes": [
+        "HerdrBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/ISessionRunnerDirectory.cs",
       "classes": [
         "AgentServiceIntegrationTests",
@@ -23102,12 +23165,6 @@
       "classes": [
         "AlertRoutingTests",
         "ChannelOutboundDeliveryTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/AntiphonRefProtection.cs",
-      "classes": [
-        "LandRefRetentionTests"
       ]
     },
     {
@@ -25102,7 +25159,8 @@
       "path": "server/Application/Services/HerdrLane.cs",
       "classes": [
         "AgentSessionBackendTests",
-        "HerdrBoundaryGuardTests"
+        "HerdrBoundaryGuardTests",
+        "SessionReconciliationServiceTests"
       ]
     },
     {
@@ -25117,10 +25175,7 @@
     {
       "path": "server/Application/Services/HerdrPendingAlertState.cs",
       "classes": [
-        "AgentSessionLaunchFailureTests",
-        "PhoneHomeReconciliationTests",
-        "SessionReconciliationServiceTests",
-        "WorktreeRetirementRaceTests"
+        "SessionReconciliationServiceTests"
       ]
     },
     {
@@ -29769,7 +29824,7 @@
         "ChannelOutboundMaterializationTests",
         "ChannelOutboundPolicyTests",
         "ChannelOutboundRecoveryTests",
-        "ChatChannelServiceTests",
+        "ChatChannelStoreTests",
         "IncidentPageNotifierTests",
         "TrackerSyncNotifierTests"
       ]
@@ -30347,6 +30402,7 @@
         "SubscriptionQuotaGateDispatchTests",
         "SubscriptionUsageHttpTests",
         "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageSampleReaderTests",
         "TerminalRunnerSeatReleaseTests"
       ]
     },
@@ -30731,6 +30787,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PendingRunnerSessionInventory.cs",
       "classes": [
+        "HerdrBoundaryGuardTests",
         "MultiRunnerRecoveryTests"
       ]
     },
@@ -31091,6 +31148,7 @@
       "path": "server/Infrastructure/Data/AgentTaskSnapshotReader.cs",
       "classes": [
         "AgentTaskSnapshotReaderTests",
+        "RepositoryMaintenanceTests",
         "ReviewEvidenceRebindingTests"
       ]
     },
@@ -31175,6 +31233,26 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ChatChannelStore.cs",
+      "classes": [
+        "AgentAttachHerdrTests",
+        "AgentSessionBackendTests",
+        "AwayDigestNotifierTests",
+        "BlockedSeatEscalationNotifierTests",
+        "BlockedTaskNotifierTests",
+        "ChannelBridgeTests",
+        "ChannelInboundRecoveryTests",
+        "ChannelInputWithheldIncidentTests",
+        "ChannelOutboundDeliveryTests",
+        "ChannelOutboundFailureRecordingTests",
+        "ChannelOutboundPolicyTests",
+        "ChatChannelStoreTests",
+        "DecisionCardNotifierTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "IncidentPageNotifierTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/DbCallSiteMetrics.cs",
       "classes": [
         "DbCallSiteMetricsTests",
@@ -31248,11 +31326,49 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/LandingOperationReader.cs",
+      "classes": [
+        "LandRefRetentionTests",
+        "LandingOperationReaderTests",
+        "RepositoryMaintenanceTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/LegacyMigrationChain.cs",
       "classes": [
         "BaselineEquivalenceTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ModelAvailabilityStore.cs",
+      "classes": [
+        "ApiErrorRecoveryServiceTests",
+        "ChannelOutboundDeadlineTests",
+        "CodexCliObservationTests",
+        "CodexDelegateDispatchTests",
+        "ComplexityChainRaceTests",
+        "ComplexityChainRoleTests",
+        "ComplexityChainServiceTests",
+        "ComplexityCreateTests",
+        "ComplexityDispatcherTests",
+        "ComplexityEffectiveHttpTests",
+        "ComplexityRoutingWalkTests",
+        "DefaultRunnerPinTests",
+        "DefaultRunnerRerouteTests",
+        "DelegationCapabilityTests",
+        "HeldModelEscalationTests",
+        "HeldStandingAgentChainTests",
+        "MatrixDefaultComplexityCreateTests",
+        "MatrixDefaultComplexityRoutingTests",
+        "ModelAvailabilityCreateTests",
+        "ModelAvailabilityManualTests",
+        "ModelAvailabilityStoreTests",
+        "RequiredSingleCandidateRefusalTests",
+        "RoutingPinCandidateCreateTests",
+        "RoutingPinCandidateDispatchTests",
+        "RoutingPinCandidateTests"
       ]
     },
     {
@@ -31277,6 +31393,14 @@
       "path": "server/Infrastructure/Data/ProviderSignInIncidentStore.cs",
       "classes": [
         "ProviderSignInIncidentStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/RefProtectionReader.cs",
+      "classes": [
+        "LandRefRetentionTests",
+        "RefProtectionReaderTests",
+        "RepositoryMaintenanceTests"
       ]
     },
     {
@@ -31405,6 +31529,30 @@
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "StandingSpecialistStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/SubscriptionUsageSampleReader.cs",
+      "classes": [
+        "AgentTaskAgentKindTests",
+        "AgentTaskCheckInterpreterTests",
+        "AgentTaskWorktreeBaseCreateTests",
+        "AwayDigestNotifierTests",
+        "AwayDigestProjectionTests",
+        "ChannelInboundRecoveryTests",
+        "ChannelOutboundDeadlineTests",
+        "ChannelOutboundDeliveryTests",
+        "CheckCompactionAutomaticRestartTests",
+        "DelegationCapabilityTests",
+        "ExpectationObservationAdapterTests",
+        "ExpectationWatchdogJobTests",
+        "PipelineSpeedIntegrationTests",
+        "RequiredSingleCandidateRefusalTests",
+        "SpecialistQualificationTests",
+        "StandingSessionSelectionTests",
+        "SubscriptionQuotaGateDispatchTests",
+        "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageSampleReaderTests"
       ]
     },
     {
@@ -37872,7 +38020,9 @@
         "BoardWorkflowStoreTests",
         "CardIdentifierReaderTests",
         "DelegationCostBackfillStoreTests",
+        "LandingOperationReaderTests",
         "ProviderSignInIncidentStoreTests",
+        "RefProtectionReaderTests",
         "ReviewRoundReaderTests",
         "TranscriptUsageReaderTests"
       ]
@@ -44145,6 +44295,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryBoardWorkflowStore.cs",
       "classes": [
+        "TrackerSyncNotifierTests",
         "WorkflowDefinitionLoaderTests"
       ]
     },
@@ -44155,9 +44306,22 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryChatChannelStore.cs",
+      "classes": [
+        "ChatChannelServiceTests",
+        "TrackerSyncNotifierTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDelegationCostBackfillStore.cs",
       "classes": [
         "DelegationCostBackfillTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
+      "classes": [
+        "ModelAvailabilityTests"
       ]
     },
     {

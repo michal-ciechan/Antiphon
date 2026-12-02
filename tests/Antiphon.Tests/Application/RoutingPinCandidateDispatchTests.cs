@@ -500,7 +500,7 @@ public sealed class RoutingPinCandidateDispatchTests
 
         await using var db2 = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
-        var availability = new ModelAvailability(db2, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(db2, settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
@@ -576,7 +576,7 @@ public sealed class RoutingPinCandidateDispatchTests
 
         await using var db2 = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
-        var availability = new ModelAvailability(db2, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db2), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         var routing = new ComplexityRoutingService(db2, settings, TimeProvider.System, availability);
         var pins = new RoutingPinService(db2, TimeProvider.System, NullLogger<RoutingPinService>.Instance);
         var tasks = new AgentTaskService(
@@ -765,7 +765,7 @@ public sealed class RoutingPinCandidateDispatchTests
         });
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         return services.BuildServiceProvider().CreateScope().ServiceProvider
@@ -776,7 +776,7 @@ public sealed class RoutingPinCandidateDispatchTests
     {
         var db = CreateContext(schema);
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [workspace.Path] });
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

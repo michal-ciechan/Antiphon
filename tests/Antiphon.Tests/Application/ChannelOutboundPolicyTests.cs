@@ -359,7 +359,7 @@ public sealed class ChannelOutboundPolicyTests
         db.ChangeTracker.Clear();
         try
         {
-            var service = new ChatChannelService(db, TimeProvider.System,
+            var service = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), TimeProvider.System,
                 new FakeAntiphonMessagingClient(), settings);
             await Should.ThrowAsync<ValidationException>(() => service.UpdateAsync(channelId,
                 new UpdateChatChannelRequest(OutboundAgentProfile: "conversion", DigestEnabled: true),
@@ -427,7 +427,7 @@ public sealed class ChannelOutboundPolicyTests
 
         try
         {
-            var service = new ChatChannelService(db, TimeProvider.System,
+            var service = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), TimeProvider.System,
                 new FakeAntiphonMessagingClient(), settings);
             var initial = (await service.GetAllAsync(CancellationToken.None)).Single(c => c.Id == channelId);
             initial.OutboundAgentProfile.ShouldBeNull();

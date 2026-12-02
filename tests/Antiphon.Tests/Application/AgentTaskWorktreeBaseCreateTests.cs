@@ -404,7 +404,7 @@ public class AgentTaskWorktreeBaseCreateTests
             };
         }
         var quota = scenario == "quota"
-            ? new SubscriptionQuotaGate(new SubscriptionUsageReader(db, TimeProvider.System),
+            ? new SubscriptionQuotaGate(new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
                 Options.Create(new SubscriptionQuotaGateSettings()), TimeProvider.System,
                 NullLogger<SubscriptionQuotaGate>.Instance)
             : null;

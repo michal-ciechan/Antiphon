@@ -198,7 +198,7 @@ public class IncidentPageNotifierTests
             Db = db;
             Clock = clock;
             Messaging = messaging;
-            _channels = new ChatChannelService(db, clock, producer);
+            _channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), clock, producer);
             Notifier = BuildNotifier();
         }
 
@@ -225,7 +225,7 @@ public class IncidentPageNotifierTests
         public void ReplaceProducer(FakeAntiphonMessagingClient producer)
         {
             Messaging = producer;
-            _channels = new ChatChannelService(Db, Clock, producer);
+            _channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(Db), Clock, producer);
             Notifier = BuildNotifier();
         }
 

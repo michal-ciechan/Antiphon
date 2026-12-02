@@ -2,9 +2,7 @@ using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -14,8 +12,10 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0338 S4: <see cref="ChatChannelService.SendAsync"/> stamps outbound LastReplyAt /
 /// LastReplyPreview and leaves inbound LastMessageAt / LastAuthor / LastChannelMessageId alone.
+/// The channel row lives in an in-memory store (CARD-1729 Phase 9); the EF store's set-based stamp has its own
+/// Postgres test.
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public class ChatChannelServiceTests
 {
     [Test]
@@ -24,8 +24,8 @@ public class ChatChannelServiceTests
         var inboundAt = new DateTime(2026, 9, 3, 12, 0, 0, DateTimeKind.Utc);
         var clock = new FakeTimeProvider(new DateTimeOffset(inboundAt.AddMinutes(12)));
         var id = Guid.NewGuid();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        db.ChatChannels.Add(new ChatChannel
+        var store = new InMemoryChatChannelStore();
+        store.Channels.Insert(new ChatChannel
         {
             Id = id,
             Provider = "telegram",
@@ -39,27 +39,18 @@ public class ChatChannelServiceTests
             CreatedAt = inboundAt,
             UpdatedAt = inboundAt,
         });
-        await db.SaveChangesAsync();
 
-        try
-        {
-            var producer = new FakeAntiphonMessagingClient();
-            var service = new ChatChannelService(db, clock, producer);
-            await service.SendAsync(id, "digest ping", CancellationToken.None);
+        var producer = new FakeAntiphonMessagingClient();
+        var service = new ChatChannelService(store, clock, producer);
+        await service.SendAsync(id, "digest ping", CancellationToken.None);
 
-            producer.SentReplies.ShouldHaveSingleItem().Text.ShouldBe("digest ping");
+        producer.SentReplies.ShouldHaveSingleItem().Text.ShouldBe("digest ping");
 
-            await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-            var row = await verify.ChatChannels.AsNoTracking().SingleAsync(c => c.Id == id);
-            row.LastReplyAt.ShouldBe(clock.GetUtcNow().UtcDateTime);
-            row.LastReplyPreview.ShouldBe("digest ping");
-            row.LastMessageAt.ShouldBe(inboundAt);
-            row.LastAuthor.ShouldBe("Mike");
-            row.LastChannelMessageId.ShouldBe("inbound-1");
-        }
-        finally
-        {
-            await db.ChatChannels.Where(c => c.Id == id).ExecuteDeleteAsync();
-        }
+        var row = store.Channels.FirstOrDefault(c => c.Id == id).ShouldNotBeNull();
+        row.LastReplyAt.ShouldBe(clock.GetUtcNow().UtcDateTime);
+        row.LastReplyPreview.ShouldBe("digest ping");
+        row.LastMessageAt.ShouldBe(inboundAt);
+        row.LastAuthor.ShouldBe("Mike");
+        row.LastChannelMessageId.ShouldBe("inbound-1");
     }
 }

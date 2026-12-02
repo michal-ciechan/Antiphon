@@ -294,7 +294,7 @@ public sealed class ChannelOutboundService
         string? unavailable = null;
         if (profileName is not null && _settings.Profiles.TryGetValue(profileName, out profile))
         {
-            try { await ChatChannelService.ValidateOutboundBindingAsync(_db, _settings, channel!, ct); }
+            try { await ChatChannelService.ValidateOutboundBindingAsync(new ChatChannelStore(_db), _settings, channel!, ct); }
             catch (ValidationException ex) { unavailable = ex.Message; }
         }
 

@@ -270,7 +270,7 @@ public sealed class RoutingPinCandidateTests
         {
             var settings = Options.Create(new DelegationSettings());
             var model = new ModelAvailability(
-                db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+                new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
             routing = new ComplexityRoutingService(db, settings, TimeProvider.System, model);
         }
 

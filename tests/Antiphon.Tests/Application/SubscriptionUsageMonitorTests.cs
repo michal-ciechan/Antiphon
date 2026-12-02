@@ -295,7 +295,7 @@ public sealed class SubscriptionUsageMonitorTests
         await SeedSampleAsync(h.SessionId, h.AgentId, key, remaining: null, newestUnparsed, SubscriptionUsageParseStatus.Unparsed);
 
         await using var db = CreateContext();
-        var reader = new SubscriptionUsageReader(db, TimeProvider.System);
+        var reader = new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System);
         var snap = await reader.GetLatestAsync(AgentKind.Codex, key, CancellationToken.None);
         snap.ShouldNotBeNull();
         snap.RemainingPercent.ShouldBe(10);

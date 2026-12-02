@@ -825,7 +825,7 @@ public sealed class DefaultRunnerRerouteTests
     private static AgentTaskService TaskService(AppDbContext db, string directory, RecordingSessionStopper? stopper = null)
     {
         var settings = Options.Create(new DelegationSettings { AllowedRoots = [directory] });
-        var availability = new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance);
+        var availability = new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance);
         return new AgentTaskService(
             db,
             new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
@@ -890,7 +890,7 @@ public sealed class DefaultRunnerRerouteTests
         });
         services.AddScoped<AgentTaskService>();
         services.AddScoped<RoutingPinService>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<AgentTaskDispatcher>();
         var dispatcher = services.BuildServiceProvider().CreateScope().ServiceProvider

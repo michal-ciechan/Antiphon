@@ -495,7 +495,7 @@ public class RoutingPinCreateTests
         TimeProvider.System,
         NullLogger<AgentTaskService>.Instance,
         modelAvailability: availability
-            ? new ModelAvailability(db, TimeProvider.System, NullLogger<ModelAvailability>.Instance)
+            ? new ModelAvailability(new Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore(db), TimeProvider.System, NullLogger<ModelAvailability>.Instance)
             : null,
         routingPins: Pins(db));
 

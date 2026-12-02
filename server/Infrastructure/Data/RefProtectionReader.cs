@@ -1,17 +1,18 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
-/// CARD-1432 D-5: the tasks whose <c>refs/antiphon/{land,progress}/&lt;task&gt;/</c> refs must stay
-/// (investigation §2, with the CARD-1446 D-3 correction: a Ready sync debt is paid, not open, and the
-/// D-4 clause: an Active landing whose Cleanup is Abandoned is not protected).
-/// A task with no database row is not protected.
+/// CARD-1729 Phase 9: <see cref="IRefProtectionReader"/> over the caller's <see cref="AppDbContext"/>; the query that
+/// was <c>AntiphonRefProtection.QueryAsync</c>, unchanged. CARD-1432 D-5: the tasks whose
+/// <c>refs/antiphon/{land,progress}/&lt;task&gt;/</c> refs must stay (investigation section 2, with the CARD-1446 D-3
+/// correction: a Ready sync debt is paid, not open, and the D-4 clause: an Active landing whose Cleanup is Abandoned is
+/// not protected). A task with no database row is not protected.
 /// </summary>
-public static class AntiphonRefProtection
+public sealed class RefProtectionReader(AppDbContext db) : IRefProtectionReader
 {
     private static readonly AgentTaskStatus[] LiveTask =
         [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
@@ -26,8 +27,7 @@ public static class AntiphonRefProtection
         WorktreeRetirementState.CommandStarted, WorktreeRetirementState.Partial,
     ];
 
-    /// <summary>The protected subset of <paramref name="taskIds"/>, or the whole protected set when it is null.</summary>
-    public static async Task<HashSet<Guid>> QueryAsync(AppDbContext db, IReadOnlyCollection<Guid>? taskIds, CancellationToken ct)
+    public async Task<HashSet<Guid>> ProtectedTaskIdsAsync(IReadOnlyCollection<Guid>? taskIds, CancellationToken ct)
     {
         var ids = taskIds?.Distinct().ToList();
         var protectedIds = new HashSet<Guid>();

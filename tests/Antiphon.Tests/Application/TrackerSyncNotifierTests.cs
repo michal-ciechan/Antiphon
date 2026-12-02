@@ -5,9 +5,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -18,9 +16,10 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0171 §8: every notification outcome. The sync has already committed by the time the
 /// notifier runs, so nothing here may throw — a failure is a reason on the run result.
+/// Boards and channels live in in-memory stores per test (CARD-1729 Phase 9), so the title lookup sees only this
+/// test's channels; the EF stores have their own Postgres tests.
 /// </summary>
-[Category("Integration")]
-[NotInParallel]
+[Category("Unit")]
 public class TrackerSyncNotifierTests
 {
     [Test]
@@ -276,25 +275,23 @@ public class TrackerSyncNotifierTests
 
     private sealed class Harness : IAsyncDisposable
     {
-        private readonly List<Guid> _projectIds = [];
-        private readonly List<Guid> _channelIds = [];
         private readonly string _tempRoot =
             Path.Combine(Path.GetTempPath(), $"antiphon-notify-{Guid.NewGuid():N}");
 
         public Harness(IAntiphonMessagingProducer? producer)
         {
-            Db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
             Messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
-            var channels = new ChatChannelService(Db, clock, producer ?? Messaging);
-            Notifier = new TrackerSyncNotifier(Db, channels, NullLogger<TrackerSyncNotifier>.Instance);
+            var channels = new ChatChannelService(Channels, clock, producer ?? Messaging);
+            Notifier = new TrackerSyncNotifier(Boards.Open(), Channels, channels, NullLogger<TrackerSyncNotifier>.Instance);
         }
 
-        public AppDbContext Db { get; }
+        public InMemoryBoardWorkflowTables Boards { get; } = new();
+        public InMemoryChatChannelStore Channels { get; } = new();
         public FakeAntiphonMessagingClient Messaging { get; }
         public TrackerSyncNotifier Notifier { get; }
 
-        public async Task<ChatChannel> SeedChannelAsync(string title, string externalId, bool enabled = true)
+        public Task<ChatChannel> SeedChannelAsync(string title, string externalId, bool enabled = true)
         {
             var now = DateTime.UtcNow;
             var channel = new ChatChannel
@@ -308,13 +305,11 @@ public class TrackerSyncNotifierTests
                 CreatedAt = now,
                 UpdatedAt = now
             };
-            Db.ChatChannels.Add(channel);
-            await Db.SaveChangesAsync();
-            _channelIds.Add(channel.Id);
-            return channel;
+            Channels.Channels.Insert(channel);
+            return Task.FromResult(channel);
         }
 
-        public async Task<Board> SeedBoardAsync(string name, string? notifyChannel)
+        public Task<Board> SeedBoardAsync(string name, string? notifyChannel)
         {
             var now = DateTime.UtcNow;
             var project = new Project
@@ -369,31 +364,18 @@ public class TrackerSyncNotifierTests
                 Board = board
             });
 
-            Db.Projects.Add(project);
-            await Db.SaveChangesAsync();
-            _projectIds.Add(project.Id);
-            return board;
+            Boards.Seed(project);
+            return Task.FromResult(board);
         }
 
-        public async Task CleanupAsync()
+        public Task CleanupAsync()
         {
-            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-            if (_channelIds.Count > 0)
-                await db.ChatChannels.Where(c => _channelIds.Contains(c.Id)).ExecuteDeleteAsync();
-            if (_projectIds.Count > 0)
-            {
-                var boardIds = await db.Boards
-                    .Where(b => _projectIds.Contains(b.ProjectId)).Select(b => b.Id).ToListAsync();
-                await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
-                await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync();
-                await db.Projects.Where(p => _projectIds.Contains(p.Id)).ExecuteDeleteAsync();
-            }
-
             try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, true); }
             catch (IOException) { /* best effort */ }
+            return Task.CompletedTask;
         }
 
-        public ValueTask DisposeAsync() => Db.DisposeAsync();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class ThrowingProducer : IAntiphonMessagingProducer

@@ -1,10 +1,23 @@
 # Herdr boundary allow-list (owner decision 2026-12-01; HerdrBoundaryGuardTests).
-# Non-Herdr server files that still name a Herdr server type directly. Later slices move each
-# site behind IHerdrLane and delete its row. This list may only shrink: a new reference fails,
-# and so does a row whose reference has gone.
-# <operation group> | <repository-relative path> | <Herdr type>
-launch-options | server/Application/Services/AgentControlService.cs | HerdrLaunchContextResolver
-launch-options | server/Application/Services/AgentSessionService.cs | HerdrLaunchContextResolver
-placement | server/Application/Services/AgentService.cs | HerdrPlacementLock
-reconciliation | server/Application/Services/SessionReconciliationService.cs | HerdrPendingAlertState
-status-overlay | server/Infrastructure/Supervision/AgentSupervisorHostedService.cs | HerdrStatusCorroborationService
+# Non-Herdr server files that still name a Herdr server type, a Herdr wire/contract type, a Herdr
+# method of ISessionRunnerClient, or RunnerCapabilityFeatures.Herdr*. Later slices move each site
+# behind IHerdrLane and delete its row. This list may only shrink: a new reference fails, and so
+# does a row whose reference has gone. Exempt files are listed in the test and in
+# docs/herdr-sessions.md ("Herdr boundary").
+# <operation group> | <repository-relative path> | <Herdr type, runner-client method, or RunnerCapabilityFeatures.Herdr*>
+
+# attach-inspect: POST /api/agents/{id}/attach-herdr (CARD-0213). The resolver row is the
+# attach-only workspace-key lookup, which runs only when DI supplies the resolver (production
+# does not register it).
+attach-inspect | server/Api/Endpoints/AgentEndpoints.cs | AttachHerdrAsync
+attach-inspect | server/Application/Services/AgentControlService.cs | AttachHerdrAsync
+attach-inspect | server/Application/Services/AgentControlService.cs | HerdrAttachRequest
+attach-inspect | server/Application/Services/AgentControlService.cs | HerdrLaunchContextResolver
+attach-inspect | server/Application/Services/AgentControlService.cs | HerdrProblemTypes
+attach-inspect | server/Application/Services/AgentControlService.cs | InspectHerdrPaneAsync
+attach-inspect | server/Application/Services/AgentControlService.cs | RunnerCapabilityFeatures.HerdrAttach
+
+# delivery-ceilings: Herdr-unreachable deferral of queued input (CARD-0186 S3).
+delivery-ceilings | server/Application/Services/SessionMessageQueueService.cs | HerdrPendingReasons
+delivery-ceilings | server/Application/Services/SessionMessageQueueService.cs | HerdrProblemTypes
+delivery-ceilings | server/Application/Services/SessionMessageQueueService.Expectations.cs | HerdrPendingReasons

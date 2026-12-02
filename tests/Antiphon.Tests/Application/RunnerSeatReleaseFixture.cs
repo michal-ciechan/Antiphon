@@ -238,7 +238,7 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.AddSingleton<AgentTaskReplyService>();
                     services.AddSingleton<CompletionNoteFlushQueue>();
                     services.AddScoped<AgentTaskLandNotificationService>();
-                    services.AddScoped<SubscriptionUsageReader>();
+                    services.AddScoped<Antiphon.Server.Application.Interfaces.ISubscriptionUsageSampleReader, Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader>(); services.AddScoped<SubscriptionUsageReader>();
                     services.AddScoped<SubscriptionQuotaGate>();
                     services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
                     services.AddSingleton<LaunchRecorder>();

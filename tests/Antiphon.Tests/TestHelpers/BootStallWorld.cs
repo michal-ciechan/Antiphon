@@ -256,7 +256,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
             ClaudeProjectsRoot = Path.Combine(Path.GetTempPath(), "antiphon-c1151-boot-no-jsonl"),
         }));
         services.AddSingleton<DelegateBindRefusalRecovery>();
-        services.AddScoped<ModelAvailability>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<AgentReviewCheckpointService>();
         services.AddScoped<AgentFilesService>();
         services.AddScoped<AgentTaskDispatcher>();
