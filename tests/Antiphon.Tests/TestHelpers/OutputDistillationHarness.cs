@@ -76,6 +76,7 @@ internal sealed class OutputDistillationHarness : IDisposable
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.AddScoped<IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
         services.AddScoped<IModelAvailability, ModelAvailability>();
         services.AddSingleton<OutputDistillationQueue>();
         services.AddSingleton<SpecialistFailureQueue>();

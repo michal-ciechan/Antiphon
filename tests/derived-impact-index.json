@@ -11666,9 +11666,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ModelAvailabilityStore.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "RoutingPinCreateTests",
         "AgentSupervisionTests",
@@ -11689,6 +11689,7 @@
         "EfCompiledQueryCacheTests",
         "ModelAvailabilityDispatcherTests",
         "OrchestratorInstructionsRefreshTests",
+        "OutputDistillationDeliveryTests",
         "OutputDistillationDispatchTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",

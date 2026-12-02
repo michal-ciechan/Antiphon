@@ -598,6 +598,7 @@ public class OutputDistillationDeliveryTests
                 f.Provider = AgentTaskSettlementRaceTests.BuildHarness(s => {
                     s.AddLogging(b => b.AddProvider(f._logs));
                     s.AddSingleton(Options.Create(f.Settings)); s.AddSingleton<ISessionRunnerClient, FakeSessionRunnerClient>();
+                    s.AddScoped<IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
                     s.AddScoped<IModelAvailability, ModelAvailability>();
                     s.AddSingleton(p => new PtyDeliveryProfile(p.GetRequiredService<IServiceScopeFactory>(),
                         NullLogger<PtyDeliveryProfile>.Instance, Options.Create(f.Settings), TimeProvider.System, modern ? "modern" : "inbox", windowsBuild: 19041));
