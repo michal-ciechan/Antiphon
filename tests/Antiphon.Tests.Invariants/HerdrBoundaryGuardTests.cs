@@ -75,8 +75,13 @@ public sealed class HerdrBoundaryGuardTests
         var missingExemptions = WireBoundaryFiles.Where(path => !File.Exists(Path.Combine(root, path))).ToList();
         missingExemptions.ShouldBeEmpty("an exempt wire-boundary file has moved; update WireBoundaryFiles and docs/herdr-sessions.md");
 
-        var actual = Scan(ReadServerSources(root));
-        actual.Count.ShouldBeGreaterThan(0, "census found no remaining references; the scan is broken or the list is due to be emptied");
+        var sources = ReadServerSources(root).ToList();
+        // The allow-list is empty (slice 5), so arm the census on the exempt Herdr files instead:
+        // the lane itself must still name Herdr types, or the scan has stopped seeing references.
+        Scan(sources, honourExemptions: false).Count.ShouldBeGreaterThan(0,
+            "census found no Herdr references even in the exempt files; the scan is broken");
+
+        var actual = Scan(sources);
 
         var unlisted = actual.Except(allowed).Order(StringComparer.Ordinal).ToList();
         unlisted.ShouldBeEmpty("reach Herdr through IHerdrLane instead; unlisted references:"
@@ -153,12 +158,12 @@ public sealed class HerdrBoundaryGuardTests
         ]);
     }
 
-    internal static HashSet<string> Scan(IEnumerable<(string Path, string Source)> sources)
+    internal static HashSet<string> Scan(IEnumerable<(string Path, string Source)> sources, bool honourExemptions = true)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (path, source) in sources)
         {
-            if (IsExempt(path) || !MayReference(source))
+            if ((honourExemptions && IsExempt(path)) || !MayReference(source))
                 continue;
             foreach (var token in CSharpSyntaxTree.ParseText(source).GetRoot().DescendantTokens())
             {

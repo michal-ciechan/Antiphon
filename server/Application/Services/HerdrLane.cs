@@ -23,17 +23,23 @@ public sealed class HerdrLane : IHerdrLane
     private readonly HerdrSupervisionStateService? _supervision;
     private readonly HerdrPendingAlertState? _pendingAlerts;
     private readonly HerdrStatusCorroborationService? _corroboration;
+    // Attach only: the adopted pane's workspace key is resolved only when DI supplies this
+    // resolver. Production composition does not register it, so production attaches send "none"
+    // (since CARD-0213). Whether to change that is an owner decision; keep it optional.
+    private readonly HerdrLaunchContextResolver? _attachContext;
 
     public HerdrLane(
         AppDbContext db,
         HerdrSupervisionStateService supervision,
         HerdrPendingAlertState pendingAlerts,
-        HerdrStatusCorroborationService? corroboration = null)
+        HerdrStatusCorroborationService? corroboration = null,
+        HerdrLaunchContextResolver? attachContext = null)
     {
         _db = db;
         _supervision = supervision;
         _pendingAlerts = pendingAlerts;
         _corroboration = corroboration;
+        _attachContext = attachContext;
     }
 
     private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts)
@@ -45,19 +51,24 @@ public sealed class HerdrLane : IHerdrLane
     private HerdrLane() { }
 
     /// <summary>
-    /// Pairing, headline, evidence and launch-option shaping only, for callers outside a request
-    /// scope and for hand-built harnesses. Members that need the database, the supervision state,
+    /// Pairing, headline, evidence, launch-option shaping, attach/inspect and the delivery
+    /// unreachable classification only, for callers outside a request scope (the singleton
+    /// delivery queue) and for hand-built harnesses. Members that need the database, the supervision state,
     /// the pending-alert clock or the corroboration sweep throw.
     /// </summary>
     public static IHerdrLane PolicyOnly { get; } = new HerdrLane();
 
-    /// <summary>A full lane over the caller's own context, for services built without DI.</summary>
+    /// <summary>
+    /// A full lane over the caller's own context, for services built without DI.
+    /// <paramref name="attachContext"/> is the optional attach workspace-key resolver.
+    /// </summary>
     public static IHerdrLane Create(
         AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
-        AgentSessionLaunchQueue launchQueue, IEventBus? eventBus = null) =>
+        AgentSessionLaunchQueue launchQueue, IEventBus? eventBus = null,
+        HerdrLaunchContextResolver? attachContext = null) =>
         new HerdrLane(
             db, new HerdrSupervisionStateService(db, settings, clock, launchQueue, eventBus),
-            new HerdrPendingAlertState());
+            new HerdrPendingAlertState(), attachContext: attachContext);
 
     /// <summary>
     /// A lane over the caller's own context without the supervision hold, for services built
@@ -180,6 +191,86 @@ public sealed class HerdrLane : IHerdrLane
         (_corroboration ?? throw new InvalidOperationException(
             "This Herdr lane has no status corroboration; resolve IHerdrLane from the service provider."))
         .SweepAsync(cancellationToken);
+
+    public async Task<AdoptablePane> InspectPaneAsync(
+        ISessionRunnerClient runner, AgentKind kind, string paneId, CancellationToken cancellationToken)
+    {
+        if (await runner.GetSessionBackendCapabilityMismatchAsync(cancellationToken) is { } herdrMismatch)
+            throw new ConflictException(herdrMismatch, HerdrProblemTypes.Refused);
+
+        var caps = await runner.GetCapabilitiesAsync(cancellationToken);
+        if (caps?.Features is not { } features
+            || !features.Contains(RunnerCapabilityFeatures.HerdrAttach, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ConflictException(
+                "The session runner does not advertise herdr-attach. Rebuild and restart it: scripts/antiphon restart-session-runner.",
+                HerdrProblemTypes.Refused);
+        }
+
+        var inspect = await runner.InspectHerdrPaneAsync(paneId, cancellationToken);
+        if (!TryMapKind(kind, out var expectedKind)
+            || !string.Equals(inspect.Agent, expectedKind, StringComparison.Ordinal))
+        {
+            throw new ConflictException(
+                $"pane {paneId} is '{inspect.Agent ?? "none"}' where '{expectedKind}' was expected",
+                HerdrProblemTypes.KindMismatch);
+        }
+
+        if (inspect.BoundToSessionId is Guid bound)
+        {
+            throw new ConflictException(
+                $"pane {paneId} is bound to session {bound:D} ({inspect.BoundOrigin ?? "unknown"})",
+                HerdrProblemTypes.PaneBound);
+        }
+
+        if (inspect.Foreground.Count != 1)
+        {
+            throw new ConflictException(
+                $"pane {paneId} foreground is not a single {expectedKind} process",
+                HerdrProblemTypes.PaneForeign);
+        }
+
+        var occupant = inspect.Foreground[0];
+        return new AdoptablePane(
+            paneId, expectedKind, occupant.Pid, occupant.Cwd, occupant.StartTimeUtc, inspect.NativeSessionId);
+    }
+
+    public async Task<string> ResolveAttachWorkspaceKeyAsync(
+        AgentSession session, Agent agent, CancellationToken cancellationToken)
+    {
+        if (_attachContext is null)
+            return "none";
+        var opts = await _attachContext.ResolveAsync(session, agent, agent.Name, cancellationToken);
+        return opts.WorkspaceKey;
+    }
+
+    public Task AttachPaneAsync(
+        ISessionRunnerClient runner, Guid sessionId, AdoptablePane pane, AgentKind kind, string workspaceKey,
+        CancellationToken cancellationToken)
+    {
+        var transcriptFormat = kind switch
+        {
+            AgentKind.Grok => TranscriptFormats.Grok,
+            AgentKind.Codex => TranscriptFormats.Codex,
+            _ => TranscriptFormats.Claude,
+        };
+        return runner.AttachHerdrAsync(
+            new HerdrAttachRequest(
+                sessionId,
+                pane.PaneId,
+                pane.ExpectedKind,
+                transcriptFormat,
+                pane.Pid,
+                workspaceKey,
+                pane.NativeSessionId),
+            cancellationToken);
+    }
+
+    public bool IsUnreachable(Exception failure) =>
+        failure is ServiceUnavailableException { Code: HerdrProblemTypes.Unreachable };
+
+    public bool IsPendingUnreachable(string? pending) =>
+        string.Equals(pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal);
 
     private HerdrSupervisionStateService Supervision => _supervision
         ?? throw new InvalidOperationException(

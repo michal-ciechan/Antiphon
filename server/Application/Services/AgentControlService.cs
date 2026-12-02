@@ -53,10 +53,6 @@ public sealed class AgentControlService : ICompactionContinuationResume
     // do not silently reroute.
     private readonly ModelAvailability? _modelAvailability;
     private readonly ISessionRunnerClient? _sessionRunner;
-    // Attach only (attach-inspect group, a later Herdr-boundary slice): the adopted pane's
-    // workspace key is resolved only when DI supplies this resolver. Production composition does
-    // not register it, so production attaches send "none"; the attach slice decides.
-    private readonly HerdrLaunchContextResolver? _herdrContext;
     private readonly PolicyRefreshService? _policyRefresh;
     private readonly OrchestratorWorkspaceWarningService? _workspaceWarning;
     private readonly IHerdrLane _herdr;
@@ -97,7 +93,6 @@ public sealed class AgentControlService : ICompactionContinuationResume
         ApiKeyEnvResolver? apiKeyEnvResolver = null,
         SubscriptionQuotaGate? quotaGate = null,
         ISessionRunnerClient? sessionRunner = null,
-        HerdrLaunchContextResolver? herdrContext = null,
         ModelAvailability? modelAvailability = null,
         PolicyRefreshService? policyRefresh = null,
         OrchestratorWorkspaceWarningService? workspaceWarning = null,
@@ -134,7 +129,6 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _apiKeyEnvResolver = apiKeyEnvResolver;
         _quotaGate = quotaGate;
         _sessionRunner = sessionRunner;
-        _herdrContext = herdrContext;
         _modelAvailability = modelAvailability;
         _policyRefresh = policyRefresh;
         _workspaceWarning = workspaceWarning;
@@ -1206,65 +1200,30 @@ public sealed class AgentControlService : ICompactionContinuationResume
     /// Inspect is read-only; the DB row is written Starting before the runner binds anything.
     /// Nothing is typed (no remote-control, no launch note, no queue flush).
     /// </summary>
-    public async Task<AgentDetailDto> AttachHerdrAsync(Guid agentId, AttachHerdrPaneRequest request, CancellationToken ct,
+    public async Task<AgentDetailDto> AttachPaneAsync(Guid agentId, AttachHerdrPaneRequest request, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.PaneId))
-            throw new ConflictException("paneId is required.", HerdrProblemTypes.Refused);
+            throw new ConflictException("paneId is required.", IHerdrLane.RefusedCode);
 
         var agent = await LockAgentAsync(agentId, ct);
         if (agent.SessionBackend != SessionBackend.Herdr)
         {
             throw new ConflictException(
                 $"Agent '{agent.Name}' is not on the Herdr session backend.",
-                HerdrProblemTypes.Refused);
+                IHerdrLane.RefusedCode);
         }
 
         _herdr.ValidateSessionBackendPairing(SessionBackend.Herdr, agent.Kind);
 
         if (await HasLiveSessionAsync(agent, ct))
-            throw new ConflictException($"Agent '{agent.Name}' already has a live session.", HerdrProblemTypes.SessionActive);
+            throw new ConflictException($"Agent '{agent.Name}' already has a live session.", IHerdrLane.SessionActiveCode);
 
         if (_sessionRunner is null)
-            throw new ServiceUnavailableException("Session runner is not configured.", HerdrProblemTypes.Unreachable);
+            throw new ServiceUnavailableException("Session runner is not configured.", IHerdrLane.UnreachableCode);
 
-        if (await _sessionRunner.GetSessionBackendCapabilityMismatchAsync(ct) is { } herdrMismatch)
-            throw new ConflictException(herdrMismatch, HerdrProblemTypes.Refused);
-
-        var caps = await _sessionRunner.GetCapabilitiesAsync(ct);
-        if (caps?.Features is not { } features
-            || !features.Contains(RunnerCapabilityFeatures.HerdrAttach, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new ConflictException(
-                "The session runner does not advertise herdr-attach. Rebuild and restart it: scripts/antiphon restart-session-runner.",
-                HerdrProblemTypes.Refused);
-        }
-
-        var inspect = await _sessionRunner.InspectHerdrPaneAsync(request.PaneId, ct);
-        if (!_herdr.TryMapKind(agent.Kind, out var expectedKind)
-            || !string.Equals(inspect.Agent, expectedKind, StringComparison.Ordinal))
-        {
-            throw new ConflictException(
-                $"pane {request.PaneId} is '{inspect.Agent ?? "none"}' where '{expectedKind}' was expected",
-                HerdrProblemTypes.KindMismatch);
-        }
-
-        if (inspect.BoundToSessionId is Guid bound)
-        {
-            throw new ConflictException(
-                $"pane {request.PaneId} is bound to session {bound:D} ({inspect.BoundOrigin ?? "unknown"})",
-                HerdrProblemTypes.PaneBound);
-        }
-
-        if (inspect.Foreground.Count != 1)
-        {
-            throw new ConflictException(
-                $"pane {request.PaneId} foreground is not a single {expectedKind} process",
-                HerdrProblemTypes.PaneForeign);
-        }
-
-        var occupant = inspect.Foreground[0];
+        var pane = await _herdr.InspectPaneAsync(_sessionRunner, agent.Kind, request.PaneId, ct);
 
         if (await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.AgentId == agent.Id
                 && t.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
@@ -1273,10 +1232,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
             throw new ConflictException("A ref-only task cannot adopt a desktop pane.",
                 "ref_only_control_requires_remote_binding");
 
-        var cwd = occupant.Cwd is { Length: > 0 } processCwd
+        var cwd = pane.Cwd is { Length: > 0 } processCwd
             ? Path.GetFullPath(processCwd)
             : Path.GetFullPath(agent.WorkingDirectory);
-        var sessionId = inspect.NativeSessionId ?? Guid.NewGuid();
+        var sessionId = pane.NativeSessionId ?? Guid.NewGuid();
         WorkspaceReservationSnapshot? admitted = null;
         if (_workspaceUse is not null)
         {
@@ -1328,14 +1287,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         : owner?.Name ?? "another agent";
                     throw new ConflictException(
                         $"session {sessionId:D} is owned by {ownerName}",
-                        HerdrProblemTypes.SessionIdTaken);
+                        IHerdrLane.SessionIdTakenCode);
                 }
 
                 session = existing;
                 session.StandingAgentId ??= agent.IsPoolDelegate ? null : agent.Id;
                 var resumeNow = UtcNow();
                 session.Status = SessionStatus.Starting;
-                session.StartedAt = occupant.StartTimeUtc ?? resumeNow;
+                session.StartedAt = pane.StartTimeUtc ?? resumeNow;
                 session.LastSeenAt = resumeNow;
                 session.EndedAt = null;
                 session.ExitCode = null;
@@ -1371,7 +1330,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     Cols = 120,
                     Rows = 30,
                     CreatedAt = now,
-                    StartedAt = occupant.StartTimeUtc ?? now,
+                    StartedAt = pane.StartTimeUtc ?? now,
                     LastSeenAt = now,
                     TuiProfileRevisionId = null,
                     EffectiveModelId = null,
@@ -1393,11 +1352,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
             await _db.SaveChangesAsync(ct);
 
-            if (_herdrContext is not null)
-            {
-                var opts = await _herdrContext.ResolveAsync(session, agent, agent.Name, ct);
-                workspaceKey = opts.WorkspaceKey;
-            }
+            // "none" unless the lane holds the launch-context resolver (production does not).
+            workspaceKey = await _herdr.ResolveAttachWorkspaceKeyAsync(session, agent, ct);
         }
         catch
         {
@@ -1408,24 +1364,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
             throw;
         }
 
-        var transcriptFormat = agent.Kind switch
-        {
-            AgentKind.Grok => TranscriptFormats.Grok,
-            AgentKind.Codex => TranscriptFormats.Codex,
-            _ => TranscriptFormats.Claude,
-        };
         try
         {
-            await _sessionRunner.AttachHerdrAsync(
-                new HerdrAttachRequest(
-                    sessionId,
-                    request.PaneId,
-                    expectedKind,
-                    transcriptFormat,
-                    occupant.Pid,
-                    workspaceKey,
-                    inspect.NativeSessionId),
-                ct);
+            await _herdr.AttachPaneAsync(_sessionRunner, sessionId, pane, agent.Kind, workspaceKey, ct);
         }
         catch (Exception ex)
         {

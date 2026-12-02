@@ -56,7 +56,7 @@ public class AgentAttachHerdrTests
                 await seed.SaveChangesAsync();
             }
 
-            var detail = await harness.Control.AttachHerdrAsync(
+            var detail = await harness.Control.AttachPaneAsync(
                 agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             detail.Status.ShouldBe(AgentStatus.Running);
@@ -154,14 +154,14 @@ public class AgentAttachHerdrTests
 
             if (shape is "foreign-stamp" or "conflicting-legacy" or "worktree" or "pool")
             {
-                (await Should.ThrowAsync<ConflictException>(() => harness.Control.AttachHerdrAsync(
+                (await Should.ThrowAsync<ConflictException>(() => harness.Control.AttachPaneAsync(
                     agent.Id, new AttachHerdrPaneRequest(pane.PaneId), default))).Code.ShouldBe(HerdrProblemTypes.SessionIdTaken);
                 await using var verify = CreateContext();
                 (await verify.AgentSessions.FindAsync(nativeId))!.Status.ShouldBe(SessionStatus.Stopped);
                 fake.Requests.Any(r => r.GetProperty("method").GetString() == "pane.send_text").ShouldBeFalse();
                 return;
             }
-            var detail = await harness.Control.AttachHerdrAsync(
+            var detail = await harness.Control.AttachPaneAsync(
                 agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
             detail.LiveSession!.Id.ShouldBe(nativeId);
 
@@ -208,7 +208,7 @@ public class AgentAttachHerdrTests
             row.PoolProviderProjectionJson = null;
             await scoped.SaveChangesAsync();
 
-            await harness.Control.AttachHerdrAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
+            await harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             await using var verify = CreateContext();
             var stored = await verify.Agents.AsNoTracking().SingleAsync(a => a.Id == agent.Id);
@@ -247,7 +247,7 @@ public class AgentAttachHerdrTests
             row.PoolClaudeEffort = "xhigh";
             await scoped.SaveChangesAsync();
 
-            await harness.Control.AttachHerdrAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
+            await harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             var stored = await verify.Agents.AsNoTracking().SingleAsync(a => a.Id == agent.Id);
@@ -274,7 +274,7 @@ public class AgentAttachHerdrTests
                 CancellationToken.None);
 
             var ptyEx = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(pty.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
+                harness.Control.AttachPaneAsync(pty.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
             ptyEx.Code.ShouldBe(HerdrProblemTypes.Refused);
 
             var herdr = await CreateGrokHerdrAgentAsync(harness, cwd);
@@ -284,7 +284,7 @@ public class AgentAttachHerdrTests
             await db.SaveChangesAsync();
 
             var rawEx = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(herdr.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
+                harness.Control.AttachPaneAsync(herdr.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
             rawEx.Code.ShouldBe("herdr_refused");
         }
         finally
@@ -307,11 +307,11 @@ public class AgentAttachHerdrTests
             using var grok = PinGrokHome(tempRoot, nativeId, cwd);
             var pane = SeedGrokPane(fake, nativeId, cwd);
             var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
-            await harness.Control.AttachHerdrAsync(
+            await harness.Control.AttachPaneAsync(
                 agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             var ex = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(
+                harness.Control.AttachPaneAsync(
                     agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None));
             ex.Code.ShouldBe(HerdrProblemTypes.SessionActive);
         }
@@ -334,7 +334,7 @@ public class AgentAttachHerdrTests
             var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
 
             var ex = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(agent.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
+                harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest("w2:p3"), CancellationToken.None));
             ex.Code.ShouldBe(HerdrProblemTypes.Refused);
             ex.Message.ShouldContain("herdr-attach");
         }
@@ -384,7 +384,7 @@ public class AgentAttachHerdrTests
             }
 
             var ex = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(
+                harness.Control.AttachPaneAsync(
                     agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None));
             ex.Code.ShouldBe(HerdrProblemTypes.SessionIdTaken);
             ex.Message.ShouldContain(other.Name);
@@ -411,7 +411,7 @@ public class AgentAttachHerdrTests
             var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
 
             var ex = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(
+                harness.Control.AttachPaneAsync(
                     agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None));
             ex.Code.ShouldBe(HerdrProblemTypes.TranscriptNotFound);
 
@@ -441,7 +441,7 @@ public class AgentAttachHerdrTests
             using var grok = PinGrokHome(tempRoot, nativeId, cwd);
             var pane = SeedGrokPane(fake, nativeId, cwd);
             var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
-            await harness.Control.AttachHerdrAsync(
+            await harness.Control.AttachPaneAsync(
                 agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             await harness.Control.StopAsync(agent.Id, CancellationToken.None);
@@ -476,7 +476,7 @@ public class AgentAttachHerdrTests
             var pane = SeedGrokPane(fake, nativeId, cwd);
             var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
 
-            await harness.Control.AttachHerdrAsync(
+            await harness.Control.AttachPaneAsync(
                 agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None);
 
             var launches = await ActiveLaunchesAtAsync(cwd);
@@ -521,7 +521,7 @@ public class AgentAttachHerdrTests
             }
 
             var ex = await Should.ThrowAsync<ConflictException>(() =>
-                harness.Control.AttachHerdrAsync(
+                harness.Control.AttachPaneAsync(
                     agent.Id, new AttachHerdrPaneRequest(pane.PaneId), CancellationToken.None));
 
             ex.Code.ShouldBe(shape == "runner-refusal" ? HerdrProblemTypes.TranscriptNotFound : HerdrProblemTypes.SessionIdTaken);
@@ -691,6 +691,15 @@ public class AgentAttachHerdrTests
         services.AddScoped<CardService>();
         services.AddScoped<BoardService>();
         services.AddScoped<HerdrLaunchContextResolver>();
+        // The attach workspace-key resolver now lives in the lane (Herdr boundary slice 5); this
+        // harness keeps resolving it, as it did when AgentControlService took the resolver itself.
+        services.AddScoped<IHerdrLane>(sp => HerdrLane.Create(
+            sp.GetRequiredService<AppDbContext>(),
+            sp.GetRequiredService<IOptions<SupervisionSettings>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<AgentSessionLaunchQueue>(),
+            sp.GetRequiredService<IEventBus>(),
+            attachContext: sp.GetRequiredService<HerdrLaunchContextResolver>()));
         services.AddScoped<AgentSupervisorService>();
         // CARD-0664 A8: admission is live in this harness; CleanupAsync removes its temp-root rows.
         services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();

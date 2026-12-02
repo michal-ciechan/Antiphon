@@ -78,7 +78,20 @@ way non-Herdr server code reaches Herdr behaviour. Today it covers:
   `PreflightNamedPlacementAsync` (named-tab capability check and runner placement check);
 - reconciliation: `RetainPendingAlerts`, `TryRaisePendingAlert` (the HerdrUnreachable pending-alert
   clock);
-- status overlay: `CorroborateStatusAsync` (one HerdrStatusDisagreement sweep).
+- status overlay: `CorroborateStatusAsync` (one HerdrStatusDisagreement sweep);
+- attach/inspect (CARD-0213, `POST /api/agents/{id}/attach-herdr`, served by
+  `AgentControlService.AttachPaneAsync`): `InspectPaneAsync` (runner capability mismatch, the
+  `herdr-attach` capability, the read-only pane inspect and its kind/bound/foreground checks; it
+  returns an `AdoptablePane`), `ResolveAttachWorkspaceKeyAsync` and `AttachPaneAsync` (builds the
+  runner attach request), plus the refusal codes `RefusedCode`, `SessionActiveCode`,
+  `UnreachableCode` and `SessionIdTakenCode`. The workspace key is resolved only when the lane was
+  given `HerdrLaunchContextResolver` (an optional constructor parameter, and the last parameter of
+  `HerdrLane.Create`); production composition does not register the resolver, so a production
+  attach sends workspace key `none`, as it has since CARD-0213. Changing that is an owner decision;
+- delivery (CARD-0186 S3): `IsUnreachable` (a runner call failed with 503 `herdr_unreachable`) and
+  `IsPendingUnreachable` (live `Pending` metadata says Herdr is unreachable). The singleton
+  `SessionMessageQueueService` reaches them through the stateless `HerdrLane.PolicyOnly`; the
+  delivery semantics (defer, never charge an attempt, park or kill) are unchanged.
 
 The lane is scoped: the hold, launch-option resolution and the placement lock use the caller's
 `AppDbContext` and transaction. The pending-alert clock (`HerdrPendingAlertState`) and status
@@ -102,14 +115,11 @@ Herdr method of `ISessionRunnerClient` (`InspectHerdrPaneAsync`, `AttachHerdrAsy
 boundary: `ISessionRunnerClient.cs`, `Dtos/AgentLaunchSpec.cs` (it carries the launch options to
 the runner), and under `server/Infrastructure/Agents/SessionRunner/` the `SessionRunnerHttpClient`,
 `RunnerScopedSessionRunnerClient`, `RoutingSessionRunnerClient`, `PhoneHome*RunnerClient` and
-`RunnerContractMapper` files. The allow-list may only shrink; its remaining groups are the later
-slices:
-
-- attach-inspect: the attach flow in `AgentControlService` and its endpoint, including the
-  attach-only workspace-key lookup through `HerdrLaunchContextResolver` (it runs only when DI
-  supplies that resolver; production composition does not register it, so a production attach
-  sends workspace key `none`);
-- delivery-ceilings: the Herdr-unreachable input deferral in `SessionMessageQueueService`.
+`RunnerContractMapper` files. The allow-list is empty since slice 5 (the attach-inspect and
+delivery-ceilings groups moved behind the lane). The file stays, with its header, so the guard
+stays armed: any new reference fails. Move it behind `IHerdrLane` rather than adding a row. With
+no rows to count, the guard proves the scan still works by finding references in the exempt Herdr
+files.
 
 ## Pwsh cache (CARD-1813)
 

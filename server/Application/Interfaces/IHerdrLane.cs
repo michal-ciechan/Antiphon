@@ -9,14 +9,28 @@ namespace Antiphon.Server.Application.Interfaces;
 /// The Herdr session-backend boundary (owner decision 2026-12-01): the only way non-Herdr server
 /// code reaches Herdr behaviour, so the integration can move into its own project. It covers
 /// kind/backend pairing, the supervision hold, failure evidence, launch options, placement, the
-/// reconciliation pending-alert clock and the status overlay; later slices extend it (attach,
-/// disposal, delivery ceilings, labels).
+/// reconciliation pending-alert clock, the status overlay, pane attach/inspect and the delivery
+/// unreachable classification.
 /// <c>HerdrBoundaryGuardTests</c> rejects new direct references. Owner: docs/herdr-sessions.md.
 /// </summary>
 public interface IHerdrLane
 {
     /// <summary>Conflict code a Start refusal carries while the Herdr supervision hold is set.</summary>
     const string HeldCode = "herdr_supervision_held";
+
+    // Problem codes an attach refusal carries (CARD-0213). The values are the runner's wire codes.
+
+    /// <summary>409: the request or the runner cannot attach this pane.</summary>
+    const string RefusedCode = HerdrProblemTypes.Refused;
+
+    /// <summary>409: the agent already has a live session.</summary>
+    const string SessionActiveCode = HerdrProblemTypes.SessionActive;
+
+    /// <summary>503: no session runner is configured (or Herdr is unreachable).</summary>
+    const string UnreachableCode = HerdrProblemTypes.Unreachable;
+
+    /// <summary>409: the pane's native session id already belongs to another owner.</summary>
+    const string SessionIdTakenCode = HerdrProblemTypes.SessionIdTaken;
 
     // Kind/backend pairing (CARD-0160 / CARD-0187).
 
@@ -116,4 +130,48 @@ public interface IHerdrLane
     /// HerdrStatusDisagreement incidents it raised.
     /// </summary>
     Task<int> CorroborateStatusAsync(CancellationToken cancellationToken);
+
+    // Attach/inspect (CARD-0213): bind a standing agent to an operator pane Antiphon did not launch.
+
+    /// <summary>
+    /// The runner-side attach preconditions, in order: the runner's backend-capability mismatch
+    /// (409 <see cref="RefusedCode"/>), the <c>herdr-attach</c> capability (409
+    /// <see cref="RefusedCode"/>), then the read-only pane inspect and its kind, binding and
+    /// single-foreground checks (409 <c>herdr_kind_mismatch</c>, <c>herdr_pane_bound</c>,
+    /// <c>herdr_pane_foreign</c>). Nothing is written, typed or renamed.
+    /// </summary>
+    Task<AdoptablePane> InspectPaneAsync(
+        ISessionRunnerClient runner, AgentKind kind, string paneId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The Herdr workspace key an attach sends for the adopted session (after the session row is
+    /// saved). <c>"none"</c> unless this lane was given the launch-context resolver.
+    /// </summary>
+    Task<string> ResolveAttachWorkspaceKeyAsync(AgentSession session, Agent agent, CancellationToken cancellationToken);
+
+    /// <summary>Asks the runner to bind <paramref name="pane"/> to <paramref name="sessionId"/>.</summary>
+    Task AttachPaneAsync(
+        ISessionRunnerClient runner, Guid sessionId, AdoptablePane pane, AgentKind kind, string workspaceKey,
+        CancellationToken cancellationToken);
+
+    // Delivery (CARD-0186 S3): Herdr unreachable defers queued input; never a kill.
+
+    /// <summary>True when a runner call failed with the 503 Herdr-unreachable problem code.</summary>
+    bool IsUnreachable(Exception failure);
+
+    /// <summary>True when a session's live <c>Pending</c> metadata says Herdr is unreachable.</summary>
+    bool IsPendingUnreachable(string? pending);
 }
+
+/// <summary>
+/// An inspected pane that passed <see cref="IHerdrLane.InspectPaneAsync"/>: its single foreground
+/// process and the native conversation id Herdr reported, if any.
+/// </summary>
+/// <param name="PaneId">The pane id the operator supplied.</param>
+/// <param name="ExpectedKind">The herdr agent-kind string the pane matched.</param>
+/// <param name="Pid">The foreground process id.</param>
+/// <param name="Cwd">The foreground process working directory, when reported.</param>
+/// <param name="StartTimeUtc">The foreground process start time, when reported.</param>
+/// <param name="NativeSessionId">The native conversation id, when Herdr found one.</param>
+public sealed record AdoptablePane(
+    string PaneId, string ExpectedKind, int Pid, string? Cwd, DateTime? StartTimeUtc, Guid? NativeSessionId);

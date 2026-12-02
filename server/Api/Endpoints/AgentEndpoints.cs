@@ -174,7 +174,7 @@ public static class AgentEndpoints
             AgentControlService service,
             CancellationToken cancellationToken) =>
         {
-            return Results.Ok(await service.AttachHerdrAsync(id, request, cancellationToken,
+            return Results.Ok(await service.AttachPaneAsync(id, request, cancellationToken,
                 admissionWait: WorkspaceAdmissionWaitPolicy.Interactive));
         });
 

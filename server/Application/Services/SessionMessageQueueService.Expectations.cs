@@ -81,7 +81,7 @@ public sealed partial class SessionMessageQueueService
                     if (ceilings.Backend == DeliveryBackend.HerdrPane
                         && string.Equals(meta.AgentStatus, "blocked", StringComparison.OrdinalIgnoreCase))
                         return ExpectationSendResult.Refuse("herdr_blocked");
-                    if (string.Equals(meta.Pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal))
+                    if (Herdr.IsPendingUnreachable(meta.Pending))
                         return ExpectationSendResult.Refuse("backend_unreachable");
                 }
                 if (await ModalBlockReasonAsync(db, sessionId, ct) is { } dialogReason)

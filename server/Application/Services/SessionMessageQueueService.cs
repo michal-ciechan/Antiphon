@@ -55,6 +55,10 @@ internal sealed class OverlayQuestionClosedException : Exception
 /// </summary>
 public sealed partial class SessionMessageQueueService
 {
+    // The Herdr boundary (docs/herdr-sessions.md): this queue is a singleton, so it uses the
+    // stateless policy members only (the unreachable classification of CARD-0186 S3).
+    private static readonly IHerdrLane Herdr = HerdrLane.PolicyOnly;
+
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
     private readonly ConcurrentDictionary<Task, byte> _lateConfirmDispatches = new();
     private readonly IServiceScopeFactory _scopeFactory;
@@ -590,7 +594,7 @@ public sealed partial class SessionMessageQueueService
                 }
 
                 if (await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } pendingMeta
-                    && string.Equals(pendingMeta.Pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal))
+                    && Herdr.IsPendingUnreachable(pendingMeta.Pending))
                 {
                     throw new ConflictException(
                         $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
@@ -1066,7 +1070,7 @@ public sealed partial class SessionMessageQueueService
             }
 
             if (await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } pendingMeta
-                && string.Equals(pendingMeta.Pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal))
+                && Herdr.IsPendingUnreachable(pendingMeta.Pending))
             {
                 throw new ConflictException(
                     $"Agent session '{sessionId}' cannot accept input because herdr is unreachable; try again when it is back.");
@@ -2566,7 +2570,7 @@ public sealed partial class SessionMessageQueueService
         // CARD-0186 S3: herdr unreachable (pending adoption, or 503 herdr_unreachable) → defer.
         // No attempt charged, nothing parked, never killed.
         if (await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } pendingMeta
-            && string.Equals(pendingMeta.Pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal))
+            && Herdr.IsPendingUnreachable(pendingMeta.Pending))
         {
             _logger.LogDebug(
                 "Deferring delivery to herdr session {SessionId}: Pending={Pending}",
@@ -4114,7 +4118,7 @@ public sealed partial class SessionMessageQueueService
         or PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedBeforeSend };
 
     private static bool IsHerdrUnreachable(Exception ex) =>
-        ex is ServiceUnavailableException { Code: HerdrProblemTypes.Unreachable }
+        Herdr.IsUnreachable(ex)
         || ex is ServiceUnavailableException { Code: var code }
             && (code == PhoneHomeProblemTypes.Unavailable
                 || string.Equals(code, "phone_home_unavailable", StringComparison.Ordinal))
@@ -4789,7 +4793,7 @@ public sealed partial class SessionMessageQueueService
                 if (ceilings?.Backend == DeliveryBackend.HerdrPane
                     && await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { } live
                     && (string.Equals(live.AgentStatus, "blocked", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(live.Pending, HerdrPendingReasons.Unreachable, StringComparison.Ordinal)))
+                        || Herdr.IsPendingUnreachable(live.Pending)))
                 {
                     _logger.LogInformation(
                         "Withholding confirm-loop Enter for herdr session {SessionId}: agent_status={Status} pending={Pending}",
