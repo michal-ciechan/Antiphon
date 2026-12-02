@@ -714,7 +714,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 401,
+      "classes": 402,
       "reason": "allowlist"
     },
     {
@@ -2064,9 +2064,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 143,
+      "classes": 144,
       "reason": "cap",
-      "owed": 118,
+      "owed": 119,
       "first": [
         "LiveLaneIsolationTests",
         "OpenCodeAdapterTests",
@@ -2113,6 +2113,7 @@
         "CodexAdapterIntegrationTests",
         "CodexAdapterLocalShellTests",
         "CodexBootPointerCanaryTests",
+        "CodexBoundaryGuardTests",
         "CodexCommandLengthSessionTests",
         "CodexDelegateDispatchTests",
         "CodexPhoneHomeCreateTests",
@@ -6396,9 +6397,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -6451,6 +6452,7 @@
         "ClaudeEffortByRoleDispatchTests",
         "ClosingReportNudgeLifecycleTests",
         "CodexBootPointerCanaryTests",
+        "CodexBoundaryGuardTests",
         "CodexDelegateDispatchTests",
         "ComplexityDispatcherTests",
         "DataRetentionServiceTests",
@@ -7466,18 +7468,17 @@
       "reason": "cap",
       "owed": 129,
       "first": [
+        "AgentTuiProfileConcurrencyTests",
         "BoardServiceIntegrationTests",
         "Card0168InteractiveProbeTests",
         "CardCorrectionIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
-        "ChannelInboundRecoveryTests",
-        "ChannelOutboundDeadlineTests"
+        "ChannelInboundRecoveryTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
-        "AgentProtocolAdapterFactoryTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCheckInterpreterTests",
@@ -7497,6 +7498,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTuiLaunchResolverTests",
+        "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
         "BoardServiceIntegrationTests",
         "BootWedgeRelaunchParityTests",
@@ -10408,13 +10410,15 @@
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests"
       ],
       "owedClasses": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests"
       ]
     },
@@ -13029,9 +13033,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 449,
+      "classes": 450,
       "reason": "cap",
-      "owed": 424,
+      "owed": 425,
       "first": [
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
@@ -13172,6 +13176,7 @@
         "CodexAdapterIntegrationTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
+        "CodexBoundaryGuardTests",
         "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "CodexCliVersionProbeTests",
@@ -19498,6 +19503,13 @@
       ]
     },
     {
+      "path": "server/Application/Core/AgentKindIntegrations.cs",
+      "classes": [
+        "AgentProtocolAdapterFactoryTests",
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/AgentTaskLandingState.cs",
       "classes": [
         "AgentTaskDispatchBaseGuardTests",
@@ -19622,10 +19634,17 @@
       ]
     },
     {
+      "path": "server/Application/Core/CodexAgentKindIntegration.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/CodexLaunchArgs.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
         "CardSpawnModelArgumentTests",
+        "CodexAgentKindIntegrationTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
         "CodexDelegateDispatchTests",
@@ -21308,6 +21327,14 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IAgentKindIntegration.cs",
+      "classes": [
+        "AgentProtocolAdapterFactoryTests",
+        "CodexAgentKindIntegrationTests",
+        "CodexBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IAgentProtocolAdapter.cs",
       "classes": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -21601,6 +21628,7 @@
     {
       "path": "server/Application/Interfaces/ISessionRunnerClient.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests"
       ]
     },
@@ -25336,6 +25364,7 @@
         "AgentAttachHerdrTests",
         "AgentSessionBackendTests",
         "C1729LayeringGuardTests",
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
         "SessionReconciliationServiceTests"
       ]
@@ -28117,12 +28146,12 @@
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentLaunchEnvTests",
+        "AgentProtocolAdapterFactoryTests",
         "AgentRegistrySettingsTests",
         "AgentRegistryTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
-        "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileServiceTests",
         "ApiKeyLaunchPathTests",
         "ClaudeAdapterLocalShellTests",
@@ -29212,6 +29241,7 @@
     {
       "path": "server/Composition/AntiphonComposition.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
         "PostgresConnectionPolicyGuardTests"
       ]
@@ -30917,6 +30947,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Agents/Pty/CodexRunnerAgentKindIntegration.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Agents/Pty/RawPtyAdapter.cs",
       "classes": [
         "RawPtyAdapterTests"
@@ -30969,6 +31005,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PendingRunnerSessionInventory.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
         "MultiRunnerRecoveryTests"
       ]
@@ -31124,6 +31161,7 @@
         "CodexAccountBootstrapFailureTests",
         "CodexAdapterIntegrationTests",
         "CodexBootPointerCanaryTests",
+        "CodexBoundaryGuardTests",
         "CodexCommandLengthSessionTests",
         "CodexResponseAnalyzerTests",
         "CodexStartupDeliveryTests",
@@ -32859,7 +32897,8 @@
     {
       "path": "src/Antiphon.Agents.Pty/CodexAccountBootstrap.cs",
       "classes": [
-        "CodexAccountBootstrapTests"
+        "CodexAccountBootstrapTests",
+        "CodexAgentKindIntegrationTests"
       ]
     },
     {
@@ -38971,8 +39010,21 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Invariants/HerdrBoundaryGuardTests.cs",
+      "classes": [
+        "CodexBoundaryGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Invariants/codex-boundary-allowlist.txt",
+      "classes": [
+        "CodexBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt",
       "classes": [
+        "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests"
       ]
     },
