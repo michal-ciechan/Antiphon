@@ -49,6 +49,14 @@ public class ReviewSimpleChangeTests
     private static FileChange Modified(string path, string after) => new(path, true, Values, after);
 
     [Test]
+    public void ReplaceFirst_matches_an_LF_snippet_in_CRLF_text()
+    {
+        const string text = "tag: old\r\ntag: old\r\n";
+
+        ReplaceFirst(text, "tag: old\n", "tag: new\r\n").ShouldBe("tag: new\ntag: old\n");
+    }
+
+    [Test]
     public void A_release_tag_bump_in_any_values_file_is_simple()
     {
         var after = Values.Replace("7.1.275", "7.1.287").Replace("# the web tenant", "# the web tenant, bumped");
