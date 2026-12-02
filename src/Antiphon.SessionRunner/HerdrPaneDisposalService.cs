@@ -104,7 +104,7 @@ public sealed class HerdrPaneDisposalService
             // from accidentally enabling this newer runner's destructive implementation.
             if (request.GuardMode != "antiphon-best-effort")
                 return SaveResult(operation, "Refused", HerdrPaneDisposalCodes.GuardUnavailable, null).Receipt;
-            await using var lease = await _runtime.Placement.LockPaneAsync(p.PaneId, cancellationToken);
+            await using var lease = await _runtime.Herdr.Placement.LockPaneAsync(p.PaneId, cancellationToken);
             var sent = false;
             var confirmed = false;
             try
@@ -162,7 +162,7 @@ public sealed class HerdrPaneDisposalService
         if (operation.Reviewed is not { } reviewed) return operation;
         if (operation.Receipt.Outcome == "Unknown")
         {
-            await using var lease = await _runtime.Placement.LockPaneAsync(reviewed.PaneId, ct);
+            await using var lease = await _runtime.Herdr.Placement.LockPaneAsync(reviewed.PaneId, ct);
             var presence = await TryPresenceAsync(reviewed, ct);
             if (presence.OriginalAbsent)
                 return Cleanup(SaveResult(operation, "AlreadyAbsent", "herdr_pane_already_absent", false, presence.ReplacementPresent));
@@ -170,7 +170,7 @@ public sealed class HerdrPaneDisposalService
         }
         if (operation.Receipt.CleanupPending && operation.Receipt.Outcome is "Closed" or "AlreadyAbsent")
         {
-            await using var lease = await _runtime.Placement.LockPaneAsync(reviewed.PaneId, ct);
+            await using var lease = await _runtime.Herdr.Placement.LockPaneAsync(reviewed.PaneId, ct);
             return Cleanup(operation); // file cleanup only; never re-close
         }
         return operation;

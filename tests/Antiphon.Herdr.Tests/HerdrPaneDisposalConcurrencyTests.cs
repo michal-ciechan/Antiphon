@@ -43,7 +43,7 @@ public sealed class HerdrPaneDisposalConcurrencyTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Backend.BeforeClose = async () => { entered.SetResult(); await release.Task; };
         var disposing = h.Service.ExecuteAsync(h.Request(p), default); await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var acquisition = h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        var acquisition = h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         try { acquisition.IsCompleted.ShouldBeFalse(); }
         finally { release.SetResult(); }
         (await disposing).Outcome.ShouldBe("Closed"); await using var lease = await acquisition.WaitAsync(TimeSpan.FromSeconds(5));
@@ -51,9 +51,9 @@ public sealed class HerdrPaneDisposalConcurrencyTests
     [Test] public async Task C461_G074_Claims_rechecked_under_lease()
     {
         await using var h = new HerdrPaneDisposalFixture(); await h.StartAsync(); var p = await h.PreviewAsync();
-        var lease = await h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        var lease = await h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         var operation = h.Service.ExecuteAsync(h.Request(p), default);
-        await using var claim = h.Runtime.Placement.Claim(h.SessionId, "w1", p.TabId, h.PaneId, false);
+        await using var claim = h.Runtime.Herdr.Placement.Claim(h.SessionId, "w1", p.TabId, h.PaneId, false);
         await lease.DisposeAsync();
         (await operation).Code.ShouldBe(HerdrProblemTypes.PaneBound); h.Backend.Closes.ShouldBe(0);
     }
@@ -63,7 +63,7 @@ public sealed class HerdrPaneDisposalConcurrencyTests
         var other = h.Fake.Workspaces.SelectMany(w => w.Tabs).SelectMany(t => t.Panes).First(pane => pane.PaneId != h.PaneId);
         other.Tokens = new() { ["antiphon-session"] = h.SessionId.ToString() };
         var second = await h.Service.PreviewAsync(new(other.PaneId, h.SessionId), default);
-        await using var pinned = await h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        await using var pinned = await h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         using var cancel = new CancellationTokenSource(); var blocked = h.Service.ExecuteAsync(h.Request(p), cancel.Token);
         try { (await h.Service.ExecuteAsync(h.Request(second), default).WaitAsync(TimeSpan.FromSeconds(5))).Outcome.ShouldBe("Closed"); blocked.IsCompleted.ShouldBeFalse(); }
         finally { cancel.Cancel(); }
@@ -91,15 +91,15 @@ public sealed class HerdrPaneDisposalConcurrencyTests
         h.Fake.Workspaces[0].Tokens!["antiphon-ws"] = "owned-test";
         var tab = h.Fake.Workspaces[0].Tabs.Single(t => t.Panes.Any(p => p.PaneId == h.PaneId));
         var child = new HerdrPaneChild(h.Client, h.Settings, NullLogger.Instance,
-            () => [new(h.SessionId, tab.TabId, h.PaneId, tab.Number)], new Probe(), h.Runtime.Placement);
+            () => [new(h.SessionId, tab.TabId, h.PaneId, tab.Number)], new Probe(), h.Runtime.Herdr.Placement);
         if (actor == "named") tab.Panes.RemoveAll(p => p.PaneId != h.PaneId);
         if (actor == "reuse") HerdrLastPane.FromSidecar(HerdrPaneDisposalServiceTests.Sidecar(h) with { Origin = HerdrPaneOrigins.Launched }, "test")
             .SaveAtomic(HerdrLastPane.PathFor(h.Settings.SessionLogPath, h.SessionId));
         if (actor is "attach" or "kill") h.Occupied("claude");
         if (actor == "kill") await child.AttachExistingAsync(HerdrPaneDisposalServiceTests.Sidecar(h), default);
-        var held = await h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        var held = await h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         var lockOrder = new List<string>();
-        if (trace) h.Runtime.Placement.LockRequested += kind => lockOrder.Add(kind);
+        if (trace) h.Runtime.Herdr.Placement.LockRequested += kind => lockOrder.Add(kind);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         Task task = actor switch
         {
@@ -188,7 +188,7 @@ public sealed class HerdrPaneDisposalConcurrencyTests
         await h.Runtime.AdoptOrphanedHostsAsync(new Probe(), default);
         h.Runtime.Get(h.SessionId).Pending.ShouldBe(HerdrPendingReasons.Unreachable);
         await h.StartAsync();
-        var held = await h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        var held = await h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         var adoption = h.Runtime.SweepVanishedSessionsAsync(new Probe(), default);
         try { await Task.Delay(100); adoption.IsCompleted.ShouldBeFalse(); }
         finally { await held.DisposeAsync(); }
@@ -200,7 +200,7 @@ public sealed class HerdrPaneDisposalConcurrencyTests
         await using var h = new HerdrPaneDisposalFixture(); await h.StartAsync(); h.Occupied();
         (HerdrPaneDisposalServiceTests.Sidecar(h) with { Origin = HerdrPaneOrigins.Launched }).SaveAtomic(HerdrPaneSidecar.PathFor(h.Settings.SessionLogPath, h.SessionId));
         await h.Runtime.AdoptOrphanedHostsAsync(new Probe(), default);
-        var held = await h.Runtime.Placement.LockPaneAsync(h.PaneId, default);
+        var held = await h.Runtime.Herdr.Placement.LockPaneAsync(h.PaneId, default);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var retirement = Task.Run(() => { started.SetResult(); return h.Runtime.SweepVanishedSessions(new DeadProbe()); });
         await started.Task;

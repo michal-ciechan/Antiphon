@@ -39,7 +39,7 @@ public sealed class RunnerAbsenceArtifactInspection(
     public const string Manifest = "manifest";
     public const string TranscriptSidecar = "transcript-sidecar";
     public const string HerdrSidecar = "herdr-sidecar";
-    public const string HerdrLastPane = "herdr-last-pane";
+    public const string HerdrLastPaneArtifact = "herdr-last-pane";
     public const string Custody = "custody-reservation";
     public const string Watermark = "launch-generation-watermark";
 
@@ -52,8 +52,8 @@ public sealed class RunnerAbsenceArtifactInspection(
         var found = new List<string>();
         if (Present(PtyHostManifest.PathFor(settings.PtyHostManifestDir, sessionId))) found.Add(Manifest);
         if (Present(Antiphon.SessionRunner.TranscriptSidecar.PathFor(settings.SessionLogPath, sessionId))) found.Add(TranscriptSidecar);
-        if (Present(HerdrPaneSidecar.PathFor(settings.SessionLogPath, sessionId))) found.Add(HerdrSidecar);
-        if (Present(Antiphon.SessionRunner.HerdrLastPane.PathFor(settings.SessionLogPath, sessionId))) found.Add(HerdrLastPane);
+        if (Present(IHerdrRunnerBackend.SidecarPathFor(settings.SessionLogPath, sessionId))) found.Add(HerdrSidecar);
+        if (Present(IHerdrRunnerBackend.LastPanePathFor(settings.SessionLogPath, sessionId))) found.Add(HerdrLastPaneArtifact);
         if (custodyReserved(sessionId)) found.Add(Custody);
         if (!string.IsNullOrWhiteSpace(launchGenerationsPath)
             && Present(Path.Combine(launchGenerationsPath, sessionId.ToString("N") + ".generation")))

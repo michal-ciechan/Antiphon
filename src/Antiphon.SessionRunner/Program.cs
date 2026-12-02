@@ -130,13 +130,9 @@ builder.Services.PostConfigure<SessionRunnerSettings>(settings =>
     builder.Configuration.GetSection("GrokRules").Bind(settings.GrokRules);
     settings.GrokRules.Validate();
 });
-// CARD-0120: the raw client is additive only. No launch or delivery path resolves it until the
-// explicitly separate Herdr backend slices opt a session in; HerdrSettings.Enabled defaults false.
-builder.Services.Configure<HerdrSettings>(builder.Configuration.GetSection("SessionRunner:Herdr"));
-builder.Services.AddOptions<HerdrSettings>().Validate(s => s.LabelFollowCooldownMinutes > 0,
-    "LabelFollowCooldownMinutes must be positive").Validate(s => s.LabelFollowObservationTimeoutSeconds > 0,
-    "LabelFollowObservationTimeoutSeconds must be positive").ValidateOnStart();
-builder.Services.AddSingleton<HerdrClient>();
+// Herdr settings (SessionRunner:Herdr, validated on start), client and pane-disposal service (slice 7:
+// HerdrRunnerComposition; Enabled defaults false).
+builder.Services.AddHerdrRunner(builder.Configuration);
 builder.Services.AddSingleton(sp => new RunnerStartupDiagnostics(
     sp.GetRequiredService<ILogger<RunnerStartupDiagnostics>>(),
     Environment.GetEnvironmentVariable("ANTIPHON_STARTUP_ATTEMPT"),
@@ -146,7 +142,6 @@ builder.Services.AddSingleton<SessionRunnerRuntime>();
 // CARD-1153 D-3: the direct-HTTP absence evidence key (optional; missing disables only HTTP certification).
 builder.Services.AddSingleton(sp => new AbsenceEvidenceKeyProvider(
     sp.GetRequiredService<IOptions<SessionRunnerSettings>>(), sp.GetRequiredService<ILogger<AbsenceEvidenceKeyProvider>>()));
-builder.Services.AddSingleton<HerdrPaneDisposalService>();
 builder.Services.AddHealthChecks();
 // Prune PTY-audit dumps on startup and periodically, keeping them within the configured age + count caps
 // (regardless of whether auditing is enabled). A runaway audit dump here once filled a disk with ~894 GB.
@@ -182,11 +177,9 @@ builder.Services.AddHostedService<SessionCpuWatchdogService>();
 builder.Services.AddBuildSlotBroker(builder.Configuration);
 // CARD-0718: host samples stay on this process. The server pulls /host-stats; nothing is written per sample.
 builder.Services.AddHostStats(builder.Configuration);
-// CARD-0162: herdr event pump — always registered; inert unless SessionRunner:Herdr:Enabled.
-// Holds a pipe only while ≥ 1 live herdr session exists. Events are verification triggers, never evidence.
-builder.Services.AddHostedService<HerdrEventPumpService>();
-// CARD-0163: display-only transcript state labels; inert unless the optional Herdr lane is enabled.
-builder.Services.AddHostedService<HerdrStatusPushService>();
+// CARD-0162 / CARD-0163: the herdr event pump and status labels — always registered; inert unless
+// SessionRunner:Herdr:Enabled (HerdrRunnerComposition).
+builder.Services.AddHerdrRunnerHostedServices();
 
 // Resolve environment-over-config once. The runtime carries this same raw request to every host
 // and reports its instance decision through both capability producers and custody.
@@ -294,63 +287,7 @@ app.MapPost("/sessions/{id:guid}/executions/{executionId:guid}/recover-dead-host
 app.MapSessionLaunchRoute();
 app.MapPlatformConstrainedLaunchRoute();
 
-app.MapPost("/herdr/placement/check", async (
-    HerdrPlacementCheckRequest request,
-    SessionRunnerRuntime runtime,
-    CancellationToken cancellationToken) =>
-{
-    try
-    {
-        return Results.Ok(await runtime.CheckHerdrPlacementAsync(request, cancellationToken));
-    }
-    catch (HerdrLaunchException ex)
-    {
-        return HerdrProblemMapper.MapLaunch(ex);
-    }
-    catch (HerdrBackendUnavailableException ex)
-    {
-        return HerdrProblemMapper.MapUnavailable(ex);
-    }
-});
-
-app.MapGet("/herdr/panes/{paneId}", async (
-    string paneId,
-    SessionRunnerRuntime runtime,
-    CancellationToken cancellationToken) =>
-{
-    try
-    {
-        return Results.Ok(await runtime.InspectHerdrPaneAsync(paneId, cancellationToken));
-    }
-    catch (HerdrLaunchException ex)
-    {
-        return HerdrProblemMapper.MapLaunch(ex);
-    }
-    catch (HerdrBackendUnavailableException ex)
-    {
-        return HerdrProblemMapper.MapUnavailable(ex);
-    }
-});
-
-app.MapPost("/sessions/attach", async (
-    HerdrAttachRequest request,
-    SessionRunnerRuntime runtime,
-    CancellationToken cancellationToken) =>
-{
-    try
-    {
-        var session = await runtime.AttachHerdrAsync(request, cancellationToken);
-        return Results.Created($"/sessions/{session.SessionId}", session);
-    }
-    catch (HerdrLaunchException ex)
-    {
-        return HerdrProblemMapper.MapLaunch(ex);
-    }
-    catch (HerdrBackendUnavailableException ex)
-    {
-        return HerdrProblemMapper.MapUnavailable(ex);
-    }
-});
+app.MapHerdrRunnerRoutes();
 
 app.MapSessionObservationRoutes();
 
@@ -491,17 +428,18 @@ internal static class TerminalSeatReleaseRoutes
 {
     internal static void MapRunnerCapabilitiesRoute(this IEndpointRouteBuilder app, RunnerBuildDto runnerBuild)
     {
-        app.MapGet("/capabilities", (IOptions<HerdrSettings> herdrSettings, IOptions<HostStatsSettings> hostStats, SessionRunnerRuntime runtime,
+        app.MapGet("/capabilities", (IOptions<HostStatsSettings> hostStats, SessionRunnerRuntime runtime,
             HttpContext context) =>
         {
             // CARD-0160: advertise from the actual dispatch surface. pty-host is always available;
             // herdr is advertised only when SessionRunner:Herdr:Enabled is true — an Enabled=false
             // runner must not claim herdr or the server's capability gate would green-light a launch
-            // that HerdrClient then refuses.
-            IReadOnlyList<string> sessionBackends = herdrSettings.Value.Enabled
+            // that the Herdr client then refuses.
+            var herdrEnabled = IHerdrRunnerBackend.AdvertisedEnabled(context.RequestServices);
+            IReadOnlyList<string> sessionBackends = herdrEnabled
                 ? [SessionBackends.PtyHost, SessionBackends.Herdr]
                 : [SessionBackends.PtyHost];
-            IReadOnlyList<string> features = herdrSettings.Value.Enabled
+            IReadOnlyList<string> features = herdrEnabled
                 ? [RunnerCapabilityFeatures.HerdrAttach, RunnerCapabilityFeatures.HerdrNamedTabPlacement, HerdrPaneDisposalCodes.Capability, HerdrPaneDisposalCodes.BestEffortCapability, GrokRulesTransport.Capability, RunnerCapabilityFeatures.SessionGenerationV1, RunnerCapabilityFeatures.ConditionalMaintenanceInputV1, RunnerCapabilityFeatures.CompactionContinuationStopV1, RunnerCapabilityFeatures.PtyConditionalReadV1, RunnerCapabilityFeatures.TranscriptSinceV1]
                 : [GrokRulesTransport.Capability, RunnerCapabilityFeatures.SessionGenerationV1, RunnerCapabilityFeatures.ConditionalMaintenanceInputV1, RunnerCapabilityFeatures.CompactionContinuationStopV1, RunnerCapabilityFeatures.PtyConditionalReadV1, RunnerCapabilityFeatures.TranscriptSinceV1];
             if (runtime.VerificationCustodyBackend is not null)

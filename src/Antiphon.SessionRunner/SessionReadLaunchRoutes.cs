@@ -63,7 +63,7 @@ public static class SessionReadLaunchRoutes
         {
             return await next(context);
         }
-        catch (HerdrBackendUnavailableException ex)
+        catch (Exception ex) when (IHerdrRunnerBackend.IsUnavailable(ex))
         {
             return Results.Problem(
                 title: "Herdr unreachable",
@@ -192,9 +192,9 @@ public static class SessionReadLaunchRoutes
             {
                 return Results.Problem(title: ex.Code, detail: ex.Message, statusCode: ex.StatusCode, type: ex.Code);
             }
-            catch (HerdrLaunchException ex)
+            catch (Exception ex) when (IHerdrRunnerBackend.IsLaunchRefusal(ex))
             {
-                return HerdrProblemMapper.MapLaunch(ex);
+                return IHerdrRunnerBackend.MapLaunchRefusal(ex);
             }
             catch (RunnerPlatformLaunchException ex)
             {
@@ -244,9 +244,9 @@ public static class SessionReadLaunchRoutes
             {
                 return Results.Problem(title: ex.Code, detail: ex.Message, statusCode: ex.StatusCode, type: ex.Code);
             }
-            catch (HerdrLaunchException ex)
+            catch (Exception ex) when (IHerdrRunnerBackend.IsLaunchRefusal(ex))
             {
-                return HerdrProblemMapper.MapLaunch(ex);
+                return IHerdrRunnerBackend.MapLaunchRefusal(ex);
             }
             catch (RunnerPlatformLaunchException ex)
             {

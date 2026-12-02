@@ -15,7 +15,7 @@ namespace Antiphon.SessionRunner;
 internal static class NativeResumeGuard
 {
     /// <summary>
-    /// Throws <see cref="HerdrLaunchException"/> (<see cref="HerdrProblemTypes.GrokNativeSessionMissing"/>)
+    /// Throws the Herdr launch refusal (<see cref="IHerdrRunnerBackend.LaunchRefused"/>) (<see cref="HerdrProblemTypes.GrokNativeSessionMissing"/>)
     /// for a Grok <c>--resume &lt;uuid&gt;</c> whose native directory is missing.
     /// </summary>
     public static void Require(
@@ -47,7 +47,7 @@ internal static class NativeResumeGuard
         logger.LogWarning(
             "Refusing grok --resume {ResumeId} for session {SessionId}: no native directory under {SessionsRoot}",
             resumeId, sessionId, sessions);
-        throw new HerdrLaunchException(
+        throw IHerdrRunnerBackend.LaunchRefused(
             $"Cannot resume {resumeId:D} for session {sessionId:D}: native history is missing. Inspect or select owned history; only an explicit fresh start creates another conversation.",
             HerdrProblemTypes.GrokNativeSessionMissing);
     }
@@ -78,7 +78,7 @@ internal static class NativeResumeGuard
         logger.LogWarning(
             "Refusing claude --resume {ResumeId} for session {SessionId}: no such .jsonl under {ProjectsRoot}",
             resumeId, sessionId, projects);
-        throw new HerdrLaunchException(
+        throw IHerdrRunnerBackend.LaunchRefused(
             $"Cannot resume {resumeId:D} for session {sessionId:D}: native history is missing. Inspect or select owned history; only an explicit fresh start creates another conversation.",
             HerdrProblemTypes.ClaudeNativeSessionMissing);
     }

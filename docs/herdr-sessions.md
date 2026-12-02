@@ -170,6 +170,49 @@ same `AgentSessionLaunchQueue` singleton under it). Change-aware selection maps
 `src/Antiphon.Server.Herdr/` (rule `P-SERVER-HERDR`) to `herdr.remainder` and `main.remainder`; the
 linked sources under `server/` stay on `P-SERVER`.
 
+### Herdr boundary in the session runner (slice 7)
+
+Inside `src/Antiphon.SessionRunner` (no project split yet), non-Herdr runner code reaches Herdr only
+through the internal `IHerdrRunnerBackend` (`IHerdrRunnerBackend.cs`), implemented by the sealed
+`HerdrRunnerBackend` that each `SessionRunnerRuntime` builds from its constructor's `HerdrClient?`
+(`SessionRunnerRuntime.Herdr`). The operations, by group:
+
+- R1 enabled/capabilities: `IsAvailable`, `EnsureAvailable`, `PaneReadTimeout`, `Placement` (the pane
+  lease and named-tab claims), and the static `AdvertisedEnabled` that `/capabilities` reads.
+- R2 launch: `LaunchAsync` (the Grok-rules sidecar, the creation effect, the pane launch, the
+  pane-set change, in that order).
+- R3 attach, inspect, placement check: `AttachAsync` (registration and binding; the runtime still
+  holds workspace admission and the launch gate), `InspectPaneAsync`, `CheckPlacementAsync`,
+  `InspectDisposalClaims`.
+- R4 adopt after restart: `RecordWorkspaceCensus`, `AdoptAtStartupAsync` (last-pane retention and
+  the CARD-0186 bar with orphan kill and the CARD-1621 identity upgrade), `RetryPendingAsync`.
+- R5 and R7: `ReadVerifiedAsync` (the verified stamp, surface refresh and label observation behind
+  `GET /sessions/{id}`), `ObserveLabelsAsync`, `SweepLabelsAsync`.
+- R6: `HasDurableSidecar`, `ForgetSidecar`.
+- R8: `HerdrRunnerComposition.AddHerdrRunner` (settings, start-time validation, client, disposal
+  service) and `AddHerdrRunnerHostedServices` (event pump, then status push), called from
+  `Program.cs` where those lines were; `MapHerdrRunnerRoutes` maps `/herdr/placement/check`,
+  `/herdr/panes/{paneId}` and `/sessions/attach`.
+- R9: the statics `IsLaunchRefusal`, `IsUnavailable`, `MapLaunchRefusal`, `MapUnavailable` and
+  `LaunchRefused` (route, dispatcher and `NativeResumeGuard` catches and throws; a filter that tests
+  the type is the same catch).
+- R10: the statics `SidecarPathFor` and `LastPanePathFor` (absence evidence).
+
+The session registry, launch gates, workspace admission, custody and absence evidence stay in the
+runtime; the backend reaches them through the runtime's internal members (`SessionTable`,
+`NewRunnerSession`, `CreationEffectAsync`, `RecordCreationAttemptUnderGate`, `RecordAdoptedAttempt`)
+in the same order and under the same locks. What stays, and why: the Herdr state of each session (the
+pane child behind `ISessionChild`, the pending and retired sidecars, the placement claim) on
+`RunnerSession`, now in its own partial file `SessionRunnerRuntime.RunnerSession.cs`, because it is
+read and written under the session's lock and the pane lease alongside its pty-host state; and the
+runtime constructor's `HerdrClient?` parameter, which DI and the hand-built runtimes use.
+
+`HerdrRunnerBoundaryGuardTests` (tests/Antiphon.Tests.Invariants, syntax tokens only) fails on a
+reference to a runner Herdr type (every `Herdr*`/`IHerdr*` type a runner `Herdr*.cs` file declares,
+except `IHerdrRunnerBackend`) from a file not named `Herdr*.cs` or `IHerdrRunnerBackend.cs` that has no
+row in `tests/Antiphon.Tests.Invariants/herdr-runner-boundary-allowlist.txt`, and on a stale row. Each
+row carries its R-groups; the list only shrinks.
+
 ## Pwsh cache (CARD-1813)
 
 Pty-host launches give each session a private `XDG_CACHE_HOME`. `SessionRunnerRuntime` calls

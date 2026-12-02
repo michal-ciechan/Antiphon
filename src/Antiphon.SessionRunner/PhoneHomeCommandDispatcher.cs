@@ -632,7 +632,7 @@ public sealed class PhoneHomeCommandDispatcher
         {
             return Error(request, ex.Code, ex.Message, 409);
         }
-        catch (HerdrLaunchException ex)
+        catch (Exception ex) when (IHerdrRunnerBackend.IsLaunchRefusal(ex))
         {
             return Error(request, PhoneHomeProblemTypes.UnsupportedTarget, ex.Message, 409);
         }
@@ -649,7 +649,7 @@ public sealed class PhoneHomeCommandDispatcher
         {
             return Error(request, PhoneHomeProblemTypes.UnsupportedTarget, ex.Message, 400);
         }
-        catch (HerdrBackendUnavailableException ex)
+        catch (Exception ex) when (IHerdrRunnerBackend.IsUnavailable(ex))
         {
             // CARD-1365 D-3: the phone-home lane answers the same 503 herdr_unreachable as HTTP, so
             // the server's deferral class is reached instead of an Internal frame read as a conflict.

@@ -35,7 +35,7 @@ public sealed class HerdrAttachWorkspaceGuardTests
         var tab = h.Fake.Workspaces[0].Tabs.Single(t => t.Panes.Any(p => p.PaneId == h.PaneId));
         await using var child = new HerdrPaneChild(h.Client, h.Settings, NullLogger.Instance,
             () => [new(h.SessionId, tab.TabId, h.PaneId, tab.Number)], new HerdrPaneDisposalConcurrencyTests.Probe(),
-            h.Runtime.Placement) { RequiredWorkspacePath = expected };
+            h.Runtime.Herdr.Placement) { RequiredWorkspacePath = expected };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var attach = child.AttachAsync(new(h.SessionId, h.PaneId, "claude", "claude-jsonl", 4243, "owned-test",
             ExpectedNativeSessionId: h.SessionId), timeout.Token);

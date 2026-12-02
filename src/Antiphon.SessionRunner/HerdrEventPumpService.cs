@@ -58,7 +58,7 @@ public sealed class HerdrEventPumpService : BackgroundService
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60), _clock);
-            while (await timer.WaitForNextTickAsync(ct)) await _runtime.SweepHerdrLabelsAsync(ct);
+            while (await timer.WaitForNextTickAsync(ct)) await _runtime.Herdr.SweepLabelsAsync(ct);
         }
         finally { if (TimerFinalizing is not null) await TimerFinalizing(); }
     }
@@ -220,7 +220,7 @@ public sealed class HerdrEventPumpService : BackgroundService
                 if (info.AgentStatus is { } status)
                     pane.Session.ApplyHerdrAgentStatus(status, DateTime.UtcNow);
                 await pane.Session.VerifyHerdrLivenessAsync(_client, ct);
-                await _runtime.ObserveHerdrLabelsAsync(pane.Session, ct);
+                await _runtime.Herdr.ObserveLabelsAsync(pane.Session, ct);
             }
             catch (HerdrBackendUnavailableException)
             {

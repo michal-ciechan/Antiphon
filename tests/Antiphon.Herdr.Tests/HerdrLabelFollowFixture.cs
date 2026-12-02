@@ -74,7 +74,7 @@ internal sealed class HerdrLabelFollowFixture : IAsyncDisposable
             NullLogger<SessionRunnerRuntime>.Instance, Client, new DenyProcesses(), timeProvider: Clock);
         await runtime.AdoptOrphanedHostsAsync(new DenyProcesses(), CancellationToken.None);
         Child = runtime.LiveHerdrPanes().Single().Session.LabelChild!;
-        Coordinator = runtime.Placement;
+        Coordinator = runtime.Herdr.Placement;
         return runtime;
     }
 

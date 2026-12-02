@@ -33,7 +33,7 @@ internal sealed class HerdrDisposalBackend(HerdrClient client, SessionRunnerRunt
         }
         var agents = await client.AgentListAsync(cancellationToken);
         var captured = locators.Read(paneId);
-        var claims = runtime.InspectHerdrDisposalClaims(paneId).Concat(captured.Claims).ToList();
+        var claims = runtime.Herdr.InspectDisposalClaims(paneId).Concat(captured.Claims).ToList();
         if (pane.Tokens?.TryGetValue("antiphon-session", out var token) == true
             && Guid.TryParseExact(token, "D", out var tokenId) && tokenId != Guid.Empty)
             claims.Add(new(tokenId, "antiphon-session-token", null, false));
