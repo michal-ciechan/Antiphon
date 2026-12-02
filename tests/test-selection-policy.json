@@ -154,6 +154,16 @@
     },
     {
       "partition": "",
+      "pattern": "^src/Antiphon\\.Server\\.Herdr/.*$",
+      "sets": [
+        "herdr.remainder",
+        "main.remainder"
+      ],
+      "full": false,
+      "id": "P-SERVER-HERDR"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Herdr\\.Tests/.*$",
       "sets": [
         "herdr.remainder"
@@ -3978,7 +3988,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "c4113f239703c1345d375c4053f755f88dc9c9ae20e973e0023cea02c098aa63",
+  "catalogHash": "d771fd66eeb13c66f9ae7beaf0f26b789913a5a9e64ba8a82e74dc22a0e9de3c",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

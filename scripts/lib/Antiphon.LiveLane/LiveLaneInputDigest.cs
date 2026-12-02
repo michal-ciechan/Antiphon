@@ -137,8 +137,11 @@ namespace Antiphon.LiveLane
         /// from suite agents-pty to codex, the selection catalog gained codex.remainder and followed the moved classes' paths,
         /// the nine Codex canary gates left tests/live-lanes.json (their project is not a scanned one), and the catalog and
         /// policy hashes were resealed.
+        /// The Herdr/Codex extraction slice 6 moved it from 8ef4119e to f217674c: the selection catalog gained rule
+        /// P-SERVER-HERDR (src/Antiphon.Server.Herdr selects herdr.remainder and main.remainder), and the catalog and policy
+        /// hashes were resealed.
         /// </summary>
-        public const string Pinned = "8ef4119eec0fc872b5c64b490ffd97dd979a48d46127d5bf7cf1504b349516de";
+        public const string Pinned = "f217674c0da0d13ead945134c604247f900d6a23ce966e6a683120c33526761c";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

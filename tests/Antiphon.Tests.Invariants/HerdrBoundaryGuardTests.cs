@@ -38,6 +38,9 @@ public sealed class HerdrBoundaryGuardTests
         "HerdrSupervisionStateService", "HerdrSupervisionFailureEvidence", "HerdrAgentKindMap",
         "HerdrLaunchContextResolver", "HerdrPaneDisposalService", "HerdrLabelFollowService",
         "HerdrStatusCorroborationService", "HerdrPlacementLock", "HerdrPendingAlertState",
+        // The lane implementation (Antiphon.Server.Herdr since slice 6): non-Herdr code names IHerdrLane;
+        // the hand-built constructor fallbacks are the allow-listed exception.
+        "HerdrLane",
         // Herdr wire/contract types (Antiphon.SessionRunner.Contracts).
         "HerdrProblemTypes", "HerdrPendingReasons", "HerdrLaunchOptions", "HerdrPaneDisposalCodes",
         "HerdrExitReasons", "HerdrPaneOrigins", "HerdrAttachRequest", "HerdrPaneInspectDto",
@@ -76,8 +79,8 @@ public sealed class HerdrBoundaryGuardTests
         missingExemptions.ShouldBeEmpty("an exempt wire-boundary file has moved; update WireBoundaryFiles and docs/herdr-sessions.md");
 
         var sources = ReadServerSources(root).ToList();
-        // The allow-list is empty (slice 5), so arm the census on the exempt Herdr files instead:
-        // the lane itself must still name Herdr types, or the scan has stopped seeing references.
+        // Arm the census on the exempt Herdr files too (the allow-list holds only the lane fallbacks
+        // since slice 6): the lane itself must still name Herdr types, or the scan has stopped seeing references.
         Scan(sources, honourExemptions: false).Count.ShouldBeGreaterThan(0,
             "census found no Herdr references even in the exempt files; the scan is broken");
 

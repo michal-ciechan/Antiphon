@@ -24,6 +24,9 @@ public class SpecialistRoleContractTests
         // seats, admitted task rows) is Check-only by schema. This file owns that fact as typed
         // predicates and a role constant; the eight services built on it ask this file instead.
         "Application/Services/StandingSpecialistSeatPolicy.cs",
+        // Herdr/Codex extraction slice 6: the policy's role constant and seat test, in Core so the
+        // Herdr project's placement lock can ask them; the policy forwards to this file.
+        "Application/Core/StandingSpecialistSeats.cs",
     ];
 
     [Test]

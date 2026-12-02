@@ -897,6 +897,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<CapacityRecoveryService>();
         // CARD-0162: herdr status corroboration (Warning-only; never kills/retypes).
         builder.Services.AddSingleton<HerdrStatusCorroborationService>();
+        // The lane (Antiphon.Server.Herdr) reaches the same singleton through its Core port.
+        builder.Services.AddSingleton<IHerdrStatusCorroboration>(sp => sp.GetRequiredService<HerdrStatusCorroborationService>());
         // CARD-0247 S3: orchestrator investigation detection (Warning-only; never kills/retypes).
         builder.Services.AddSingleton<OrchestratorInvestigationSweepService>();
         // CARD-0292 S4: swallowed-input watchdog (detection only; never kills/types/Escs).

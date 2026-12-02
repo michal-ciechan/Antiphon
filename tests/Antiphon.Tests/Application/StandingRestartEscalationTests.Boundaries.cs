@@ -40,7 +40,7 @@ public partial class StandingRestartEscalationTests
             {
                 "infrastructure" => new IOException("unavailable transport"),
                 "canceled" => new OperationCanceledException("canceled launch"),
-                "unavailable" => new AgentSessionService.ResumeTargetMissingException(),
+                "unavailable" => new ResumeTargetMissingException(),
                 _ => new InvalidOperationException("confirmed admitted failure")
             }
         };

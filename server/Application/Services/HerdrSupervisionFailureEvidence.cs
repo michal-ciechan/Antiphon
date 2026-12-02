@@ -18,7 +18,7 @@ public static class HerdrSupervisionFailureEvidence
 
     public static HerdrSupervisionFailureKind? FromLaunchFailure(Exception exception) => exception switch
     {
-        AgentSessionService.ResumeTargetMissingException => null,
+        ResumeTargetMissingException => null,
         ConflictException { Code: "detect_timeout" } => HerdrSupervisionFailureKind.DetectTimeout,
         _ => HerdrSupervisionFailureKind.NonQualifying,
     };

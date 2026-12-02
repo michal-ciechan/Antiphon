@@ -11,7 +11,7 @@ internal static class HerdrPlacementLock
     {
         var snapshot = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
         if (snapshot is null) return null;
-        if (StandingSpecialistSeatPolicy.IsCheck(snapshot))
+        if (StandingSpecialistSeats.IsSeat(snapshot))
         {
             var ownerId = snapshot.StandingSpecialistOwnerId ?? snapshot.Id;
             if (ownerId != id)

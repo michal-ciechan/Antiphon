@@ -102,6 +102,9 @@
     <!-- CARD-1729 phase 7: compiled by src/Antiphon.Server.Git, by link (the two review-engine code-host adapters stay here). -->
     <Compile Remove="Infrastructure\Git\**;Application\Services\GitRepositoryProbeCache.cs;Application\Services\GitWorkspaceService.cs;Application\Services\GitWorkspaceService.Discovery.cs" />
     <Compile Include="Infrastructure\Git\LocalGitCodeHost.cs;Infrastructure\Git\ReviewIntakeGit.cs" />
+    <!-- Herdr/Codex extraction slice 6: compiled by src/Antiphon.Server.Herdr, by link (docs/herdr-sessions.md "Herdr boundary"). -->
+    <Compile Remove="Application\Services\HerdrAgentKindMap.cs;Application\Services\HerdrLabelFollowService.cs;Application\Services\HerdrLane.cs;Application\Services\HerdrLaunchContextResolver.cs;Application\Services\HerdrPaneDisposalService.cs;Application\Services\HerdrPendingAlertState.cs;Application\Services\HerdrPlacementLock.cs;Application\Services\HerdrSupervisionFailureEvidence.cs;Application\Services\HerdrSupervisionStateService.cs;Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Herdr\Antiphon.Server.Herdr.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Integrations\Antiphon.Server.Integrations.csproj" />

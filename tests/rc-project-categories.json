@@ -98,6 +98,9 @@
     "src/Antiphon.Server.Git/Antiphon.Server.Git.csproj": [
       "git-operations"
     ],
+    "src/Antiphon.Server.Herdr/Antiphon.Server.Herdr.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Integrations/Antiphon.Server.Integrations.csproj": [
       "server"
     ],

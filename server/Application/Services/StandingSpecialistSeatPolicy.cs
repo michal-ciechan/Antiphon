@@ -14,9 +14,11 @@ public static class StandingSpecialistSeatPolicy
     /// subsystem — routing, candidate states, health, physical seats and the task rows admitted to
     /// them — is Check-only by schema, and this file is the single place that says so. Every other
     /// service asks the members below instead of comparing the role itself, so declaring a second
-    /// standing specialist is an edit here, not a hunt through eight services.
+    /// standing specialist is an edit here, not a hunt through eight services. The role constant and
+    /// the seat test themselves live in Core (<see cref="StandingSpecialistSeats"/>) so the Herdr
+    /// project's placement lock can ask them; this policy forwards both.
     /// </summary>
-    public const AgentTaskRole Role = AgentTaskRole.Check;
+    public const AgentTaskRole Role = StandingSpecialistSeats.Role;
 
     /// <summary>Any physical seat: the logical owner or one of its declared alternates.</summary>
     public static readonly Expression<Func<Agent, bool>> Seat = a => a.StandingSpecialistRole == Role;
@@ -47,7 +49,7 @@ public static class StandingSpecialistSeatPolicy
             || (a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id);
     }
 
-    public static bool IsCheck(Agent agent) => agent.StandingSpecialistRole == Role;
+    public static bool IsCheck(Agent agent) => StandingSpecialistSeats.IsSeat(agent);
     public static bool IsAlternate(Agent agent) => IsCheck(agent)
         && agent.StandingSpecialistOwnerId is { } owner && owner != agent.Id;
 

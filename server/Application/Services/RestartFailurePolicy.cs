@@ -21,7 +21,7 @@ public sealed class RestartFailurePolicy
             // CARD-0679 D-8: a remote launch whose transport retries ran out.
             or RemoteLaunchTransportLostException))
             return RestartFailureKind.Infrastructure;
-        if (chain.Any(e => e is AgentSessionService.ResumeTargetMissingException))
+        if (chain.Any(e => e is ResumeTargetMissingException))
             return RestartFailureKind.ContinuityUnavailable;
         if (chain.Any(e => e is AgentLaunchBlockedException or ArgumentException
             or System.ComponentModel.Win32Exception

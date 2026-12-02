@@ -115,11 +115,60 @@ Herdr method of `ISessionRunnerClient` (`InspectHerdrPaneAsync`, `AttachHerdrAsy
 boundary: `ISessionRunnerClient.cs`, `Dtos/AgentLaunchSpec.cs` (it carries the launch options to
 the runner), and under `server/Infrastructure/Agents/SessionRunner/` the `SessionRunnerHttpClient`,
 `RunnerScopedSessionRunnerClient`, `RoutingSessionRunnerClient`, `PhoneHome*RunnerClient` and
-`RunnerContractMapper` files. The allow-list is empty since slice 5 (the attach-inspect and
-delivery-ceilings groups moved behind the lane). The file stays, with its header, so the guard
-stays armed: any new reference fails. Move it behind `IHerdrLane` rather than adding a row. With
-no rows to count, the guard proves the scan still works by finding references in the exempt Herdr
-files.
+`RunnerContractMapper` files. Slice 5 moved the attach-inspect and delivery-ceilings groups behind
+the lane. Since slice 6 `HerdrLane` itself is a guarded name, and the allow-list holds one group,
+`lane-fallback`: the nine services that take `IHerdrLane?` and fall back to `HerdrLane.Create`,
+`HerdrLane.ForContext` or `HerdrLane.PolicyOnly` when built without DI (`AgentControlService`,
+`AgentService`, `AgentSessionRuntime`, `AgentSessionService`, `AgentSupervisorService`,
+`AttentionService`, `ChatChannelService`, `SessionMessageQueueService`,
+`SessionReconciliationService`). Removing them would mean registering the lane in every
+hand-built harness (`AttentionService` alone has 54), so they stay listed and the list only
+shrinks. Any other new reference fails: move it behind `IHerdrLane` rather than adding a row. The
+guard also proves the scan still works by finding references in the exempt Herdr files.
+
+### The Antiphon.Server.Herdr project (slice 6)
+
+The server-side Herdr implementation is its own assembly, `src/Antiphon.Server.Herdr`. As with the
+CARD-1729 projects, its files stay where they are under `server/` and are compiled there by link
+(paths, namespaces and the boundary guard's exemptions are unchanged); `server/Antiphon.Server.csproj`
+removes the same files and references the project. It holds `HerdrLane`, `HerdrAgentKindMap`,
+`HerdrLabelFollowService`, `HerdrLaunchContextResolver`, `HerdrPaneDisposalService`,
+`HerdrPendingAlertState`, `HerdrPlacementLock`, `HerdrSupervisionFailureEvidence`,
+`HerdrSupervisionStateService` (all `server/Application/Services/`) and
+`server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs`. It references Server.Core,
+Server.Persistence and SessionRunner.Contracts only, never the server. Composition registers the
+same services as before.
+
+In the layer map (`tests/Antiphon.Tests/Layering/layers.txt`, `C1729LayeringGuardTests`) these files
+are the `Herdr` layer: `Herdr -> Core, Persistence`, `Host -> ..., Herdr`, and
+`Application -> Core, Persistence, Herdr` because the server assembly references the project; which
+Application files may name a Herdr type is this guard's finer rule (the fallbacks above).
+
+Stay in the server, and why:
+
+- `HerdrStatusCorroborationService`: the sweep reads the working state through
+  `SessionMessageQueueService.IsWorkingAsync`, pulls the transcript through `AgentSessionRuntime` and
+  records incidents through `AgentSupervisorService`. The lane reaches it through the Core port
+  `IHerdrStatusCorroboration` (one sweep, returning the count of new incidents), registered as the
+  same singleton. Deletion Test: without the port the Herdr assembly would reference the server (a
+  project cycle) or those three Application collaborators would need Core ports of their own.
+- `HerdrPaneDisposalOwnership` (`server/Infrastructure/Agents/SessionRunner/`): it takes
+  `SessionMessageQueueService`'s per-session locks, as in CARD-1729 phase 6. `HerdrPaneDisposalService`
+  reaches it through the Core `IHerdrPaneDisposalOwnership`.
+- `HerdrPaneDisposalEndpoints` (`server/Api/Endpoints/`): ASP.NET route mapping, Host layer.
+- The Core Herdr files (`HerdrLabelFollowSettings`, `IHerdrPaneDisposalOwnership`,
+  `HerdrPaneDisposalException`, `HerdrSupervisionFailureKind`) stay in Server.Core.
+
+Three Core moves made the carve possible without a behaviour change: `ColumnText` moved from
+`Application/Services` to `Application/Core` (namespace unchanged); `ResumeTargetMissingException`
+left `AgentSessionService` for `Application/Exceptions` (still internal;
+`AgentSessionService.ClaudeSessionNotFoundFailureReason` keeps its value); and the standing-specialist
+role and seat test moved to `Application/Core/StandingSpecialistSeats.cs`, to which
+`StandingSpecialistSeatPolicy.Role` and `IsCheck(Agent)` forward. `HerdrSupervisionStateService` and
+`HerdrLane.Create` take the launch queue as the Core `ILaunchOwnership` (production registers the
+same `AgentSessionLaunchQueue` singleton under it). Change-aware selection maps
+`src/Antiphon.Server.Herdr/` (rule `P-SERVER-HERDR`) to `herdr.remainder` and `main.remainder`; the
+linked sources under `server/` stay on `P-SERVER`.
 
 ## Pwsh cache (CARD-1813)
 

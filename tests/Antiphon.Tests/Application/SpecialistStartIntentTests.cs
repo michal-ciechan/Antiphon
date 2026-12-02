@@ -86,7 +86,7 @@ public class SpecialistStartIntentTests
             factory.Adapter.ReadyHold!.TrySetResult(true);
         }
         if (stop == "authorized") await launch;
-        else if (stop == "missing-resume") await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(async () => await launch);
+        else if (stop == "missing-resume") await Should.ThrowAsync<ResumeTargetMissingException>(async () => await launch);
         else (await Should.ThrowAsync<ConflictException>(async () => await launch)).Code.ShouldBe("specialist_start_intent_revoked");
         await using var verifyScope = h.Provider.CreateAsyncScope();
         var verify = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();

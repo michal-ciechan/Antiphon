@@ -1,8 +1,22 @@
 # Herdr boundary allow-list (owner decision 2026-12-01; HerdrBoundaryGuardTests).
 # Non-Herdr server files that still name a Herdr server type, a Herdr wire/contract type, a Herdr
 # method of ISessionRunnerClient, or RunnerCapabilityFeatures.Herdr*. Slice 5 moved the last
-# groups (attach-inspect, delivery-ceilings) behind IHerdrLane, so the list is empty. Keep this
-# file: the guard reads it, and any new reference outside the exempt files fails until it is
-# moved behind IHerdrLane (do not add rows to make a new reference pass). Exempt files are listed
-# in the test and in docs/herdr-sessions.md ("Herdr boundary").
+# groups (attach-inspect, delivery-ceilings) behind IHerdrLane. Do not add rows to make a new
+# reference pass: move it behind IHerdrLane. Exempt files are listed in the test and in
+# docs/herdr-sessions.md ("Herdr boundary").
+# The one group left (slice 6, when HerdrLane moved into Antiphon.Server.Herdr and joined the guarded
+# names): the constructor fallbacks of services that tests and hand-built harnesses construct without
+# DI. They take IHerdrLane? and fall back to HerdrLane.Create, HerdrLane.ForContext or
+# HerdrLane.PolicyOnly; SessionMessageQueueService and AgentSessionRuntime use PolicyOnly directly.
+# Replacing them means registering the lane in every such harness (AttentionService alone has 54
+# hand-built constructions), so they stay, listed here, and the list only shrinks.
 # <operation group> | <repository-relative path> | <Herdr type, runner-client method, or RunnerCapabilityFeatures.Herdr*>
+lane-fallback | server/Application/Services/AgentControlService.cs | HerdrLane
+lane-fallback | server/Application/Services/AgentService.cs | HerdrLane
+lane-fallback | server/Application/Services/AgentSessionRuntime.cs | HerdrLane
+lane-fallback | server/Application/Services/AgentSessionService.cs | HerdrLane
+lane-fallback | server/Application/Services/AgentSupervisorService.cs | HerdrLane
+lane-fallback | server/Application/Services/AttentionService.cs | HerdrLane
+lane-fallback | server/Application/Services/ChatChannelService.cs | HerdrLane
+lane-fallback | server/Application/Services/SessionMessageQueueService.cs | HerdrLane
+lane-fallback | server/Application/Services/SessionReconciliationService.cs | HerdrLane

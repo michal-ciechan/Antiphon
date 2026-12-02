@@ -13,7 +13,7 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Consumes durable attempt evidence under the agent row lock. No process operations.</summary>
 public sealed class HerdrSupervisionStateService(
     AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
-    AgentSessionLaunchQueue queue, IEventBus? eventBus = null)
+    ILaunchOwnership queue, IEventBus? eventBus = null)
 {
     public const string HeldCode = IHerdrLane.HeldCode;
 

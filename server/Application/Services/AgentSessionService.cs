@@ -22,8 +22,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 {
     internal SessionMessageQueueService MessageQueue => _messageQueue;
     private const string MemoryKilledFailureReason = "MemoryKilled: agent exceeded the configured memory limit.";
-    public const string ClaudeSessionNotFoundFailureReason =
-        "Claude resume session was not found. Continue from last context in this worktree or start a new Claude session.";
+    public const string ClaudeSessionNotFoundFailureReason = ResumeTargetMissingException.ClaudeSessionNotFound;
     private const string ClaudeSessionNotFoundNeedle = "No conversation found with session ID:";
 
     private readonly AppDbContext _db;
@@ -1735,15 +1734,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             _logger.LogWarning(incidentEx,
                 "Could not record provider-sign-in incident for failed launch of session {SessionId}", sessionId);
         }
-    }
-
-    // Internal control-flow marker: a --resume launch failed because the conversation is gone
-    // (Claude needle, or runner 409 herdr_grok_native_session_missing).
-    internal sealed class ResumeTargetMissingException : Exception
-    {
-        public ResumeTargetMissingException() : base(ClaudeSessionNotFoundFailureReason) { }
-
-        public ResumeTargetMissingException(string detail) : base(detail) { }
     }
 
     /// <summary>

@@ -22,7 +22,8 @@ public sealed class HerdrLane : IHerdrLane
     private readonly AppDbContext? _db;
     private readonly HerdrSupervisionStateService? _supervision;
     private readonly HerdrPendingAlertState? _pendingAlerts;
-    private readonly HerdrStatusCorroborationService? _corroboration;
+    // The sweep itself stays in the server (Application services); the lane reaches it by port.
+    private readonly IHerdrStatusCorroboration? _corroboration;
     // Attach only: the adopted pane's workspace key is resolved only when DI supplies this
     // resolver. Production composition does not register it, so production attaches send "none"
     // (since CARD-0213). Whether to change that is an owner decision; keep it optional.
@@ -32,7 +33,7 @@ public sealed class HerdrLane : IHerdrLane
         AppDbContext db,
         HerdrSupervisionStateService supervision,
         HerdrPendingAlertState pendingAlerts,
-        HerdrStatusCorroborationService? corroboration = null,
+        IHerdrStatusCorroboration? corroboration = null,
         HerdrLaunchContextResolver? attachContext = null)
     {
         _db = db;
@@ -64,7 +65,7 @@ public sealed class HerdrLane : IHerdrLane
     /// </summary>
     public static IHerdrLane Create(
         AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
-        AgentSessionLaunchQueue launchQueue, IEventBus? eventBus = null,
+        ILaunchOwnership launchQueue, IEventBus? eventBus = null,
         HerdrLaunchContextResolver? attachContext = null) =>
         new HerdrLane(
             db, new HerdrSupervisionStateService(db, settings, clock, launchQueue, eventBus),

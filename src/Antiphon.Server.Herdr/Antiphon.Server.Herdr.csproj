@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Herdr/Codex extraction slice 6 (owner decision 2026-12-01): the server-side Herdr session-backend
+    integration in its own assembly. HerdrLane (the IHerdrLane implementation) and the Herdr services it
+    delegates to stay where they are under server/ and are compiled here by link, as the CARD-1729
+    projects do, so paths, namespaces and the boundary guard's exemptions are unchanged; the server project
+    removes the same files and references this one. Among the server layers it references Core and
+    Persistence only. Stay in the server: HerdrStatusCorroborationService (it reads the delivery queue,
+    the session runtime and the supervisor; the lane reaches it through IHerdrStatusCorroboration),
+    HerdrPaneDisposalOwnership (SessionMessageQueueService's session locks) and HerdrPaneDisposalEndpoints
+    (ASP.NET routes, Host layer). Owner: docs/herdr-sessions.md "Herdr boundary".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Herdr</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Application\Services\HerdrAgentKindMap.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrLabelFollowService.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrLane.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrLaunchContextResolver.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrPaneDisposalService.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrPendingAlertState.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrPlacementLock.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrSupervisionFailureEvidence.cs" />
+    <Compile Include="..\..\server\Application\Services\HerdrSupervisionStateService.cs" />
+    <Compile Include="..\..\server\Infrastructure\Supervision\HerdrLabelFollowHostedService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The versions the server already resolves. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.5" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
+    <ProjectReference Include="..\Antiphon.SessionRunner.Contracts\Antiphon.SessionRunner.Contracts.csproj" />
+  </ItemGroup>
+</Project>

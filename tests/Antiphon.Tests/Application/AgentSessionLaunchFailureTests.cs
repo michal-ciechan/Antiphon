@@ -1177,7 +1177,7 @@ public class AgentSessionLaunchFailureTests
             await seed.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.HerdrSupervisionFailureKind, HerdrSupervisionFailureKind.PaneClosed));
 
-        await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
+        await Should.ThrowAsync<ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
         resumeAdapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
         freshAdapter.Started.ShouldBeFalse();
         await using var db = LaunchFixture.CreateContext();
@@ -1201,7 +1201,7 @@ public class AgentSessionLaunchFailureTests
         await using var fixture = await LaunchFixture.CreateAsync(resumeAdapter, freshAdapter);
         freshAdapter.RegisterOnStart = fixture.Runtime;
 
-        var missing = await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
+        var missing = await Should.ThrowAsync<ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
         missing.Message.ShouldContain("native history is missing");
         freshAdapter.Started.ShouldBeFalse();
         await using var db = LaunchFixture.CreateContext();
@@ -1306,7 +1306,7 @@ public class AgentSessionLaunchFailureTests
         var resume = new FakeAgentProtocolAdapter { StartupOutput = "No conversation found with session ID: 0b5f2f7e", ReadyResult = false };
         var fresh = new FakeAgentProtocolAdapter { ThrowOnStart = HerdrSupervisionBackoffTests.Timeout() };
         await using var fixture = await LaunchFixture.CreateAsync(resume, fresh);
-        await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
+        await Should.ThrowAsync<ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
         fresh.Started.ShouldBeFalse();
         await using var db = LaunchFixture.CreateContext();
         var row = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
@@ -1367,7 +1367,7 @@ public class AgentSessionLaunchFailureTests
         Directory.CreateDirectory(Path.Combine(grokHome, "sessions", encoded, fixture.SessionId.ToString("D")));
         try
         {
-            await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(() => fixture.LaunchInteractiveAsync(
+            await Should.ThrowAsync<ResumeTargetMissingException>(() => fixture.LaunchInteractiveAsync(
                 resume: true, spec: GrokSpec(fixture.Workspace, grokHome)));
             resumeAdapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
             freshAdapter.Started.ShouldBeFalse();
@@ -1620,7 +1620,7 @@ public class AgentSessionLaunchFailureTests
             KillResult = false,
         };
         await using var fixture = await LaunchFixture.CreateAsync(adapter);
-        await Should.ThrowAsync<AgentSessionService.ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
+        await Should.ThrowAsync<ResumeTargetMissingException>(fixture.LaunchInteractiveAsync(resume: true));
         adapter.KillGenerationCalls.ShouldNotBeEmpty();
         adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
         await using var db = LaunchFixture.CreateContext();

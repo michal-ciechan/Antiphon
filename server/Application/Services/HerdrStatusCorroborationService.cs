@@ -16,7 +16,7 @@ namespace Antiphon.Server.Application.Services;
 /// never kills, retypes, or changes session/queue state. Dependencies are deliberately limited
 /// so the never-act pin can assert by reflection that delivery/control services are not wired.
 /// </summary>
-public sealed class HerdrStatusCorroborationService
+public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly AgentSessionRuntime _runtime;
