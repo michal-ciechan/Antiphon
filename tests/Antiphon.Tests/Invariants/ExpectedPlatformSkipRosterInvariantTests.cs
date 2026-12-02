@@ -33,6 +33,9 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     public void Herdr_scheduling_skips_are_accepted_only_on_the_opposite_platform()
     {
         const string testNamespace = "Antiphon.SessionRunner.Tests";
+        // Herdr slice 1 (b5f8717dfa) moved the class to tests/Antiphon.Herdr.Tests (namespace unchanged) and its rc exclusion
+        // rows from suite session-runner to the manual herdr suite; the policy rows are the truth.
+        const string suite = "herdr";
         const string shortName = "HerdrLabelFollowSchedulingTests";
         const string className = testNamespace + "." + shortName;
         var windowsSkips = new (string Method, string Reason)[]
@@ -92,13 +95,13 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
             herdrEntries.Length.ShouldBe(expectedIds.Length);
             herdrEntries.ShouldAllBe(entry => PsValue.Str(PsValue.Prop(entry, "platform")) == platform);
 
-            var classExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", "session-runner", platform)
+            var classExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", suite, platform)
                 .Where(row => string.Equals(row.Class, shortName, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(row.Class, className, StringComparison.OrdinalIgnoreCase)).ToArray();
             classExclusions.SelectMany(row => row.Methods).Order(StringComparer.Ordinal)
                 .ShouldBe(skips.Select(skip => skip.Method).Order(StringComparer.Ordinal));
             classExclusions.ShouldAllBe(row => row.Methods.Length > 0);
-            var nativeExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", "session-runner", nativePlatform);
+            var nativeExclusions = NightlyPolicy.ProfileExclusions(policy, "rc", suite, nativePlatform);
             foreach (var (method, reason) in skips)
             {
                 var node = new PlainObject(("ClassName", className), ("Method", method));
