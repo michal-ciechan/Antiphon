@@ -535,6 +535,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         builder.Services.AddScoped<IHostBudgetStore, HostBudgetStore>();
         builder.Services.AddScoped<HostBudgetService>();
+        builder.Services.AddScoped<IKeepSixShortfallStore, KeepSixShortfallStore>();
         builder.Services.AddScoped<KeepSixShortfall>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddScoped<KeepSixService>();
@@ -652,6 +653,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OperatorShutdownCoordinator>();
         builder.Services.AddScoped<LlmProviderService>();
         builder.Services.AddScoped<ProjectService>();
+        builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
         builder.Services.AddScoped<PipelineDefinitionService>();
         builder.Services.AddScoped<PipelineResolution>();
         builder.Services.AddSingleton<OrchestratorWorkspaceFactGatherer>();

@@ -81,6 +81,8 @@ public partial class CallerWakeTests
         builder.Services.AddScoped(_ => rig.World.CreateContext());
         builder.Services.AddSingleton<TimeProvider>(rig.World.Clock);
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixShortfallStore, KeepSixShortfallStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<KeepSixShortfall>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddScoped<KeepSixService>();
@@ -296,6 +298,8 @@ public partial class CallerWakeTests
         builder.Services.AddScoped(_ => rig.World.CreateContext());
         builder.Services.AddSingleton<TimeProvider>(rig.World.Clock);
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixShortfallStore, KeepSixShortfallStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, EfAdvisoryLocks>();
         builder.Services.AddScoped<KeepSixShortfall>();
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddMemoryCache();

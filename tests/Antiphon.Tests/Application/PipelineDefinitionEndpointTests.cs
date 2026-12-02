@@ -106,8 +106,8 @@ public sealed class PipelineDefinitionEndpointTests(AntiphonWebAppFactory factor
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var (board, _) = await PipelineDefinitionServiceTests.SeedBoardAsync(db);
-        var custom = await new PipelineDefinitionService(db, TimeProvider.System).CreateAsync(
+        var (board, _) = await PipelineDefinitionPostgresTests.SeedBoardAsync(db);
+        var custom = await PipelineDefinitionPostgresTests.CreateService(db).CreateAsync(
             new("Pointer " + Guid.NewGuid().ToString("N"), "", [PipelineDefinitionServiceTests.Code()]),
             CancellationToken.None);
         using var client = factory.CreateClient();

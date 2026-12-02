@@ -31,6 +31,30 @@ public class KeepSixShortfallTests
     public KeepSixShortfallTests(AntiphonWebAppFactory factory) => _factory = factory;
 
     [Test]
+    public async Task Reminder_lock_uses_the_legacy_key_until_the_callers_transaction_ends()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var observerScope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var observer = observerScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var shortfall = scope.ServiceProvider.GetRequiredService<KeepSixShortfall>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await shortfall.LockReminderAsync(ct);
+        db.Database.CurrentTransaction.ShouldBeSameAs(transaction);
+        (await TryLegacyLockAsync()).ShouldBeFalse();
+        await transaction.CommitAsync(ct);
+        (await TryLegacyLockAsync()).ShouldBeTrue();
+
+        async Task<bool> TryLegacyLockAsync() =>
+            (await observer.Database.SqlQueryRaw<bool>(
+                """SELECT pg_try_advisory_xact_lock(hashtext('antiphon.keep-six.reminder')) AS "Value" """)
+                .ToListAsync(ct)).Single();
+    }
+
+    [Test]
     public async Task legacy_open_counts_queued_dispatched_and_working_and_not_blocked()
     {
         var home = await BoardAsync("ks-open");

@@ -37,7 +37,7 @@ public sealed class KeepSixReminderJob(
         var pipeline = provider.GetRequiredService<AgentTaskPipelineStatusService>();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await KeepSixShortfall.LockReminderAsync(db, ct);
+        await shortfall.LockReminderAsync(ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var agents = await keepSix.ListStandingOrchestratorsAsync(ct).ConfigureAwait(false);

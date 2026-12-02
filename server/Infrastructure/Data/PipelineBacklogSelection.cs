@@ -73,7 +73,7 @@ public static class PipelineBacklogSelection
         var unstarted = backlogCards
             .Where(c => CardInScope(scope, c.BoardId, boardProjects)
                 && !startedCardIds.Contains(c.Id)
-                && !BoardService.ParseLabels(c.LabelsJson).Contains(
+                && !CardLabels.ParseLabels(c.LabelsJson).Contains(
                     PostLandVerificationLabel, StringComparer.Ordinal))
             .OrderBy(c => CardRanking.OrderKey(c.Importance, c.Urgency, c.DueAt,
                 c.Position, c.CreatedAt, asOf))

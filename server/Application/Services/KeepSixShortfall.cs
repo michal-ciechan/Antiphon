@@ -1,8 +1,7 @@
 using System.Threading;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -12,13 +11,14 @@ namespace Antiphon.Server.Application.Services;
 /// dispatchable card. A hold does not change the badge.
 /// </summary>
 public sealed class KeepSixShortfall(
-    AppDbContext db,
+    IKeepSixShortfallStore store,
+    IAdvisoryLocks advisoryLocks,
     DispatchConcurrencySettingsService concurrency,
     TimeProvider clock)
 {
     internal const string ReminderLock = "antiphon.keep-six.reminder";
-    internal static Task LockReminderAsync(AppDbContext db, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({ReminderLock}))", ct);
+    internal Task LockReminderAsync(CancellationToken ct) =>
+        advisoryLocks.AcquireAsync(ReminderLock, ct);
 
     internal const int GraceMinutes = 3;
     internal const int BackoffMinutes = 15;
@@ -97,48 +97,11 @@ public sealed class KeepSixShortfall(
             .Select(agent => agent.BoardId!.Value)
             .Distinct()
             .ToArray();
-        var boardProjects = boardIds.Length == 0
-            ? new Dictionary<Guid, Guid>()
-            : await db.Boards.AsNoTracking()
-                .Where(board => boardIds.Contains(board.Id))
-                .ToDictionaryAsync(board => board.Id, board => board.ProjectId, ct)
-                .ConfigureAwait(false);
+        var boardProjects = await store.ReadBoardProjectsAsync(boardIds, ct).ConfigureAwait(false);
         var projectIds = boardProjects.Values.Distinct().ToArray();
         var asOf = clock.GetUtcNow().UtcDateTime;
-        var selection = await PipelineBacklogSelection.SelectAsync(
-                db, PipelineScope.Fleet, asOf, ct, boardIds)
-            .ConfigureAwait(false);
-        var candidatesByBoard = selection.Candidates
-            .GroupBy(card => card.BoardId)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<PipelineBacklogSelection.Row>)group.ToList());
-        // The cards tab polls this every five seconds. Open is a count of Queued, Dispatched,
-        // and Working rows; last dispatch and completion are MAX aggregates, so a terminal row
-        // still supplies its timestamp without the GET loading every task.
-        var byProject = new Dictionary<Guid, ProjectRollup>();
-        if (projectIds.Length > 0)
-        {
-            var rollups = await db.AgentTasks.AsNoTracking()
-                .Where(task => task.ProjectId != null && projectIds.Contains(task.ProjectId.Value))
-                .Where(AgentTaskRoles.NotSpecialist)
-                .GroupBy(task => task.ProjectId)
-                .Select(group => new
-                {
-                    ProjectId = group.Key,
-                    Open = group.Count(task =>
-                        task.Status == AgentTaskStatus.Queued
-                        || task.Status == AgentTaskStatus.Dispatched
-                        || task.Status == AgentTaskStatus.Working),
-                    LastCreated = group.Max(task => (DateTime?)task.CreatedAt),
-                    LastCompleted = group.Max(task => task.CompletedAt),
-                })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            foreach (var rollup in rollups)
-            {
-                if (rollup.ProjectId is Guid projectId)
-                    byProject[projectId] = new ProjectRollup(rollup.Open, rollup.LastCreated, rollup.LastCompleted);
-            }
-        }
+        var candidatesByBoard = await store.ReadCandidatesAsync(boardIds, asOf, ct).ConfigureAwait(false);
+        var byProject = await store.ReadProjectRollupsAsync(projectIds, ct).ConfigureAwait(false);
 
         var policies = projectIds.Length == 0
             ? null
@@ -170,7 +133,7 @@ public sealed class KeepSixShortfall(
                 effectiveTarget,
                 dispatchable.Count,
                 shortfall,
-                dispatchable.Take(TopCardLimit).Select(card => card.Identifier).ToArray(),
+                dispatchable.Take(TopCardLimit).ToArray(),
                 AsUtc(rollup?.LastCreated),
                 AsUtc(rollup?.LastCompleted),
                 Badge(enabled, shortfall));
@@ -207,6 +170,4 @@ public sealed class KeepSixShortfall(
         value is DateTime found
             ? new DateTimeOffset(DateTime.SpecifyKind(found, DateTimeKind.Utc))
             : null;
-
-    private sealed record ProjectRollup(int Open, DateTime? LastCreated, DateTime? LastCompleted);
 }

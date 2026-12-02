@@ -874,6 +874,7 @@ public class OrchestratorInstructionsRefreshTests
                 services.AddSingleton<RecordingSignals>();
                 services.AddSingleton<IOrchestratorInstructionsSignals>(sp =>
                     sp.GetRequiredService<RecordingSignals>());
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixShortfallStore, KeepSixShortfallStore>();
                 services.AddScoped<KeepSixShortfall>();
                 services.AddScoped<KeepSixService>();
                 services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();

@@ -141,7 +141,7 @@ public sealed class KeepSixService(
         var agent = await RequireAgentAsync(agentId, ct).ConfigureAwait(false);
         await EnsureWriterAsync(agent, token, ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await KeepSixShortfall.LockReminderAsync(db, ct);
+        await shortfall.LockReminderAsync(ct);
         var row = await RequireRowAsync(agentId, ct).ConfigureAwait(false);
         await CancelPendingReminderAsync(agent, ct);
         row.OutstandingMessageId = null;
@@ -175,7 +175,7 @@ public sealed class KeepSixService(
         var agent = await RequireAgentAsync(agentId, ct).ConfigureAwait(false);
         await EnsureWriterAsync(agent, token, ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await KeepSixShortfall.LockReminderAsync(db, ct);
+        await shortfall.LockReminderAsync(ct);
         var row = await RequireRowAsync(agentId, ct).ConfigureAwait(false);
         await CancelPendingReminderAsync(agent, ct);
         var now = clock.GetUtcNow().UtcDateTime;

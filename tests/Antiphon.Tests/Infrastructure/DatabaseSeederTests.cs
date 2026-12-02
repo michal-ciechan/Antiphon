@@ -1,3 +1,4 @@
+using Antiphon.Tests.Application;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -48,7 +49,7 @@ public sealed class DatabaseSeederTests
         PipelineStagesJson.Parse(first.StagesJson).Select(s => s.Role)
             .ShouldBe(PipelineDefinitions.StandardPipeline.Select(s => s.Role));
 
-        var custom = await new PipelineDefinitionService(db, TimeProvider.System)
+        var custom = await PipelineDefinitionPostgresTests.CreateService(db)
             .CreateAsync(new("Private", "", [new(Antiphon.Server.Domain.Enums.AgentTaskRole.Code,
                 "stage-code", ["code"])]), CancellationToken.None);
         await DatabaseSeeder.SeedAsync(db, new LlmSettings(), CancellationToken.None);

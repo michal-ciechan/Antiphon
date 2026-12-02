@@ -2719,9 +2719,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 186,
+      "classes": 187,
       "reason": "cap",
-      "owed": 161,
+      "owed": 162,
       "first": [
         "TaskWorktreeRetirementTests",
         "WorktreeManagerGitIntegrationTests",
@@ -2838,6 +2838,7 @@
         "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskRoutingTests",
         "PinnedAgentKindTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionServiceTests",
         "PipelineHandoffPilotTests",
         "PolicyRefreshServiceTests",
@@ -2920,18 +2921,18 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
-        "RoutingPinServiceTests",
         "ScheduleCardActionTests",
         "StartRefAvailabilityTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeStartRefDispatchTests",
         "AgentTaskCallerResolutionTests",
         "AgentTaskWorktreeBaseCreateTests",
-        "ApiKeyStoreTests"
+        "ApiKeyStoreTests",
+        "BlockedTaskParkDeliveryTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
@@ -2981,6 +2982,8 @@
         "MutationAdmissionTests",
         "OutputDistillationDeliveryTests",
         "PinnedAgentKindTests",
+        "PipelineDefinitionPostgresTests",
+        "PipelineDefinitionServiceTests",
         "PipelineStagesJsonTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
@@ -2990,7 +2993,6 @@
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
         "RolePolicyToolBundleTests",
-        "RoutingPinServiceTests",
         "RunnerDefaultPlacementTests",
         "RunnerDefaultSettingsTests",
         "ScheduleCardActionTests",
@@ -9002,9 +9004,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 421,
+      "classes": 422,
       "reason": "cap",
-      "owed": 396,
+      "owed": 397,
       "first": [
         "WorktreeRetirementRaceTests",
         "AgentTaskAutoTitleTests",
@@ -9281,6 +9283,7 @@
         "ParkedMessageSweepServiceTests",
         "PendingNoteWithholdTests",
         "PermissionWaitTests",
+        "Phase9PipelineStoreTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomeRestartResumeTests",
@@ -9533,9 +9536,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "AgentTaskProjectScopeTests",
         "ApiKeyEnvResolverTests",
@@ -9626,11 +9629,12 @@
         "OrchestratorTrackerCadenceTests",
         "OrchestratorWorkspaceWarningTests",
         "OutboundConversionTaskTests",
+        "Phase9PipelineStoreTests",
         "PhoneHomeOutageMentionTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineHandoffPilotTests",
         "PostLandMutationAdmissionTests",
@@ -9666,9 +9670,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 106,
+      "classes": 107,
       "reason": "cap",
-      "owed": 81,
+      "owed": 82,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandApprovalRequestTests",
@@ -9730,11 +9734,12 @@
         "MutationPipelineTests",
         "OrchestratorStateProjectionTests",
         "OrchestratorTrackerCadenceTests",
+        "Phase9PipelineStoreTests",
         "PhoneHomeOutageMentionTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessTests",
@@ -9765,9 +9770,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 125,
+      "classes": 126,
       "reason": "cap",
-      "owed": 100,
+      "owed": 101,
       "first": [
         "AgentTaskCheckInterpreterTests",
         "AgentTaskLandAdoptionTests",
@@ -9842,11 +9847,12 @@
         "MutationDispatchTests",
         "MutationPipelineTests",
         "OrchestratorStateProjectionTests",
+        "Phase9PipelineStoreTests",
         "PhoneHomeOutageMentionTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineHandoffPilotTests",
         "PostLandMutationAdmissionTests",
@@ -9953,9 +9959,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 182,
+      "classes": 183,
       "reason": "cap",
-      "owed": 157,
+      "owed": 158,
       "first": [
         "ApiKeyStoreTests",
         "BoardProjectArchiveApiTests",
@@ -10075,10 +10081,11 @@
         "OrchestratorTrackerCadenceTests",
         "OrchestratorWorkspaceWarningTests",
         "OutboundConversionTaskTests",
+        "Phase9PipelineStoreTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
@@ -10463,9 +10470,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 629,
+      "classes": 630,
       "reason": "cap",
-      "owed": 604,
+      "owed": 605,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -10869,6 +10876,7 @@
         "OutputDistillationDispatchTests",
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
+        "Phase9PipelineStoreTests",
         "Phase9RepairStoreTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeEventPumpTests",
@@ -10889,8 +10897,8 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineDefinitionEndpointTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
@@ -11084,10 +11092,26 @@
       ]
     },
     {
-      "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 628,
+      "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
+      "classes": 28,
       "reason": "cap",
-      "owed": 603,
+      "owed": 3,
+      "first": [
+        "OrchestratorInstructionsRefreshTests",
+        "PhoneHomeRollingRunnerTests",
+        "PostLandMutationDeliveryTests"
+      ],
+      "owedClasses": [
+        "OrchestratorInstructionsRefreshTests",
+        "PhoneHomeRollingRunnerTests",
+        "PostLandMutationDeliveryTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/HostLoadModel.cs",
+      "classes": 629,
+      "reason": "cap",
+      "owed": 604,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11490,6 +11514,7 @@
         "OutputDistillationDispatchTests",
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
+        "Phase9PipelineStoreTests",
         "Phase9RepairStoreTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeEventPumpTests",
@@ -11510,8 +11535,8 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineDefinitionEndpointTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
@@ -11740,9 +11765,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 629,
+      "classes": 630,
       "reason": "cap",
-      "owed": 604,
+      "owed": 605,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -12146,6 +12171,7 @@
         "OutputDistillationDispatchTests",
         "ParkedMessageSweepServiceTests",
         "PendingSettlementDeliveryTests",
+        "Phase9PipelineStoreTests",
         "Phase9RepairStoreTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeEventPumpTests",
@@ -12166,8 +12192,8 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineDefinitionEndpointTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineGlanceE2ETests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
@@ -16322,7 +16348,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
-        "PipelineDefinitionServiceTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineSpeedIntegrationTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
@@ -16660,9 +16686,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 535,
+      "classes": 536,
       "reason": "cap",
-      "owed": 510,
+      "owed": 511,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -17001,6 +17027,7 @@
         "OutputDistillationProducerTests",
         "ParkedMessageSweepServiceTests",
         "PendingNoteWithholdTests",
+        "Phase9PipelineStoreTests",
         "Phase9RepairStoreTests",
         "PhoneHomeDeferredKillTests",
         "PhoneHomeEventPumpTests",
@@ -17019,8 +17046,8 @@
         "PhoneHomeTranscriptIncidentTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineResolutionTests",
         "PoolClaudeEffortTests",
         "PoolProviderProjectionStampTests",
@@ -19843,6 +19870,7 @@
         "HomeTaskServiceIntegrationTests",
         "KanbanPersistenceTests",
         "PipelineDefinitionEndpointTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
         "PipelineDefinitionServiceTests",
         "PipelineResolutionTests",
@@ -21364,10 +21392,10 @@
         "InternalDecisionPolicyTests",
         "LaunchEnvLayersIntegrationTests",
         "ModelAvailabilityManualTests",
-        "PipelineDefinitionServiceTests",
         "PlanCatalogServiceTests",
         "ProviderEndpointProjectionTests",
         "RoutingPinCandidateTests",
+        "RoutingPinServiceTests",
         "WorkflowEngineParsingTests"
       ]
     },
@@ -23873,7 +23901,7 @@
         "CardRelationshipApiTests",
         "CardReorderIntegrationTests",
         "CardVerificationPolicyTests",
-        "PipelineDefinitionServiceTests",
+        "PipelineDefinitionPostgresTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProjectSetupServiceTests",
@@ -25749,6 +25777,7 @@
         "CallerWakeTests",
         "ChannelOutboundDiscoveryTests",
         "KeepSixReminderTests",
+        "KeepSixShortfallTests",
         "OrchestratorInstructionsRefreshTests"
       ]
     },
@@ -26296,10 +26325,7 @@
     {
       "path": "server/Application/Services/PipelineDefinitionService.cs",
       "classes": [
-        "DatabaseSeederTests",
-        "PipelineDefinitionEndpointTests",
-        "PipelineDefinitionServiceTests",
-        "PipelineResolutionTests"
+        "PipelineDefinitionPostgresTests"
       ]
     },
     {
@@ -26313,7 +26339,7 @@
     {
       "path": "server/Application/Services/PipelineResolution.cs",
       "classes": [
-        "PipelineDefinitionServiceTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineResolutionTests"
       ]
     },
@@ -30373,6 +30399,7 @@
       "path": "server/Domain/Entities/PipelineDefinition.cs",
       "classes": [
         "CardWorkflowRunFactoryTests",
+        "Phase9PipelineStoreTests",
         "PublishedCardCompletionTests"
       ]
     },
@@ -30380,6 +30407,7 @@
       "path": "server/Domain/Entities/PipelineDefinitionRevision.cs",
       "classes": [
         "CardWorkflowRunFactoryTests",
+        "Phase9PipelineStoreTests",
         "PublishedCardCompletionTests"
       ]
     },
@@ -31642,6 +31670,7 @@
         "C1514HostLoadApiTests",
         "C1514HostLoadHistoryTests",
         "C1744G2HostLoadKeyTests",
+        "CallerWakeTests",
         "CardDoneWorktreeCleanupTests",
         "ChannelOutboundMetadataRepairTests",
         "DefaultRunnerPinTests",
@@ -31653,11 +31682,10 @@
         "HostOccupancySampleEndpointTests",
         "LandingStoreTests",
         "LandingTransactionTests",
-        "OrchestratorInstructionsRefreshTests",
+        "Phase9PipelineStoreTests",
         "Phase9RepairStoreTests",
-        "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "PostLandMutationDeliveryTests",
+        "PipelineDefinitionPostgresTests",
         "RunnerCapacityEndpointTests",
         "SeatOccupancySamplerTests",
         "TransactionPortsTests",
@@ -31716,6 +31744,14 @@
       "path": "server/Infrastructure/Data/HostMaintenanceStore.cs",
       "classes": [
         "HostCleanupMaintenanceTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/KeepSixShortfallStore.cs",
+      "classes": [
+        "CallerWakeTests",
+        "OrchestratorInstructionsRefreshTests",
+        "Phase9PipelineStoreTests"
       ]
     },
     {
@@ -31780,6 +31816,13 @@
       "path": "server/Infrastructure/Data/PgStatStatementsSql.cs",
       "classes": [
         "DbRateSamplerTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/PipelineDefinitionStore.cs",
+      "classes": [
+        "Phase9PipelineStoreTests",
+        "PipelineDefinitionPostgresTests"
       ]
     },
     {
@@ -31875,8 +31918,8 @@
         "HomeTaskServiceIntegrationTests",
         "InstructionBundleTests",
         "KanbanPersistenceTests",
+        "PipelineDefinitionPostgresTests",
         "PipelineDefinitionSchemaTests",
-        "PipelineDefinitionServiceTests",
         "PipelineResolutionTests",
         "PipelineSpeedIntegrationTests",
         "PostgresRollingStartupTests",
@@ -41185,6 +41228,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/PipelineDefinitionPostgresTests.cs",
+      "classes": [
+        "DatabaseSeederTests",
+        "PipelineDefinitionEndpointTests",
+        "PipelineResolutionTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/PipelineDefinitionServiceTests.cs",
       "classes": [
         "PipelineDefinitionEndpointTests",
@@ -44924,6 +44975,12 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
       "classes": [
         "ModelAvailabilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryPipelineDefinitionStore.cs",
+      "classes": [
+        "PipelineDefinitionServiceTests"
       ]
     },
     {

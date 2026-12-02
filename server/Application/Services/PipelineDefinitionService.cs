@@ -1,21 +1,18 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.ValueObjects;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
-public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time)
+public sealed class PipelineDefinitionService(
+    IPipelineDefinitionStore store, IUnitOfWork unitOfWork, IAdvisoryLocks advisoryLocks, TimeProvider time)
 {
     public async Task<IReadOnlyList<PipelineDefinitionDto>> ListAsync(bool includeArchived, CancellationToken ct)
     {
-        var definitions = await db.PipelineDefinitions.AsNoTracking()
-            .Include(d => d.ActiveRevision)
-            .Where(d => includeArchived || d.ArchivedAt == null)
-            .OrderBy(d => d.Name).ToListAsync(ct);
+        var definitions = await store.ListAsync(includeArchived, ct);
         return definitions.Select(ToDto).ToList();
     }
 
@@ -28,7 +25,7 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
         var name = ValidateName(request.Name);
         ValidateDescription(request.Description);
         ValidateStages(request.Stages);
-        if (await db.PipelineDefinitions.AnyAsync(d => d.Name.ToLower() == name.ToLower(), ct))
+        if (await store.NameExistsAsync(name, ct))
             throw new ConflictException($"Pipeline definition '{name}' already exists.", "pipeline_definition_name_taken");
 
         var now = time.GetUtcNow().UtcDateTime;
@@ -37,15 +34,15 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
             Id = Guid.NewGuid(), Name = name, Description = request.Description.Trim(),
             Source = PipelineDefinitionSource.Custom, CreatedAt = now, UpdatedAt = now
         };
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        db.PipelineDefinitions.Add(definition);
-        await db.SaveChangesAsync(ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        store.AddDefinition(definition);
+        await unitOfWork.SaveAsync(ct);
         var revision = NewRevision(definition.Id, 1, request.Stages, null, now);
-        db.PipelineDefinitionRevisions.Add(revision);
-        await db.SaveChangesAsync(ct);
+        store.AddRevision(revision);
+        await unitOfWork.SaveAsync(ct);
         definition.ActiveRevisionId = revision.Id;
         definition.ActiveRevision = revision;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return ToDto(definition);
     }
@@ -64,19 +61,18 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
         ValidateStages(request.Stages);
         if (request.ChangeNote?.Length > 400)
             throw new ValidationException("changeNote", "Change note must be at most 400 characters.", "pipeline_revision_note_too_long");
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({id.ToString()}))", ct);
+        await using var transaction = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await advisoryLocks.AcquireAsync(id.ToString(), ct);
         var definition = await LoadAsync(id, ct);
         RefuseBuiltIn(definition);
-        var number = await db.PipelineDefinitionRevisions
-            .Where(r => r.DefinitionId == id).MaxAsync(r => (int?)r.RevisionNumber, ct) ?? 0;
+        var number = await store.LatestRevisionNumberAsync(id, ct);
         var revision = NewRevision(id, number + 1, request.Stages, request.ChangeNote, time.GetUtcNow().UtcDateTime);
-        db.PipelineDefinitionRevisions.Add(revision);
-        await db.SaveChangesAsync(ct);
+        store.AddRevision(revision);
+        await unitOfWork.SaveAsync(ct);
         definition.ActiveRevisionId = revision.Id;
         definition.ActiveRevision = revision;
         definition.UpdatedAt = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return ToDto(definition);
     }
@@ -89,7 +85,7 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
         definition.ArchivedReason = request.Reason;
         definition.ArchivedBy = request.Actor;
         definition.UpdatedAt = definition.ArchivedAt.Value;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
     }
 
     public async Task UnarchiveAsync(Guid id, CancellationToken ct)
@@ -100,7 +96,7 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
         definition.ArchivedReason = null;
         definition.ArchivedBy = null;
         definition.UpdatedAt = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
     }
 
     public async Task ValidatePointerAsync(Guid? id, CancellationToken ct)
@@ -112,8 +108,7 @@ public sealed class PipelineDefinitionService(AppDbContext db, TimeProvider time
     }
 
     private async Task<PipelineDefinition> LoadAsync(Guid id, CancellationToken ct) =>
-        await db.PipelineDefinitions.Include(d => d.ActiveRevision)
-            .FirstOrDefaultAsync(d => d.Id == id, ct)
+        await store.FindAsync(id, ct)
         ?? throw new NotFoundException(nameof(PipelineDefinition), id);
 
     private static PipelineDefinitionRevision NewRevision(

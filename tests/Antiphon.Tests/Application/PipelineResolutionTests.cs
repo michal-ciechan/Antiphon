@@ -18,10 +18,10 @@ public sealed class PipelineResolutionTests
     public async Task Board_pointer_outranks_project_default_which_outranks_the_built_in(string source)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = PipelineDefinitionServiceTests.Context(schema);
+        await using var db = PipelineDefinitionPostgresTests.Context(schema);
         await DatabaseSeeder.SeedPipelineDefinitionsAsync(db, PipelineDefinitions.StandardPipeline, CancellationToken.None);
-        var (board, card) = await PipelineDefinitionServiceTests.SeedBoardAsync(db);
-        var service = new PipelineDefinitionService(db, TimeProvider.System);
+        var (board, card) = await PipelineDefinitionPostgresTests.SeedBoardAsync(db);
+        var service = PipelineDefinitionPostgresTests.CreateService(db);
         var projectDefinition = await service.CreateAsync(new CreatePipelineDefinitionRequest(
             "Project pipeline", "", [PipelineDefinitionServiceTests.Code()]), CancellationToken.None);
         var boardDefinition = await service.CreateAsync(new CreatePipelineDefinitionRequest(
