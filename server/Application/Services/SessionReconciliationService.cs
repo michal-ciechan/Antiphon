@@ -61,6 +61,7 @@ public sealed class SessionReconciliationService
     private readonly ILaunchOwnership? _ownership;
     private readonly ISessionRunnerDirectory? _directory;
     private readonly WorkspaceUseAdmission? _workspaceAdmission;
+    private readonly IHerdrLane _herdr;
 
     public SessionReconciliationService(
         AppDbContext db,
@@ -78,7 +79,8 @@ public sealed class SessionReconciliationService
         ILogger<SessionReconciliationService> logger,
         ILaunchOwnership? ownership = null,
         ISessionRunnerDirectory? directory = null,
-        WorkspaceUseAdmission? workspaceAdmission = null)
+        WorkspaceUseAdmission? workspaceAdmission = null,
+        IHerdrLane? herdrLane = null)
     {
         _db = db;
         _runnerClient = runnerClient;
@@ -96,6 +98,7 @@ public sealed class SessionReconciliationService
         _ownership = ownership;
         _directory = directory;
         _workspaceAdmission = workspaceAdmission;
+        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
     }
 
     /// <summary>Runs one reconciliation sweep. Returns the number of rows it had to correct.</summary>
@@ -862,8 +865,7 @@ public sealed class SessionReconciliationService
         if (!SessionGeneration.Equal(runnerSession.AcceptedStartedAt, session.StartedAt))
             return false;
 
-        HerdrSupervisionFailureEvidence.Record(session,
-            HerdrSupervisionFailureEvidence.FromExitReason(runnerSession.ExitReason));
+        _herdr.RecordExitEvidence(session, runnerSession.ExitReason);
         if (!SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent))
             _logger.LogWarning("Conflicting exit snapshot for session {SessionId}; retaining first evidence", session.Id);
         session.Status = SessionExitPolicy.IsCleanStop(session.ExitCode, session.ExitSignal,

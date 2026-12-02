@@ -1,0 +1,10 @@
+# Herdr boundary allow-list (owner decision 2026-12-01; HerdrBoundaryGuardTests).
+# Non-Herdr server files that still name a Herdr server type directly. Later slices move each
+# site behind IHerdrLane and delete its row. This list may only shrink: a new reference fails,
+# and so does a row whose reference has gone.
+# <operation group> | <repository-relative path> | <Herdr type>
+launch-options | server/Application/Services/AgentControlService.cs | HerdrLaunchContextResolver
+launch-options | server/Application/Services/AgentSessionService.cs | HerdrLaunchContextResolver
+placement | server/Application/Services/AgentService.cs | HerdrPlacementLock
+reconciliation | server/Application/Services/SessionReconciliationService.cs | HerdrPendingAlertState
+status-overlay | server/Infrastructure/Supervision/AgentSupervisorHostedService.cs | HerdrStatusCorroborationService

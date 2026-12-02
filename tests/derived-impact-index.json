@@ -714,7 +714,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 399,
+      "classes": 400,
       "reason": "allowlist"
     },
     {
@@ -25099,6 +25099,13 @@
       ]
     },
     {
+      "path": "server/Application/Services/HerdrLane.cs",
+      "classes": [
+        "AgentSessionBackendTests",
+        "HerdrBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/HerdrLaunchContextResolver.cs",
       "classes": [
         "AgentAttachHerdrTests",
@@ -28971,6 +28978,7 @@
     {
       "path": "server/Composition/AntiphonComposition.cs",
       "classes": [
+        "HerdrBoundaryGuardTests",
         "PostgresConnectionPolicyGuardTests"
       ]
     },
@@ -38451,6 +38459,12 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputOwnersMapTests",
         "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt",
+      "classes": [
+        "HerdrBoundaryGuardTests"
       ]
     },
     {

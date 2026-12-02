@@ -53,4 +53,34 @@ public sealed class LiveLaneGateScanInvariantTests
             File.Delete(output);
         }
     }
+
+    /// <summary>
+    /// rc run 885ee26d chunk antiphon/invariant-invariant-all-group-1 (CARD-0599 exclusion added to the rc policy
+    /// without re-running the scanner): the committed tests/live-lanes.json is exactly what
+    /// `scripts/antiphon live-lane-scan-gates` would write, so a policy or gate change that moves a disposition,
+    /// adds or drops a gate fails here, not in an rc run. Line ends are compared normalised.
+    /// </summary>
+    [Test]
+    public void CommittedCatalogIsWhatTheScannerWrites()
+    {
+        var repo = LiveLaneInventoryTests.LiveLaneProcess.FindRepo();
+        var output = Path.Combine(Path.GetTempPath(), "antiphon-gate-catalog-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            LiveLaneGateScan.WriteCatalog(repo, output);
+            var committed = File.ReadAllText(Path.Combine(repo, "tests", "live-lanes.json")).ReplaceLineEndings("\n").Split('\n');
+            var rewritten = File.ReadAllText(output).ReplaceLineEndings("\n").Split('\n');
+            var first = Enumerable.Range(0, Math.Min(committed.Length, rewritten.Length))
+                .FirstOrDefault(i => !string.Equals(committed[i], rewritten[i], StringComparison.Ordinal), -1);
+            if (first < 0 && committed.Length != rewritten.Length) first = Math.Min(committed.Length, rewritten.Length);
+            first.ShouldBe(-1, first < 0 ? "" : "tests/live-lanes.json is stale from line " + (first + 1)
+                + ": committed '" + (first < committed.Length ? committed[first] : "<end>") + "', scanner '"
+                + (first < rewritten.Length ? rewritten[first] : "<end>")
+                + "'; run scripts/antiphon live-lane-scan-gates and commit the result");
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
 }

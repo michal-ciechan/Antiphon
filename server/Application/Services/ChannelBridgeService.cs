@@ -462,7 +462,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
             return true;
         Guid? sessionId;
         try { sessionId = await EnsureAgentSessionAsync(agentId, ct); }
-        catch (ConflictException ex) when (ex.Code == HerdrSupervisionStateService.HeldCode)
+        catch (ConflictException ex) when (ex.Code == IHerdrLane.HeldCode)
         {
             foreach (var inbound in inbounds)
                 await ApplyWakeDispositionAsync(inbound, agentId, "HerdrSupervisionHeld", ex, direct, ct);
@@ -1024,7 +1024,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
                 if (supervision?.Suspended == true || supervision?.LivenessLatchedAt is not null)
                     throw new ConflictException("Channel wake is held by operator intent.", "standing_start_intent_revoked");
                 if (supervision?.HerdrFailureHeldAt is not null)
-                    throw new ConflictException("Channel wake is held by Herdr supervision.", HerdrSupervisionStateService.HeldCode);
+                    throw new ConflictException("Channel wake is held by Herdr supervision.", IHerdrLane.HeldCode);
                 if (supervision?.ContinuityHeldAt is not null)
                     throw new ConflictException("Channel wake requires a continuity decision.", StandingContinuityState.HeldCode);
 

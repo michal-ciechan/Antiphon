@@ -2,6 +2,7 @@ using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -27,15 +28,18 @@ public sealed class ChatChannelService
     private readonly IAntiphonMessagingProducer _producer;
     private readonly ChannelOutboundSettings _outbound;
     private readonly ChannelOutboundService? _outboundSender;
+    private readonly IHerdrLane _herdr;
 
     public ChatChannelService(AppDbContext db, TimeProvider timeProvider, IAntiphonMessagingProducer producer,
-        IOptions<ChannelOutboundSettings>? outbound = null, ChannelOutboundService? outboundSender = null)
+        IOptions<ChannelOutboundSettings>? outbound = null, ChannelOutboundService? outboundSender = null,
+        IHerdrLane? herdrLane = null)
     {
         _db = db;
         _timeProvider = timeProvider;
         _producer = producer;
         _outbound = outbound?.Value ?? new ChannelOutboundSettings();
         _outboundSender = outboundSender;
+        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
     }
 
     public async Task<IReadOnlyList<ChatChannelDto>> GetAllAsync(CancellationToken ct)
@@ -71,7 +75,7 @@ public sealed class ChatChannelService
                 ?? throw new NotFoundException(nameof(Agent), agentId);
             // Kind refusal still runs here so a herdr×OpenCode/Raw pair cannot be created by bind.
             // AlwaysOn / channel-bound arms were lifted (CARD-0186); Grok/Codex by CARD-0187.
-            AgentService.ValidateSessionBackendPairing(agent.SessionBackend, agent.Kind);
+            _herdr.ValidateSessionBackendPairing(agent.SessionBackend, agent.Kind);
 
             var bindingChanged = channel.AgentId != agent.Id;
             channel.AgentId = agent.Id;

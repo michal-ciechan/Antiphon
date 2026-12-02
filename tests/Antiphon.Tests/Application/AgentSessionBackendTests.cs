@@ -46,14 +46,14 @@ public class AgentSessionBackendTests
     public void herdr_on_always_on_is_allowed_both_directions()
     {
         Should.NotThrow(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
     }
 
     [Test]
     public void herdr_while_channel_bound_is_allowed()
     {
         Should.NotThrow(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
     }
 
     [Test]
@@ -62,7 +62,7 @@ public class AgentSessionBackendTests
     public void herdr_on_grok_and_codex_is_allowed(AgentKind kind)
     {
         Should.NotThrow(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, kind));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.Herdr, kind));
     }
 
     [Test]
@@ -71,7 +71,7 @@ public class AgentSessionBackendTests
     public void herdr_on_opencode_and_raw_is_refused_naming_the_kind(AgentKind kind)
     {
         var ex = Should.Throw<ConflictException>(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, kind));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.Herdr, kind));
         ex.Code.ShouldBe("herdr_refused");
         ex.Message.ShouldContain(kind.ToString());
         ex.Message.ShouldContain("ClaudeCode, Grok, Codex");
@@ -81,14 +81,14 @@ public class AgentSessionBackendTests
     public void pty_host_accepts_always_on_channel_bound_and_any_kind()
     {
         Should.NotThrow(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.PtyHost, AgentKind.Grok));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.PtyHost, AgentKind.Grok));
     }
 
     [Test]
     public void herdr_on_claude_non_always_on_unbound_is_allowed()
     {
         Should.NotThrow(() =>
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
+            HerdrLane.PolicyOnly.ValidateSessionBackendPairing(SessionBackend.Herdr, AgentKind.ClaudeCode));
     }
 
     [Test]

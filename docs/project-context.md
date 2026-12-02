@@ -129,7 +129,7 @@ All AI agents and developers MUST follow these 13 rules:
 
 1. **Follow naming conventions exactly** — see tables above (C# PascalCase, TypeScript camelCase, API kebab-case, DB PascalCase plural). No creative variations.
 
-2. **Use concrete classes by default** — interfaces ONLY for external I/O seams: `IEventBus`, `IChatClient`, `IGitService`, `ICurrentUser`, `IStageExecutor`. No `IWorkflowService` + `WorkflowService` pairs.
+2. **Use concrete classes by default** — interfaces ONLY for external I/O seams: `IEventBus`, `IChatClient`, `IGitService`, `ICurrentUser`, `IStageExecutor`. No `IWorkflowService` + `WorkflowService` pairs. Owner decision 2026-12-01: a provider or backend integration boundary (the Herdr session backend; agent-kind integrations such as Codex) may also be an interface where the work behind it is in-process, so that the integration can live in its own project (`IHerdrLane`, [docs/herdr-sessions.md](herdr-sessions.md#herdr-boundary)).
 
 3. **Respect layer boundaries** — `Domain/` has zero infrastructure dependencies. No EF Core, no SignalR, no HTTP, no external packages in Domain.
 

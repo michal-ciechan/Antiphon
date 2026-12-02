@@ -56,7 +56,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private readonly HerdrLaunchContextResolver? _herdrContext;
     private readonly PolicyRefreshService? _policyRefresh;
     private readonly OrchestratorWorkspaceWarningService? _workspaceWarning;
-    private readonly HerdrSupervisionStateService _herdrSupervision;
+    private readonly IHerdrLane _herdr;
     private readonly global::Antiphon.SessionRunner.Contracts.GrokRulesSettings _grokRulesSettings;
     private readonly PhoneHomeLaunchPolicy? _phoneHome;
     private readonly ISessionRunnerDirectory? _runnerDirectory;
@@ -98,7 +98,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         ModelAvailability? modelAvailability = null,
         PolicyRefreshService? policyRefresh = null,
         OrchestratorWorkspaceWarningService? workspaceWarning = null,
-        HerdrSupervisionStateService? herdrSupervision = null,
+        IHerdrLane? herdrLane = null,
         IOptions<SupervisionSettings>? supervision = null,
         IOptions<global::Antiphon.SessionRunner.Contracts.GrokRulesSettings>? grokRulesSettings = null,
         PhoneHomeLaunchPolicy? phoneHome = null,
@@ -136,7 +136,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _policyRefresh = policyRefresh;
         _workspaceWarning = workspaceWarning;
         _grokRulesSettings = grokRulesSettings?.Value ?? new();
-        _herdrSupervision = herdrSupervision ?? new HerdrSupervisionStateService(
+        _herdr = herdrLane ?? HerdrLane.Create(
             db, supervision ?? Options.Create(new SupervisionSettings()), timeProvider, launchQueue, eventBus);
         _phoneHome = phoneHome;
         _runnerDirectory = runnerDirectory;
@@ -217,7 +217,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             && (request.RemoteControl == true || !string.IsNullOrWhiteSpace(request.Prompt)))
             throw new ConflictException("The Check seat accepts correlated specialist tasks only.", "specialist_start_prompt_refused");
 
-        var herdrState = await _herdrSupervision.ObserveAsync(agentId, request.ResetHerdrFailureHold, false, ct);
+        var herdrState = await _herdr.ObserveSupervisionAsync(agentId, request.ResetHerdrFailureHold, false, ct);
         await _db.Entry(agent).ReloadAsync(ct);
         var alreadyLive = await HasLiveSessionAsync(agent, ct);
         if (herdrState.ContinuityHeldAt is not null && !request.Fresh && request.ResumeSessionId is null && !request.RetryContinuity)
@@ -226,7 +226,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             && (alreadyLive || Guid.TryParse(agent.PersistentSessionId, out var activeId) && _launchQueue.Owns(activeId)))
             throw new ConflictException("Stop the current conversation before selecting another.", "standing_resume_current_active");
         if (!alreadyLive && herdrState.HerdrFailureHeldAt is not null)
-            throw new ConflictException(_herdrSupervision.HeldMessage(agent.Name, herdrState), HerdrSupervisionStateService.HeldCode);
+            throw new ConflictException(_herdr.HeldMessage(agent.Name, herdrState), IHerdrLane.HeldCode);
         if (!alreadyLive && Guid.TryParse(agent.PersistentSessionId, out var pendingId) && _launchQueue.Owns(pendingId))
             return await _agentService.GetByIdAsync(agent.Id, ct);
 
@@ -620,7 +620,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (automatic && (intent.Suspended || intent.LivenessLatchedAt is not null))
                 throw new ConflictException("Start was superseded by operator intent.", "standing_start_intent_revoked");
             if (intent.HerdrFailureHeldAt is not null)
-                throw new ConflictException("Herdr recovery requires its explicit reset.", HerdrSupervisionStateService.HeldCode);
+                throw new ConflictException("Herdr recovery requires its explicit reset.", IHerdrLane.HeldCode);
             if (intent.ContinuityHeldAt is not null && !fresh && resumeSessionId is null && !retryContinuity)
                 throw new ConflictException("Conversation recovery needs a decision.", StandingContinuityState.HeldCode);
             if (await ResolveStartCardAsync(agent, ct) is not null)
@@ -1242,7 +1242,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 HerdrProblemTypes.Refused);
         }
 
-        AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, agent.Kind);
+        _herdr.ValidateSessionBackendPairing(SessionBackend.Herdr, agent.Kind);
 
         if (await HasLiveSessionAsync(agent, ct))
             throw new ConflictException($"Agent '{agent.Name}' already has a live session.", HerdrProblemTypes.SessionActive);
@@ -1263,7 +1263,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
 
         var inspect = await _sessionRunner.InspectHerdrPaneAsync(request.PaneId, ct);
-        if (!HerdrAgentKindMap.TryMap(agent.Kind, out var expectedKind)
+        if (!_herdr.TryMapKind(agent.Kind, out var expectedKind)
             || !string.Equals(inspect.Agent, expectedKind, StringComparison.Ordinal))
         {
             throw new ConflictException(

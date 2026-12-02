@@ -166,6 +166,7 @@ public sealed partial class AttentionService
     private readonly IConfiguration? _configuration;
     // CARD-1467: optional. Absent, a land attention row still says "no progress".
     private readonly LandVerificationWaits? _landWaits;
+    private readonly IHerdrLane _herdr;
 
     public AttentionService(
         AppDbContext db,
@@ -188,9 +189,11 @@ public sealed partial class AttentionService
         HostStatsCache? hostStats = null,
         IOptions<WorkspaceDiskAlarmSettings>? workspaceDiskAlarm = null,
         IConfiguration? configuration = null,
-        LandVerificationWaits? landWaits = null)
+        LandVerificationWaits? landWaits = null,
+        IHerdrLane? herdrLane = null)
     {
         _landWaits = landWaits;
+        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
         _hostStats = hostStats;
         _workspaceDiskAlarm = workspaceDiskAlarm?.Value ?? new WorkspaceDiskAlarmSettings();
         _configuration = configuration;
@@ -2223,7 +2226,7 @@ public sealed partial class AttentionService
         foreach (var state in holds)
         {
             var name = state.Agent?.Name ?? state.AgentId.ToString("D");
-            var headline = HerdrSupervisionStateService.Headline(name, state, _supervision.HerdrFailureLimit);
+            var headline = _herdr.HeldHeadline(name, state, _supervision.HerdrFailureLimit);
             var evidence = await _db.AgentIncidents.AsNoTracking()
                 .Where(i => i.AgentId == state.AgentId && i.Kind == AgentIncidentKind.HerdrSupervisionHeld
                     && i.CreatedAt >= state.HerdrFailureHeldAt)

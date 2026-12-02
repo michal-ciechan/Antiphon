@@ -46,6 +46,7 @@ public sealed class AgentService
     private readonly AgentSessionRuntime? _runtime;
     private readonly SessionStateStore? _states;
     private readonly ISessionRunnerDirectory? _runnerDirectory;
+    private readonly IHerdrLane _herdr;
 
     /// <summary>
     /// CARD-1190 test seam. Runs after the specialist delete commits its session-then-agent
@@ -80,10 +81,13 @@ public sealed class AgentService
         SessionStateStore? states = null,
         // CARD-1235: answers the live overlay of sessions bound to a phone-home runner. Optional for
         // the same reason; without it such a session's runner state stays unknown.
-        ISessionRunnerDirectory? runnerDirectory = null)
+        ISessionRunnerDirectory? runnerDirectory = null,
+        // Herdr boundary (slice 3): optional for hand-built harnesses; pairing needs no scope.
+        IHerdrLane? herdrLane = null)
     {
         _states = states;
         _runnerDirectory = runnerDirectory;
+        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
         _phoneHome = phoneHome;
         _sessions = sessions;
         _runtime = runtime;
@@ -463,7 +467,7 @@ public sealed class AgentService
         // cannot apply yet (no AgentId); Kind is ClaudeCode until a TuiProfile is applied below —
         // ApplyTuiSelectionAsync may change it, so the Kind gate re-runs after that when needed.
         var createBackend = request.SessionBackend ?? SessionBackend.PtyHost;
-        ValidateSessionBackendPairing(createBackend, AgentKind.ClaudeCode);
+        _herdr.ValidateSessionBackendPairing(createBackend, AgentKind.ClaudeCode);
 
         var workingDirectory = request.WorkingDirectory.Trim();
 
@@ -600,7 +604,7 @@ public sealed class AgentService
                 profileRequired: false,
                 ct);
             // Re-check after the profile may have changed Kind (Herdr is Claude/Grok/Codex only).
-            ValidateSessionBackendPairing(agent.SessionBackend, agent.Kind);
+            _herdr.ValidateSessionBackendPairing(agent.SessionBackend, agent.Kind);
             // CARD-0167 S2. After the profile, so a Codex endpoint is checked against the real kind.
             ApplyProviderEndpoint(agent, request.ProviderEndpointMode, request.ProviderEndpoint, agent.Kind, kindChanged: false);
             RemoteControlPolicy.Require(agent.Kind, agent.RemoteControlEnabled, $"agent '{agent.Name}'");
@@ -684,7 +688,7 @@ public sealed class AgentService
                 || (request.ModelLevel is { } alternateLevel && alternateLevel != agent.ModelLevel)
                 || request.TuiProfileId is not null || request.ModelId is not null))
             throw new ConflictException("Edit the declared specialist routing to change this alternate's pair.", "specialist_identity_managed");
-        ValidateSessionBackendPairing(finalBackend, finalKind);
+        _herdr.ValidateSessionBackendPairing(finalBackend, finalKind);
         RemoteControlPolicy.Require(
             finalKind,
             request.RemoteControlEnabled ?? agent.RemoteControlEnabled,
@@ -1882,19 +1886,6 @@ public sealed class AgentService
             throw new ValidationException(field, "Must not contain control characters.");
 
         return trimmed;
-    }
-
-    internal static void ValidateSessionBackendPairing(SessionBackend backend, AgentKind kind)
-    {
-        if (backend != SessionBackend.Herdr)
-            return;
-
-        if (!HerdrAgentKindMap.TryMap(kind, out _))
-        {
-            throw new ConflictException(
-                $"Herdr sessions are not available for {kind} agents (supported: ClaudeCode, Grok, Codex).",
-                "herdr_refused");
-        }
     }
 
     /// <summary>

@@ -41,7 +41,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentSupervisorService> _logger;
     private readonly AgentSessionLaunchQueue _launchQueue;
-    private readonly HerdrSupervisionStateService _herdrSupervision;
+    private readonly IHerdrLane _herdr;
     private readonly CapacityRecoveryService? _capacityRecovery;
     private readonly LandDeliveryBoundary? _landBoundary;
     private readonly DelegationSettings _delegation;
@@ -56,7 +56,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         TimeProvider timeProvider,
         ILogger<AgentSupervisorService> logger,
         AgentSessionLaunchQueue launchQueue,
-        HerdrSupervisionStateService? herdrSupervision = null,
+        IHerdrLane? herdrLane = null,
         CapacityRecoveryService? capacityRecovery = null,
         IOptions<DelegationSettings>? delegation = null,
         IServiceScopeFactory? scopeFactory = null,
@@ -73,7 +73,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         _timeProvider = timeProvider;
         _logger = logger;
         _launchQueue = launchQueue;
-        _herdrSupervision = herdrSupervision ?? new HerdrSupervisionStateService(db, settings, timeProvider, launchQueue, eventBus);
+        _herdr = herdrLane ?? HerdrLane.Create(db, settings, timeProvider, launchQueue, eventBus);
         _capacityRecovery = capacityRecovery;
         _delegation = delegation?.Value ?? new();
     }
@@ -137,7 +137,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         var now = UtcNow();
         var previouslyHeld = await _db.AgentSupervisionStates.AsNoTracking()
             .Where(s => s.AgentId == agent.Id).Select(s => s.HerdrFailureHeldAt).FirstOrDefaultAsync(ct);
-        var state = await _herdrSupervision.ObserveAsync(agent.Id, false, true, ct);
+        var state = await _herdr.ObserveSupervisionAsync(agent.Id, false, true, ct);
         await _db.Entry(agent).ReloadAsync(ct);
         if (state.HerdrFailureHeldAt is not null)
         {
@@ -244,13 +244,13 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 _db.ChangeTracker.Clear();
                 return false;
             }
-            catch (ConflictException ex) when (ex.Code is HerdrSupervisionStateService.HeldCode
+            catch (ConflictException ex) when (ex.Code is IHerdrLane.HeldCode
                 or StandingContinuityState.HeldCode)
             {
                 // Same observation as the ordinary restart path: a hold that lands
                 // during the handoff is not a crash and must not climb the ladder.
                 _db.ChangeTracker.Clear();
-                await _herdrSupervision.ObserveAsync(agent.Id, false, false, ct);
+                await _herdr.ObserveSupervisionAsync(agent.Id, false, false, ct);
                 if (admission.Value is { } held)
                     await ReleaseCapacityAdmissionAsync(agent.Id, held, "start-held", ct);
                 return false;
@@ -358,7 +358,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         await transaction.CommitAsync(ct);
         await transaction.DisposeAsync();
         // A manual Start may have consumed another outcome while this tick was handing off.
-        state = await _herdrSupervision.ObserveAsync(agent.Id, false, false, ct);
+        state = await _herdr.ObserveSupervisionAsync(agent.Id, false, false, ct);
         if (state.HerdrFailureHeldAt is not null)
             return false;
         try
@@ -381,9 +381,9 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             await _db.SaveChangesAsync(ct);
             return true;
         }
-        catch (ConflictException ex) when (ex.Code is HerdrSupervisionStateService.HeldCode or StandingContinuityState.HeldCode)
+        catch (ConflictException ex) when (ex.Code is IHerdrLane.HeldCode or StandingContinuityState.HeldCode)
         {
-            await _herdrSupervision.ObserveAsync(agent.Id, false, false, ct);
+            await _herdr.ObserveSupervisionAsync(agent.Id, false, false, ct);
             return false;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -645,7 +645,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         Guid agentId, Guid expectedSessionId, DateTime expectedStartedAt, CancellationToken ct)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        var state = await _herdrSupervision.ObserveAsync(agentId, false, false, ct);
+        var state = await _herdr.ObserveSupervisionAsync(agentId, false, false, ct);
         var agent = await _db.Agents.SingleAsync(a => a.Id == agentId, ct);
         var current = await FindPersistentSessionAsync(agent, statuses: null, ct);
         if (current?.Id != expectedSessionId || current.StartedAt != expectedStartedAt
