@@ -31,6 +31,29 @@ public sealed class CheckpointReadStallWitnessTests
         reads.ShouldBe(1);
     }
 
+    // CARD-2082 follow-up (eebf4999): under a loaded invariant chunk start the reader's own setup (worker thread start,
+    // JIT, stat, open, inspect, stream construction) took more than three seconds before the first read was issued, and
+    // the reader refused a prompt 278-byte read as `read-stalled: 0 of 278 bytes`. Setup is bounded by the overall
+    // budget; the silence window starts when the first read is issued.
+    [Test]
+    public void setup_delay_before_the_first_read_is_not_a_stall()
+    {
+        var f = new HostCleanupCheckpointFixture();
+        var payload = Bytes(32);
+        f.Io.Put(f.Payload, payload);
+        var started = f.Clock.GetUtcNow();
+        f.Io.StreamFactory = () =>
+        {
+            f.Clock.Advance(TimeSpan.FromSeconds(4));
+            return new MemoryStream(payload, writable: false);
+        };
+
+        var read = ReceiptFile.ReadBytes(f.Context, f.Payload);
+
+        read.ShouldBe(payload);
+        (f.Clock.GetUtcNow() - started).ShouldBe(TimeSpan.FromSeconds(4));
+    }
+
     [Test]
     public void zero_byte_stall_is_retried_once_inside_the_overall_budget()
     {
