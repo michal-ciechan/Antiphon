@@ -3621,23 +3621,20 @@
     },
     {
       "path": "server/Application/Services/AgentSessionService.cs",
-      "classes": 63,
+      "classes": 61,
       "reason": "cap",
-      "owed": 38,
+      "owed": 36,
       "first": [
-        "AgentStartRecoveryTests",
-        "AgentSupervisionTests",
-        "BoardE2ETests",
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootStallDetectionTests",
         "CapacityAdmissionLifecycleTests",
-        "CardCorrectionIntegrationTests"
+        "CardCorrectionIntegrationTests",
+        "CardReviewServiceIntegrationTests",
+        "CardVerificationPolicyTests",
+        "CardWorkTransitionServiceTests"
       ],
       "owedClasses": [
-        "AgentStartRecoveryTests",
-        "AgentSupervisionTests",
-        "BoardE2ETests",
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootStallDetectionTests",
@@ -3671,6 +3668,7 @@
         "SessionHealthTests",
         "SessionMessageQueueBootWedgeTests",
         "SpecialistQualificationTests",
+        "SpecialistStartIntentTests",
         "StandingSpecialistSeatTests",
         "UnixDelegateLaunchArgvTests"
       ]
@@ -19484,6 +19482,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/ColumnText.cs",
+      "classes": [
+        "ColumnTextTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/DispatchConcurrencyPolicy.cs",
       "classes": [
         "CapacityLockOrderTests",
@@ -19786,6 +19790,12 @@
         "ChannelOutboundUnifiedPathTests",
         "DeliverableBundleServiceTests",
         "SourceBundleManifestTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/StandingSpecialistSeats.cs",
+      "classes": [
+        "C1729LayeringGuardTests"
       ]
     },
     {
@@ -20994,6 +21004,15 @@
       "path": "server/Application/Exceptions/RemoteLaunchAlreadyExitedException.cs",
       "classes": [
         "RestartFailureClassificationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Exceptions/ResumeTargetMissingException.cs",
+      "classes": [
+        "AgentSessionLaunchFailureTests",
+        "RestartFailureClassificationTests",
+        "SpecialistStartIntentTests",
+        "StandingRestartEscalationTests"
       ]
     },
     {
@@ -22444,7 +22463,10 @@
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
+        "AgentStartRecoveryTests",
+        "AgentSupervisionTests",
         "AgentTaskReplyIntegrationTests",
+        "BoardE2ETests",
         "C0824WorkspaceSlotServerTests",
         "Card1619ExitConsumerTests",
         "ClaudeDialogDeliveryTests",
@@ -22456,12 +22478,9 @@
         "GrokStartupReadyOrderingTests",
         "OrchestratorStateProjectionTests",
         "ReadyGateFailureNoticeDeliveryTests",
-        "RestartFailureClassificationTests",
         "RunnerClaudeFinalLaunchArgvTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionTerminationSourcePersistenceTests",
-        "SpecialistStartIntentTests",
-        "StandingRestartEscalationTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -24282,12 +24301,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/ColumnText.cs",
-      "classes": [
-        "ColumnTextTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/CommitOnSettleEligibility.cs",
       "classes": [
         "WorktreeDefaultCallerTests"
@@ -25160,6 +25173,7 @@
       "classes": [
         "AgentAttachHerdrTests",
         "AgentSessionBackendTests",
+        "C1729LayeringGuardTests",
         "HerdrBoundaryGuardTests",
         "SessionReconciliationServiceTests"
       ]
@@ -25182,6 +25196,7 @@
     {
       "path": "server/Application/Services/HerdrStatusCorroborationService.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "HerdrStatusDisagreementTests"
       ]
     },
@@ -32410,6 +32425,12 @@
         "DbRateAvailabilityTests",
         "DbRateEndpointTests",
         "DbRateSamplerWiringTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs",
+      "classes": [
+        "C1729LayeringGuardTests"
       ]
     },
     {
