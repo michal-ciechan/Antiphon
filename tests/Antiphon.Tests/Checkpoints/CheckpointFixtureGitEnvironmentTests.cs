@@ -12,6 +12,39 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
 {
+    // The fixture clears Git repository overrides and supplies its own Git, home, and SDK settings.
+    private static readonly HashSet<string> FixtureEnvironmentNames = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ATTR_NOSYSTEM",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+        "DOTNET_CLI_HOME",
+        "HOME",
+        "NUGET_PACKAGES",
+        "RestoreConfigFile",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+    };
+
     [Test]
     [Timeout(120_000)]
     public void fixture_commit_matches_hardened_status_under_hostile_config()
@@ -36,10 +69,20 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
     public void child_environment_isolated_without_changing_parent(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var before = ParentEnvironment();
+        // Model a parallel test cleaning up its own process variable between snapshots.
+        var unrelatedVariable = $"ANTIPHON_TEST_FIXTURE_PARENT_{Guid.NewGuid():N}";
+        Dictionary<string, string> before;
+        Environment.SetEnvironmentVariable(unrelatedVariable, "present");
+        try
+        {
+            before = SnapshotFixtureEnvironment();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(unrelatedVariable, null);
+        }
         using var first = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso-a"));
         using var second = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso-b"));
-        AssertParentUnchanged(before, ParentEnvironment());
         first.GlobalConfigPath.Equals(second.GlobalConfigPath, StringComparison.Ordinal).ShouldBeFalse("child roots share a global config");
         first.SystemConfigPath.Equals(second.SystemConfigPath, StringComparison.Ordinal).ShouldBeFalse("child roots share a system config");
         File.WriteAllText(Path.Combine(first.Home, ".gitconfig"), "[antiphon]\n\tsentinel = c1199-home\n");
@@ -76,6 +119,7 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         var written = XDocument.Load(first.RestoreConfigPath);
         written.Descendants().Count(element => element.Name.LocalName == "packageSourceMapping").ShouldBe(expectedMaps, "package source mapping count");
         written.Descendants().Any(element => element.Name.LocalName.Contains("Credential", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("credential element");
+        AssertParentUnchanged(before, SnapshotFixtureEnvironment());
     }
 
     [Test]
@@ -201,21 +245,26 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         }
     }
 
-    private static Dictionary<string, string> ParentEnvironment()
+    private static Dictionary<string, string> SnapshotFixtureEnvironment()
     {
-        var snapshot = new Dictionary<string, string>(StringComparer.Ordinal);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var snapshot = new Dictionary<string, string>(FixtureEnvironmentNames.Comparer);
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
-            snapshot[(string)entry.Key!] = (string)entry.Value!;
+        {
+            var name = (string)entry.Key;
+            if (FixtureEnvironmentNames.Contains(name)
+                || name.StartsWith("GIT_CONFIG_KEY_", comparison) || name.StartsWith("GIT_CONFIG_VALUE_", comparison))
+                snapshot[name] = (string)entry.Value!;
+        }
         return snapshot;
     }
 
     private static void AssertParentUnchanged(Dictionary<string, string> before, Dictionary<string, string> after)
     {
-        before.Count.ShouldBe(after.Count, "parent environment size changed");
-        foreach (var pair in before)
+        foreach (var name in before.Keys.Union(after.Keys, FixtureEnvironmentNames.Comparer))
         {
-            after.ContainsKey(pair.Key).ShouldBeTrue("parent environment lost " + pair.Key);
-            after[pair.Key].Equals(pair.Value, StringComparison.Ordinal).ShouldBeTrue("parent environment changed " + pair.Key);
+            string.Equals(before.GetValueOrDefault(name), after.GetValueOrDefault(name), StringComparison.Ordinal)
+                .ShouldBeTrue("parent fixture environment changed " + name);
         }
     }
 
