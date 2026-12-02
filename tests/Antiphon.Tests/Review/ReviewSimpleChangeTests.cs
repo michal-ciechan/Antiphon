@@ -42,7 +42,12 @@ public class ReviewSimpleChangeTests
 
     private static string ReplaceFirst(string text, string from, string to)
     {
+        text = text.ReplaceLineEndings("\n");
+        from = from.ReplaceLineEndings("\n");
+        to = to.ReplaceLineEndings("\n");
+
         var at = text.IndexOf(from, StringComparison.Ordinal);
+        at.ShouldBeGreaterThanOrEqualTo(0, $"YAML fixture is missing the replacement snippet '{from}'.");
         return text[..at] + to + text[(at + from.Length)..];
     }
 
