@@ -36,7 +36,7 @@ public partial class ReviewPollingApiTests
             // 1. No run yet: the refresh finds none and the poll pass for the repository starts one.
             (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, "card-2213-sync-1"), CancellationToken.None))
                 .ShouldBeTrue();
-            id = (await RunsByPrAsync(client))[number];
+            id = (await RunsByPrAsync(client, number))[number];
             var run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
             Iteration(run, 1).GetProperty("trigger").GetString().ShouldBe("opened");
             factory.Services.GetRequiredService<ReviewPoller>()

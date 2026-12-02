@@ -31,7 +31,7 @@ public partial class ReviewPollingApiTests
         var poller = factory.Services.GetRequiredService<ReviewPoller>();
 
         await PassAsync(poller);
-        var id = (await RunsByPrAsync(client))[number];
+        var id = (await RunsByPrAsync(client, number))[number];
         await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
         factory.Host.Threads[number] =
         [

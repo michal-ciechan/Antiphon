@@ -55,7 +55,8 @@ public sealed class ReviewIntakeResolutionService(AppDbContext db, ReviewIntakeR
     private async Task<Guid?> FindRunAsync(ReviewIntakeChange change, CancellationToken ct)
     {
         var repo = change.Repo.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-        var runs = db.ReviewRuns.AsNoTracking().Where(r => r.Subject.Host == change.Host && EF.Functions.ILike(r.Subject.Repo, repo));
+        var runs = db.ReviewRuns.AsNoTracking()
+            .Where(r => r.Subject.Host == change.Host && EF.Functions.ILike(r.Subject.Repo, repo, "\\"));
         if (change.Host == ReviewHost.GitHub)
             runs = runs.Where(r => r.Subject.PrNumber == change.PrNumber);
         else if (change.HeadSha is { Length: > 0 } head)

@@ -19,6 +19,30 @@ namespace Antiphon.Tests.Infrastructure;
 public sealed class ReviewStoreTests
 {
     [Test]
+    [Arguments("%", "Fix 100% of cases")]
+    [Arguments("_", "Fix edge_cases")]
+    [Arguments("\\", @"Fix docs\notes")]
+    [Arguments(" mArKeR ", "Fix the marker placement")]
+    public async Task Run_search_matches_literal_text(string search, string title)
+    {
+        var options = TestDbFixture.CreateDbContextOptions();
+        var tag = Guid.NewGuid().ToString("N");
+        var repositoryKey = $"https://github.example/api/v3/|{tag}";
+        var scope = new ReviewRunScope([repositoryKey]);
+        var now = DateTime.UtcNow;
+        var match = Run("octo/" + tag, repositoryKey, title, 41, now);
+        var other = Run("octo/" + tag, repositoryKey, "Unrelated change", 42, now);
+        var ct = CancellationToken.None;
+        await using var db = new AppDbContext(options);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        db.AddRange(match, other);
+        await db.SaveChangesAsync(ct);
+
+        var store = new ReviewStore(db);
+        (await store.ListRunsAsync(scope, new ReviewRunFilter(Search: search), ct)).Select(r => r.Id).ShouldBe([match.Id]);
+    }
+
+    [Test]
     public async Task Scoped_reads_queries_and_pack_binding()
     {
         var options = TestDbFixture.CreateDbContextOptions();
@@ -35,7 +59,7 @@ public sealed class ReviewStoreTests
             Guid mineId, hiddenId, nodeId, gateId, findingId, otherNodeId;
             await using (var db = new AppDbContext(options))
             {
-                var mine = Run(granted, $"Fix 100% of {tag}_cases", 41, now);
+                var mine = Run("octo/" + tag, granted, $"Fix 100% of {tag}_cases", 41, now);
                 mine.Iterations.Add(new ReviewIteration { Id = Guid.NewGuid(), RunId = mine.Id, Iteration = 1, Trigger = "manual", StartedAt = now });
                 var node = new ReviewNodeExecution
                 {
@@ -50,7 +74,8 @@ public sealed class ReviewStoreTests
                     TeamKey = "team-a", OpenedAt = now,
                 };
                 mine.Gates.Add(gate);
-                var hidden = Run(other, $"Fix {tag} elsewhere", 42, now.AddMinutes(1));
+                var hidden = Run("octo/" + tag, other, $"Fix {tag} elsewhere", 42, now);
+                hidden.UpdatedAt = now.AddMinutes(1);
                 var otherNode = new ReviewNodeExecution
                 {
                     Id = Guid.NewGuid(), RunId = hidden.Id, NodeId = "review", Iteration = 1, Kind = ReviewNodeKind.Agent,
@@ -141,20 +166,20 @@ public sealed class ReviewStoreTests
             await cleanup.ReviewRuns.Where(r => runIds.Contains(r.Id)).ExecuteDeleteAsync();
             await cleanup.ReviewSubjects.Where(s => s.Repo == "octo/" + tag).ExecuteDeleteAsync();
         }
+    }
 
-        ReviewRun Run(string repositoryKey, string title, int number, DateTime updated)
+    private static ReviewRun Run(string repo, string repositoryKey, string title, int number, DateTime now)
+    {
+        var subject = new ReviewSubject
         {
-            var subject = new ReviewSubject
-            {
-                Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "octo/" + tag, ProviderRepositoryKey = repositoryKey,
-                PrNumber = number, Title = title, AuthorLogin = "octocat", OpenedByLogin = "octocat", BaseRef = "main",
-                HeadRef = "feat", BaseSha = new string('a', 40), HeadSha = new string('b', 40), CreatedAt = now,
-            };
-            return new ReviewRun
-            {
-                Id = Guid.NewGuid(), SubjectId = subject.Id, Subject = subject, Status = ReviewRunStatus.Running,
-                Stage = ReviewStage.Review, StartedAt = now, UpdatedAt = updated,
-            };
-        }
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = repo, ProviderRepositoryKey = repositoryKey,
+            PrNumber = number, Title = title, AuthorLogin = "octocat", OpenedByLogin = "octocat", BaseRef = "main",
+            HeadRef = "feat", BaseSha = new string('a', 40), HeadSha = new string('b', 40), CreatedAt = now,
+        };
+        return new ReviewRun
+        {
+            Id = Guid.NewGuid(), SubjectId = subject.Id, Subject = subject, Status = ReviewRunStatus.Running,
+            Stage = ReviewStage.Review, StartedAt = now, UpdatedAt = now,
+        };
     }
 }

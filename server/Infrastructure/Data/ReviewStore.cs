@@ -69,8 +69,10 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             var q = filter.Search;
             var pattern = "%" + q.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             var number = int.TryParse(q.Trim().TrimStart('#'), out var n) ? n : (int?)null;
-            query = query.Where(r => EF.Functions.ILike(r.Subject.Title, pattern) || EF.Functions.ILike(r.Subject.Repo, pattern)
-                || EF.Functions.ILike(r.Subject.AuthorLogin, pattern) || (number != null && r.Subject.PrNumber == number));
+            query = query.Where(r => EF.Functions.ILike(r.Subject.Title, pattern, "\\")
+                || EF.Functions.ILike(r.Subject.Repo, pattern, "\\")
+                || EF.Functions.ILike(r.Subject.AuthorLogin, pattern, "\\")
+                || (number != null && r.Subject.PrNumber == number));
         }
 
         return query.OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);

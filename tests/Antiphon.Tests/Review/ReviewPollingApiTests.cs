@@ -111,7 +111,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         // 1. The open PR gets a run; the skip-labelled PR and the draft do not.
         var repo = await PassAsync(poller);
         (repo.OpenPullRequests, repo.RunsStarted, repo.RunsRefreshed, repo.CommandsHandled).ShouldBe((3, 1, 0, 0));
-        var runs = await RunsByPrAsync(client);
+        // The per-class database retains runs from other polling tests in this repository.
+        var runs = await RunsByPrAsync(client, number, skippedNumber, draftNumber);
         runs.Keys.ToList().ShouldBe([number], "302 is labelled antiphon:skip and 303 is a draft");
         var id = runs[number];
         var run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
@@ -588,9 +589,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         return repo;
     }
 
-    private static async Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client) =>
+    private static async Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client, params int[] pullRequests) =>
         (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(Repo)}")).GetProperty("items").EnumerateArray()
-        .ToDictionary(r => r.GetProperty("subject").GetProperty("prNumber").GetInt32(), r => r.GetProperty("id").GetString()!);
+        .Select(r => (Number: r.GetProperty("subject").GetProperty("prNumber").GetInt32(), Id: r.GetProperty("id").GetString()!))
+        .Where(r => pullRequests.Contains(r.Number))
+        .ToDictionary(r => r.Number, r => r.Id);
 
     /// <summary>Polls the run until it reaches <paramref name="status"/> with <paramref name="iterations"/> iterations; a Failed run fails the test.</summary>
     private static async Task<JsonElement> WaitForAsync(HttpClient client, string id, string status, int iterations)
