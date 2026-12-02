@@ -43266,6 +43266,7 @@
         "AgentSupervisionTests",
         "CardSpawnModelArgumentTests",
         "GrokRulesLaunchRefusalTests",
+        "GrokRulesResumeMigrationTests",
         "HerdrPlacementPreflightTests",
         "HerdrPlacementSettingsTests",
         "PhoneHomeStandingLaunchTests",
