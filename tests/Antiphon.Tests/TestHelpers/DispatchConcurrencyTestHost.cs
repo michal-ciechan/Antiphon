@@ -452,7 +452,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         });
         services.AddDispatchConcurrencyAdmission();
         services.AddScoped<DelegationOpenGate>();
-        services.AddScoped<HostBudgetService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
         services.AddScoped<RemoteWorkspaceService>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();
@@ -528,7 +528,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             runtime: Runtime,
             runners: Runners,
             taskLaunchSink: launches ?? Launches,
-            hostBudgets: new HostBudgetService(db, Runners, options, Shop.Clock),
+            hostBudgets: new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), Runners, options, Shop.Clock),
             remoteWorkspace: remote,
             dispatchWarnings: new DispatchBaseWarningIntentService(db, Shop.Clock),
             dispatchConcurrency: concurrency);

@@ -66,7 +66,7 @@ public sealed class C1744G2HostLoadKeyTests
             Options.Create(new PhoneHomeRunnerSettings { Enabled = false }),
             provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System);
-        var budgets = new HostBudgetService(db, directory, options, TimeProvider.System);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), directory, options, TimeProvider.System);
         var shadow = new HostLoadShadowCache(TimeProvider.System);
         shadow.Set("desktop", Advice(1));
         shadow.Set("server2-direct", Advice(2));

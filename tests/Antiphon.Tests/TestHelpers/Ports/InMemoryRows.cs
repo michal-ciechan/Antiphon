@@ -7,7 +7,7 @@ namespace Antiphon.Tests.TestHelpers.Ports;
 /// way out (a shallow member-wise copy, which is what a row's scalar columns are), so an edit to an entity a
 /// service loaded is invisible until the fake commits it, as with a database.
 /// </summary>
-internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
+internal sealed class InMemoryRows<T>(Func<T, object> key) where T : class
 {
     private static readonly MethodInfo MemberwiseCloneMethod =
         typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -42,7 +42,7 @@ internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
     {
         lock (_gate)
         {
-            if (_rows.Any(existing => key(existing) == key(row)))
+            if (_rows.Any(existing => Equals(key(existing), key(row))))
                 throw new InvalidOperationException($"Duplicate {typeof(T).Name} key {key(row)}.");
             _rows.Add(Copy(row));
         }
@@ -68,7 +68,7 @@ internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
     {
         lock (_gate)
         {
-            var index = _rows.FindIndex(existing => key(existing) == key(row));
+            var index = _rows.FindIndex(existing => Equals(key(existing), key(row)));
             if (index < 0)
                 return false;
             _rows[index] = Copy(row);
@@ -85,7 +85,7 @@ internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
     {
         lock (_gate)
         {
-            var stored = _rows.FirstOrDefault(existing => key(existing) == key(current));
+            var stored = _rows.FirstOrDefault(existing => Equals(key(existing), key(current)));
             if (stored is null)
                 return false;
             foreach (var property in Columns)
@@ -113,15 +113,47 @@ internal sealed class InMemoryRows<T>(Func<T, Guid> key) where T : class
     }
 
     /// <summary>Edits the stored row in place, as a test editing the database directly would.</summary>
-    public void Edit(Guid id, Action<T> edit)
+    public void Edit(object id, Action<T> edit)
     {
         lock (_gate)
-            edit(_rows.Single(existing => key(existing) == id));
+            edit(_rows.Single(existing => Equals(key(existing), id)));
     }
 
-    public bool Delete(Guid id)
+    public bool Delete(object id)
     {
         lock (_gate)
-            return _rows.RemoveAll(existing => key(existing) == id) > 0;
+            return _rows.RemoveAll(existing => Equals(key(existing), id)) > 0;
+    }
+
+    /// <summary>Applies <paramref name="change"/> to every stored row matching <paramref name="match"/> in one step; the count.</summary>
+    public int UpdateWhere(Func<T, bool> match, Action<T> change)
+    {
+        lock (_gate)
+        {
+            var rows = _rows.Where(match).ToList();
+            foreach (var row in rows)
+                change(row);
+            return rows.Count;
+        }
+    }
+
+    /// <summary>Removes every stored row matching <paramref name="match"/>; the count.</summary>
+    public int DeleteWhere(Func<T, bool> match)
+    {
+        lock (_gate)
+            return _rows.RemoveAll(row => match(row));
+    }
+
+    /// <summary>A copy of the whole table, for a transaction to restore on rollback.</summary>
+    public IReadOnlyList<T> Capture() => Snapshot();
+
+    /// <summary>Replaces the whole table with copies of <paramref name="rows"/>.</summary>
+    public void Restore(IReadOnlyList<T> rows)
+    {
+        lock (_gate)
+        {
+            _rows.Clear();
+            _rows.AddRange(rows.Select(Copy));
+        }
     }
 }

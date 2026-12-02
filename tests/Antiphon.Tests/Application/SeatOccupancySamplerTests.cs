@@ -293,7 +293,7 @@ public sealed class SeatOccupancySamplerTests
         services.AddSingleton<IOptions<DelegationSettings>>(
             Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 }));
         services.AddScoped(_ => new AppDbContext(rig.DbOptions));
-        services.AddScoped<HostBudgetService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
         services.AddScoped<SeatOccupancySampler>();
         services.AddLogging();
         await using var provider = services.BuildServiceProvider();
@@ -527,7 +527,7 @@ public sealed class SeatOccupancySamplerTests
         {
             await using var db = new AppDbContext(Counter is null ? DbOptions : CountingOptions);
             var budgets = new HostBudgetService(
-                db, Directory, Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 }), Clock);
+                new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), Directory, Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 }), Clock);
             var sampler = new SeatOccupancySampler(
                 db, inventory ?? Directory, budgets, State, Options.Create(new AttentionSettings()), Clock,
                 NullLogger<SeatOccupancySampler>.Instance);

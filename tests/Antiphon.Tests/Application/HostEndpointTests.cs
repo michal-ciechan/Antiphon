@@ -86,6 +86,6 @@ public sealed class HostEndpointTests
             {
                 services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
                 services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 }));
-                services.AddScoped<HostBudgetService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
             }, mapEndpoints: app => app.MapHostEndpoints());
 }

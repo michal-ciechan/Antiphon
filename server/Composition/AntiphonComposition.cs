@@ -521,6 +521,12 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<VerificationExecutionService>();
         builder.Services.AddScoped<VerificationCleanupService>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
+        // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
+        builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        builder.Services.AddScoped<IRowLocks, EfRowLocks>();
+        builder.Services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+        builder.Services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
+        builder.Services.AddScoped<IHostBudgetStore, HostBudgetStore>();
         builder.Services.AddScoped<HostBudgetService>();
         builder.Services.AddScoped<KeepSixShortfall>();
         builder.Services.AddScoped<CallerWakeService>();

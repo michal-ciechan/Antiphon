@@ -4,15 +4,17 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>Live, persisted admission budgets for the desktop and configured remote runners.</summary>
+/// <summary>
+/// Live, persisted admission budgets for the desktop and configured remote runners. A write is one transaction that
+/// serializes every budget writer on the <c>antiphon-host-budget</c> advisory lock (CARD-1729 Phase 9 slice: the
+/// transaction, the lock and the rows reach the database through ports).
+/// </summary>
 public sealed class HostBudgetService(
-    AppDbContext db, ISessionRunnerDirectory runners, IOptions<DelegationSettings> settings,
+    IHostBudgetStore budgets, IUnitOfWork unitOfWork, IAdvisoryLocks locks, ISessionRunnerDirectory runners, IOptions<DelegationSettings> settings,
     TimeProvider clock, IServiceProvider? services = null)
 {
     public IReadOnlyList<string> KnownHostIds =>
@@ -21,14 +23,14 @@ public sealed class HostBudgetService(
 
     public async Task<IReadOnlyList<HostLimit>> ListAsync(CancellationToken ct)
     {
-        var rows = await db.HostBudgets.AsNoTracking().ToDictionaryAsync(b => b.HostId, ct);
+        var rows = await budgets.ListAsync(ct);
         return KnownHostIds.Select(id => Limit(id, rows.GetValueOrDefault(id))).ToArray();
     }
 
     public async Task<HostLimit> EffectiveAsync(string hostId, CancellationToken ct)
     {
         RequireKnown(hostId);
-        var row = await db.HostBudgets.AsNoTracking().FirstOrDefaultAsync(b => b.HostId == hostId, ct);
+        var row = await budgets.FindAsync(hostId, ct);
         return Limit(hostId, row);
     }
 
@@ -41,33 +43,35 @@ public sealed class HostBudgetService(
         if (why.Length is < 1 or > 400)
             throw new ValidationException("reason", "A reason of 1 to 400 characters is required.");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync(
-            "SELECT pg_advisory_xact_lock(hashtext('antiphon-host-budget'))", cancellationToken: ct);
-        var row = await db.HostBudgets.FirstOrDefaultAsync(b => b.HostId == hostId, ct);
+        await using var tx = await unitOfWork.BeginAsync(ct);
+        await locks.AcquireAsync(BudgetLock, ct);
+        var row = await budgets.FindTrackedAsync(hostId, ct);
         var old = row?.MaxInFlight;
         if (row is null)
         {
             row = new HostBudget { HostId = hostId };
-            db.HostBudgets.Add(row);
+            budgets.Add(row);
         }
         row.MaxInFlight = maxInFlight;
         row.Reason = why;
         row.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         row.Revision++;
         var result = Limit(hostId, row);
-        db.AgentIncidents.Add(new AgentIncident
+        budgets.AddAudit(new AgentIncident
         {
             Id = Guid.NewGuid(), Kind = AgentIncidentKind.HostBudgetChanged,
             Severity = AlertSeverity.Info, CreatedAt = row.UpdatedAt,
             Message = $"Host '{hostId}' budget {Describe(old)} -> {Describe(maxInFlight)} " +
                 $"(effective {Describe(result.Effective)}, runner declares {Describe(result.Declared)}): {why}"
         });
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
         OrchestratorInstructionsSignal.Fire(services, $"host-budget {hostId}");
         return result;
     }
+
+    /// <summary>The advisory lock every budget writer takes, hashed by name as <c>hashtext('antiphon-host-budget')</c>.</summary>
+    public const string BudgetLock = "antiphon-host-budget";
 
     private HostLimit Limit(string id, HostBudget? row)
     {

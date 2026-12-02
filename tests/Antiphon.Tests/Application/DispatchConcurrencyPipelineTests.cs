@@ -242,7 +242,7 @@ public class DispatchConcurrencyPipelineTests
             Revision = 1,
         });
         await db.SaveChangesAsync();
-        var budgets = new HostBudgetService(db, new FleetDirectory(), Options.Create(shop.Settings), shop.Clock);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), new FleetDirectory(), Options.Create(shop.Settings), shop.Clock);
         var pipeline = Pipeline(shop, db, budgets);
 
         var fleet = await pipeline.GetAsync(CancellationToken.None);

@@ -424,7 +424,7 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         await using var world = await fixture.WorldAsync();
         await using var db = world.Db();
         var directory = new FullSeatDirectory(world.Clock.GetUtcNow());
-        var budgets = new HostBudgetService(db, directory, Options.Create(new DelegationSettings { MaxConcurrentTasks = 8 }), world.Clock);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), directory, Options.Create(new DelegationSettings { MaxConcurrentTasks = 8 }), world.Clock);
         var reader = new HostLoadCapacityReader(db, budgets, directory, world.Clock);
         var capacity = await reader.ReadAsync("grok-linux", null, null, world.Token);
         capacity.RunnerSeatsRemaining.ShouldBe(0);

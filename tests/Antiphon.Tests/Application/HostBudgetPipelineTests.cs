@@ -38,7 +38,7 @@ public partial class AgentTaskPipelineStatusTests
         await db.SaveChangesAsync();
 
         var options = Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 });
-        var budgets = new HostBudgetService(db, new PipelineDirectory(), options, TimeProvider.System);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), new PipelineDirectory(), options, TimeProvider.System);
         var dto = await CreateService(db, options.Value, budgets: budgets).GetAsync(CancellationToken.None);
         dto.InFlightAgainstCap.ShouldBe(0);
         dto.Hosts.Single(h => h.HostId == "local").InFlight.ShouldBe(0);
@@ -50,7 +50,7 @@ public partial class AgentTaskPipelineStatusTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         var options = Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 });
-        var budgets = new HostBudgetService(db, new PipelineDirectory(), options, TimeProvider.System);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), new PipelineDirectory(), options, TimeProvider.System);
         await budgets.UpsertAsync("server2", 3, "reserve", CancellationToken.None);
 
         var dto = await CreateService(db, options.Value, budgets: budgets).GetAsync(CancellationToken.None);
@@ -66,7 +66,7 @@ public partial class AgentTaskPipelineStatusTests
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
         var options = Options.Create(new DelegationSettings { MaxConcurrentTasks = 4 });
-        var budgets = new HostBudgetService(db, new PipelineDirectory(), options, TimeProvider.System);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), new PipelineDirectory(), options, TimeProvider.System);
         await budgets.UpsertAsync("server2", 0, "drain", CancellationToken.None);
         var queued = await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Code,
             AgentTaskStatus.Queued, "remote queued", workspace: WorkspaceMode.ReadOnly);

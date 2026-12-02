@@ -694,7 +694,7 @@ public sealed partial class DispatchHoldVisibilityTests
         services.AddScoped<AgentTaskDispatcher>();
         services.AddSingleton<ISessionRunnerDirectory, BudgetDirectory>();
         services.AddScoped(sp => new HostBudgetService(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ISessionRunnerDirectory>(),
+            new Antiphon.Server.Infrastructure.Data.HostBudgetStore(sp.GetRequiredService<AppDbContext>()), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(sp.GetRequiredService<AppDbContext>()), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<ISessionRunnerDirectory>(),
             sp.GetRequiredService<IOptions<DelegationSettings>>(),
             sp.GetRequiredService<TimeProvider>()));
         var provider = services.BuildServiceProvider();

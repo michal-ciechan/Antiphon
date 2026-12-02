@@ -169,7 +169,7 @@ public class EffectiveSettingsPipelineTests
                     MaxOpenTasks = 6,
                     DefaultRunnerId = "grok-linux",
                 }));
-                services.AddScoped<HostBudgetService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>();
                 services.AddScoped<DispatchConcurrencySettingsService>();
                 services.AddScoped<RunnerDefaultSettingsService>();
                 services.AddScoped<AreaMapLoader>();

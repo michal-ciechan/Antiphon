@@ -128,7 +128,7 @@ public class C1514HostLoadApiTests(C1514HostLoadFixture fixture)
     {
         await using var world = await fixture.WorldAsync(); await using var db = world.Db(false);
         var options = Options.Create(new DelegationSettings { MaxConcurrentTasks = 8 });
-        var budgets = new HostBudgetService(db, world.Directory, options, world.Clock); await budgets.UpsertAsync("grok-linux", 1, "owned telemetry witness", world.Token);
+        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), world.Directory, options, world.Clock); await budgets.UpsertAsync("grok-linux", 1, "owned telemetry witness", world.Token);
         using var process = Process.GetCurrentProcess();
         var broker = new BuildSlotBroker(Options.Create(new BuildSlotSettings { MaxConcurrent = 1, MinAvailableMemoryMb = 0 }), new SystemProcessLivenessProbe(), new Memory(), world.Clock, NullLogger<BuildSlotBroker>.Instance);
         broker.TryAcquire(new(process.Id, process.StartTime.ToUniversalTime(), "owned shadow test"), out _).ShouldBeTrue();
