@@ -812,15 +812,14 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             Directory.CreateDirectory(Path.Combine(repo, "sample"));
             File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var release = new ManualResetEventSlim();
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var publication = new BuildObservationPublication();
             var results = Path.Combine(repo, ".antiphon", "checkpoints");
             var arm = Task.Run(() => RunObservationArmAsync(repo, results,
                 grouped, fails: true, TimingFault.None, journal => journal.FlushGate = () =>
                 {
                     entered.TrySetResult();
-                    release.Wait(TimeSpan.FromSeconds(8));
-                    return Task.CompletedTask;
+                    return release.Task;
                 }, stalledPublication: publication));
             try
             {
@@ -831,7 +830,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             }
             finally
             {
-                release.Set();
+                release.TrySetResult();
                 await arm;
                 await publication.Completion;
             }
@@ -848,15 +847,31 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
             var results = Path.Combine(repo, ".antiphon", "checkpoints");
             var publication = new BuildObservationPublication();
-            var arm = RunObservationArmAsync(repo, results, grouped, fails: true, TimingFault.None,
+            var locked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new CancellationTokenSource();
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var unlock = release.Token;
+            var arm = Task.Run(() => RunObservationArmAsync(repo, results, grouped, fails: true, TimingFault.None,
                 journal =>
                 {
-                    // Reproduce the early release before the publisher proceeds to append.
-                    using var journalLock = new FileStream(Path.Combine(journal.Root, ".journal.lock"),
+                    var journalLock = new FileStream(Path.Combine(journal.Root, ".journal.lock"),
                         FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                }, stalledPublication: publication);
-            await arm.WaitAsync(TimeSpan.FromSeconds(10));
-            await publication.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                    unlock.Register(journalLock.Dispose);
+                    locked.SetResult();
+                }, stalledPublication: publication));
+            try
+            {
+                await locked.Task.WaitAsync(watchdog.Token);
+                (await arm.WaitAsync(watchdog.Token)).Exit.ShouldBe(ExitCodes.FailedTests);
+                // The worker must stop waiting for the journal before the fixture unlocks it.
+                await publication.Completion.WaitAsync(watchdog.Token);
+            }
+            finally
+            {
+                release.Cancel();
+                await arm;
+                await publication.Completion;
+            }
             var run = Directory.GetDirectories(results).Single();
             var read = await BuildObservationReplay.ReadAsync(run, CancellationToken.None);
             read.CoverageReason.ShouldBe("observation-batch-incomplete");
