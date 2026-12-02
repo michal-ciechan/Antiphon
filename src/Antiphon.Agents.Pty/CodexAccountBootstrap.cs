@@ -67,20 +67,11 @@ public static class CodexAccountBootstrap
 
     /// <summary>
     /// Keeps an existing process-exit sentence and appends <paramref name="outcome"/> once.
-    /// A blank head is synthesized so the exit code is not dropped.
+    /// A blank head is synthesized so the exit code is not dropped. The kind-neutral
+    /// <see cref="StartupFailureReason.Merge"/> owns the rule.
     /// </summary>
-    public static string MergeFailureReason(string? existing, string outcome, int? exitCode)
-    {
-        var clause = outcome.Trim();
-        var head = string.IsNullOrWhiteSpace(existing)
-            ? $"Process exited (ProcessExited, code {(exitCode is int known ? known.ToString() : "unknown")})."
-            : existing.Trim();
-        if (head.Contains(clause, StringComparison.Ordinal))
-            return head;
-        if (exitCode is int code && !MentionsCode(head, code) && !MentionsCode(clause, code))
-            head += $" exit code {code}.";
-        return head + " " + clause;
-    }
+    public static string MergeFailureReason(string? existing, string outcome, int? exitCode) =>
+        StartupFailureReason.Merge(existing, outcome, exitCode);
 
     public static string Flatten(string? text)
     {
@@ -154,10 +145,6 @@ public static class CodexAccountBootstrap
             return null;
         return int.TryParse(diagnostic.AsSpan(start, end - start), out var elapsed) ? elapsed : null;
     }
-
-    private static bool MentionsCode(string text, int code) =>
-        text.Contains($"code {code}", StringComparison.Ordinal)
-        || text.Contains($"exitCode={code}", StringComparison.Ordinal);
 
     private static string Bound(string text, int max)
     {

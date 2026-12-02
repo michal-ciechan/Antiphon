@@ -40,15 +40,13 @@ public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindInte
 
     public IAgentProtocolAdapter? CreateAdapter(AgentAdapterContext context) => null;
 
-    /// <summary>No neutral-kind adapter reports a startup-failure outcome today; appended once if one does.</summary>
-    public string MergeStartupFailureReason(string? existing, string outcome, int? exitCode)
-    {
-        var clause = outcome.Trim();
-        if (string.IsNullOrWhiteSpace(existing))
-            return clause;
-        var head = existing.Trim();
-        return head.Contains(clause, StringComparison.Ordinal) ? head : head + " " + clause;
-    }
+    /// <summary>
+    /// No neutral-kind adapter reports a startup-failure outcome today. If one does, the reason merges
+    /// exactly as it always has for every kind (before slice 9 the merge was unconditional): the shared
+    /// <see cref="Antiphon.Agents.Pty.StartupFailureReason.Merge"/>, which keeps the exit code.
+    /// </summary>
+    public string MergeStartupFailureReason(string? existing, string outcome, int? exitCode) =>
+        Antiphon.Agents.Pty.StartupFailureReason.Merge(existing, outcome, exitCode);
 
     public AgentKindLaunchContribution ComposeLaunch(AgentKindLaunchContext context) => AgentKindLaunchContribution.None;
 
