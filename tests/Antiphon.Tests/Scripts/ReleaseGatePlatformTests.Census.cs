@@ -202,9 +202,21 @@ public sealed partial class ReleaseGatePlatformTests
         var r = Census("class-marker", With(Files, "tests/Antiphon.Tests/Checkpoints/GammaTests.cs", Gamma));
         rows.Check(SameSet(r.Problems, ["marker-without-row:checkpoints|GammaTests|"]), "C1323 c1686-class-marker-without-row-fails", Problems(r));
 
-        r = Census("method-marker", With(Files, "tests/Antiphon.SessionRunner.Tests/BetaTests.cs", BetaThird));
-        rows.Check(SameSet(r.Problems, ["marker-without-row:session-runner|BetaTests|First,Second,Third", "row-without-marker:session-runner|BetaTests|First,Second"]),
+        var betaThirdFiles = With(Files, "tests/Antiphon.SessionRunner.Tests/BetaTests.cs", BetaThird);
+        r = Census("method-marker", betaThirdFiles);
+        rows.Check(SameSet(r.Problems, ["marker-without-row:session-runner|BetaTests|Third"]),
             "C1323 c1686-method-marker-without-row-fails", Problems(r));
+
+        var supplementalRow = CensusRow("session-runner", "BetaTests", ["Third"], "windows", prefix, "CARD-1686");
+        r = Census("split-method-rows", betaThirdFiles, CensusPolicy(policyRows.Append(supplementalRow)));
+        rows.Check(r.Ok && SameSet(r.MarkerKeys, ["antiphon|AlphaTests|", "session-runner|BetaTests|First,Second,Third"])
+            && SameSet(r.RowKeys, ["antiphon|AlphaTests|", "session-runner|BetaTests|First,Second", "session-runner|BetaTests|Third"]),
+            "C1323 c1686-split-method-rows-cover-all-markers", Problems(r));
+
+        var staleSupplementalRow = CensusRow("session-runner", "BetaTests", ["Third", "Portable"], "windows", prefix, "CARD-1686");
+        r = Census("split-row-without-marker", betaThirdFiles, CensusPolicy(policyRows.Append(staleSupplementalRow)));
+        rows.Check(SameSet(r.Problems, ["row-without-marker:session-runner|BetaTests|Portable"]),
+            "C1323 c1686-split-row-without-marker-fails", Problems(r));
 
         var more = policyRows.Concat([CensusRow("pty-host", "DeltaTests", null, "windows", prefix, "CARD-1686"),
             CensusRow("antiphon", "PortableTests", ["Runs"], "windows", prefix, "CARD-1686")]).ToArray();
@@ -265,7 +277,8 @@ public sealed partial class ReleaseGatePlatformTests
         // CARD-1694 D-2: the reference forms an exempt file needs (declaration, constructor, typeof, new, a plain string) pass.
         r = Census("exempt-references", With(Files, "tests/Shared/NativeLinuxPolicyWitness.cs", ExemptReferences));
         rows.Check(r.Ok && SameSet(r.MarkerKeys, good.MarkerKeys), "C1323 c1686-exempt-file-references-pass", string.Join("; ", r.Problems.Concat(r.MarkerKeys)));
-        rows.ShouldAllPass(62, "C1323 c1686-consistent-census-passes", "C1323 c1686-routes-name-the-census-set", "C1323 c1686-fail-closed-line-separator-opens-string",
+        rows.ShouldAllPass(64, "C1323 c1686-consistent-census-passes", "C1323 c1686-split-method-rows-cover-all-markers",
+            "C1323 c1686-routes-name-the-census-set", "C1323 c1686-fail-closed-line-separator-opens-string",
             "C1323 c1686-dollar-run-is-linear", "C1323 c1686-exempt-file-references-pass");
     }
 
