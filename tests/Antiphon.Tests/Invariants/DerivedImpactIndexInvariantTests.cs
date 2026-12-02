@@ -16,7 +16,14 @@ namespace Antiphon.Tests.Invariants;
 [Timeout(600_000)]
 public sealed class DerivedImpactIndexInvariantTests
 {
+    // The 60 s rebuild bound is about 2x the uncontended rebuild. Measured on server2 (24 cores; phases from this test's
+    // output line): run with only its own classes 28.2 s and 37.1 s (load 21-26), parse 31.3 s of 37.1 s; the CLI
+    // regenerate 26 s. Inside the RepositoryInvariant chunk it took 64 s and 72 s (sweep fe3d9068, load ~6) and 68.9 s (parse
+    // 61.6 s, rc restart debug d879e060): the parse is one worker per core in the same process as the chunk's other
+    // CPU-bound invariants (the whole-server Roslyn compile of GitRepositoryProbeBoundaryTests alone runs 64 s), so the
+    // 2.5x was contention, not the builder. Global NotInParallel runs it last and alone; the bound stays a regression bound.
     [Test]
+    [NotInParallel]
     public async Task committed_index_matches_the_builder()
     {
         var root = RepoRoot();
