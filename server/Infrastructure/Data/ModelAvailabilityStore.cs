@@ -34,16 +34,17 @@ public sealed class ModelAvailabilityStore(AppDbContext db) : IModelAvailability
                 || (h.DisabledUntil == null && h.Source == ModelAvailabilitySource.AutoDetected)))
             .ToListAsync(ct);
 
-    public Task<ModelAvailabilityHold?> FindOpenAsync(AgentKind kind, string alias, CancellationToken ct) =>
+    // The alias parameter keeps the name the service's query gave it (@__canonical_*): tests fault this query by it.
+    public Task<ModelAvailabilityHold?> FindOpenAsync(AgentKind kind, string canonical, CancellationToken ct) =>
         db.ModelAvailabilityHolds
-            .FirstOrDefaultAsync(h => h.Kind == kind && h.ModelAlias == alias && h.ClearedAt == null, ct);
+            .FirstOrDefaultAsync(h => h.Kind == kind && h.ModelAlias == canonical && h.ClearedAt == null, ct);
 
     public async Task<IReadOnlyList<ModelAvailabilityHold>> ListOpenForAliasAsync(
-        AgentKind kind, string alias, string kindWideAlias, CancellationToken ct) =>
+        AgentKind kind, string canonical, string kindWideAlias, CancellationToken ct) =>
         await db.ModelAvailabilityHolds
             .Where(h => h.Kind == kind
                 && h.ClearedAt == null
-                && (h.ModelAlias == alias || h.ModelAlias == kindWideAlias))
+                && (h.ModelAlias == canonical || h.ModelAlias == kindWideAlias))
             .ToListAsync(ct);
 
     public void Add(ModelAvailabilityHold hold) => db.ModelAvailabilityHolds.Add(hold);
