@@ -275,7 +275,8 @@ public sealed partial class AgentSessionRuntime
                 _logger.LogWarning("Conflicting exit observation for session {SessionId}; retaining first evidence", sessionId);
             changed |= previousCode != session.ExitCode || previousSignal != session.ExitSignal || previousIntent != session.ExitStopIntentJson;
             var oldHerdrEvidence = session.HerdrSupervisionFailureKind;
-            HerdrSupervisionFailureEvidence.Record(session, HerdrSupervisionFailureEvidence.FromExitReason(exitReason));
+            // Evidence is pure policy; the scoped lane is used when the host registers one.
+            (scope.ServiceProvider.GetService<IHerdrLane>() ?? HerdrLane.PolicyOnly).RecordExitEvidence(session, exitReason);
             changed |= oldHerdrEvidence != session.HerdrSupervisionFailureKind;
             // A CPU-spin watchdog kill reclaims an IDLE session whose process was busy-looping a
             // core after its turn completed — the non-zero exit code is just the kill's. It must

@@ -718,6 +718,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TaskWorktreeRetirementService>();
         builder.Services.AddScoped<AgentSupervisorService>();
         builder.Services.AddScoped<HerdrSupervisionStateService>();
+        // The Herdr boundary (docs/herdr-sessions.md): scoped so the supervision hold shares the caller's context.
+        builder.Services.AddScoped<IHerdrLane, HerdrLane>();
         builder.Services.AddScoped<IAgentIncidentRecorder>(sp => sp.GetRequiredService<AgentSupervisorService>());
         builder.Services.AddScoped<AppHostWatchdogStateAttentionService>();
         builder.Services.AddScoped<IChannelIngressIncidentStore, ChannelIngressIncidentStore>();

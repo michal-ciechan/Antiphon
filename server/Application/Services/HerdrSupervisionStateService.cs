@@ -15,7 +15,7 @@ public sealed class HerdrSupervisionStateService(
     AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
     AgentSessionLaunchQueue queue, IEventBus? eventBus = null)
 {
-    public const string HeldCode = "herdr_supervision_held";
+    public const string HeldCode = IHerdrLane.HeldCode;
 
     public async Task<AgentSupervisionState> ObserveAsync(
         Guid agentId, bool reset, bool observeRunning, CancellationToken ct)

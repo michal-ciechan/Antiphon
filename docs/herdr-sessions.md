@@ -52,7 +52,7 @@ Activation requires both server and runner restart after the normal review/landi
 | Fact | Owner |
 |---|---|
 | The lane, its constraints, why `PtyHost` is `0` | `server/Domain/Enums/SessionBackend.cs` |
-| The Kind refusal gate (create / PATCH / channel-bind / launch) | `AgentService.ValidateSessionBackendPairing` |
+| The Kind refusal gate (create / PATCH / channel-bind / launch) | `IHerdrLane.ValidateSessionBackendPairing` (`HerdrLane` over `HerdrAgentKindMap`) |
 | Pane placement | `src/Antiphon.SessionRunner/HerdrPaneAllocator.cs` |
 | Launch, input, kill, status refresh | `src/Antiphon.SessionRunner/HerdrPaneChild.cs` |
 | Restart adoption bar | `SessionRunnerRuntime.AdoptHerdrSessionsAsync` |
@@ -60,6 +60,21 @@ Activation requires both server and runner restart after the normal review/landi
 | Event pump | `src/Antiphon.SessionRunner/HerdrEventPumpService.cs` |
 | Live probe results | `.antiphon/card-0160-probe-results.md` |
 | Runner-side Herdr tests | `tests/Antiphon.Herdr.Tests`, the manual `herdr` suite: it runs only when the Herdr integration is deliberately tested (`dotnet run --project tests/Antiphon.Herdr.Tests`), never in default, nightly or rc qualification (owner decision 2026-12-01). The shared fakes stay in `tests/Antiphon.SessionRunner.Tests` |
+
+## Herdr boundary
+
+Owner decision 2026-12-01: Herdr moves into its own project(s). `IHerdrLane`
+(`server/Application/Interfaces/IHerdrLane.cs`, implemented by the scoped `HerdrLane`) is the only
+way non-Herdr server code reaches Herdr behaviour. Today it covers kind/backend pairing
+(`SupportsKind`, `TryMapKind`, `ValidateSessionBackendPairing`), the supervision hold
+(`ObserveSupervisionAsync`, `HeldCode`, `HeldMessage`, `HeldHeadline`) and failure evidence
+(`RecordExitEvidence`, `RecordLaunchFailureEvidence`). Later slices extend it to launch options,
+placement, attach/inspect, disposal, delivery ceilings, reconciliation, status overlay, labels and
+backend flags. Herdr files may keep using each other directly; policies that read Herdr columns
+on domain entities (for example `AgentSupervisionState.HerdrFailureHeldAt`) stay as they are.
+`HerdrBoundaryGuardTests` fails on a new direct reference to a Herdr server type from a non-Herdr
+file, and on a stale row in `tests/Antiphon.Tests.Invariants/herdr-boundary-allowlist.txt`, which
+lists the sites the later slices move and may only shrink.
 
 ## Pwsh cache (CARD-1813)
 

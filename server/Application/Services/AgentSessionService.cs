@@ -55,6 +55,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentSessionService> _logger;
     private readonly ChannelInboundWakeSignal? _channelInboundWake;
+    private readonly IHerdrLane _herdr;
 
     /// <summary>
     /// Provenance of the kill <see cref="LaunchInteractiveProcessAsync"/> just issued for the
@@ -97,7 +98,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IOptions<ContextWindowSettings>? contextWindow = null,
         ISessionRunnerDirectory? directory = null,
         IOptions<PhoneHomeRunnerSettings>? phoneHome = null,
-        ChannelInboundWakeSignal? channelInboundWake = null)
+        ChannelInboundWakeSignal? channelInboundWake = null,
+        // Herdr boundary (slice 3): optional for hand-built harnesses; pairing and evidence need no scope.
+        IHerdrLane? herdrLane = null)
     {
         _db = db;
         _worktreeManager = worktreeManager;
@@ -107,6 +110,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         _eventBus = eventBus;
         _messageQueue = messageQueue;
         _channelInboundWake = channelInboundWake;
+        _herdr = herdrLane ?? HerdrLane.PolicyOnly;
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _verification = supervision.Value.DeliveryVerification;
@@ -460,7 +464,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             _pendingStartupFailureOutcome = null;
             if (session.StartedAt != generation) return;
             session.RestartFailureKind = new RestartFailurePolicy().Classify(ex);
-            HerdrSupervisionFailureEvidence.Record(session, HerdrSupervisionFailureEvidence.FromLaunchFailure(ex));
+            _herdr.RecordLaunchFailureEvidence(session, ex);
             var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
             // CARD-1190: clear ProcessExit only when it is the exit this cleanup's kill produced.
             // A stamp from another generation, one whose time predates the kill, or a natural
@@ -2787,7 +2791,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 .ResolveAsync(session, agent, paneTitle, ct);
             // Session-row kind, the same value the tailer format is derived from — the two cannot
             // disagree. Null AgentKind on the wire still means Claude (old-server compat).
-            if (HerdrAgentKindMap.TryMap(session.AgentKind, out var herdrKind))
+            if (_herdr.TryMapKind(session.AgentKind, out var herdrKind))
                 herdr = herdr with { AgentKind = herdrKind };
             // CARD-0211: slug is the herdr-addressable identity, independent of PaneTitle.
             // Null when the session has no owning agent (D3) — the runner then does not rename.
@@ -2931,7 +2935,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         try
         {
-            AgentService.ValidateSessionBackendPairing(SessionBackend.Herdr, kind);
+            _herdr.ValidateSessionBackendPairing(SessionBackend.Herdr, kind);
         }
         catch (ConflictException)
         {
