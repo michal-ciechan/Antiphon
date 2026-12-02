@@ -835,6 +835,28 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 await arm;
                 await publication.Completion;
             }
+        }
+    }
+
+    [Test, NotInParallel]
+    public async Task C2103_stalled_journal_leaves_observation_batch_incomplete()
+    {
+        foreach (var grouped in new[] { true, false })
+        {
+            var repo = TempDir();
+            Directory.CreateDirectory(Path.Combine(repo, "sample"));
+            File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
+            var results = Path.Combine(repo, ".antiphon", "checkpoints");
+            var publication = new BuildObservationPublication();
+            var arm = RunObservationArmAsync(repo, results, grouped, fails: true, TimingFault.None,
+                journal =>
+                {
+                    // Reproduce the early release before the publisher proceeds to append.
+                    using var journalLock = new FileStream(Path.Combine(journal.Root, ".journal.lock"),
+                        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                }, stalledPublication: publication);
+            await arm.WaitAsync(TimeSpan.FromSeconds(10));
+            await publication.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             var run = Directory.GetDirectories(results).Single();
             var read = await BuildObservationReplay.ReadAsync(run, CancellationToken.None);
             read.CoverageReason.ShouldBe("observation-batch-incomplete");
