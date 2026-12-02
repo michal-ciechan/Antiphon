@@ -8,7 +8,7 @@ namespace Antiphon.SessionRunner.Tests.Invariants;
 /// CARD-1652. Off Windows <c>Environment.SystemDirectory</c> is empty, so a hard-coded command
 /// interpreter becomes the bare name and the child either fails to start (a Windows-dependent red)
 /// or exits at once (a vacuous green for a test that only asserts something did NOT happen).
-/// Invariant: every command-interpreter literal in this project's sources is behind an
+/// Invariant: every command-interpreter literal in the runner and Herdr test sources is behind an
 /// <c>OperatingSystem.IsWindows()</c> guard on its own or a nearby line, or is a reviewed site
 /// listed below with the reason the Linux lane cannot reach it as a spawn.
 /// </summary>
@@ -22,45 +22,45 @@ public sealed class WindowsShellGuardAuditTests
     private const int GuardWindow = 6;
 
     /// <summary>
-    /// Reviewed sites, keyed by file name and the trimmed source line, with the number of identical
+    /// Reviewed sites, keyed by path relative to tests/ and the trimmed source line, with the number of identical
     /// lines. Each one is a string the test never spawns, or a spawn behind a method- or fixture-level
     /// skip further up than this line scan looks.
     /// </summary>
     private static readonly (string File, string Line, int Count, string Reason)[] Reviewed =
     [
-        ("C1022BackendLaunchTests.cs",
+        ("Antiphon.SessionRunner.Tests/C1022BackendLaunchTests.cs",
             "var request = new RunnerLaunchRequest(sessionId, Path.Combine(Environment.SystemDirectory, \"cmd.exe\"),", 1,
             "LaunchAsync throws SkipTestException off Windows before it builds the request"),
-        ("GrokRulesHttpAcceptanceTests.cs",
+        ("Antiphon.SessionRunner.Tests/GrokRulesHttpAcceptanceTests.cs",
             "var request = new RunnerLaunchRequest(id, Path.Combine(Environment.SystemDirectory, \"cmd.exe\"),", 1,
             "the test throws SkipTestException off Windows on its first line"),
-        ("RunnerCustodyTests.cs",
+        ("Antiphon.SessionRunner.Tests/RunnerCustodyTests.cs",
             "Request = new(Binding.Generation.SessionId, Path.Combine(Environment.SystemDirectory, \"cmd.exe\"),", 1,
             "CustodyFixture's constructor throws SkipTestException off Windows before it builds the request"),
-        ("C0824WindowsSlotHolderTests.cs",
+        ("Antiphon.SessionRunner.Tests/C0824WindowsSlotHolderTests.cs",
             "FileName = Path.Combine(Environment.SystemDirectory, \"cmd.exe\"),", 1,
             "Cwd_census_skips_exited_process_with_retained_handle calls NativeWindowsGate.Require on its first line"),
-        ("HerdrPaneDisposalGuardTests.cs",
+        ("Antiphon.Herdr.Tests/HerdrPaneDisposalGuardTests.cs",
             "static Process Dummy() => Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, \"cmd.exe\"), \"/d /q /k\")", 1,
             "C461_G063 calls SkipLocatorOnLinux first (CARD-0864 Unix locator gap)"),
-        ("HerdrPaneDisposalStopRegressionTests.cs",
+        ("Antiphon.Herdr.Tests/HerdrPaneDisposalStopRegressionTests.cs",
             "var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, \"cmd.exe\"), \"/d /q /k\")", 1,
             "AttachedGuard calls SkipLocatorOnLinux first (CARD-0864 Unix locator gap)"),
-        ("RunnerCustodyLedgerBackendTests.cs",
+        ("Antiphon.SessionRunner.Tests/RunnerCustodyLedgerBackendTests.cs",
             "new(binding.Generation.SessionId, \"cmd.exe\", [], new Dictionary<string, string>(),", 1,
             "a request the custody ledger only records; nothing is spawned"),
-        ("HerdrAttachTests.cs", "HerdrAgentKinds.IsFamilyMember(HerdrAgentKinds.Codex, \"cmd.exe\").ShouldBeTrue();", 1,
+        ("Antiphon.Herdr.Tests/HerdrAttachTests.cs", "HerdrAgentKinds.IsFamilyMember(HerdrAgentKinds.Codex, \"cmd.exe\").ShouldBeTrue();", 1,
             "a process name given to the family classifier; nothing is spawned"),
-        ("HerdrLaunchShapeTests.cs", "HerdrAgentKinds.IsFamilyMember(HerdrAgentKinds.Codex, \"cmd.exe\").ShouldBeTrue();", 1,
+        ("Antiphon.Herdr.Tests/HerdrLaunchShapeTests.cs", "HerdrAgentKinds.IsFamilyMember(HerdrAgentKinds.Codex, \"cmd.exe\").ShouldBeTrue();", 1,
             "a process name given to the family classifier; nothing is spawned"),
-        ("HerdrLaunchShapeTests.cs", "[(900, \"cmd.exe\", new[] { \"codex.cmd\", \"--ask-for-approval\", \"never\" }, (string?)null)]);", 1,
+        ("Antiphon.Herdr.Tests/HerdrLaunchShapeTests.cs", "[(900, \"cmd.exe\", new[] { \"codex.cmd\", \"--ask-for-approval\", \"never\" }, (string?)null)]);", 1,
             "a process name in fake Herdr pane info; nothing is spawned"),
-        ("HerdrPaneChildKillTests.cs", "(dummy.Id, \"cmd.exe\"),", 2, "a process name in fake Herdr pane info; nothing is spawned"),
-        ("HerdrPaneChildKillTests.cs", "[(dummy.Id, \"cmd.exe\", new[] { \"cmd\" }, settings.SessionLogPath)]);", 1, "a process name in fake Herdr pane info; nothing is spawned"),
-        ("C1817RunnerRepositoryMaintenanceTests.cs",
+        ("Antiphon.Herdr.Tests/HerdrPaneChildKillTests.cs", "(dummy.Id, \"cmd.exe\"),", 2, "a process name in fake Herdr pane info; nothing is spawned"),
+        ("Antiphon.Herdr.Tests/HerdrPaneChildKillTests.cs", "[(dummy.Id, \"cmd.exe\", new[] { \"cmd\" }, settings.SessionLogPath)]);", 1, "a process name in fake Herdr pane info; nothing is spawned"),
+        ("Antiphon.SessionRunner.Tests/C1817RunnerRepositoryMaintenanceTests.cs",
             "Path.GetFileName(MaintenanceFixture.SleepStart(30).FileName).ShouldBe(\"cmd.exe\");", 1,
             "expected file name of a ProcessStartInfo the test never starts"),
-        ("C1817RunnerRepositoryMaintenanceTests.cs",
+        ("Antiphon.SessionRunner.Tests/C1817RunnerRepositoryMaintenanceTests.cs",
             "Path.GetFileName(MaintenanceFixture.TrueStart().FileName).ShouldBe(\"cmd.exe\");", 1,
             "expected file name of a ProcessStartInfo the test never starts"),
     ];
@@ -69,8 +69,8 @@ public sealed class WindowsShellGuardAuditTests
     public void Every_command_interpreter_literal_is_behind_a_windows_guard()
     {
         var offenders = new List<string>();
-        foreach (var path in SourceFiles())
-            offenders.AddRange(Scan(Path.GetFileName(path), File.ReadAllLines(path)));
+        foreach (var (fullPath, relativePath) in SourceFiles())
+            offenders.AddRange(Scan(relativePath, File.ReadAllLines(fullPath)));
 
         offenders.ShouldBeEmpty(
             "C1652_UNGUARDED_INTERPRETER: guard with OperatingSystem.IsWindows(), use TestShell.ShellPath, "
@@ -80,7 +80,7 @@ public sealed class WindowsShellGuardAuditTests
     [Test]
     public void Every_reviewed_site_still_exists_as_counted()
     {
-        var files = SourceFiles().ToDictionary(Path.GetFileName, File.ReadAllLines, StringComparer.Ordinal);
+        var files = SourceFiles().ToDictionary(file => file.RelativePath, file => File.ReadAllLines(file.FullPath), StringComparer.Ordinal);
         var stale = Reviewed
             .Where(r => !files.TryGetValue(r.File, out var lines)
                 || lines.Count(l => string.Equals(l.Trim(), r.Line, StringComparison.Ordinal)) != r.Count)
@@ -145,18 +145,20 @@ public sealed class WindowsShellGuardAuditTests
         return line;
     }
 
-    private static IEnumerable<string> SourceFiles()
+    private static IEnumerable<(string FullPath, string RelativePath)> SourceFiles()
     {
-        var project = Path.Combine(RepoRoot, "tests", "Antiphon.SessionRunner.Tests");
+        var tests = Path.Combine(RepoRoot, "tests");
+        var projects = new[] { "Antiphon.SessionRunner.Tests", "Antiphon.Herdr.Tests" };
         var bin = Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar;
         var obj = Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar;
-        return Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
+        return projects.SelectMany(project => Directory.EnumerateFiles(Path.Combine(tests, project), "*.cs", SearchOption.AllDirectories))
             .Where(p => !p.Contains(bin, StringComparison.Ordinal) && !p.Contains(obj, StringComparison.Ordinal))
             // This file names the interpreter only as data (the reviewed keys and the scanner probes).
             .Where(p => Path.GetFileName(p) != nameof(WindowsShellGuardAuditTests) + ".cs")
-            .Append(Path.Combine(RepoRoot, "tests", "Shared", "HerdrTestProcess.cs"))
-            .Append(Path.Combine(RepoRoot, "tests", "Shared", "TestShell.cs"))
-            .Order(StringComparer.Ordinal);
+            .Append(Path.Combine(tests, "Shared", "HerdrTestProcess.cs"))
+            .Append(Path.Combine(tests, "Shared", "TestShell.cs"))
+            .Order(StringComparer.Ordinal)
+            .Select(path => (path, Path.GetRelativePath(tests, path).Replace('\\', '/')));
     }
 
     private static string RepoRoot
