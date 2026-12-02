@@ -107,6 +107,9 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
                 });
                 configureDbContext?.Invoke(o);
             });
+            // CARD-1729 Phase 9: RunnerStateLoader reads the persisted runner states through this port.
+            builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerStateReader,
+                Antiphon.Server.Infrastructure.Data.RunnerStateReader>();
         }
 
         builder.Services.AddSingleton(settings);

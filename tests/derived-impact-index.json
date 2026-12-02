@@ -10419,9 +10419,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 616,
+      "classes": 621,
       "reason": "cap",
-      "owed": 591,
+      "owed": 596,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -10516,6 +10516,7 @@
         "AgentTaskScopedListEndpointTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
+        "AgentTaskSnapshotReaderTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeBaseCreateTests",
@@ -10527,6 +10528,7 @@
         "AgentTuiPersistenceTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "AgentWorkspaceProvisionerTests",
@@ -10535,6 +10537,7 @@
         "AntiphonAppFixtureHostPathTests",
         "ApiErrorRecoveryServiceTests",
         "ApiKeyApiTests",
+        "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
@@ -10557,6 +10560,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
         "BootStallAttentionTests",
@@ -10924,6 +10928,7 @@
         "RunnerRetireJobTests",
         "RunnerSettlementSyncTests",
         "RunnerStateAlarmExclusionTests",
+        "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -11028,9 +11033,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 615,
+      "classes": 620,
       "reason": "cap",
-      "owed": 590,
+      "owed": 595,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11125,6 +11130,7 @@
         "AgentTaskScopedListEndpointTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
+        "AgentTaskSnapshotReaderTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeBaseCreateTests",
@@ -11136,6 +11142,7 @@
         "AgentTuiPersistenceTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "AgentWorkspaceProvisionerTests",
@@ -11144,6 +11151,7 @@
         "AntiphonAppFixtureHostPathTests",
         "ApiErrorRecoveryServiceTests",
         "ApiKeyApiTests",
+        "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
@@ -11166,6 +11174,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
         "BootStallAttentionTests",
@@ -11532,6 +11541,7 @@
         "RunnerRetireJobTests",
         "RunnerSettlementSyncTests",
         "RunnerStateAlarmExclusionTests",
+        "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -11636,9 +11646,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 616,
+      "classes": 621,
       "reason": "cap",
-      "owed": 591,
+      "owed": 596,
       "first": [
         "ProjectCascadeForeignKeyTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -11733,6 +11743,7 @@
         "AgentTaskScopedListEndpointTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
+        "AgentTaskSnapshotReaderTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeBaseCreateTests",
@@ -11744,6 +11755,7 @@
         "AgentTuiPersistenceTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "AgentWorkspaceProvisionerTests",
@@ -11752,6 +11764,7 @@
         "AntiphonAppFixtureHostPathTests",
         "ApiErrorRecoveryServiceTests",
         "ApiKeyApiTests",
+        "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
@@ -11774,6 +11787,7 @@
         "BoardProjectArchiveApiTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
         "BootStallAttentionTests",
@@ -12141,6 +12155,7 @@
         "RunnerRetireJobTests",
         "RunnerSettlementSyncTests",
         "RunnerStateAlarmExclusionTests",
+        "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -16395,9 +16410,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 522,
+      "classes": 527,
       "reason": "cap",
-      "owed": 497,
+      "owed": 502,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -16474,6 +16489,7 @@
         "AgentTaskScopedListTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
+        "AgentTaskSnapshotReaderTests",
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeBaseCreateTests",
@@ -16484,11 +16500,13 @@
         "AgentTuiPersistenceTests",
         "AgentTuiProfileConcurrencyTests",
         "AgentTuiProfileImporterBackfillTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "AgentWorkspaceProvisionerTests",
         "AlertPersistenceTests",
         "AlertRoutingTests",
+        "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "AppHostWatchdogStateAttentionServiceTests",
@@ -16503,6 +16521,7 @@
         "BlockedTaskParkReclaimTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "BoardWorkflowStoreTests",
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
         "BootStallAttentionTests",
@@ -16821,6 +16840,7 @@
         "RunnerRetireJobTests",
         "RunnerSettlementSyncTests",
         "RunnerStateAlarmExclusionTests",
+        "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleSweepTests",
@@ -29287,6 +29307,7 @@
         "AgentTuiDiscoveryTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileReaderTests",
         "CardSpawnModelArgumentTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
@@ -29305,6 +29326,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CardSpawnModelArgumentTests",
@@ -29329,6 +29351,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyLaunchPathTests",
         "CardSpawnModelArgumentTests",
@@ -29346,6 +29369,7 @@
       "classes": [
         "AgentTuiLaunchResolverTests",
         "AgentTuiPersistenceTests",
+        "AgentTuiProfileReaderTests",
         "AgentTuiSecretMigratorTests",
         "OrchestratorInstructionsRefreshTests"
       ]
@@ -29391,6 +29415,7 @@
         "AgentTuiProfileServiceTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests",
+        "ApiKeyEnvironmentReaderTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "LaunchEnvLayersIntegrationTests",
@@ -29478,6 +29503,7 @@
         "AgentChannelServiceIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionServiceIntegrationTests",
+        "BoardWorkflowStoreTests",
         "CardServiceTrackerPushTests",
         "CardTaskSettlementTests",
         "CardTrackerPushApiTests",
@@ -30200,7 +30226,8 @@
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeRunnerRetirementCycleTests",
         "RunnerRetireJobTests",
-        "RunnerStateAlarmExclusionTests"
+        "RunnerStateAlarmExclusionTests",
+        "RunnerStateReaderTests"
       ]
     },
     {
@@ -31052,6 +31079,35 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/AgentTaskSnapshotReader.cs",
+      "classes": [
+        "AgentTaskSnapshotReaderTests",
+        "ReviewEvidenceRebindingTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/AgentTuiProfileReader.cs",
+      "classes": [
+        "AgentTaskStandingAgentDispatchTests",
+        "AgentTuiProfileReaderTests",
+        "ApiKeyLaunchPathTests",
+        "CodexCliObservationTests",
+        "PinnedCodexProfileDispatchLaunchTests",
+        "PinnedProfileLaunchSpecTests",
+        "RolePolicyToolBundleDispatchTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ApiKeyEnvironmentReader.cs",
+      "classes": [
+        "AgentTuiSecretMigratorTests",
+        "ApiKeyEnvironmentReaderTests",
+        "ApiKeyLaunchPathTests",
+        "LaunchEnvLayersIntegrationTests",
+        "PoolProviderProjectionStampTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
       "classes": [
         "AbandonedLandingReconcilerTests",
@@ -31087,6 +31143,13 @@
         "PostgresConnectionPolicyGuardTests",
         "PostgresJitPolicyTests",
         "TestDbFixtureLifecycleTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/BoardWorkflowStore.cs",
+      "classes": [
+        "BoardWorkflowStoreTests",
+        "WorkflowTrackerActivationTests"
       ]
     },
     {
@@ -31254,6 +31317,12 @@
       "path": "server/Infrastructure/Data/RunnerBindingWriteInterceptor.cs",
       "classes": [
         "RoutingBindingCacheTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/RunnerStateReader.cs",
+      "classes": [
+        "RunnerStateReaderTests"
       ]
     },
     {
@@ -37714,6 +37783,9 @@
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
       "classes": [
+        "AgentTaskSnapshotReaderTests",
+        "ApiKeyEnvironmentReaderTests",
+        "BoardWorkflowStoreTests",
         "CardIdentifierReaderTests",
         "DelegationCostBackfillStoreTests",
         "ProviderSignInIncidentStoreTests",
@@ -43991,6 +44063,25 @@
         "RunnerSlotEndpointTests",
         "RunnerStateAlarmExclusionTests",
         "TaskPlatformDispatchTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTuiProfileReader.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryApiKeyEnvironmentReader.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests",
+        "ApiKeyEnvResolverTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryBoardWorkflowStore.cs",
+      "classes": [
+        "WorkflowDefinitionLoaderTests"
       ]
     },
     {
