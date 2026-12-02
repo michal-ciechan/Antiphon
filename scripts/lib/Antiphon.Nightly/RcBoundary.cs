@@ -85,16 +85,16 @@ namespace Antiphon.Nightly
 
     public static class RcBoundary
     {
-        private static readonly string[] Layers = { "host", "core", "persistence", "git", "runners", "integrations", "application" };
-        private static readonly string[] Boundaries =
-        {
-            "host", "core", "persistence", "git", "runners", "integrations", "application", "scripts", "checkpoints", "tui", "e2e", "client",
-            "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "migrations", "unassigned",
-        };
+        private static readonly string[] Layers = { "host", "core", "persistence", "git", "runners", "integrations", "herdr", "application" };
         private static readonly string[] LaneSuites =
         {
             "scripts", "checkpoints", "tui", "e2e", "client", "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf", "migrations",
         };
+
+        internal static bool IsServerLayer(string boundary) => Array.IndexOf(Layers, boundary) >= 0;
+
+        private static bool IsBoundary(string boundary) =>
+            IsServerLayer(boundary) || Array.IndexOf(LaneSuites, boundary) >= 0 || boundary == "unassigned";
 
         private static Exception Map(string what) => new RcBoundaryRefusal("boundary-map: " + what);
         private static Exception Chunk(string what) => new RcBoundaryRefusal("boundary-chunk: " + what);
@@ -157,9 +157,9 @@ namespace Antiphon.Nightly
                     var m = EdgeLine.Match(line);
                     if (!m.Success) throw Map("malformed edge");
                     var from = m.Groups[1].Value.ToLowerInvariant();
-                    if (Array.IndexOf(Layers, from) < 0 || map.Edges.ContainsKey(from)) throw Map("unknown/duplicate edge");
+                    if (!IsServerLayer(from) || map.Edges.ContainsKey(from)) throw Map("unknown/duplicate edge");
                     var destinations = m.Groups[2].Value.Split(',').Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).ToArray();
-                    if (destinations.Any(to => Array.IndexOf(Layers, to) < 0)) throw Map("unknown destination");
+                    if (destinations.Any(to => !IsServerLayer(to))) throw Map("unknown destination");
                     map.Edges[from] = destinations;
                 }
                 else if (section == "[rules]")
@@ -167,7 +167,7 @@ namespace Antiphon.Nightly
                     var m = RuleLine.Match(line);
                     if (!m.Success) throw Map("malformed rule");
                     var boundary = m.Groups[2].Value.ToLowerInvariant();
-                    if (Array.IndexOf(Layers, boundary) < 0) throw Map("unknown layer");
+                    if (!IsServerLayer(boundary)) throw Map("unknown layer");
                     var globs = new List<string>();
                     ExpandGlob(m.Groups[1].Value, globs);
                     rules.Add(new RcBoundaryRule
@@ -194,7 +194,7 @@ namespace Antiphon.Nightly
                     {
                         var boundary = Text(entry, "boundary");
                         var prefix = Text(entry, "prefix");
-                        if (Array.IndexOf(Layers, boundary) < 0 || !PrefixShape.IsMatch(prefix) || prefix == "Antiphon.Tests.Infrastructure") throw Map("invalid namespace prefix");
+                        if (!IsServerLayer(boundary) || !PrefixShape.IsMatch(prefix) || prefix == "Antiphon.Tests.Infrastructure") throw Map("invalid namespace prefix");
                         prefixes.Add(new RcBoundaryPrefix { Prefix = prefix, Boundary = boundary });
                     }
             }
@@ -332,7 +332,7 @@ namespace Antiphon.Nightly
         {
             suite ??= "";
             boundary ??= "";
-            if (!SuiteShape.IsMatch(suite) || Array.IndexOf(Boundaries, boundary) < 0) throw Chunk("invalid suite/boundary");
+            if (!SuiteShape.IsMatch(suite) || !IsBoundary(boundary)) throw Chunk("invalid suite/boundary");
             if (identityKeys == null || identityKeys.Length == 0 || (identityKeys.Length == 1 && string.IsNullOrEmpty(identityKeys[0]))) throw Chunk("empty membership");
             if (hasCaseKeys && (caseKeys == null || caseKeys.Length != identityKeys.Length)) throw Chunk("case key count");
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -372,7 +372,7 @@ namespace Antiphon.Nightly
             if (string.IsNullOrEmpty(chunkId)) return false;
             if (CollisionId.IsMatch(chunkId)) return chunkId.Length == 77;
             var m = OrdinaryId.Match(chunkId);
-            return m.Success && chunkId.Length == m.Length && Array.IndexOf(Boundaries, m.Groups[1].Value) >= 0;
+            return m.Success && chunkId.Length == m.Length && IsBoundary(m.Groups[1].Value);
         }
 
         /// <summary>The chunk of rows sharing one suite and boundary.</summary>
