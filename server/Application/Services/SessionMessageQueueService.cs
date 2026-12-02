@@ -78,6 +78,7 @@ public sealed partial class SessionMessageQueueService
     private readonly SessionStateStore? _states;
     private readonly LandDeliveryBoundary? _boundary;
     private readonly ISessionRunnerDirectory? _runners;
+    private readonly IAgentKindIntegrations _kindIntegrations;
 
     /// <summary>
     /// Test seam. Runs after the unlocked open-question read and before the
@@ -105,8 +106,12 @@ public sealed partial class SessionMessageQueueService
         CompletionNoteFlushQueue? completionNotes = null,
         SessionStateStore? states = null,
         LandDeliveryBoundary? boundary = null,
-        ISessionRunnerDirectory? runners = null)
+        ISessionRunnerDirectory? runners = null,
+        // Group F (docs/agent-kinds.md "Codex boundary"): kind-specific delivery evidence. A
+        // singleton registry; absent, the stateless default registry answers the same.
+        IAgentKindIntegrations? kindIntegrations = null)
     {
+        _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _runners = runners;
         _boundary = boundary;
         _states = states;
@@ -3306,7 +3311,7 @@ public sealed partial class SessionMessageQueueService
         AgentKind? knownKind, CancellationToken ct)
     {
         var kind = knownKind ?? await TryGetSessionKindAsync(sessionId, ct);
-        var currentGeneration = kind == AgentKind.Codex || pending.Any(StandingResumeNote.IsNote)
+        var currentGeneration = DeliveryEvidenceFor(kind).UsesPointerDelivery || pending.Any(StandingResumeNote.IsNote)
             ? await CaptureSessionGenerationAsync(sessionId, ct) : null;
         if (!_verification.TranscriptConfirmEnabled && !pending.Any(m => IsCodexPointer(kind, m) || StandingResumeNote.IsNote(m)))
             return LateConfirmCounts.Empty;
@@ -4600,6 +4605,10 @@ public sealed partial class SessionMessageQueueService
         DateTime? emptiedSince = null;
         var emptiedSettle = TimeSpan.FromMilliseconds(
             Math.Clamp(_verification.PostEvidenceSettleMs, 0, 3_000));
+        // The kind's screen evidence (docs/agent-kinds.md "Codex boundary", group F). Grok has no
+        // integration member here and judges submit from the composer as it always has.
+        var evidence = DeliveryEvidenceFor(kind);
+        var judgesFromComposer = kind == AgentKind.Grok || evidence.JudgesSubmitFromComposer;
         // CARD-0164: pull cadence for the unobservable branch — CatchUpTranscriptAsync, never
         // SyncTranscriptAsync (turn-boundary flush re-enters the queue under the caller's lock).
         var pullEvery = TimeSpan.FromMilliseconds(Math.Max(1000, _verification.PollIntervalMs));
@@ -4648,12 +4657,12 @@ public sealed partial class SessionMessageQueueService
                 sawSequenceAdvance = true;
             }
 
-            if (kind is AgentKind.Codex or AgentKind.Grok)
+            if (judgesFromComposer)
             {
                 if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot)
                 {
                     var screenNow = snapshot.RenderedScreen;
-                    if (kind == AgentKind.Codex && CodexWorkingIndicator.IsVisible(screenNow))
+                    if (evidence.IsWorking(screenNow))
                     {
                         workingLatched = true;
                         sawPositiveSubmit = true;
@@ -4708,7 +4717,7 @@ public sealed partial class SessionMessageQueueService
                     // transient empty snapshot must not have certified Sent if the body is
                     // still standing in the composer. Working-indicator stays immediate
                     // positive — do not unlatch it when the body is also still echoed.
-                    if (kind is AgentKind.Codex or AgentKind.Grok
+                    if (judgesFromComposer
                         && !workingLatched
                         && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } deadlineSnap
                         && ComposerDeliveryEvidence.HeadFragmentIsVisible(
@@ -5865,7 +5874,8 @@ public sealed partial class SessionMessageQueueService
         }
 
         var screen = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snap ? snap.RenderedScreen : "";
-        var mcpVisible = session.AgentKind == AgentKind.Codex && CodexMcpBoot.IsVisible(screen);
+        // The kind's own clause (Codex: a visible MCP boot line; docs/agent-kinds.md "Codex boundary").
+        var bootHint = DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(screen);
         var already = await db.AgentIncidents.AnyAsync(
             i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.BootWedged, ct);
         if (agent is not null && !already)
@@ -5873,7 +5883,7 @@ public sealed partial class SessionMessageQueueService
             var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
             var detail = "No submission was confirmed within the submit window"
                 + (scopedPointer ? " after complete pointer consumption" : "; brief still in composer")
-                + (mcpVisible ? "; MCP boot line still visible" : "")
+                + (bootHint is not null ? "; " + bootHint : "")
                 + ".";
             await supervisor.RecordIncidentAsync(
                 agent.Id, sessionId, AgentIncidentKind.BootWedged, AlertSeverity.Warning,

@@ -1,5 +1,6 @@
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -17,15 +18,25 @@ public sealed partial class SessionMessageQueueService
         TypedBodySpill.TryReadOpeningTaskMarker(body) is { } marker
         && DispatchBriefEvidence.TryReadPointerLocation(body, marker, out _);
 
-    private static bool IsCodexPointer(AgentKind? kind, SessionQueuedMessage row) =>
-        kind == AgentKind.Codex && row.Origin == QueuedMessageOrigin.Delegation && IsTaskBriefPointer(row.Body);
+    /// <summary>
+    /// The delivery evidence of <paramref name="kind"/>'s integration (docs/agent-kinds.md "Codex
+    /// boundary", group F); neutral for an unknown kind.
+    /// </summary>
+    private IAgentKindDeliveryEvidence DeliveryEvidenceFor(AgentKind? kind) =>
+        kind is { } known ? _kindIntegrations.For(known).DeliveryEvidence : NeutralDeliveryEvidence.Instance;
 
-    private sealed record PointerAttempt(Guid QueueId, DateTime? Generation, DateTime Started, TranscriptBaseline Baseline);
+    /// <summary>A delegation task-brief pointer of a kind that delivers pointers (Codex today).</summary>
+    private bool IsCodexPointer(AgentKind? kind, SessionQueuedMessage row) =>
+        DeliveryEvidenceFor(kind).UsesPointerDelivery && row.Origin == QueuedMessageOrigin.Delegation && IsTaskBriefPointer(row.Body);
 
-    private static PointerAttempt? PointerFor(AgentKind? kind, SessionQueuedMessage row, DateTime? generation = null) =>
+    private sealed record PointerAttempt(Guid QueueId, DateTime? Generation, DateTime Started, TranscriptBaseline Baseline,
+        AgentKind Kind, IAgentKindDeliveryEvidence Evidence);
+
+    private PointerAttempt? PointerFor(AgentKind? kind, SessionQueuedMessage row, DateTime? generation = null) =>
         IsCodexPointer(kind, row)
             ? new(row.Id, row.LastDeliveryGeneration ?? generation, row.LastDeliveryStartedAt ?? row.CreatedAt,
-                new(row.LastDeliveryBaselineSequence is not null, row.LastDeliveryBaselineSequence ?? 0))
+                new(row.LastDeliveryBaselineSequence is not null, row.LastDeliveryBaselineSequence ?? 0),
+                kind!.Value, DeliveryEvidenceFor(kind))
             : null;
 
     private async Task<TranscriptConfirm> ReadPointerReceiptAsync(Guid sessionId, string body, PointerAttempt attempt, CancellationToken ct)
@@ -66,8 +77,8 @@ public sealed partial class SessionMessageQueueService
         await using var scope = _scopeFactory.CreateAsyncScope();
         if (await ReadWorkingAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), sessionId, ct)) return default;
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot) return default;
-        return new(CodexPointerComposerEvidence.IsComplete(snapshot.RenderedScreen, body),
-            CodexPointerComposerEvidence.MatchingPrefixLength(snapshot.RenderedScreen, body), receipt);
+        return new(attempt.Evidence.PointerComposerIsComplete(snapshot.RenderedScreen, body),
+            attempt.Evidence.PointerComposerPrefixLength(snapshot.RenderedScreen, body), receipt);
     }
 
     private void PointerMilestone(Guid sessionId, PointerAttempt attempt, string milestone, int length = 0) =>
@@ -109,7 +120,7 @@ public sealed partial class SessionMessageQueueService
         PointerMilestone(sessionId, attempt, "enter");
         await _runtime.SendInputAsync(sessionId, "\r", ct);
         var outcome = await WaitForTranscriptConfirmAsync(sessionId, body, attempt.Baseline, submit.Sequence,
-            submit.Screen, AgentKind.Codex, ct, ceilings, attempt.Started - TimeSpan.FromSeconds(
+            submit.Screen, attempt.Kind, ct, ceilings, attempt.Started - TimeSpan.FromSeconds(
                 Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds)), firstInputDeadlineAt, attempt);
         return outcome with { PointerConsumed = true };
 

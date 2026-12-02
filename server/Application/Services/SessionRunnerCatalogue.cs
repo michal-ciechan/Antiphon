@@ -51,12 +51,15 @@ public static class SessionRunnerCatalogue
     {
         RunnerCodexCliVersionDto? sample = caps is null ? null : new(caps.CodexCliVersion,
             caps.CodexCliVersionCheckedAtUtc, caps.CodexCliVersionError, caps.CodexCliLauncherFingerprint);
+        // The sample's display policy belongs to the kind that reports it (docs/agent-kinds.md
+        // "Codex boundary", group I); the wire fields stay as the runner sent them.
+        var cli = AgentKindIntegrations.Default.For(AgentKind.Codex);
         return row with
         {
             CodexCliVersion = sample?.CodexCliVersion,
             CodexCliVersionCheckedAtUtc = sample?.CodexCliVersionCheckedAtUtc,
-            CodexCliVersionError = CodexCliObservation.DisplayError(sample, now),
-            CodexCliVersionStale = CodexCliObservation.DisplayStale(sample, now),
+            CodexCliVersionError = cli.CliVersionDisplayError(sample, now),
+            CodexCliVersionStale = cli.CliVersionDisplayStale(sample, now),
         };
     }
 

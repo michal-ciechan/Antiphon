@@ -104,6 +104,12 @@ public class AgentProtocolAdapterFactoryTests
         public IReadOnlyList<string>? InstructionArgs(string instructions) => null;
         public string? LaunchEffort(AgentModelLevel level) => null;
         public bool RequiresProviderKeyName => false;
+        public Antiphon.Server.Application.Services.ProviderEndpointProjection.Projected? ProjectProviderEndpoint(string url, string? keyPlaceholder) => null;
+        public IAgentKindDeliveryEvidence DeliveryEvidence => Antiphon.Server.Application.Services.NeutralDeliveryEvidence.Instance;
+        public string CleanUsageScreen(string? rawBuffer) => rawBuffer ?? string.Empty;
+        public AgentUsagePanel? ReadUsagePanel(string stripped) => null;
+        public string? CliVersionDisplayError(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
+        public bool? CliVersionDisplayStale(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
     }
 
     private sealed class ThrowingSessionRunnerClient : ISessionRunnerClient

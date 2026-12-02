@@ -5,7 +5,9 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Projects a <see cref="ProviderEndpoint"/> into the launch environment and, for Codex, the launch
-/// arguments, one arm per agent kind (CARD-0167 S1, plan D-3). The production counterpart of the
+/// arguments, one arm per agent kind (CARD-0167 S1, plan D-3); the Codex arm is
+/// <c>CodexAgentKindIntegration.ProjectProviderEndpoint</c>, reached through the agent-kind
+/// integration (docs/agent-kinds.md "Codex boundary"). The production counterpart of the
 /// test-only <c>Antiphon.FakeLlmApi.RealCliStubEnv</c>: same variable names, same five Codex
 /// <c>-c</c> keys, a different provider id (<see cref="CodexProviderId"/>), so a stub canary and a
 /// production redirect never share a provider table entry.
@@ -92,6 +94,11 @@ public static class ProviderEndpointProjection
 
     private static Projected Build(AgentKind kind, string url, string? keyPlaceholder)
     {
+        // A kind whose integration owns its projection (Codex: the -c provider table and
+        // CodexKeyVariable, docs/agent-kinds.md "Codex boundary") answers first.
+        if (AgentKindIntegrations.Default.For(kind).ProjectProviderEndpoint(url, keyPlaceholder) is { } owned)
+            return owned;
+
         var env = new Dictionary<string, string>(StringComparer.Ordinal);
         switch (kind)
         {
@@ -109,24 +116,6 @@ public static class ProviderEndpointProjection
                 if (keyPlaceholder is not null)
                     env["GROK_CODE_XAI_API_KEY"] = keyPlaceholder;
                 return new Projected(env, Array.Empty<string>());
-
-            case AgentKind.Codex:
-                // Guaranteed non-null by For (key required) and Describe (literal placeholder).
-                env[CodexKeyVariable] = keyPlaceholder!;
-                var providerBase = url.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
-                    ? url
-                    : url + "/v1";
-                // Five -c overrides in the probe-confirmed form (RealCliStubEnv.ForCodex), quoted
-                // values included; the URL was validated free of quotes, backslashes and whitespace.
-                string[] args =
-                [
-                    CodexLaunchArgs.ConfigFlag, $"model_providers.{CodexProviderId}.name=\"{CodexProviderName}\"",
-                    CodexLaunchArgs.ConfigFlag, $"model_providers.{CodexProviderId}.base_url=\"{providerBase}\"",
-                    CodexLaunchArgs.ConfigFlag, $"model_providers.{CodexProviderId}.env_key=\"{CodexKeyVariable}\"",
-                    CodexLaunchArgs.ConfigFlag, $"model_providers.{CodexProviderId}.wire_api=\"responses\"",
-                    CodexLaunchArgs.ConfigFlag, $"model_provider={CodexProviderId}",
-                ];
-                return new Projected(env, args);
 
             default:
                 throw new ConflictException(

@@ -1,22 +1,55 @@
 # Codex boundary allow-list (CodexBoundaryGuardTests; docs/agent-kinds.md "Codex boundary").
-# Row: <group> <operation> | <server path> | <Codex type>. The list only shrinks: a row whose
+# Row: <group> <operation> | <server path> | <name>, where the name is a Codex type or
+# AgentKind.Codex@<enclosing member> for a branch on the enum. The list only shrinks: a row whose
 # reference has gone fails the guard, and a new reference outside the exempt files needs
-# IAgentKindIntegration instead. Groups A (adapter creation) and B (launch composition) are covered
-# by the interface; C-K are later slices: C model ladder, D admission/capability policy, E sign-in
-# preflight, F delivery verification, G transcript/liveness, H usage parsing, I CLI-version
-# evidence, J Codex settings, K workspace.
+# IAgentKindIntegration instead.
+#
+# Groups A (adapter creation), B (launch composition, provider-endpoint projection), F (delivery
+# evidence), H (usage parsing) and I (CLI-version display) are covered by the interface; their
+# remaining rows below say why they stay. C-L are later slices: C model ladder, D
+# admission/capability policy, E sign-in preflight and credential custody, G transcript/liveness,
+# J Codex settings, K workspace, L specialist seats and routing.
 
-# B: the provider-endpoint projection is one static switch over Claude, Grok and Codex.
-B provider-endpoint-projection | server/Application/Core/ProviderEndpointProjection.cs | CodexLaunchArgs
+# C: model ladder (Codex tier slugs, the Frontier launch slug, the CLI floor for a model).
+C launch-model-stamp | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@BuildLaunchSpecAsync
+C tier-alias | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@TierAliasFor
+C warm-reuse-model | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@TryReuseWarmAgentAsync
+C legacy-model-map | server/Application/Services/AgentTuiRunnerCatalog.cs | AgentKind.Codex@MapLegacyModel
+C level-alias | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@For
+C launch-alias | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@ForLaunch
+C model-cli-floor | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@MinimumCodexCliVersion
 
-# F: delivery verification.
-F delivery-pointer-evidence | server/Application/Services/SessionMessageQueueService.CodexPointers.cs | CodexPointerComposerEvidence
-F delivery-working-indicator | server/Application/Services/SessionMessageQueueService.cs | CodexWorkingIndicator
-F delivery-mcp-boot | server/Application/Services/SessionMessageQueueService.cs | CodexMcpBoot
+# D: admission and capability policy (runner-bound Codex is Worker-only without SourceLanding;
+# kind lists for pinned instructions, named instructions and provider endpoints; the TUI runner
+# descriptor).
+D pinned-instruction-kinds | server/Application/Services/AgentPinnedInstructionService.cs | AgentKind.Codex@IsRuntimeSupported
+D runner-task-admission | server/Application/Services/AgentTaskService.cs | AgentKind.Codex@CreateCoreAsync
+D tui-runner-descriptor | server/Application/Services/AgentTuiRunnerCatalog.cs | AgentKind.Codex@Get
+D runner-routing-exclusion | server/Application/Services/DefaultRunnerRoutingPolicy.cs | AgentKind.Codex@ExclusionFor
+D pin-payload-kinds | server/Application/Services/InstructionBundleComposer.cs | AgentKind.Codex@BuildPinPayload
+D named-instruction-kinds | server/Application/Services/NamedAgentInstructionSelection.cs | AgentKind.Codex@Select
+D runner-worker-kinds | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@IsWorkerAdmittedKind
+D runner-start-refusal | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@RefuseUnsupportedStart
+D provider-endpoint-kinds | server/Application/Services/ProviderEndpointSettings.cs | AgentKind.Codex@IsSupported
 
-# H: usage parsing.
-H usage-screen-clean | server/Application/Services/SubscriptionUsageParser.cs | CodexOutputText
+# E: sign-in preflight and credential custody on the runner.
+E runner-auth-preflight | server/Application/Services/AgentTaskService.cs | AgentKind.Codex@RefuseUnauthenticatedRunnerCodexAsync
+E runner-credential-env-and-home | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@Project
 
-# I: CLI-version evidence.
-I cli-version-catalogue | server/Application/Services/SessionRunnerCatalogue.cs | CodexCliObservation
-I cli-version-directory | server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs | CodexCliObservation
+# F: delivery. The composerless-recovery filter is an EF Core query translated to SQL: the kinds
+# with their own composer reader (Claude, Codex) must stay constants in the expression tree, so
+# moving the Codex term behind the integration would change the generated SQL.
+F delivery-composerless-recovery | server/Application/Services/SessionMessageQueueService.cs | AgentKind.Codex@ComposerlessUnknownAttempts
+
+# G: transcript format of a Herdr pane.
+G herdr-transcript-format | server/Application/Services/HerdrLane.cs | AgentKind.Codex@AttachPaneAsync
+
+# I: runner CLI-version line parsing for the TUI profile (display name and version regex per kind).
+I runner-version-parse | server/Application/Services/AgentTuiProfileService.cs | AgentKind.Codex@NormalizeRunnerVersion
+
+# L: specialist seats and routing (Codex Check execution is pending CARD-0167/CARD-0415).
+L specialist-input-kinds | server/Application/Services/SpecialistInputPolicy.cs | AgentKind.Codex@Fit
+L check-launch-tool-policy | server/Application/Services/StandingSpecialistProvisioner.cs | AgentKind.Codex@RequireCheckLaunchToolPolicy
+L routing-kinds | server/Application/Services/StandingSpecialistRoutingPolicy.cs | AgentKind.Codex@Validate
+L routing-pending-dependency | server/Application/Services/StandingSpecialistRoutingService.cs | AgentKind.Codex@PutAsync
+L seat-pending-dependency | server/Application/Services/StandingSpecialistSeatService.cs | AgentKind.Codex@ReconcileOwnerAsync

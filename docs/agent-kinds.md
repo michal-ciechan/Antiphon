@@ -672,6 +672,26 @@ routing, settings and display is generic plumbing and stays. Today it covers:
   both use it, so the once-duplicated Codex block lives in one place; `InstructionBundleComposer`'s
   pin payload uses `InstructionArgs` too. `LaunchEffort` backs `AgentTaskService`'s escalation
   effort text, and `RequiresProviderKeyName` backs both `RequiresKeyName` statics.
+  `ProjectProviderEndpoint(url, keyPlaceholder)` is the kind's provider-endpoint projection:
+  `ProviderEndpointProjection.Build` asks the integration first (Codex's five `-c model_providers`
+  overrides and `OPENAI_API_KEY`) and keeps its own Claude and Grok arms.
+- F, delivery evidence: `DeliveryEvidence` is an `IAgentKindDeliveryEvidence` with
+  `UsesPointerDelivery`, `PointerComposerIsComplete` / `PointerComposerPrefixLength`,
+  `JudgesSubmitFromComposer`, `IsWorking(screen)` and `BootWedgeHint(screen)`.
+  `SessionMessageQueueService` (a singleton; it takes the singleton `IAgentKindIntegrations`,
+  falling back to the stateless default) keeps every decision, timeout, re-Enter and log template
+  and only asks these screen questions: pointer delivery and its composer evidence
+  (`CodexPointerComposerEvidence`), the Working-indicator latch (`CodexWorkingIndicator`), which
+  kinds judge submit from the emptied composer and the deadline frame (Codex through the
+  integration, Grok still named in the service because Grok has no integration yet), and the
+  boot-wedge incident's MCP-boot clause (`CodexMcpBoot`). Codex's member set is
+  `CodexDeliveryEvidence`.
+- H, usage parsing: `CleanUsageScreen` and `ReadUsagePanel` (an `AgentUsagePanel`: percent and
+  polarity, plan, raw reset text, excerpt matches). `SubscriptionUsageParser` asks the integration
+  first and keeps Grok's arm; Codex's panel is `CodexUsagePanel`.
+- I, CLI-version display: `CliVersionDisplayError` / `CliVersionDisplayStale` carry
+  `CodexCliObservation`'s display policy for `SessionRunnerCatalogue` and
+  `PhoneHomeRunnerDirectory`. The wire DTO and `GetCodexCliVersionAsync` stay at the wire boundary.
 
 The Codex implementation is `CodexAgentKindIntegration` (`server/Application/Core`, launch
 composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
@@ -680,21 +700,35 @@ composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
 `AgentKindIntegrations.Default` (launch only) and the factory uses
 `CodexRunnerAgentKindIntegration.Registry`. Argv and environment are unchanged for every kind.
 
-What stays, and why: the provider-endpoint projection (one static switch over Claude, Grok and
-Codex), `PhoneHomeLaunchPolicy`'s Codex environment refusals and the legacy `"codex"` last-resort
-relaunch definition name (enum and string plumbing, not Codex types), and the Claude and Grok
-launch arms, which are not Codex.
+What stays, and why: the legacy `"codex"` last-resort relaunch definition name (string plumbing),
+the Claude and Grok launch and projection arms (not Codex), and the allow-listed branches below.
+`ComposerlessUnknownAttempts` in `SessionMessageQueueService` keeps `AgentKind.Codex` because it is
+an EF Core query: the kinds with their own composer reader must stay constants in the translated
+SQL.
 
-The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`: a syntax-token scan of
-`server/**/*.cs` for the Codex-specific types and statics (launch args, account bootstrap, CLI
-observation and probe descriptor, the adapters, submit confirmation and options, startup capture and
-readiness, the screen detectors and pointer composer evidence). Files named `Codex*` or
-`RunnerCodex*`, `IAgentKindIntegration.cs`, `server/Composition/**` and the runner wire boundary
-are exempt. Every other reference needs a row in `codex-boundary-allowlist.txt`, tagged with its
-group; a stale row fails, so the list only shrinks. Remaining groups for later slices: C model
-ladder, D admission and capability policy, E sign-in preflight, F delivery verification (the
-largest), G transcript and liveness, H usage parsing, I CLI-version evidence, J Codex settings, K
-workspace (`.codex/config.toml`).
+The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`, a syntax scan of
+`server/**/*.cs` for two kinds of reference:
+
+- Codex-specific types and statics (launch args, account bootstrap, CLI observation and probe
+  descriptor, the adapters, submit confirmation and options, startup capture and readiness, the
+  screen detectors and pointer composer evidence, `CodexDeliveryEvidence`, `CodexUsagePanel`),
+  keyed `path | Type`.
+- Branches on the enum: `AgentKind.Codex` as an `==`/`!=`/`is` operand, a constant pattern (`is`,
+  `or`, `not`, a switch-expression arm, a property pattern) or a `case` label, keyed
+  `path | AgentKind.Codex@Member` by the enclosing member. Naming the value as data (a kind list,
+  an argument, an assignment) is not a branch.
+
+Exempt for both: files named `Codex*` or `RunnerCodex*`, `IAgentKindIntegration.cs`, the registry
+`AgentKindIntegrations.cs`, `server/Composition/**` and the runner wire boundary. Exempt for
+branches only (`BranchExemptFiles`, each with its reason in the test): `ProviderContractCatalog.cs`
+(catalog data), `OrchestratorWorkspaceLayout.cs` and `HerdrAgentKindMap.cs` (kind-to-enum maps),
+`AgentTuiMetrics.cs` and `ProviderCapacityNotice.cs` (display). Every other reference needs a row in
+`codex-boundary-allowlist.txt`, tagged with its group and an operation name; a stale row fails, so
+the list only shrinks. After slice 10 no Codex type reference remains outside the exempt files; the
+26 branch rows are C model ladder (7), D admission and capability policy (9), E sign-in preflight
+and credential custody (2), F the SQL composerless-recovery filter (1), G Herdr transcript format
+(1), I runner CLI-version line parsing (1) and L specialist seats and routing (5). J Codex settings
+and K workspace (`.codex/config.toml`) have no branch rows on the enum.
 
 ## 7. Pointing a CLI at a different API endpoint
 

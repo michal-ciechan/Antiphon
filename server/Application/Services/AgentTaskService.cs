@@ -3649,9 +3649,10 @@ public sealed class AgentTaskService
     /// (CARD-0289). For Claude the task's role matters too: a <c>Delegation:ClaudeEffortByRole</c>
     /// entry wins over the tier (task 8333e231), and this string must say what the launch does.
     /// </summary>
-    private string? LaunchEffort(AgentTask task, AgentModelLevel level) => task.AgentKind switch
+    private string? LaunchEffort(AgentTask task, AgentModelLevel level) =>
+        // A kind whose integration sets the effort (Codex) answers first; neutral kinds return null.
+        _kindIntegrations.For(task.AgentKind).LaunchEffort(level) ?? task.AgentKind switch
     {
-        AgentKind.Codex => _kindIntegrations.For(AgentKind.Codex).LaunchEffort(level),
         AgentKind.Grok => GrokLaunchArgs.ReasoningEffort(level),
         AgentKind.ClaudeCode => ClaudeLaunchArgs.Effort(level, task.Role, _settings.ClaudeEffortByRole),
         _ => null,

@@ -55,4 +55,41 @@ public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindInte
     public string? LaunchEffort(AgentModelLevel level) => null;
 
     public bool RequiresProviderKeyName => false;
+
+    public ProviderEndpointProjection.Projected? ProjectProviderEndpoint(string url, string? keyPlaceholder) => null;
+
+    public IAgentKindDeliveryEvidence DeliveryEvidence => NeutralDeliveryEvidence.Instance;
+
+    /// <summary>The parser's plain ANSI strip, empty for a null buffer.</summary>
+    public string CleanUsageScreen(string? rawBuffer) => Antiphon.Agents.Pty.AnsiStripper.Clean(rawBuffer) ?? string.Empty;
+
+    public AgentUsagePanel? ReadUsagePanel(string stripped) => null;
+
+    /// <summary>No CLI-version evidence is shown for a neutral kind.</summary>
+    public string? CliVersionDisplayError(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
+
+    public bool? CliVersionDisplayStale(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
+}
+
+/// <summary>
+/// No kind-specific delivery evidence: no pointer delivery, no Working indicator, no boot-wedge
+/// clause, and submit judged by the service's own rules for the kind.
+/// </summary>
+public sealed class NeutralDeliveryEvidence : IAgentKindDeliveryEvidence
+{
+    public static NeutralDeliveryEvidence Instance { get; } = new();
+
+    private NeutralDeliveryEvidence() { }
+
+    public bool UsesPointerDelivery => false;
+
+    public bool PointerComposerIsComplete(string screen, string body) => false;
+
+    public int PointerComposerPrefixLength(string screen, string body) => 0;
+
+    public bool JudgesSubmitFromComposer => false;
+
+    public bool IsWorking(string screen) => false;
+
+    public string? BootWedgeHint(string screen) => null;
 }

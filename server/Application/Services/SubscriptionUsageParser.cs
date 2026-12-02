@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Antiphon.Agents.Pty;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
@@ -15,25 +15,12 @@ public static class SubscriptionUsageParser
     public const int RawExcerptCapChars = 500;
 
     /// <summary>
-    /// Codex: remaining. Measured CARD-0141 ("Weekly limit: 3% left").
-    /// </summary>
-    internal const bool CodexPercentageIsRemaining = true;
-
-    /// <summary>
     /// Grok: UNMEASURED. Identity (treat the printed percent as remaining) until S5 settles
     /// polarity. Do NOT invert: getting this backwards inverts CARD-0136's switching decision.
     /// Cited: CARD-0136 recorded a 1% progress-bar reading with no "left"/"used" word, six days
     /// before an Aug-28 reset.
     /// </summary>
     internal const bool GrokPercentageIsRemaining = true;
-
-    private static readonly Regex CodexRemaining = new(
-        @"Weekly\s+limit:\s*(?:\[[\u2588\u2591]{1,80}\]\s*)?(\d+(?:\.\d+)?)\s*%\s*left",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    private static readonly Regex CodexReset = new(
-        @"resets\s+(\d{1,2}:\d{2}\s+on\s+\d{1,2}\s+[A-Za-z]+)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex GrokPlan = new(
         @"Weekly\s+limit\s+\(([^)]+)\)",
@@ -53,15 +40,19 @@ public static class SubscriptionUsageParser
         TimeProvider time,
         TimeZoneInfo? hostTimeZone = null)
     {
-        var stripped = kind == AgentKind.Codex
-            ? CodexOutputText.Clean(rawBuffer)
-            : AnsiStripper.Clean(rawBuffer) ?? string.Empty;
+        // A kind whose integration reads its own panel (Codex: CodexUsagePanel, docs/agent-kinds.md
+        // "Codex boundary") cleans the buffer its own way and answers first; a null panel falls
+        // through to the arm below, which is Unparsed for every kind but Grok.
+        var integration = AgentKindIntegrations.Default.For(kind);
+        var stripped = integration.CleanUsageScreen(rawBuffer);
         var excerpt = Cap(stripped);
         var tz = hostTimeZone ?? TimeZoneInfo.Local;
 
+        if (integration.ReadUsagePanel(stripped) is { } panel)
+            return FromPanel(stripped, panel, time, tz);
+
         return kind switch
         {
-            AgentKind.Codex => ParseCodex(stripped, excerpt, time, tz),
             AgentKind.Grok => ParseGrok(stripped, excerpt, time, tz),
             _ => Unparsed(excerpt),
         };
@@ -70,11 +61,12 @@ public static class SubscriptionUsageParser
     /// <summary>
     /// Per-kind polarity of the printed percentage. True = remaining (to 100). False = used
     /// (remaining = 100 − used). The measurement that establishes each value is cited beside
-    /// the constant; Grok's is unmeasured and stays identity until S5.
+    /// the constant; Grok's is unmeasured and stays identity until S5. A kind whose integration
+    /// reads its own panel carries its polarity on <see cref="AgentUsagePanel.PercentIsRemaining"/>
+    /// (Codex: remaining, CARD-0141 "3% left").
     /// </summary>
     internal static bool PercentageIsRemaining(AgentKind kind) => kind switch
     {
-        AgentKind.Codex => CodexPercentageIsRemaining, // CARD-0141: "3% left"
         AgentKind.Grok => GrokPercentageIsRemaining,   // UNMEASURED; identity pending S5
         _ => true,
     };
@@ -98,30 +90,15 @@ public static class SubscriptionUsageParser
         return nextYear is null ? utc : ToUtc(nextYear.Value, tz);
     }
 
-    private static SubscriptionUsageParseResult ParseCodex(
-        string stripped, string excerpt, TimeProvider time, TimeZoneInfo tz)
-    {
-        var remainingMatch = CodexRemaining.Match(stripped);
-        if (!remainingMatch.Success
-            || !double.TryParse(remainingMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
-        {
-            return Unparsed(excerpt);
-        }
-
-        var remaining = NormalizeRemaining(percent, AgentKind.Codex);
-        string? resetsRaw = null;
-        var resetMatch = CodexReset.Match(stripped);
-        if (resetMatch.Success)
-            resetsRaw = resetMatch.Groups[1].Value.Trim();
-
-        return new SubscriptionUsageParseResult(
+    private static SubscriptionUsageParseResult FromPanel(
+        string stripped, AgentUsagePanel panel, TimeProvider time, TimeZoneInfo tz) =>
+        new(
             SubscriptionUsageParseStatus.Parsed,
-            PlanLabel: null,
-            RemainingPercent: remaining,
-            ResetsAt: InferResetUtc(resetsRaw, time, tz),
-            ResetsAtRaw: resetsRaw,
-            RawExcerpt: Cap(MatchedRegion(stripped, remainingMatch, resetMatch.Success ? resetMatch : null)));
-    }
+            PlanLabel: panel.PlanLabel,
+            RemainingPercent: NormalizeRemaining(panel.Percent, panel.PercentIsRemaining),
+            ResetsAt: InferResetUtc(panel.ResetsAtRaw, time, tz),
+            ResetsAtRaw: panel.ResetsAtRaw,
+            RawExcerpt: Cap(MatchedRegion(stripped, panel.Region, panel.RegionEnd)));
 
     private static SubscriptionUsageParseResult ParseGrok(
         string stripped, string excerpt, TimeProvider time, TimeZoneInfo tz)
@@ -134,7 +111,7 @@ public static class SubscriptionUsageParser
             return Unparsed(excerpt);
         }
 
-        var remaining = NormalizeRemaining(percent, AgentKind.Grok);
+        var remaining = NormalizeRemaining(percent, PercentageIsRemaining(AgentKind.Grok));
         string? plan = planMatch.Success ? planMatch.Groups[1].Value.Trim() : null;
         string? resetsRaw = null;
         var resetMatch = GrokReset.Match(stripped);
@@ -150,9 +127,9 @@ public static class SubscriptionUsageParser
             RawExcerpt: Cap(MatchedRegion(stripped, planMatch.Success ? planMatch : percentMatch, resetMatch.Success ? resetMatch : percentMatch)));
     }
 
-    private static double NormalizeRemaining(double percent, AgentKind kind)
+    private static double NormalizeRemaining(double percent, bool percentIsRemaining)
     {
-        var remaining = PercentageIsRemaining(kind) ? percent : 100.0 - percent;
+        var remaining = percentIsRemaining ? percent : 100.0 - percent;
         if (remaining < 0) return 0;
         if (remaining > 100) return 100;
         return remaining;
