@@ -526,6 +526,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IVerificationWorkspaceDirectory,
             Antiphon.Server.Infrastructure.Agents.SessionRunner.VerificationWorkspaceDirectory>();
         builder.Services.AddScoped<VerificationExecutionService>();
+        builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
+        builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();
         // CARD-1729 Phase 9, round (d): the transaction and locking ports over the scoped context.
@@ -1000,6 +1002,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         builder.Services.AddScoped<AgentReviewCheckpointService>();
         builder.Services.AddScoped<ReviewThreadService>();
+        builder.Services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
         builder.Services.AddSingleton<ReviewReplyDispatcher>();
         if (builder.Configuration.GetValue<bool>($"{ChannelBridgeSettings.SectionName}:Enabled"))
         {
