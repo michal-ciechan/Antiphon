@@ -85,11 +85,7 @@ internal static class AntiphonComposition
     {
         // Typed settings — IOptions<T> pattern (never inject IConfiguration into services)
         builder.Services.Configure<PostgresSettings>(builder.Configuration.GetSection(PostgresSettings.SectionName));
-        builder.Services.Configure<GitSettings>(builder.Configuration.GetSection("Git"));
-        builder.Services.AddSingleton<IValidateOptions<GitSettings>, GitInspectionSettingsValidator>();
-        builder.Services.AddOptions<GitSettings>()
-            .Validate(s => s.IndexLockStaleAfterSeconds >= 30, "Git:IndexLockStaleAfterSeconds must be at least 30.")
-            .ValidateOnStart();
+        builder.Services.AddGitSettings(builder.Configuration, OperatingSystem.IsWindows());
         builder.Services.Configure<ProjectsSettings>(builder.Configuration.GetSection("Projects"));
         builder.Services.Configure<LlmSettings>(builder.Configuration.GetSection("Llm"));
         builder.Services.Configure<SignalRSettings>(builder.Configuration.GetSection("SignalR"));
