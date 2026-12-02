@@ -19528,7 +19528,8 @@
       "path": "server/Application/Core/AgentKindIntegrations.cs",
       "classes": [
         "AgentProtocolAdapterFactoryTests",
-        "CodexAgentKindIntegrationTests"
+        "CodexAgentKindIntegrationTests",
+        "CodexBoundaryGuardTests"
       ]
     },
     {
@@ -19662,6 +19663,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/CodexCliObservation.cs",
+      "classes": [
+        "CodexAgentKindIntegrationTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/CodexLaunchArgs.cs",
       "classes": [
         "AgentTuiLaunchResolverTests",
@@ -19783,6 +19790,7 @@
     {
       "path": "server/Application/Core/OrchestratorWorkspaceLayout.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "OrchestratorWorkspaceLayoutTests",
         "OrchestratorWorkspaceWarningTests",
         "ProjectReadinessTests"
@@ -19845,6 +19853,7 @@
       "classes": [
         "AgentTuiDiscoveryTests",
         "AgentTuiProfileServiceTests",
+        "CodexBoundaryGuardTests",
         "ContextCompactionSweepTests",
         "ProviderContractCatalogTests",
         "SessionContextUsageTests"
@@ -19877,6 +19886,8 @@
     {
       "path": "server/Application/Core/ProviderEndpointProjection.cs",
       "classes": [
+        "AgentProtocolAdapterFactoryTests",
+        "CodexAgentKindIntegrationTests",
         "PhoneHomeTaskRoutingTests",
         "ProviderEndpointDocumentationTests",
         "ProviderEndpointProjectionTests"
@@ -23325,6 +23336,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AgentTuiLaunchResolverTests",
         "ApiKeyLaunchPathTests",
+        "CodexBoundaryGuardTests",
         "CodexCliObservationTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
@@ -25399,6 +25411,7 @@
     {
       "path": "server/Application/Services/HerdrAgentKindMap.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "HerdrAgentKindMapTests"
       ]
     },
@@ -26347,6 +26360,7 @@
     {
       "path": "server/Application/Services/ProviderCapacityNotice.cs",
       "classes": [
+        "CodexBoundaryGuardTests",
         "ProviderCapacityNoticeTests"
       ]
     },
@@ -32862,6 +32876,7 @@
         "ClaudeHeadedLongTests",
         "ClaudeHeadedTests",
         "ClaudeSignalCanaryTests",
+        "CodexAgentKindIntegrationTests",
         "SlashCommandMenuReconciliationTests"
       ]
     },
@@ -32960,6 +32975,7 @@
     {
       "path": "src/Antiphon.Agents.Pty/CodexDetectors.cs",
       "classes": [
+        "CodexAgentKindIntegrationTests",
         "CodexBootWedgeProbeTests",
         "CodexDoneDetectionCanaryTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
@@ -32978,6 +32994,7 @@
       "path": "src/Antiphon.Agents.Pty/CodexPointerComposerEvidence.cs",
       "classes": [
         "CodexAccountBootstrapTests",
+        "CodexAgentKindIntegrationTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests"
       ]
@@ -34992,7 +35009,9 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/CodexCliVersionContracts.cs",
       "classes": [
+        "AgentProtocolAdapterFactoryTests",
         "C1022BackendCapabilitiesTests",
+        "CodexAgentKindIntegrationTests",
         "CodexCliObservationTests",
         "CodexCliVersionProbeTests",
         "CodexCliVersionWindowsTests",
