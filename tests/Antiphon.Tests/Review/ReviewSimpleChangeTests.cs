@@ -42,11 +42,24 @@ public class ReviewSimpleChangeTests
 
     private static string ReplaceFirst(string text, string from, string to)
     {
+        text = text.ReplaceLineEndings("\n");
+        from = from.ReplaceLineEndings("\n");
+        to = to.ReplaceLineEndings("\n");
+
         var at = text.IndexOf(from, StringComparison.Ordinal);
+        at.ShouldBeGreaterThanOrEqualTo(0, $"YAML fixture is missing the replacement snippet '{from}'.");
         return text[..at] + to + text[(at + from.Length)..];
     }
 
     private static FileChange Modified(string path, string after) => new(path, true, Values, after);
+
+    [Test]
+    public void ReplaceFirst_matches_an_LF_snippet_in_CRLF_text()
+    {
+        const string text = "tag: old\r\ntag: old\r\n";
+
+        ReplaceFirst(text, "tag: old\n", "tag: new\r\n").ShouldBe("tag: new\ntag: old\n");
+    }
 
     [Test]
     public void A_release_tag_bump_in_any_values_file_is_simple()
