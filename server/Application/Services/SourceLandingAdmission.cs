@@ -2,14 +2,17 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>The operation supplies source identity, never authorization or a capacity bucket.</summary>
-public sealed class SourceLandingAdmission(AppDbContext db, ILandingGit git, ISessionRunnerDirectory runners)
+public sealed class SourceLandingAdmission(
+    ISourceLandingAdmissionStore store,
+    IUnitOfWork unitOfWork,
+    IAdvisoryLocks advisoryLocks,
+    ILandingGit git,
+    ISessionRunnerDirectory runners)
 {
     public async Task RequireAuthorizedDirectoryAsync(string directory, string parentDirectory,
         IReadOnlyList<string> allowedRoots, CancellationToken ct)
@@ -26,18 +29,16 @@ public sealed class SourceLandingAdmission(AppDbContext db, ILandingGit git, ISe
             || task.Workspace != WorkspaceMode.Worktree || task.MergeTargetRef is not null
             || task.FollowUpOfTaskId is not null || task.CardId is null || task.RepoPath is null)
             throw new ConflictException("SourceLanding requires a fresh Worker/Mutation Worktree and a companion card.", "verification_source_mode");
-        var op = await db.AgentTaskLandings.AsNoTracking()
-            .SingleOrDefaultAsync(o => o.Id == task.SourceLandingOperationId, ct);
+        var op = await store.FindLandingAsync(task.SourceLandingOperationId, ct);
         if (op is null || !new AgentTaskLandingState().HasPublication(op))
             throw new ConflictException("SourceLanding requires confirmed structured publication.", "verification_source_unconfirmed");
-        var source = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == op.TaskId, ct);
+        var source = await store.FindSourceTaskAsync(op.TaskId, ct);
         if (source is null || source.ProjectId != task.ProjectId || source.RepoPath is null
             || source.CardId is null || source.CardId == task.CardId
             || source.Role == AgentTaskRole.Mutation)
             throw new ConflictException("SourceLanding source task/project/card does not match.", "verification_source_identity_mismatch");
-        var cards = await db.Cards.AsNoTracking().Where(c => c.Id == task.CardId || c.Id == source.CardId)
-            .Select(c => new { c.Id, c.BoardId }).ToListAsync(ct);
-        if (cards.Count != 2 || cards[0].BoardId != cards[1].BoardId)
+        var boards = await store.ReadBoardIdsAsync(task.CardId, source.CardId, ct);
+        if (boards.Count != 2 || boards[0] != boards[1])
             throw new ConflictException("SourceLanding needs a distinct companion on the original board.", "verification_source_card_mismatch");
         var common = await git.CommonDirectoryAsync(task.RepoPath, ct);
         if (!SamePath(common, await git.CanonicalDirectoryAsync(op.CommonDirectory, ct))
@@ -68,13 +69,10 @@ public sealed class SourceLandingAdmission(AppDbContext db, ILandingGit git, ISe
 
     public async Task RequireUniqueOpenAsync(Guid operationId, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Source admission needs a transaction.");
+        if (!unitOfWork.InTransaction) throw new InvalidOperationException("Source admission needs a transaction.");
         var key = "antiphon.verification.source:" + operationId.ToString("N");
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({key}))", ct);
-        var existing = await db.AgentTasks.AsNoTracking().Where(t => t.SourceLandingOperationId == operationId
-            && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked))
-            .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+        await advisoryLocks.AcquireAsync(key, ct);
+        var existing = await store.FindOpenTaskIdAsync(operationId, ct);
         if (existing is Guid taskId)
             throw new ConflictException($"SourceLanding already has open task {taskId:D}.", "verification_source_already_open");
     }

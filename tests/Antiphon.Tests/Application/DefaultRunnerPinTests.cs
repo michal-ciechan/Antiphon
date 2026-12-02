@@ -230,7 +230,7 @@ public sealed class DefaultRunnerPinTests
 
         // Custody admission asks the SELECTED runner, and a runner without custody is a refusal,
         // never a quiet fall back to the desktop's store.
-        var admission = new SourceLandingAdmission(null!, null!, kit.Directory);
+        var admission = new SourceLandingAdmission(null!, null!, null!, null!, kit.Directory);
         var noCustody = await Should.ThrowAsync<ConflictException>(
             () => admission.RequireSupportAsync("server2", CancellationToken.None));
         noCustody.Code.ShouldBe("verification_custody_unsupported_backend");
@@ -240,7 +240,7 @@ public sealed class DefaultRunnerPinTests
         // An offline selected runner is the directory's own refusal, not a local answer.
         var offline = DefaultRunnerKit.Create("unused", defaultRunnerId: "server2", eligible: false);
         (await Should.ThrowAsync<ServiceUnavailableException>(
-                () => new SourceLandingAdmission(null!, null!, offline.Directory).RequireSupportAsync("server2", CancellationToken.None)))
+                () => new SourceLandingAdmission(null!, null!, null!, null!, offline.Directory).RequireSupportAsync("server2", CancellationToken.None)))
             .Code.ShouldBe(PhoneHomeProblemTypes.Unavailable);
     }
 
@@ -456,6 +456,9 @@ public sealed class DefaultRunnerPinTests
         services.AddSingleton<RemoteWorkspaceService>();
         services.AddSingleton<RemoteWorkspacePreparer>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
+        services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddScoped<SourceLandingAdmission>();
         if (local is null)
             services.AddScoped<IVerificationWorkspace, LocalVerificationWorkspace>();

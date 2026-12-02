@@ -449,7 +449,7 @@ public sealed class WorktreeResidueSweepTests
 
         var clock = new FakeTimeProvider(new DateTimeOffset(Now, TimeSpan.Zero));
         var reconciler = new AbandonedLandingReconciler(
-            db, Options.Create(new WorktreeResidueSettings { AbandonedLandingDays = 7 }), clock,
+            new AbandonedLandingStore(db), new EfUnitOfWork(db), new EfRowLocks(db), Options.Create(new WorktreeResidueSettings { AbandonedLandingDays = 7 }), clock,
             NullLogger<AbandonedLandingReconciler>.Instance);
         var service = new WorktreeResidueSweepService(
             db, new RecordingResidueWorktrees(), Options.Create(new WorktreeResidueSettings { Execute = false }),

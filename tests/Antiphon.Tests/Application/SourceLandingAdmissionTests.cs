@@ -95,7 +95,7 @@ public sealed class SourceLandingAdmissionTests
     }
 
     private static SourceLandingAdmission Admission(ISessionRunnerDirectory directory) =>
-        new(null!, null!, directory);
+        new(null!, null!, null!, null!, directory);
 
     private static FakeClient Capable(string backend) => new(backend, Guid.NewGuid(), advertise: true);
 

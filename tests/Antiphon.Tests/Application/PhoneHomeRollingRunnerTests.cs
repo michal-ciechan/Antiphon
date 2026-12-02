@@ -655,6 +655,9 @@ public sealed partial class PhoneHomeRollingRunnerTests
                 sp.GetRequiredService<ISessionRunnerClient>(),
                 directory: directory));
             services.AddSingleton(directory);
+            services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
             services.AddScoped<SourceLandingAdmission>();
             services.AddSingleton(Options.Create(configured));
             services.AddSingleton<PhoneHomeLaunchPolicy>();

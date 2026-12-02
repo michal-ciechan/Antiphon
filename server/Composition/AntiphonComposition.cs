@@ -514,6 +514,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<AgentTaskInputService>();
         builder.Services.AddScoped<AgentTaskDecisionQuestionService>();
+        builder.Services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
         builder.Services.AddScoped<SourceLandingAdmission>();
         // CARD-0604 D-19 (Cut B): where a Mutation's verification snapshot physically lives. The
         // directory resolves by the TASK's runner id, so a server2-bound Mutation never has its
@@ -707,6 +708,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ZombieCensusService>();
         builder.Services.AddScoped<ZombieCensusJob>();
         builder.Services.AddScoped<WorktreeResidueSweepService>();
+        builder.Services.AddScoped<IAbandonedLandingStore, AbandonedLandingStore>();
         builder.Services.AddScoped<AbandonedLandingReconciler>();
         builder.Services.AddScoped<WorktreeResidueJob>();
         builder.Services.AddSingleton<RunnerWorktreeRetentionTicks>();

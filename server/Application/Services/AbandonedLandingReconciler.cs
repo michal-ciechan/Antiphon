@@ -1,8 +1,7 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -20,7 +19,9 @@ namespace Antiphon.Server.Application.Services;
 /// <c>RequestCleanupRetryCoreAsync</c> takes.
 /// </summary>
 public sealed class AbandonedLandingReconciler(
-    AppDbContext db,
+    IAbandonedLandingStore store,
+    IUnitOfWork unitOfWork,
+    IRowLocks rowLocks,
     IOptions<WorktreeResidueSettings> settings,
     TimeProvider clock,
     ILogger<AbandonedLandingReconciler> logger)
@@ -45,15 +46,7 @@ public sealed class AbandonedLandingReconciler(
         if (days <= 0) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
         var cutoff = now.AddDays(-days);
-        var candidates = await db.AgentTaskLandings.AsNoTracking()
-            .Where(o => o.Active
-                && o.Publication == LandPublicationOutcome.Unconfirmed
-                && o.RemoteConfirmedAt == null
-                && ResumablePhases.Contains(o.Phase)
-                && o.UpdatedAt < cutoff)
-            .OrderBy(o => o.UpdatedAt).ThenBy(o => o.Id)
-            .Select(o => o.Id)
-            .ToListAsync(ct);
+        var candidates = await store.ListCandidatesAsync(cutoff, ResumablePhases, ct);
         var refused = 0;
         foreach (var id in candidates)
         {
@@ -76,13 +69,14 @@ public sealed class AbandonedLandingReconciler(
     {
         try
         {
-            db.ChangeTracker.Clear();
-            var snapshot = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, ct);
-            if (snapshot is null) return false;
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {snapshot.TaskId} FOR UPDATE", ct);
-            var op = await db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == id, ct);
+            unitOfWork.Discard();
+            var taskId = await store.FindTaskIdAsync(id, ct);
+            if (taskId is null) return false;
+            if (unitOfWork.InTransaction)
+                throw new InvalidOperationException("Abandoned landing reconciliation needs its own transaction.");
+            await using var tx = await unitOfWork.BeginAsync(ct);
+            await rowLocks.LockAsync<AgentTask>(taskId.Value, ct);
+            var op = await store.LoadTrackedAsync(id, ct);
             if (op is null || !IsCandidate(op, cutoff)) return false;
             // A push that returned 0, or that stopped before an exit was stored, stays for a human.
             // Any other exit, including 1, is still abandoned. Other resumable phases are unchanged.
@@ -104,16 +98,12 @@ public sealed class AbandonedLandingReconciler(
                 return false;
             }
 
-            var task = await db.AgentTasks.AsNoTracking()
-                .Where(t => t.Id == op.TaskId)
-                .Select(t => new { t.Status, t.CurrentLandRequestId })
-                .SingleOrDefaultAsync(ct);
+            var task = await store.ReadTaskAsync(op.TaskId, ct);
             if (task is null || !TerminalTask.Contains(task.Status)) return false;
-            if (await db.AgentTaskLandRequests.AnyAsync(r => r.TaskId == op.TaskId && r.IsPending, ct)) return false;
+            if (await store.HasPendingRequestAsync(op.TaskId, ct)) return false;
             if (task.CurrentLandRequestId is Guid current)
             {
-                var state = await db.AgentTaskLandRequests.AsNoTracking()
-                    .Where(r => r.Id == current).Select(r => (LandRequestState?)r.State).SingleOrDefaultAsync(ct);
+                var state = await store.ReadRequestStateAsync(current, ct);
                 if (state is not null
                     && state is not (LandRequestState.Completed or LandRequestState.Superseded or LandRequestState.Canceled))
                     return false;
@@ -125,7 +115,7 @@ public sealed class AbandonedLandingReconciler(
             op.Publication = LandPublicationOutcome.Refused;
             op.LastReason = Clip("landing_abandoned:" + previousReason);
             _state.Transition(op, LandPhase.Refused, now);
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddWarning(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = op.TaskId,
@@ -137,7 +127,7 @@ public sealed class AbandonedLandingReconciler(
                 LandingCleanup = op.Cleanup,
                 LandingMode = op.Mode,
             });
-            await db.SaveChangesAsync(ct);
+            await unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
             logger.LogInformation(
                 "Landing {OperationId} for task {TaskId} abandoned at {Phase} ({Reason}) since {UpdatedAt:O}; marked Refused",
@@ -148,7 +138,7 @@ public sealed class AbandonedLandingReconciler(
         {
             // The residue sweep shares this context. A failed save must not stay tracked, or the
             // sweep's next save writes the refusal outside the task lock.
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
         }
     }
 

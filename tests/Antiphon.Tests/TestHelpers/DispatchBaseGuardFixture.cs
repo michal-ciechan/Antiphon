@@ -84,6 +84,9 @@ internal static class DispatchBaseGuardFixture
         if (runners is not null)
         {
             services.AddSingleton(runners);
+            services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
             services.AddScoped<SourceLandingAdmission>();
         }
         services.AddOptions<AgentRegistrySettings>().Configure(s =>

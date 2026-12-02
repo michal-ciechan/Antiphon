@@ -2,10 +2,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -19,7 +16,7 @@ namespace Antiphon.Tests.Application;
 /// resumable phase, whose task is terminal, with no pending request and no update for
 /// <c>WorktreeResidue:AbandonedLandingDays</c>. Rows are seeded directly; no Git runs.
 /// </summary>
-[Category("Integration")]
+[Category("Unit")]
 public sealed class AbandonedLandingReconcilerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 22, 10, 0, 0, TimeSpan.Zero);
@@ -33,45 +30,32 @@ public sealed class AbandonedLandingReconcilerTests
     [Test]
     public async Task C1446_abandoned_push_rejected_landing_becomes_refused_after_seven_days()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var store = new InMemoryAbandonedLandingStore();
         var taskId = Guid.NewGuid();
-        Guid opId;
-        await using (var db = new AppDbContext(options))
-        {
-            var request = Request(taskId, LandRequestState.Completed);
-            SeedTask(db, taskId, AgentTaskStatus.Succeeded, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+        var request = Request(taskId, LandRequestState.Completed);
+        SeedTask(store, taskId, AgentTaskStatus.Succeeded, request.Id);
+        store.Requests.Insert(request);
+        var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
+        store.Landings.Insert(op);
 
         var logger = new CapturingLogger();
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(1);
+        (await Reconciler(store, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(1);
 
-        await using (var db = new AppDbContext(options))
-        {
-            var op = await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId);
-            op.Phase.ShouldBe(LandPhase.Refused);
-            op.Publication.ShouldBe(LandPublicationOutcome.Refused);
-            op.Active.ShouldBeTrue("a refused operation stays the active row until -Land replaces it");
-            op.LastReason.ShouldBe("landing_abandoned:push_rejected");
-            op.UpdatedAt.ShouldBe(Now.UtcDateTime);
-            var events = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == taskId).ToListAsync();
-            events.Count.ShouldBe(1);
-            events[0].Type.ShouldBe(AgentTaskEventType.Warning);
-            events[0].LandingOperationId.ShouldBe(opId);
-            events[0].Detail.ShouldStartWith("landing_abandoned: operation " + opId.ToString("N") + " refused push_rejected at PushStarted on ");
-            events[0].Detail.ShouldContain("no resume within 7 days; the next land starts a fresh operation");
-        }
+        var saved = store.Landings.Snapshot().Single(o => o.Id == op.Id);
+        saved.Phase.ShouldBe(LandPhase.Refused);
+        saved.Publication.ShouldBe(LandPublicationOutcome.Refused);
+        saved.Active.ShouldBeTrue("a refused operation stays the active row until -Land replaces it");
+        saved.LastReason.ShouldBe("landing_abandoned:push_rejected");
+        saved.UpdatedAt.ShouldBe(Now.UtcDateTime);
+        var events = store.Events.Snapshot().Where(e => e.AgentTaskId == taskId).ToList();
+        events.Count.ShouldBe(1);
+        events[0].Type.ShouldBe(AgentTaskEventType.Warning);
+        events[0].LandingOperationId.ShouldBe(op.Id);
+        events[0].Detail.ShouldStartWith("landing_abandoned: operation " + op.Id.ToString("N") + " refused push_rejected at PushStarted on ");
+        events[0].Detail.ShouldContain("no resume within 7 days; the next land starts a fresh operation");
 
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(0, "already refused");
-        await using (var db = new AppDbContext(options))
-            (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == taskId)).ShouldBe(1, "no second event");
+        (await Reconciler(store, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(0, "already refused");
+        store.Events.Snapshot().Count(e => e.AgentTaskId == taskId).ShouldBe(1, "no second event");
     }
 
     /// <summary>
@@ -88,56 +72,45 @@ public sealed class AbandonedLandingReconcilerTests
     [Arguments("days-zero")]
     public async Task C1446_guard_rows(string row)
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var store = new InMemoryAbandonedLandingStore();
         var taskId = Guid.NewGuid();
         var days = row == "days-zero" ? 0 : 7;
         var age = row == "six-days" ? TimeSpan.FromDays(6) : TimeSpan.FromDays(30);
         var pending = row == "pending-request";
         var expectRefused = row == "schema2-target-advance";
-        Guid opId;
-        await using (var db = new AppDbContext(options))
+        var request = Request(taskId, pending ? LandRequestState.Queued : LandRequestState.Completed);
+        SeedTask(store, taskId, AgentTaskStatus.Succeeded, request.Id);
+        store.Requests.Insert(request);
+        var op = row switch
         {
-            var request = Request(taskId, pending ? LandRequestState.Queued : LandRequestState.Completed);
-            SeedTask(db, taskId, AgentTaskStatus.Succeeded, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = row switch
-            {
-                "push-exit-zero" => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_unconfirmed", pushExitCode: 0),
-                "published" => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_rejected", pushExitCode: 1,
-                    publication: LandPublicationOutcome.Landed, remoteConfirmedAt: Now.UtcDateTime - age),
-                "schema2-target-advance" => Landing(taskId, LandPhase.TargetAdvanceStarted, Now.UtcDateTime - age, "source_changed",
-                    schema: 2),
-                _ => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_rejected", pushExitCode: 1),
-            };
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+            "push-exit-zero" => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_unconfirmed", pushExitCode: 0),
+            "published" => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_rejected", pushExitCode: 1,
+                publication: LandPublicationOutcome.Landed, remoteConfirmedAt: Now.UtcDateTime - age),
+            "schema2-target-advance" => Landing(taskId, LandPhase.TargetAdvanceStarted, Now.UtcDateTime - age, "source_changed",
+                schema: 2),
+            _ => Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime - age, "push_rejected", pushExitCode: 1),
+        };
+        store.Landings.Insert(op);
 
         var logger = new CapturingLogger();
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, logger, days).RunAsync(CancellationToken.None)).ShouldBe(expectRefused ? 1 : 0, row);
+        (await Reconciler(store, logger, days).RunAsync(CancellationToken.None)).ShouldBe(expectRefused ? 1 : 0, row);
 
-        await using (var db = new AppDbContext(options))
+        var saved = store.Landings.Snapshot().Single(o => o.Id == op.Id);
+        var events = store.Events.Snapshot().Count(e => e.AgentTaskId == taskId);
+        if (expectRefused)
         {
-            var op = await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId);
-            var events = await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == taskId);
-            if (expectRefused)
-            {
-                op.Phase.ShouldBe(LandPhase.Refused, row);
-                op.Publication.ShouldBe(LandPublicationOutcome.Refused, row);
-                op.LastReason.ShouldBe("landing_abandoned:source_changed", row);
-                events.ShouldBe(1, row);
-                return;
-            }
-
-            op.Phase.ShouldBe(row == "schema2-target-advance" ? LandPhase.TargetAdvanceStarted : LandPhase.PushStarted, row);
-            op.Publication.ShouldBe(row == "published" ? LandPublicationOutcome.Landed : LandPublicationOutcome.Unconfirmed, row);
-            (op.LastReason ?? string.Empty).StartsWith("landing_abandoned:", StringComparison.Ordinal).ShouldBeFalse(row);
-            op.UpdatedAt.ShouldBe(Now.UtcDateTime - age, row);
-            events.ShouldBe(0, row);
+            saved.Phase.ShouldBe(LandPhase.Refused, row);
+            saved.Publication.ShouldBe(LandPublicationOutcome.Refused, row);
+            saved.LastReason.ShouldBe("landing_abandoned:source_changed", row);
+            events.ShouldBe(1, row);
+            return;
         }
+
+        saved.Phase.ShouldBe(row == "schema2-target-advance" ? LandPhase.TargetAdvanceStarted : LandPhase.PushStarted, row);
+        saved.Publication.ShouldBe(row == "published" ? LandPublicationOutcome.Landed : LandPublicationOutcome.Unconfirmed, row);
+        (saved.LastReason ?? string.Empty).StartsWith("landing_abandoned:", StringComparison.Ordinal).ShouldBeFalse(row);
+        saved.UpdatedAt.ShouldBe(Now.UtcDateTime - age, row);
+        events.ShouldBe(0, row);
 
         if (row == "push-exit-zero")
             logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("push_unconfirmed", StringComparison.Ordinal),
@@ -153,36 +126,25 @@ public sealed class AbandonedLandingReconcilerTests
     [Test]
     public async Task C1459_null_push_exit_is_kept()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var store = new InMemoryAbandonedLandingStore();
         var taskId = Guid.NewGuid();
-        Guid opId;
         var updated = Now.UtcDateTime.AddDays(-8);
-        await using (var db = new AppDbContext(options))
-        {
-            var request = Request(taskId, LandRequestState.Completed);
-            SeedTask(db, taskId, AgentTaskStatus.Succeeded, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = Landing(taskId, LandPhase.PushStarted, updated, "push_rejected", pushExitCode: null);
-            op.PushStartedAt = updated;
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+        var request = Request(taskId, LandRequestState.Completed);
+        SeedTask(store, taskId, AgentTaskStatus.Succeeded, request.Id);
+        store.Requests.Insert(request);
+        var op = Landing(taskId, LandPhase.PushStarted, updated, "push_rejected", pushExitCode: null);
+        op.PushStartedAt = updated;
+        store.Landings.Insert(op);
 
         var logger = new CapturingLogger();
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
+        (await Reconciler(store, logger, days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
 
-        await using (var db = new AppDbContext(options))
-        {
-            var op = await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId);
-            op.Phase.ShouldBe(LandPhase.PushStarted);
-            op.Publication.ShouldBe(LandPublicationOutcome.Unconfirmed);
-            op.LastReason.ShouldBe("push_rejected");
-            op.UpdatedAt.ShouldBe(updated);
-            (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == taskId)).ShouldBe(0);
-        }
+        var saved = store.Landings.Snapshot().Single(o => o.Id == op.Id);
+        saved.Phase.ShouldBe(LandPhase.PushStarted);
+        saved.Publication.ShouldBe(LandPublicationOutcome.Unconfirmed);
+        saved.LastReason.ShouldBe("push_rejected");
+        saved.UpdatedAt.ShouldBe(updated);
+        store.Events.Snapshot().Count(e => e.AgentTaskId == taskId).ShouldBe(0);
 
         logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("no push exit", StringComparison.Ordinal),
             "a push that never recorded an exit is a human decision");
@@ -194,25 +156,16 @@ public sealed class AbandonedLandingReconcilerTests
     [Test]
     public async Task C1459_working_task_is_kept()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var store = new InMemoryAbandonedLandingStore();
         var taskId = Guid.NewGuid();
-        Guid opId;
-        await using (var db = new AppDbContext(options))
-        {
-            var request = Request(taskId, LandRequestState.Completed);
-            SeedTask(db, taskId, AgentTaskStatus.Working, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+        var request = Request(taskId, LandRequestState.Completed);
+        SeedTask(store, taskId, AgentTaskStatus.Working, request.Id);
+        store.Requests.Insert(request);
+        var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
+        store.Landings.Insert(op);
 
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
-        await using (var db = new AppDbContext(options))
-            (await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId)).Phase.ShouldBe(LandPhase.PushStarted);
+        (await Reconciler(store, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
+        store.Landings.Snapshot().Single(o => o.Id == op.Id).Phase.ShouldBe(LandPhase.PushStarted);
     }
 
     /// <summary>
@@ -222,27 +175,18 @@ public sealed class AbandonedLandingReconcilerTests
     [Test]
     public async Task C1459_live_current_request_is_kept()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var store = new InMemoryAbandonedLandingStore();
         var taskId = Guid.NewGuid();
-        Guid opId;
-        await using (var db = new AppDbContext(options))
-        {
-            var request = Request(taskId, LandRequestState.Completed);
-            request.State = LandRequestState.Running;
-            request.IsPending = false;
-            SeedTask(db, taskId, AgentTaskStatus.Succeeded, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+        var request = Request(taskId, LandRequestState.Completed);
+        request.State = LandRequestState.Running;
+        request.IsPending = false;
+        SeedTask(store, taskId, AgentTaskStatus.Succeeded, request.Id);
+        store.Requests.Insert(request);
+        var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
+        store.Landings.Insert(op);
 
-        await using (var db = new AppDbContext(options))
-            (await Reconciler(db, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
-        await using (var db = new AppDbContext(options))
-            (await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId)).Phase.ShouldBe(LandPhase.PushStarted);
+        (await Reconciler(store, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
+        store.Landings.Snapshot().Single(o => o.Id == op.Id).Phase.ShouldBe(LandPhase.PushStarted);
     }
 
     /// <summary>
@@ -252,47 +196,33 @@ public sealed class AbandonedLandingReconcilerTests
     [Test]
     public async Task C1459_failed_refuse_save_does_not_leak_into_the_sweep()
     {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var fault = new RefuseSaveFault();
-        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString, fault);
+        var store = new InMemoryAbandonedLandingStore { FailNextSave = true };
         var taskId = Guid.NewGuid();
-        Guid opId;
-        await using (var db = new AppDbContext(options))
-        {
-            var request = Request(taskId, LandRequestState.Completed);
-            SeedTask(db, taskId, AgentTaskStatus.Succeeded, request.Id);
-            db.AgentTaskLandRequests.Add(request);
-            var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
-            opId = op.Id;
-            db.AgentTaskLandings.Add(op);
-            await db.SaveChangesAsync();
-        }
+        var request = Request(taskId, LandRequestState.Completed);
+        SeedTask(store, taskId, AgentTaskStatus.Succeeded, request.Id);
+        store.Requests.Insert(request);
+        var op = Landing(taskId, LandPhase.PushStarted, Now.UtcDateTime.AddDays(-8), "push_rejected", pushExitCode: 1);
+        store.Landings.Insert(op);
 
-        await using (var db = new AppDbContext(options))
-        {
-            (await Reconciler(db, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
-            fault.Refusals.ShouldBe(1, "the refuse save failed once");
-            await db.SaveChangesAsync();
-        }
+        (await Reconciler(store, new CapturingLogger(), days: 7).RunAsync(CancellationToken.None)).ShouldBe(0);
+        store.Refusals.ShouldBe(1, "the refuse save failed once");
+        await store.UnitOfWork.SaveAsync(default);
 
-        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-        {
-            var op = await db.AgentTaskLandings.AsNoTracking().SingleAsync(o => o.Id == opId);
-            op.Phase.ShouldBe(LandPhase.PushStarted);
-            op.Publication.ShouldBe(LandPublicationOutcome.Unconfirmed);
-            (await db.AgentTaskEvents.AsNoTracking().CountAsync(e => e.AgentTaskId == taskId)).ShouldBe(0);
-        }
+        var saved = store.Landings.Snapshot().Single(o => o.Id == op.Id);
+        saved.Phase.ShouldBe(LandPhase.PushStarted);
+        saved.Publication.ShouldBe(LandPublicationOutcome.Unconfirmed);
+        store.Events.Snapshot().Count(e => e.AgentTaskId == taskId).ShouldBe(0);
     }
 
-    private static AbandonedLandingReconciler Reconciler(AppDbContext db, CapturingLogger logger, int days) => new(
-        db,
+    private static AbandonedLandingReconciler Reconciler(InMemoryAbandonedLandingStore store, CapturingLogger logger, int days) => new(
+        store, store.UnitOfWork, new InMemoryRowLocks(store.UnitOfWork),
         Options.Create(new WorktreeResidueSettings { AbandonedLandingDays = days }),
         new FakeTimeProvider(Now),
         logger);
 
-    private static void SeedTask(AppDbContext db, Guid id, AgentTaskStatus status, Guid currentLandRequestId)
+    private static void SeedTask(InMemoryAbandonedLandingStore store, Guid id, AgentTaskStatus status, Guid currentLandRequestId)
     {
-        db.AgentTasks.Add(new AgentTask
+        store.Tasks.Insert(new AgentTask
         {
             Id = id, RootTaskId = id, Title = "C1446", Goal = "C1446",
             Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Worktree,
@@ -312,7 +242,7 @@ public sealed class AbandonedLandingReconcilerTests
         ExpectedSourceSha = new string('a', 40),
     };
 
-    private static AgentTaskLanding Landing(Guid taskId, LandPhase phase, DateTime updatedAt, string lastReason,
+    internal static AgentTaskLanding Landing(Guid taskId, LandPhase phase, DateTime updatedAt, string lastReason,
         int? pushExitCode = null, int schema = 3, LandPublicationOutcome publication = LandPublicationOutcome.Unconfirmed,
         DateTime? remoteConfirmedAt = null) => new()
     {
@@ -328,21 +258,6 @@ public sealed class AbandonedLandingReconcilerTests
         SourceLocalSha = new string('a', 40), LocalTargetBeforeSha = new string('b', 40),
         CreatedAt = updatedAt.AddHours(-1), UpdatedAt = updatedAt,
     };
-
-    private sealed class RefuseSaveFault : SaveChangesInterceptor
-    {
-        public int Refusals { get; private set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            var refusing = eventData.Context!.ChangeTracker.Entries<AgentTaskLanding>()
-                .Any(e => e.State == EntityState.Modified && e.Entity.Phase == LandPhase.Refused);
-            if (refusing && ++Refusals == 1)
-                throw new IOException("landing save failed");
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
 
     private sealed class CapturingLogger : ILogger<AbandonedLandingReconciler>
     {

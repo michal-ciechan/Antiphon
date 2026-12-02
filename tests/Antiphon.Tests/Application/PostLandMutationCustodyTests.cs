@@ -805,6 +805,9 @@ internal sealed class PostLandMutationWorld : IAsyncDisposable
                 // resolve through the TASK's runner id, so the world needs a directory, not a
                 // bare client. This one has a single runner and everything resolves to it.
                 services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(Runner));
+                services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
                 services.AddScoped<SourceLandingAdmission>();
                 services.AddScoped<VerificationExecutionService>();
                 services.AddScoped<VerificationCleanupService>();

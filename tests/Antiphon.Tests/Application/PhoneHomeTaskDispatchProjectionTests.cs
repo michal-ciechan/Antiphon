@@ -242,7 +242,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var session = await db.AgentSessions.SingleAsync(s => s.Id == task.AgentSessionId);
         var git = new LandingGit();
         var verification = new VerificationExecutionService(
-            db, new SourceLandingAdmission(db, git, host.Directory), TimeProvider.System, git);
+            db, new SourceLandingAdmission(new SourceLandingAdmissionStore(db), new EfUnitOfWork(db),
+                new EfAdvisoryLocks(db), git, host.Directory), TimeProvider.System, git);
         var prepared = await verification.PrepareLaunchAsync(session, launch, CancellationToken.None);
         await new PhoneHomeRunnerClient(live).StartAsync(session.Id, prepared, CancellationToken.None);
 

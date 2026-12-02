@@ -252,6 +252,9 @@ public sealed class BootWedgeRelaunchParityTests
         });
         services.AddSingleton<ISessionRunnerClient>(runner);
         services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(runner));
+        services.AddScoped<ISourceLandingAdmissionStore, SourceLandingAdmissionStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddScoped<SourceLandingAdmission>();
         services.AddScoped<VerificationExecutionService>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
