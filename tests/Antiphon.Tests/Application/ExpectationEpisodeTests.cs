@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -197,7 +198,7 @@ public sealed class ExpectationEpisodeTests
         }
         clock.SetUtcNow(new DateTimeOffset(t0.AddMinutes(11), TimeSpan.Zero));
         await using (var db = world.Db())
-            await new ExpectationResponseService(db, clock, NoExpectationCatchUp.Instance,
+            await new ExpectationResponseService(new ExpectationResponseStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), clock, NoExpectationCatchUp.Instance,
                 new ExpectationTimingSettings()).ReconcileAsync(world.Directive, CancellationToken.None);
         await using (var db = world.Db())
             (await db.ExpectationNudges.SingleAsync(n => n.Id == due.NudgeId)).AnsweredAt.ShouldBe(t0.AddMinutes(11));

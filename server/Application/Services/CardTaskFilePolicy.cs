@@ -3,7 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -11,14 +10,14 @@ public sealed partial class CardTaskFileService
 {
     public async Task<IDisposable> EnterBoardAsync(Guid boardId, bool wait, CancellationToken ct)
     {
-        var projectId = await _db.Boards.Where(b => b.Id == boardId).Select(b => (Guid?)b.ProjectId).FirstOrDefaultAsync(ct)
+        var projectId = await _store.FindProjectIdAsync(boardId, ct)
             ?? throw new NotFoundException(nameof(Board), boardId);
         return await EnterProjectAsync(projectId, wait, null, ct);
     }
 
     public async Task<IDisposable> EnterCardAsync(Guid cardId, CancellationToken ct)
     {
-        var boardId = await _db.Cards.Where(c => c.Id == cardId).Select(c => (Guid?)c.BoardId).FirstOrDefaultAsync(ct)
+        var boardId = await _store.FindBoardIdAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
         return await EnterBoardAsync(boardId, true, ct);
     }
@@ -29,8 +28,7 @@ public sealed partial class CardTaskFileService
         try
         {
             leases.Add(await _gate.EnterProjectAsync(projectId, wait, ct) ?? throw Busy());
-            var currentPath = await _db.Projects.AsNoTracking().Where(p => p.Id == projectId)
-                .Select(p => p.LocalRepositoryPath).FirstOrDefaultAsync(ct);
+            var currentPath = await _store.FindProjectPathAsync(projectId, ct);
             var roots = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in new[] { currentPath, newPath })
             {
@@ -109,7 +107,7 @@ public sealed partial class CardTaskFileService
     }
 
     private async Task<Board> ReadBoardAsync(Guid id, CancellationToken ct) =>
-        await _db.Boards.AsNoTracking().Include(b => b.Project).FirstOrDefaultAsync(b => b.Id == id, ct)
+        await _store.FindBoardAsync(id, ct)
         ?? throw new NotFoundException(nameof(Board), id);
 
     private CardFileStatusDto BaseStatus(Board board) => new()
@@ -145,8 +143,7 @@ public sealed partial class CardTaskFileService
     public async Task<CardFileCardStatusDto> GetCardStatusAsync(Guid cardId, CancellationToken ct)
     {
         using var lease = await EnterCardAsync(cardId, ct);
-        var card = await _db.Cards.AsNoTracking().Where(c => c.Id == cardId)
-            .Select(c => new { c.BoardId, c.CardFileVisibility, c.Identifier, c.Title }).FirstOrDefaultAsync(ct)
+        var card = await _store.FindCardAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
         var board = await StatusUnderGateAsync(await ReadBoardAsync(card.BoardId, ct), ct);
         var reason = card.CardFileVisibility == CardFileVisibility.Private
@@ -173,7 +170,7 @@ public sealed partial class CardTaskFileService
     {
         var status = BaseStatus(board);
         var warnings = new HashSet<string>(status.Warnings, StringComparer.Ordinal);
-        var total = await _db.Cards.CountAsync(c => c.BoardId == board.Id, ct);
+        var total = await _store.CountCardsAsync(board.Id, ct);
         var root = board.CardFilesRepositoryPath ?? board.Project.LocalRepositoryPath;
         var slug = board.CardFilesDirectorySlug ?? await UniqueBoardSlugAsync(board, ct);
         var desired = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -213,9 +210,7 @@ public sealed partial class CardTaskFileService
         var reason = new CardFilePolicyService().GetReason(_syncSettings.Enabled, board.ArchivedAt is not null,
             board.Project.ArchivedAt is not null, board.SyncCardFiles, board.Project.RepositoryVisibility, CardFileVisibility.Inherit);
         if (reason is null && !empty)
-            cards = await _db.Cards.AsNoTracking().Where(c => c.BoardId == board.Id
-                && (c.CardFileVisibility == CardFileVisibility.Inherit || c.CardFileVisibility == CardFileVisibility.Public))
-                .Select(CardFilePublicProjection.Select).ToListAsync(ct);
+            cards = await _store.ListPublicCardsAsync(board.Id, ct);
         if (reason is null && cards.Count == 0) reason = "no_publishable_cards";
         foreach (var card in cards)
             desired[$"{directory}/{CardTaskFileRenderer.CardFileName(card.Identifier, card.Title)}"] = CardTaskFileRenderer.RenderCard(card);
@@ -302,15 +297,13 @@ public sealed partial class CardTaskFileService
         if (expected is null) errors["expectedSyncCardFiles"] = ["expectedSyncCardFiles is required."];
         if (errors.Count > 0) throw new ValidationException(errors);
         using var lease = await EnterBoardAsync(boardId, true, ct);
-        var board = await _db.Boards.Include(b => b.Project).FirstAsync(b => b.Id == boardId, ct);
-        await _db.Entry(board).ReloadAsync(ct);
-        await _db.Entry(board.Project).ReloadAsync(ct);
+        var board = await _store.ReloadBoardForSettingsAsync(boardId, ct);
         if (board.SyncCardFiles != expected) throw new ConflictException("Card-file policy changed; refresh and retry.", "card_file_policy_changed");
         if (board.SyncCardFiles != value)
         {
             if (value == true) await ValidateEnableAsync(board, ct);
             board.SyncCardFiles = value!.Value;
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
             InvalidateBoardLookups();
             await events.PublishToAllAsync("BoardChanged", new { boardId, projectId = board.ProjectId }, ct);
         }
@@ -319,8 +312,7 @@ public sealed partial class CardTaskFileService
 
     public async Task EnsureDrainedAsync(Guid projectId, Guid? boardId, CancellationToken ct)
     {
-        var boards = await _db.Boards.AsNoTracking().Include(b => b.Project)
-            .Where(b => b.ProjectId == projectId && (boardId == null || b.Id == boardId)).ToListAsync(ct);
+        var boards = await _store.ListProjectBoardsAsync(projectId, boardId, ct);
         var targets = new List<object>();
         foreach (var board in boards)
         {
@@ -337,7 +329,7 @@ public sealed partial class CardTaskFileService
     public async Task<string[]> ProjectWarningsAsync(Guid projectId, bool install, CancellationToken ct)
     {
         using var lease = await EnterProjectAsync(projectId, true, null, ct);
-        var project = await _db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == projectId, ct)
+        var project = await _store.FindProjectAsync(projectId, ct)
             ?? throw new NotFoundException(nameof(Project), projectId);
         var boards = (await LookupBoardsAsync(ct)).Where(b => b.ProjectId == projectId).ToList();
         var warnings = new HashSet<string>(StringComparer.Ordinal);

@@ -73,7 +73,7 @@ public sealed class ExpectationLedger
 {
     public const int MaxBodyChars = 8000;
     public const int MaxEvidenceChars = 2000;
-    public const int MaxCheckDetailChars = 4000;
+    public const int MaxCheckDetailChars = ExpectationAuditWriter.MaxCheckDetailChars;
     public const string AuditAuthor = "expectation-watchdog";
 
     private readonly AppDbContext _db;

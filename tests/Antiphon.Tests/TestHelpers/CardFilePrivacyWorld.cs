@@ -49,7 +49,7 @@ internal sealed class CardFilePrivacyWorld(string? connectionString = null) : IA
     }
 
     public CardTaskFileService Service(AppDbContext db, bool autoCommit = false, bool enabled = true,
-        Antiphon.Server.Application.Interfaces.ICardFileRepository? repository = null) => new(db, Gate,
+        Antiphon.Server.Application.Interfaces.ICardFileRepository? repository = null) => new(new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Gate,
         new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), NullLogger<CardTaskFileService>.Instance,
         repository ?? new Antiphon.Server.Infrastructure.Git.CardFileRepository(new GitProcessGate(), Options.Create(new GitSettings()), NullLogger<Antiphon.Server.Infrastructure.Git.CardFileRepository>.Instance),
         Options.Create(new CardFileSyncSettings { AutoCommit = autoCommit, Enabled = enabled, IntervalSeconds = 0 }));

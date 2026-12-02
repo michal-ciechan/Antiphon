@@ -644,7 +644,7 @@ public sealed class WorktreeDefaultCallerTests
 
     private static CardTaskFileService CardFiles(AppDbContext db) =>
         new(
-            db,
+            new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db),
             new CardTaskFileSyncGate(),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             NullLogger<CardTaskFileService>.Instance,

@@ -1,9 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using System.Collections.Immutable;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -161,17 +158,17 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
         return args;
     }
 
-    internal bool NeedsInspection(Entry board)
+    internal bool NeedsInspection(CardFileBoardEntry board)
     {
         lock (_lock) return board.SyncCardFiles || !_cleanOptedOut.Contains(board.Id);
     }
 
-    internal async Task<Snapshot> GetAsync(AppDbContext db, CancellationToken ct)
+    internal async Task<Snapshot> GetAsync(ICardTaskFileStore store, IUnitOfWork work, CancellationToken ct)
     {
         // A setup transaction can see its own uncommitted boards. Never publish those to
         // other scopes, nor use a pre-transaction snapshot for its ownership validation.
-        if (db.Database.CurrentTransaction is not null)
-            return await LoadAsync(db, ct);
+        if (work.InTransaction)
+            return await LoadAsync(store, ct);
         lock (_lock)
             if (_snapshot is { } hit) return hit;
         await _fill.WaitAsync(ct);
@@ -185,7 +182,7 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
                     if (_snapshot is { } hit) return hit;
                     generation = _generation;
                 }
-                var loaded = await LoadAsync(db, ct);
+                var loaded = await LoadAsync(store, ct);
                 lock (_lock)
                 {
                     // An event during the SELECT must not let old data refill the cache.
@@ -197,35 +194,16 @@ public sealed class CardFileBoardLookup : ICardFileBoardLookup
         finally { _fill.Release(); }
     }
 
-    private static async Task<Snapshot> LoadAsync(AppDbContext db, CancellationToken ct) => new(
-        (await db.Boards.AsNoTracking().TagWith("CardFileBoardLookup")
-            .Select(b => new Entry(b.Id, b.ProjectId, b.Name, b.CreatedAt, b.SyncCardFiles,
-                b.CardFilesDirectorySlug, b.CardFilesRepositoryPath, b.ArchivedAt,
-                b.Project.Name, b.Project.LocalRepositoryPath, b.Project.RepositoryVisibility, b.Project.ArchivedAt))
-            .ToListAsync(ct)).ToImmutableArray());
-
-    internal sealed record Entry(Guid Id, Guid ProjectId, string Name, DateTime CreatedAt, bool SyncCardFiles,
-        string? CardFilesDirectorySlug, string? CardFilesRepositoryPath, DateTime? ArchivedAt,
-        string ProjectName, string? LocalRepositoryPath, RepositoryVisibility RepositoryVisibility, DateTime? ProjectArchivedAt)
-    {
-        // Callers may build a prospective Board. Never expose cached mutable EF entities.
-        internal Board ToBoard() => new()
-        {
-            Id = Id, ProjectId = ProjectId, Name = Name, CreatedAt = CreatedAt, SyncCardFiles = SyncCardFiles,
-            CardFilesDirectorySlug = CardFilesDirectorySlug, CardFilesRepositoryPath = CardFilesRepositoryPath,
-            ArchivedAt = ArchivedAt,
-            Project = new Project { Id = ProjectId, Name = ProjectName, LocalRepositoryPath = LocalRepositoryPath,
-                RepositoryVisibility = RepositoryVisibility, ArchivedAt = ProjectArchivedAt }
-        };
-    }
+    private static async Task<Snapshot> LoadAsync(ICardTaskFileStore store, CancellationToken ct) =>
+        new((await store.ListOwnershipAsync(ct)).ToImmutableArray());
 
     internal sealed class Snapshot
     {
-        internal ImmutableArray<Entry> Boards { get; }
+        internal ImmutableArray<CardFileBoardEntry> Boards { get; }
         private readonly Dictionary<Guid, Dictionary<string, Guid>> _owners = [];
         private readonly Dictionary<Guid, Dictionary<string, Guid>> _unpinnedOwners = [];
 
-        internal Snapshot(ImmutableArray<Entry> boards)
+        internal Snapshot(ImmutableArray<CardFileBoardEntry> boards)
         {
             Boards = boards.OrderBy(b => b.ProjectId).ThenBy(b => b.Id).ToImmutableArray();
             foreach (var group in boards.GroupBy(b => b.ProjectId))

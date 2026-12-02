@@ -252,14 +252,14 @@ public class ProjectSetupServiceTests
         using var repo = new ScratchGitRepo("c700-setup");
         await repo.CommitFileAsync("seed", "seed");
         var lookup = new CardFileBoardLookup();
-        var before = await lookup.GetAsync(db, default);
+        var before = await lookup.GetAsync(new CardTaskFileStore(db), new EfUnitOfWork(db), default);
         before.Boards.ShouldBeEmpty();
-        var files = new CardTaskFileService(db, new CardTaskFileSyncGate(),
+        var files = new CardTaskFileService(new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), new CardTaskFileSyncGate(),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             NullLogger<CardTaskFileService>.Instance,
             new CardFileTestRepository(), boardLookup: lookup);
         var result = await CreateService(db, files).SetupAsync(new ProjectSetupRequest(repo.Path, Name: "C700 setup"), default);
-        var after = await lookup.GetAsync(db, default);
+        var after = await lookup.GetAsync(new CardTaskFileStore(db), new EfUnitOfWork(db), default);
         after.Boards.Single().Id.ShouldBe(result.Board.Id);
         after.Boards.Single().ProjectId.ShouldBe(result.Project.Id);
     }

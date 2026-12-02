@@ -258,6 +258,9 @@ public sealed class ExpectationWatchdogJobTests
                 sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ExpectationLedger>(), Clock,
                 catchUp: sp.GetRequiredService<IExpectationCatchUp>(), timing: Settings.Timing));
             services.AddScoped<ExpectationNudgeDeliveryService>();
+            services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             services.AddScoped<ExpectationResponseService>();
             services.AddScoped<ExpectationOperatorDeliveryService>();
             services.AddTransient<ExpectationWatchdogJob>();

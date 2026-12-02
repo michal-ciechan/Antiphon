@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>Includes the current channel address in a directive's immutable work identity.</summary>
 public static class ExpectationConfigIdentity

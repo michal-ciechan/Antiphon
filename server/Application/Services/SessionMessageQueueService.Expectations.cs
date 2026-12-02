@@ -430,7 +430,7 @@ public sealed partial class SessionMessageQueueService
                         .SetProperty(n => n.ConcurrencyToken, Guid.NewGuid()), ct);
                 if (rows != 1)
                     continue;
-                await ExpectationHoldAudit.AddAsync(
+                await ExpectationAuditWriter.AddAsync(
                     db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
                     ExpectationHoldAudit.ReleasedNote(nudge.Id, sessionId, generation, nudge.AttemptState, releasedBy, why),
                     ExpectationHoldAudit.ReleaseAuthor(releasedBy), now, ct);

@@ -162,7 +162,7 @@ public sealed class ExpectationEscalationTests
             await db.SaveChangesAsync();
         }
         await using (var db = f.World.Db())
-            await new ExpectationResponseService(db, f.Clock, NoExpectationCatchUp.Instance,
+            await new ExpectationResponseService(new ExpectationResponseStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), f.Clock, NoExpectationCatchUp.Instance,
                 new ExpectationTimingSettings()).ReconcileAsync(f.World.Directive, CancellationToken.None);
         var answered = await f.ReloadAsync();
         answered.ReceiptSequence.ShouldBe(1);

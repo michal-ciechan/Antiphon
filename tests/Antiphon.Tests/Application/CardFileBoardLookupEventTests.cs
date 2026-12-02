@@ -51,10 +51,10 @@ public partial class CardFileBoardLookupTests
         if (change == "project-unarchive") await projects.ArchiveAsync(world.ProjectId, new("test"), default);
         var counter = new QueryCounter();
         await using var read = Context(isolated.ConnectionString, counter);
-        await _lookup.GetAsync(read, default);
+        await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default);
         counter.Lookups.ShouldBe(1);
         counter.Reset();
-        await _lookup.GetAsync(read, default);
+        await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default);
         counter.Reads.ShouldBe(0);
 
         var generation = _lookup.Generation;
@@ -89,12 +89,12 @@ public partial class CardFileBoardLookupTests
         // Settings returns status and can refill the shared cache before returning.
         if (change is "board-opt-out" or "board-opt-in" or "card-visibility")
             counter.Lookups.ShouldBe(0);
-        var actual = await _lookup.GetAsync(read, default);
+        var actual = await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default);
         if (change is not ("board-opt-out" or "board-opt-in" or "card-visibility")) counter.Lookups.ShouldBe(1);
-        var fresh = await new CardFileBoardLookup().GetAsync(db, default);
+        var fresh = await new CardFileBoardLookup().GetAsync(new CardTaskFileStore(db), new EfUnitOfWork(db), default);
         actual.Boards.SequenceEqual(fresh.Boards).ShouldBeTrue(change);
         counter.Reset();
-        await _lookup.GetAsync(read, default);
+        await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default);
         counter.Reads.ShouldBe(0);
     }
 
@@ -139,9 +139,9 @@ public partial class CardFileBoardLookupTests
             .AddInterceptors(counter, barrier).Options);
         await using var second = Context(isolated.ConnectionString, counter);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var firstFill = _lookup.GetAsync(read, deadline.Token);
+        var firstFill = _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), deadline.Token);
         await barrier.Reached.Task.WaitAsync(deadline.Token);
-        var waiter = _lookup.GetAsync(second, deadline.Token);
+        var waiter = _lookup.GetAsync(new CardTaskFileStore(second), new EfUnitOfWork(second), deadline.Token);
         try
         {
             await using var edit = world.Db();
@@ -163,18 +163,18 @@ public partial class CardFileBoardLookupTests
         await using var world = new CardFilePrivacyWorld(isolated.ConnectionString);
         await world.InitializeAsync();
         await using var read = world.Db();
-        var initial = await _lookup.GetAsync(read, default);
+        var initial = await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default);
         await using var edit = world.Db();
         await using (var transaction = await edit.Database.BeginTransactionAsync())
         {
             await edit.Boards.Where(b => b.Id == world.BoardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, "Uncommitted"));
-            (await _lookup.GetAsync(edit, default)).Boards.Single().Name.ShouldBe("Uncommitted");
+            (await _lookup.GetAsync(new CardTaskFileStore(edit), new EfUnitOfWork(edit), default)).Boards.Single().Name.ShouldBe("Uncommitted");
             _lookup.Invalidate();
-            (await _lookup.GetAsync(edit, default)).Boards.Single().Name.ShouldBe("Uncommitted");
-            (await _lookup.GetAsync(read, default)).Boards.Single().Name.ShouldBe("Board");
+            (await _lookup.GetAsync(new CardTaskFileStore(edit), new EfUnitOfWork(edit), default)).Boards.Single().Name.ShouldBe("Uncommitted");
+            (await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default)).Boards.Single().Name.ShouldBe("Board");
             await transaction.RollbackAsync();
         }
-        (await _lookup.GetAsync(read, default)).Boards.SequenceEqual(initial.Boards).ShouldBeTrue();
+        (await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default)).Boards.SequenceEqual(initial.Boards).ShouldBeTrue();
     }
 
     [Test]

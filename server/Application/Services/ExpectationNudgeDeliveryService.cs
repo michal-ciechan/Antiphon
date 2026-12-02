@@ -239,7 +239,7 @@ public sealed class ExpectationNudgeDeliveryService
         {
             var nudge = await _db.ExpectationNudges.AsNoTracking().Where(n => n.Id == nudgeId)
                 .Select(n => new { n.AuditCommentId, n.CheckEventIdsJson }).SingleAsync(ct);
-            await ExpectationHoldAudit.AddAsync(_db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
+            await ExpectationAuditWriter.AddAsync(_db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
                 $"[expectation-nudge:{nudgeId:D}] Attempt {from} -> {to}; receipt sequence "
                 + (receiptSequence?.ToString() ?? "none") + ".",
                 ExpectationLedger.AuditAuthor, now, ct);
@@ -263,7 +263,7 @@ public sealed class ExpectationNudgeDeliveryService
             .SingleAsync(ct);
         if (nudge.DestinationSessionId is not { } sessionId)
             return;
-        await ExpectationHoldAudit.AddAsync(
+        await ExpectationAuditWriter.AddAsync(
             _db, nudge.AuditCommentId, nudge.CheckEventIdsJson, ExpectationHoldAudit.HoldNote(nudgeId, sessionId, state),
             ExpectationLedger.AuditAuthor, _time.GetUtcNow().UtcDateTime, ct);
         await _db.SaveChangesAsync(ct);

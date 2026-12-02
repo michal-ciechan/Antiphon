@@ -292,7 +292,7 @@ public sealed class ExpectationWatchdogService
                     .SetProperty(n => n.OperatorNextAttemptAt, asOf), ct);
             var audit = await _db.ExpectationNudges.AsNoTracking().Where(n => n.Id == nudgeId)
                 .Select(n => new { n.AuditCommentId, n.CheckEventIdsJson }).SingleAsync(ct);
-            await ExpectationHoldAudit.AddAsync(_db, audit.AuditCommentId, audit.CheckEventIdsJson,
+            await ExpectationAuditWriter.AddAsync(_db, audit.AuditCommentId, audit.CheckEventIdsJson,
                 $"[expectation-nudge:{nudgeId:D}] Minimum marked prompt exceeds the destination's "
                 + $"{maxBytes} byte write ceiling; operator page due without terminal input.",
                 ExpectationLedger.AuditAuthor, asOf, ct);

@@ -5,7 +5,7 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Explicit immutable scalar whitelist; neither notes nor entity navigations can reach rendering.</summary>
-internal sealed record CardFilePublicCard(
+public sealed record CardFilePublicCard(
     Guid Id,
     string Identifier,
     string Title,

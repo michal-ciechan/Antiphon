@@ -677,6 +677,7 @@ internal static class AntiphonComposition
                 await files.SweepRepositoryAsync(repository, ct);
             });
         });
+        builder.Services.AddScoped<ICardTaskFileStore, CardTaskFileStore>();
         builder.Services.AddScoped<CardTaskFileService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
         builder.Services.AddScoped<CardCommentService>();
@@ -875,6 +876,7 @@ internal static class AntiphonComposition
             sp.GetRequiredService<SessionDeliveryProfile>(),
             sp.GetRequiredService<IOptions<RetentionSettings>>().Value));
         builder.Services.AddScoped<ExpectationNudgeDeliveryService>();
+        builder.Services.AddScoped<IExpectationResponseStore, ExpectationResponseStore>();
         builder.Services.AddScoped<ExpectationResponseService>();
         builder.Services.AddScoped<ExpectationOperatorDeliveryService>();
         builder.Services.AddScoped<ExpectationWatchdogStatusService>();

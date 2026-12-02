@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,7 +15,9 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed partial class CardTaskFileService
 {
-    private readonly AppDbContext _db;
+    private readonly ICardTaskFileStore _store;
+    private readonly IUnitOfWork _work;
+    private readonly ISetBasedWriter _writer;
     private readonly CardFileBoardLookup _boardLookup;
     private readonly CardTaskFileSyncGate _gate;
     private readonly IGitWorkspace _git;
@@ -26,7 +26,9 @@ public sealed partial class CardTaskFileService
     private readonly ILogger<CardTaskFileService> _logger;
 
     public CardTaskFileService(
-        AppDbContext db,
+        ICardTaskFileStore store,
+        IUnitOfWork work,
+        ISetBasedWriter writer,
         CardTaskFileSyncGate gate,
         IGitWorkspace git,
         ILogger<CardTaskFileService> logger,
@@ -34,7 +36,9 @@ public sealed partial class CardTaskFileService
         IOptions<CardFileSyncSettings>? settings = null,
         CardFileBoardLookup? boardLookup = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
+        _writer = writer;
         _boardLookup = boardLookup ?? new CardFileBoardLookup();
         _gate = gate;
         _git = git;
@@ -47,9 +51,9 @@ public sealed partial class CardTaskFileService
         bool dryRun = false, CancellationToken ct = default)
     {
         if (!_syncSettings.Enabled) return [];
-        var lookup = await _boardLookup.GetAsync(_db, ct);
+        var lookup = await _boardLookup.GetAsync(_store, _work, ct);
         var ids = new List<Guid>();
-        var skipped = new List<CardFileBoardLookup.Entry>();
+        var skipped = new List<CardFileBoardEntry>();
         foreach (var board in lookup.Boards)
         {
             if (_boardLookup.NeedsInspection(board)) ids.Add(board.Id);
@@ -67,7 +71,7 @@ public sealed partial class CardTaskFileService
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                var board = await _db.Boards.AsNoTracking().Include(b => b.Project).FirstOrDefaultAsync(b => b.Id == id, ct);
+                var board = await _store.FindBoardAsync(id, ct);
                 var code = ex is HttpException http ? http.Code ?? "card_file_sync_error" : "card_file_sync_error";
                 var basis = board is null ? new CardFileStatusDto { BoardId = id, Enabled = _syncSettings.Enabled } : BaseStatus(board);
                 var policy = basis with { Reason = code, Warnings = Codes(basis.Warnings, [code]) };
@@ -111,9 +115,9 @@ public sealed partial class CardTaskFileService
             // Database failures precede filesystem effects and remain ordinary request failures.
             if (!dryRun && (board.CardFilesDirectorySlug is null || board.CardFilesRepositoryPath is null))
             {
-                await _db.Boards.Where(b => b.Id == board.Id).ExecuteUpdateAsync(setters => setters
-                    .SetProperty(b => b.CardFilesDirectorySlug, inspection.Slug)
-                    .SetProperty(b => b.CardFilesRepositoryPath, root), ct);
+                await _writer.UpdateAsync<Board>(b => b.Id == board.Id,
+                    [ColumnValue<Board>.Of(b => b.CardFilesDirectorySlug, inspection.Slug),
+                     ColumnValue<Board>.Of(b => b.CardFilesRepositoryPath, root)], ct);
                 lookupGeneration = _boardLookup.Invalidate();
                 board.CardFilesDirectorySlug = inspection.Slug;
                 board.CardFilesRepositoryPath = root;
@@ -203,7 +207,7 @@ public sealed partial class CardTaskFileService
             }
         }
         if (!dryRun && !board.SyncCardFiles && !status.RemovalPending && error is null
-            && operationWarnings.Count == 0 && _db.Database.CurrentTransaction is null)
+            && operationWarnings.Count == 0 && !_work.InTransaction)
             _boardLookup.NoteCleanOptedOut(board.Id, lookupGeneration, reinspection);
         var warnings = Codes(status.Warnings, operationWarnings);
         if (!dryRun) _gate.NoteSkipReason(board.Id, inspection.Root, writeSkip ?? (error is not null ? commitSkip : null));
@@ -221,7 +225,7 @@ public sealed partial class CardTaskFileService
     {
         if (!_syncSettings.Enabled || string.IsNullOrWhiteSpace(repositoryPath)) return;
         _boardLookup.RequestOptedOutReinspection(repositoryPath);
-        var lookup = await _boardLookup.GetAsync(_db, ct);
+        var lookup = await _boardLookup.GetAsync(_store, _work, ct);
         foreach (var board in lookup.Boards)
         {
             ct.ThrowIfCancellationRequested();
@@ -231,7 +235,7 @@ public sealed partial class CardTaskFileService
     }
 
     private async Task<IReadOnlyList<Guid>> ProbeSkippedAsync(
-        IReadOnlyList<CardFileBoardLookup.Entry> skipped, CancellationToken ct)
+        IReadOnlyList<CardFileBoardEntry> skipped, CancellationToken ct)
     {
         if (skipped.Count == 0) return [];
         var dirty = new List<Guid>();
@@ -276,7 +280,7 @@ public sealed partial class CardTaskFileService
         return dirty;
     }
 
-    private static bool TryPinnedDirectory(CardFileBoardLookup.Entry board, out string root, out string relative, out string absolute)
+    private static bool TryPinnedDirectory(CardFileBoardEntry board, out string root, out string relative, out string absolute)
     {
         root = "";
         relative = "";
@@ -292,7 +296,7 @@ public sealed partial class CardTaskFileService
         return true;
     }
 
-    private static bool BoardUsesRepository(CardFileBoardLookup.Entry board, string repositoryPath)
+    private static bool BoardUsesRepository(CardFileBoardEntry board, string repositoryPath)
     {
         var configured = board.CardFilesRepositoryPath ?? board.LocalRepositoryPath;
         if (string.IsNullOrWhiteSpace(configured) || string.IsNullOrWhiteSpace(repositoryPath)) return false;
@@ -307,8 +311,8 @@ public sealed partial class CardTaskFileService
     }
 
     private async Task<string> UniqueBoardSlugAsync(Board board, CancellationToken ct, bool ignorePins = false) =>
-        (await _boardLookup.GetAsync(_db, ct)).UniqueSlug(board, ignorePins);
+        (await _boardLookup.GetAsync(_store, _work, ct)).UniqueSlug(board, ignorePins);
 
     private async Task<List<Board>> LookupBoardsAsync(CancellationToken ct) =>
-        (await _boardLookup.GetAsync(_db, ct)).Boards.Select(b => b.ToBoard()).ToList();
+        (await _boardLookup.GetAsync(_store, _work, ct)).Boards.Select(b => b.ToBoard()).ToList();
 }

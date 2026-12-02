@@ -165,7 +165,8 @@ public partial class CardFileBoardLookupTests
         new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(connection))
             .AddInterceptors(queries).Options);
 
-    private CardTaskFileService Service(CardFilePrivacyWorld world, AppDbContext db) => new(db, world.Gate,
+    private CardTaskFileService Service(CardFilePrivacyWorld world, AppDbContext db) => new(
+        new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), world.Gate,
         new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), NullLogger<CardTaskFileService>.Instance,
         new CardFileTestRepository(), Options.Create(new CardFileSyncSettings { IntervalSeconds = 0 }), _lookup);
 

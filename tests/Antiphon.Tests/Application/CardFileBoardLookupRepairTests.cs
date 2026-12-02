@@ -44,7 +44,7 @@ public partial class CardFileBoardLookupTests
     {
         await using var prepared = await PrepareSkippedExportAsync();
         await using var read = prepared.World.Db();
-        var board = (await _lookup.GetAsync(read, default)).Boards.Single(b => b.Id == prepared.World.BoardId);
+        var board = (await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default)).Boards.Single(b => b.Id == prepared.World.BoardId);
         _lookup.NeedsInspection(board).ShouldBeFalse();
         using var other = new ScratchGitRepo("c700-other");
         await other.CommitFileAsync("seed", "other\n");
@@ -113,7 +113,7 @@ public partial class CardFileBoardLookupTests
         (await HeadNamesAsync(prepared.Repo)).ShouldContain("docs/cards/");
         await using (var read = prepared.World.Db())
         {
-            var board = (await _lookup.GetAsync(read, default)).Boards.Single(b => b.Id == prepared.World.BoardId);
+            var board = (await _lookup.GetAsync(new CardTaskFileStore(read), new EfUnitOfWork(read), default)).Boards.Single(b => b.Id == prepared.World.BoardId);
             _lookup.NeedsInspection(board).ShouldBeFalse();
         }
         await AdvanceTickAsync(time, scopes, TimeSpan.FromSeconds(60));
@@ -192,7 +192,8 @@ public partial class CardFileBoardLookupTests
         }
     }
 
-    private CardTaskFileService Service(CardFilePrivacyWorld world, AppDbContext db, bool autoCommit) => new(db, world.Gate,
+    private CardTaskFileService Service(CardFilePrivacyWorld world, AppDbContext db, bool autoCommit) => new(
+        new CardTaskFileStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), world.Gate,
         new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), NullLogger<CardTaskFileService>.Instance,
         new CardFileTestRepository(), Options.Create(new CardFileSyncSettings { AutoCommit = autoCommit, IntervalSeconds = 0 }), _lookup);
 

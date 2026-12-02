@@ -112,7 +112,7 @@ public sealed class ExpectationOperatorDeliveryService(AppDbContext db,
                     .SetProperty(n => n.OperatorAttemptCount, repeating ? 1 : nudge.OperatorAttemptCount + 1), ct);
             if (rows != 1)
                 return false;
-            await ExpectationHoldAudit.AddAsync(db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
+            await ExpectationAuditWriter.AddAsync(db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
                 $"[expectation-operator:{id:D}:{ordinal}] Claim committed for {channel.Provider}; attempt {nudge.OperatorAttemptCount + 1}.",
                 ExpectationLedger.AuditAuthor, now, ct);
             await db.SaveChangesAsync(ct);
@@ -198,7 +198,7 @@ public sealed class ExpectationOperatorDeliveryService(AppDbContext db,
     {
         var nudge = await db.ExpectationNudges.AsNoTracking().Where(n => n.Id == id)
             .Select(n => new { n.AuditCommentId, n.CheckEventIdsJson }).SingleAsync(ct);
-        await ExpectationHoldAudit.AddAsync(db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
+        await ExpectationAuditWriter.AddAsync(db, nudge.AuditCommentId, nudge.CheckEventIdsJson,
             text, ExpectationLedger.AuditAuthor, time.GetUtcNow().UtcDateTime, ct);
         await db.SaveChangesAsync(ct);
     }
