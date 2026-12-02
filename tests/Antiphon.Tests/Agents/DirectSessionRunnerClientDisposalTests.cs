@@ -94,7 +94,8 @@ public class DirectSessionRunnerClientDisposalTests
         try
         {
             pipe = await PtyHostClient.ConnectAsync(PtyHostProtocol.PipeNameFor(session), TimeSpan.FromSeconds(15), deadline.Token);
-            await pipe.LaunchAsync(new LaunchMessage(OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+            var shell = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
+            await pipe.LaunchAsync(new LaunchMessage(shell,
                 OperatingSystem.IsWindows() ? ["/d", "/q"] : [], new Dictionary<string, string>(), root, 120, 30, 0, false,
                 Path.Combine(root, "ansi.log")), deadline.Token);
             await pipe.AttachAsync(0, deadline.Token);
