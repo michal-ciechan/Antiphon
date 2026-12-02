@@ -2063,9 +2063,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 142,
+      "classes": 143,
       "reason": "cap",
-      "owed": 117,
+      "owed": 118,
       "first": [
         "LiveLaneIsolationTests",
         "OpenCodeAdapterTests",
@@ -2136,6 +2136,7 @@
         "GrokRulesTransportCompatibilityTests",
         "GrokStartupReadyOrderingTests",
         "HerdrAlwaysOnChannelParityTests",
+        "HerdrBoundaryGuardTests",
         "HttpResilienceRegistrationTests",
         "LaunchEnvLayersIntegrationTests",
         "LiveLaneIsolationTests",
@@ -10403,6 +10404,18 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "HerdrBoundaryGuardTests"
+      ],
+      "owedClasses": [
+        "HerdrBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs",
       "classes": 28,
       "reason": "cap",
@@ -12967,9 +12980,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 448,
+      "classes": 449,
       "reason": "cap",
-      "owed": 423,
+      "owed": 424,
       "first": [
         "C0824WorkspaceSlotCustodyTests",
         "HerdrPlacementCheckRouteTests",
@@ -13191,6 +13204,7 @@
         "GrokStartupReadyOrderingTests",
         "GrokTranscriptTailerTests",
         "HerdrAlwaysOnChannelParityTests",
+        "HerdrBoundaryGuardTests",
         "HerdrClientSurfaceTests",
         "HerdrEventPumpTests",
         "HerdrGkpLaunchGuardTests",
@@ -21368,6 +21382,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/ISessionRunnerClient.cs",
+      "classes": [
+        "HerdrBoundaryGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/ISessionRunnerDirectory.cs",
       "classes": [
         "AgentServiceIntegrationTests",
@@ -25102,7 +25122,8 @@
       "path": "server/Application/Services/HerdrLane.cs",
       "classes": [
         "AgentSessionBackendTests",
-        "HerdrBoundaryGuardTests"
+        "HerdrBoundaryGuardTests",
+        "SessionReconciliationServiceTests"
       ]
     },
     {
@@ -25117,10 +25138,7 @@
     {
       "path": "server/Application/Services/HerdrPendingAlertState.cs",
       "classes": [
-        "AgentSessionLaunchFailureTests",
-        "PhoneHomeReconciliationTests",
-        "SessionReconciliationServiceTests",
-        "WorktreeRetirementRaceTests"
+        "SessionReconciliationServiceTests"
       ]
     },
     {
@@ -30731,6 +30749,7 @@
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PendingRunnerSessionInventory.cs",
       "classes": [
+        "HerdrBoundaryGuardTests",
         "MultiRunnerRecoveryTests"
       ]
     },
