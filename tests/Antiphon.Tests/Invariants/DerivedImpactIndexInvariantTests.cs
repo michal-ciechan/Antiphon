@@ -20,10 +20,11 @@ public sealed class DerivedImpactIndexInvariantTests
     public async Task committed_index_matches_the_builder()
     {
         var root = RepoRoot();
+        var phases = new List<string>();
         var started = Stopwatch.StartNew();
-        var index = DerivedImpactIndexBuilder.Build(root);
+        var index = DerivedImpactIndexBuilder.Build(root, (name, elapsed) => phases.Add(FormattableString.Invariant($"{name}={elapsed.TotalSeconds:F3}")));
         started.Stop();
-        Console.WriteLine(FormattableString.Invariant($"derived-impact rebuild seconds={started.Elapsed.TotalSeconds:F3}"));
+        Console.WriteLine(FormattableString.Invariant($"derived-impact rebuild seconds={started.Elapsed.TotalSeconds:F3} phases {string.Join(" ", phases)}"));
         started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), "derived index rebuild");
         index.Cap.ShouldBe(DerivedImpactIndexBuilder.Cap);
         index.Allowlist.ShouldBe(DerivedImpactIndexBuilder.Allowlist);
