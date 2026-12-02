@@ -1717,7 +1717,7 @@ public class SessionReconciliationServiceTests
             await using (var db = CreateContext())
             {
                 var alerts = new AlertService(
-                    db, new MockEventBus(), new NullAlertRouter(),
+                    new AlertStore(db), new EfUnitOfWork(db), new MockEventBus(), new NullAlertRouter(),
                     AlertScopes.GetRequiredService<IServiceScopeFactory>(),
                     TimeProvider.System, NullLogger<AlertService>.Instance);
                 var service = BuildService(db, runner, new MockEventBus(), alerts);
@@ -1786,7 +1786,7 @@ public class SessionReconciliationServiceTests
             await using (var db = CreateContext())
             {
                 var alerts = new AlertService(
-                    db, new MockEventBus(), new NullAlertRouter(),
+                    new AlertStore(db), new EfUnitOfWork(db), new MockEventBus(), new NullAlertRouter(),
                     AlertScopes.GetRequiredService<IServiceScopeFactory>(),
                     TimeProvider.System, NullLogger<AlertService>.Instance);
                 await using var callers = await db.Database.BeginTransactionAsync();
@@ -2988,7 +2988,7 @@ public class SessionReconciliationServiceTests
         {
             await using var db = CreateContext();
             var alerts = new AlertService(
-                db, new MockEventBus(), new NullAlertRouter(),
+                new AlertStore(db), new EfUnitOfWork(db), new MockEventBus(), new NullAlertRouter(),
                 AlertScopes.GetRequiredService<IServiceScopeFactory>(),
                 TimeProvider.System, NullLogger<AlertService>.Instance);
             var service = BuildService(
@@ -3045,6 +3045,8 @@ public class SessionReconciliationServiceTests
                 npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                 npgsql.SetPostgresVersion(16, 0);
             }))
+        .AddScoped<IAlertStore, AlertStore>()
+        .AddScoped<IUnitOfWork, EfUnitOfWork>()
         .BuildServiceProvider();
 
     // ---- census helpers --------------------------------------------------------------------------

@@ -752,7 +752,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<Antiphon.Server.Application.Interfaces.IRcBridgeProbe,
             Antiphon.Server.Infrastructure.Supervision.WindowsRcBridgeProbe>();
         builder.Services.AddSingleton<SessionHealthStateStore>();
-        builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertService, AlertService>();
+        builder.Services.AddScoped<IAlertStore, AlertStore>();
+        builder.Services.AddScoped<IAlertStore, AlertStore>();
+        builder.Services.AddScoped<IAlertService, AlertService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
         builder.Services.AddScoped<AlertDigestFlusher>();
         builder.Services.AddSingleton<AlertThrottle>();
@@ -1212,6 +1214,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<HostStatsPollService>();
         // CARD-1079: occupancy samples. Detection only; the sampler never stops or releases a session.
         builder.Services.AddSingleton<SeatOccupancyState>();
+        builder.Services.AddScoped<ISeatOccupancyStore, SeatOccupancyStore>();
         builder.Services.AddScoped<SeatOccupancySampler>();
         builder.Services.AddHostedService<SeatOccupancyHostedService>();
 

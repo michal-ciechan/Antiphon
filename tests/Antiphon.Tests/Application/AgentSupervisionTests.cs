@@ -662,6 +662,8 @@ public class AgentSupervisionTests
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>();
             services.AddScoped<ModelAvailability>();
         }
+        services.AddScoped<IAlertStore, AlertStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         var fakeRunner = new FakeSessionRunnerClient();
