@@ -35,7 +35,7 @@ public sealed class GrokRulesResumeMigrationTests
             s.AddSingleton<IAgentProtocolAdapterFactory>(factory);
             s.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new() {
                 DefaultDefinition = "grok", GrokCredentialProbeEnabled = false,
-                Definitions = { ["grok"] = new AgentDefinition { Kind = "Grok", Exe = "grok" } } }));
+                Definitions = { ["grok"] = new AgentDefinition { Kind = "Grok", Exe = AgentControlServiceFixture.FixtureExecutable } } }));
         }});
         factory.Runtime = h.Runtime;
         var nativeHome = Path.Combine(h.TempRoot, "native-home");
