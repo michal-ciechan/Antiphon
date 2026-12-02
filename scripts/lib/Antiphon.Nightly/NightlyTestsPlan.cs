@@ -155,11 +155,11 @@ namespace Antiphon.Nightly
         // CARD-0599 D-6: the pre-existing native inventory, a fallback for a suite without project and assembly.
         private static readonly string[] NativeGroups = { "antiphon", "checkpoints", "session-runner", "pty-host", "agents-pty", "messaging" };
 
-        // The boundaries a class may be mapped to (ConvertTo-NightlyBoundaryLaunchGroupsIndexed).
-        private static readonly string[] Boundaries =
+        // The launch packer's lane boundaries supplement the server layers in RcBoundary.
+        private static readonly string[] LaneBoundaries =
         {
-            "host", "core", "persistence", "git", "runners", "integrations", "application", "scripts", "checkpoints", "tui", "e2e",
-            "client", "messaging", "session-runner", "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf",
+            "scripts", "checkpoints", "tui", "e2e", "client", "messaging", "session-runner",
+            "pty-host", "agents-pty", "observability", "server-git", "markdown-pdf",
         };
 
         private static readonly string[] OutcomeOrder = { "PREFLIGHT", "BUILD", "TESTS", "TIMEOUT" };
@@ -346,7 +346,8 @@ namespace Antiphon.Nightly
                 foreach (var node in members)
                     if (!expected.Add(PsValue.Str(PsValue.Prop(node, "Uid")))) throw new NightlyRefusal("boundary-pack: overlapping leaves");
                 var boundary = "unassigned";
-                if (mapping.TryGetValue(bare, out var mapped) && PsValue.BaseObject(mapped) is string named && Array.IndexOf(Boundaries, named) >= 0) boundary = named;
+                if (mapping.TryGetValue(bare, out var mapped) && PsValue.BaseObject(mapped) is string named
+                    && (RcBoundary.IsServerLayer(named) || Array.IndexOf(LaneBoundaries, named) >= 0)) boundary = named;
                 if (!partitions.TryGetValue(boundary, out var partition)) partitions.Add(boundary, partition = new List<object>());
                 partition.Add(leaf);
             }
