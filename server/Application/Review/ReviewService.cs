@@ -39,6 +39,12 @@ public sealed class ReviewService(
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
+    // CARD-1729 Phase 9: scoped reads go through the review store over this service's context, so a
+    // tracked read and the SaveChanges after it share one unit of work.
+    private readonly IReviewStore store = new ReviewStore(db);
+
+    private ReviewRunScope Scope => reads.ScopeFor(viewer);
+
     /// <summary>Working minutes after which a queue item warns, and is breached (design 11.3).</summary>
     public const int SlaWarnWorkingMinutes = 240;
 
@@ -68,47 +74,23 @@ public sealed class ReviewService(
     public async Task<ReviewListDto<ReviewRunSummaryDto>> ListRunsAsync(
         ReviewRunStatus? status, string? repo, ReviewStage? stage, string? q, CancellationToken ct, ReviewGateKind? gate = null)
     {
-        var query = reads.Runs(viewer).Include(r => r.Subject).AsQueryable();
-        if (gate is { } kind)
-            query = query.Where(r => r.Gates.Any(g => g.Status != ReviewQueueItemStatus.Done && g.Kind == kind));
-        if (status is { } s)
-            query = query.Where(r => r.Status == s);
-        if (stage is { } st)
-            query = query.Where(r => r.Stage == st);
-        if (!string.IsNullOrWhiteSpace(repo))
-            query = query.Where(r => r.Subject.Repo == repo);
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var pattern = "%" + q.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            var number = int.TryParse(q.Trim().TrimStart('#'), out var n) ? n : (int?)null;
-            query = query.Where(r => EF.Functions.ILike(r.Subject.Title, pattern) || EF.Functions.ILike(r.Subject.Repo, pattern)
-                || EF.Functions.ILike(r.Subject.AuthorLogin, pattern) || (number != null && r.Subject.PrNumber == number));
-        }
-
-        var runs = await query.OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);
+        var runs = await store.ListRunsAsync(Scope, new ReviewRunFilter(gate, status, stage, repo, q), ct);
         var summaries = await SummariesAsync(runs, ct);
         return new ReviewListDto<ReviewRunSummaryDto>(summaries, summaries.Count);
     }
 
     public async Task<ReviewListDto<ReviewRunSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
-        var runs = await reads.Runs(viewer).Include(r => r.Subject)
-            .Where(r => ids.Contains(r.Id)).OrderByDescending(r => r.UpdatedAt).ToListAsync(ct);
+        var runs = await store.RunsAsync(Scope, ids, ct);
         var summaries = await SummariesAsync(runs, ct);
         return new ReviewListDto<ReviewRunSummaryDto>(summaries, summaries.Count);
     }
 
-    public Task<ReviewRunDetailDto> GetRunAsync(Guid id, CancellationToken ct) => GetRunDetailAsync(id, reads.Runs(viewer), ct);
+    public Task<ReviewRunDetailDto> GetRunAsync(Guid id, CancellationToken ct) => GetRunDetailAsync(id, ct);
 
-    private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, IQueryable<ReviewRun> runs, CancellationToken ct, bool existing = false)
+    private async Task<ReviewRunDetailDto> GetRunDetailAsync(Guid id, CancellationToken ct, bool existing = false)
     {
-        var run = await runs
-            .Include(r => r.Subject)
-            .Include(r => r.Iterations)
-            .Include(r => r.Nodes)
-            .Include(r => r.Gates).ThenInclude(g => g.Passes)
-            .AsSplitQuery()
-            .SingleOrDefaultAsync(r => r.Id == id, ct)
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.RunNotFound(id);
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
@@ -167,7 +149,7 @@ public sealed class ReviewService(
         var openKey = request.Host == ReviewHost.GitHub && !dryRun ? pr.Repository?.Key : null;
         var openNumber = openKey is null ? null : request.PrNumber;
         if (openKey is not null && await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } open)
-            return await GetRunDetailAsync(open, reads.Runs(viewer), ct, existing: true);
+            return await GetRunDetailAsync(open, ct, existing: true);
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
@@ -230,7 +212,7 @@ public sealed class ReviewService(
             {
                 db.ChangeTracker.Clear();
                 if (await FindOpenRunAsync(openKey, openNumber!.Value, ct) is { } winner)
-                    return await GetRunDetailAsync(winner, reads.Runs(viewer), ct, existing: true);
+                    return await GetRunDetailAsync(winner, ct, existing: true);
                 if (conflicts == 2)
                     throw new ConflictException("The open review run changed during intake. Retry the request.", "review_run_changed");
             }
@@ -258,8 +240,7 @@ public sealed class ReviewService(
     /// </summary>
     public async Task RefreshAsync(Guid id, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
-            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == id, ct)
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         var current = run.Iterations.MaxBy(i => i.Iteration);
         if (current is null || run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged || run.Iterations.All(i => i.HeadSha is null))
@@ -459,8 +440,7 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
-            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == runId, ct)
+        var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
         var steer = Steer(steerPrompt);
         var who = string.IsNullOrWhiteSpace(actor) ? viewer.Login : actor.Trim();
@@ -568,7 +548,7 @@ public sealed class ReviewService(
         var why = string.IsNullOrWhiteSpace(reason) ? $"closed by {viewer.Login}" : reason.Trim();
         if (why.Length > MaxCloseReasonLength)
             throw new ValidationException("reason", $"A close reason is at most {MaxCloseReasonLength} characters.");
-        if (!await reads.Runs(viewer, tracked: true).AnyAsync(r => r.Id == id, ct))
+        if (!await store.RunVisibleAsync(Scope, id, ct))
             throw reads.RunNotFound(id);
 
         var now = Now();
@@ -661,7 +641,7 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<ReviewRunDetailDto> PublishDryRunAsync(Guid id, bool approve, CancellationToken ct)
     {
-        if (!await reads.Runs(viewer, tracked: false).AnyAsync(r => r.Id == id, ct))
+        if (!await store.RunVisibleAsync(Scope, id, ct))
             throw reads.RunNotFound(id);
 
         var approval = false;
@@ -788,8 +768,7 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<ReviewFinishReport> ReconcileAsync(Guid id, bool comment, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
-            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == id, ct)
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         if (run.Subject.PrNumber is null || run.DryRun)
             throw new ConflictException("Only a live pull request review can be reconciled.", "review_reconcile_not_applicable");
@@ -1023,7 +1002,7 @@ public sealed class ReviewService(
     /// <summary>GitHub #64: a thread sync on its own, for a polling pass that finds nothing else to refresh; saves only on change.</summary>
     public async Task<int> SyncRunThreadsAsync(Guid id, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == id, ct)
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         var result = await SyncThreadsAsync(run, Now(), ct);
         if (!db.ChangeTracker.HasChanges())
@@ -1230,12 +1209,7 @@ public sealed class ReviewService(
     public async Task<ReviewListDto<ReviewFindingDto>> ListFindingsAsync(Guid runId, ReviewFindingStatus? status, CancellationToken ct)
     {
         await reads.RequireRunAsync(runId, viewer, ct);
-        var runIds = reads.RunIds(viewer);
-        var query = db.ReviewFindings.AsNoTracking().Include(f => f.Events)
-            .Where(f => f.RunId == runId && runIds.Contains(f.RunId));
-        if (status is { } s)
-            query = query.Where(f => f.Status == s);
-        var findings = await query.ToListAsync(ct);
+        var findings = await store.FindingsAsync(Scope, runId, status, ct);
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal).Select(ToDto).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
@@ -1289,11 +1263,9 @@ public sealed class ReviewService(
 
     public async Task<ReviewFindingDto> RespondAsync(Guid findingId, FindingResponseRequest request, CancellationToken ct)
     {
-        var runIds = reads.RunIds(viewer);
-        var finding = await db.ReviewFindings.Where(f => runIds.Contains(f.RunId)).Include(f => f.Events)
-            .SingleOrDefaultAsync(f => f.Id == findingId, ct)
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
             ?? throw reads.NotFound("Review finding", findingId);
-        var run = await reads.Runs(viewer, tracked: true).SingleOrDefaultAsync(r => r.Id == finding.RunId, ct)
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.NotFound("Review finding", findingId);
         EnsureRespondable(run);
         Apply(finding, request);
@@ -1308,17 +1280,14 @@ public sealed class ReviewService(
     /// <summary>One submitted review: every response applies, or none does.</summary>
     public async Task<ReviewItemsDto<ReviewFindingDto>> RespondBatchAsync(Guid runId, BatchFindingResponsesRequest request, CancellationToken ct)
     {
-        var scopedRuns = reads.Runs(viewer, tracked: true);
-        var run = await scopedRuns.SingleOrDefaultAsync(r => r.Id == runId, ct)
+        var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
         EnsureRespondable(run);
         if (request.Responses is not { Count: > 0 })
             throw new ValidationException("responses", "A submitted review needs at least one response.");
 
         var ids = request.Responses.Select(r => r.FindingId).Distinct().ToList();
-        var runIds = reads.RunIds(viewer);
-        var findings = await db.ReviewFindings.Where(f => ids.Contains(f.Id) && runIds.Contains(f.RunId))
-            .Include(f => f.Events).ToDictionaryAsync(f => f.Id, ct);
+        var findings = await store.FindFindingsAsync(Scope, ids, ct);
         foreach (var response in request.Responses)
         {
             if (!findings.TryGetValue(response.FindingId, out var finding))
@@ -1420,31 +1389,19 @@ public sealed class ReviewService(
         var kind = string.IsNullOrWhiteSpace(scope) ? "All" : scope.Trim();
         var me = (string.IsNullOrWhiteSpace(login) ? viewer.Login : login.Trim()).ToLower();
         var teams = viewer.Teams.ToList();
-        var runIdsInScope = reads.RunIds(viewer);
-        var query = db.ReviewGates.AsNoTracking().Include(g => g.Passes)
-            .Where(g => g.Status != ReviewQueueItemStatus.Done && runIdsInScope.Contains(g.RunId));
-        switch (kind.ToLowerInvariant())
+        var queue = kind.ToLowerInvariant() switch
         {
-            case "mine":
-                query = query.Where(g => (g.AssigneeLogin != null && g.AssigneeLogin.ToLower() == me)
-                    || (g.AssigneeLogin == null && g.TeamKey != null && teams.Contains(g.TeamKey)));
-                break;
-            case "teams":
-                // TODO(review-engine teams): memberships come from org sync (design 12); with none
-                // configured for the viewer, every team-owned gate is listed.
-                query = teams.Count > 0
-                    ? query.Where(g => g.TeamKey != null && teams.Contains(g.TeamKey))
-                    : query.Where(g => g.TeamKey != null);
-                break;
-            case "all":
-                break;
-            default:
-                throw new ValidationException("scope", "scope must be Mine, Teams or All.");
-        }
+            "mine" => ReviewGateQueue.Mine,
+            // TODO(review-engine teams): memberships come from org sync (design 12); with none
+            // configured for the viewer, every team-owned gate is listed.
+            "teams" => ReviewGateQueue.Teams,
+            "all" => ReviewGateQueue.All,
+            _ => throw new ValidationException("scope", "scope must be Mine, Teams or All."),
+        };
 
-        var gates = await query.OrderBy(g => g.OpenedAt).ToListAsync(ct);
+        var gates = await store.OpenGatesAsync(Scope, queue, me, teams, ct);
         var runIds = gates.Select(g => g.RunId).Distinct().ToList();
-        var runs = await reads.Runs(viewer).Include(r => r.Subject).Where(r => runIds.Contains(r.Id)).ToListAsync(ct);
+        var runs = await store.RunsAsync(Scope, runIds, ct);
         var revisions = runs.Select(run => run.WorkflowRevisionId).OfType<Guid>().Distinct().ToArray();
         var definitions = revisions.Length == 0 ? [] : await db.ReviewWorkflowRevisions.AsNoTracking()
             .Where(revision => revisions.Contains(revision.Id))
@@ -1476,7 +1433,7 @@ public sealed class ReviewService(
     public async Task<ReviewGateDto> AssignAsync(Guid gateId, string? login, CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
-        var run = await reads.Runs(viewer).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == gate.RunId, ct)
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Subject, tracked: false, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         var subject = run.Subject;
         var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
@@ -1516,8 +1473,7 @@ public sealed class ReviewService(
         var gate = await OpenGateAsync(gateId, ct);
         if (string.IsNullOrWhiteSpace(reason))
             throw new ValidationException("reason", "Passing a review needs a reason.");
-        var subjectOf = await reads.Runs(viewer).Where(r => r.Id == gate.RunId)
-            .Select(r => new { r.Subject.Host, r.Subject.Repo, r.Subject.AuthorLogin, r.WorkflowRevisionId }).SingleOrDefaultAsync(ct)
+        var subjectOf = await store.RunHeaderAsync(Scope, gate.RunId, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         var workflow = await workflows.LoadPinnedAsync(db, subjectOf.WorkflowRevisionId, ct);
         var author = await GateSubjectAsync(subjectOf.Host, subjectOf.Repo, subjectOf.AuthorLogin, ct);
@@ -1586,8 +1542,7 @@ public sealed class ReviewService(
     public async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
-        var run = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).Include(r => r.Nodes).Include(r => r.Iterations)
-            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == gate.RunId, ct)
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             throw new ConflictException($"Review run {run.Id} is {run.Status}.", "review_run_finished");
@@ -1679,9 +1634,7 @@ public sealed class ReviewService(
 
     private async Task<ReviewGate> OpenGateAsync(Guid gateId, CancellationToken ct)
     {
-        var runIds = reads.RunIds(viewer);
-        var gate = await db.ReviewGates.Where(g => runIds.Contains(g.RunId)).Include(g => g.Passes)
-            .SingleOrDefaultAsync(g => g.Id == gateId, ct)
+        var gate = await store.FindGateAsync(Scope, gateId, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         if (gate.Status == ReviewQueueItemStatus.Done)
             throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
@@ -1690,7 +1643,7 @@ public sealed class ReviewService(
 
     private async Task TouchAndSaveAsync(ReviewGate gate, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer, tracked: true).SingleOrDefaultAsync(r => r.Id == gate.RunId, ct)
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gate.Id);
         run.UpdatedAt = Now();
         await db.SaveChangesAsync(ct);
@@ -1730,28 +1683,15 @@ public sealed class ReviewService(
 
     public async Task<ReviewKpisDto> GetKpisAsync(CancellationToken ct)
     {
-        var runs = reads.Runs(viewer);
-        var runIds = runs.Select(r => r.Id);
-        var nodes = db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId));
-        var inReview = await runs.CountAsync(r => ActiveStatuses.Contains(r.Status), ct);
-        var waitingOnHumans = await runs.CountAsync(r => r.Status == ReviewRunStatus.AtGate || r.WaitingOn == ReviewWaitingOn.Humans, ct);
-        var averageRounds = await runs.AverageAsync(r => (double?)r.Round, ct) ?? 0;
         var today = new DateTime(Now().Date.Ticks, DateTimeKind.Utc);
-        var costToday = await nodes.Where(n => (n.CompletedAt ?? n.StartedAt) >= today).SumAsync(n => n.CostUsd, ct);
-        var totalCost = await runs.SumAsync(r => r.CostUsd, ct);
-        var accepted = await db.ReviewFindings.CountAsync(f => runIds.Contains(f.RunId) && AcceptedStatuses.Contains(f.Status), ct);
-        var usage = await nodes
-            .Where(n => n.Model != null)
-            .GroupBy(n => new { n.Model, n.Provider, n.Transport })
-            .Select(g => new { g.Key.Model, g.Key.Provider, g.Key.Transport, Calls = g.Count(), Cost = g.Sum(n => n.CostUsd) })
-            .ToListAsync(ct);
+        var totals = await store.KpisAsync(Scope, today, ActiveStatuses, AcceptedStatuses, ct);
         return new ReviewKpisDto(
-            inReview,
-            waitingOnHumans,
-            Math.Round(averageRounds, 2),
-            costToday,
-            accepted == 0 ? null : Math.Round(totalCost / accepted, 4),
-            usage.OrderByDescending(u => u.Calls)
+            totals.InReview,
+            totals.WaitingOnHumans,
+            Math.Round(totals.AverageRounds, 2),
+            totals.CostToday,
+            totals.Accepted == 0 ? null : Math.Round(totals.TotalCost / totals.Accepted, 4),
+            totals.Usage.OrderByDescending(u => u.Calls)
                 .Select(u => new ModelUsageDto(u.Model!, u.Provider ?? "", u.Transport ?? ReviewTransport.Http, u.Calls, u.Cost))
                 .ToList());
     }

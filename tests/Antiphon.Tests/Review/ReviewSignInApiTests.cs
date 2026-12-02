@@ -700,7 +700,7 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         await using (var observed = new AppDbContext(TestDbFixture.CreateDbContextOptions(db.Database.GetConnectionString()!, queries)))
         {
             await using var services = factory.Services.CreateAsyncScope();
-            var reads = new ReviewReadScope(observed, factory.Services.GetRequiredService<IOptions<ReviewSettings>>(),
+            var reads = new ReviewReadScope(new ReviewStore(observed), factory.Services.GetRequiredService<IOptions<ReviewSettings>>(),
                 services.ServiceProvider.GetRequiredService<CodeHostRouter>());
             var viewer = new ReviewViewer("task", null, []);
             (await reads.GetContextPackAsync(viewer, runId, iteration, group + "-other", token, default)).ShouldBeNull();

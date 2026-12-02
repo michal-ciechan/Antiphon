@@ -105,7 +105,7 @@ public sealed class ReviewRunIntakeApiTests(ReviewRunIntakeApiTests.Factory fact
 
         // A signed-in viewer whose grants name another repository (GitHub sign-in mode).
         var signedIn = Options.Create(new ReviewSettings { Auth = { Mode = ReviewAuthModes.GitHub } });
-        var reads = new ReviewReadScope(db, signedIn, scope.ServiceProvider.GetRequiredService<CodeHostRouter>());
+        var reads = new ReviewReadScope(new ReviewStore(db), signedIn, scope.ServiceProvider.GetRequiredService<CodeHostRouter>());
         var viewer = new ReviewViewer("outsider", null, [], new HashSet<string>(StringComparer.Ordinal) { "https://github.example/api/v3/|1" });
         var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, viewer, reads);
         var pullRequestReads = 0;

@@ -477,6 +477,7 @@ public sealed class AgentTaskInputFallbackTests
             // Last registration wins. GET /api/agent-tasks/{id} takes this counter.
             builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
             builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
+            builder.Services.AddScoped<IReviewStore, ReviewStore>();
             builder.Services.AddScoped<ReviewReadScope>();
             // ReviewReadScope takes the router; with no code hosts it is never asked to resolve one here.
             builder.Services.AddSingleton<CodeHostRouter>();

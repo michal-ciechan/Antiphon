@@ -39,7 +39,7 @@ public sealed class ReviewWorkflowEditorService(
         {
             if (request.RunId is not { } runId)
                 throw new ValidationException("runId", "A next-round workflow names the run it is for.");
-            nextRoundRun = await reads.Runs(viewer, tracked: true).Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == runId, ct)
+            nextRoundRun = await new ReviewStore(db).FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Subject, tracked: true, ct)
                 ?? throw reads.RunNotFound(runId);
             if (nextRoundRun.Status is Domain.Enums.ReviewRunStatus.Closed or Domain.Enums.ReviewRunStatus.Merged)
                 throw new ConflictException("The run has finished; it has no next round.", "review_run_finished");

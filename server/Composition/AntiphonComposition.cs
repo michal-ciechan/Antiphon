@@ -1046,6 +1046,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewWorkflowService>();
         builder.Services.AddScoped<ReviewWorkflowPolicyService>();
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
+        builder.Services.AddScoped<IReviewStore, ReviewStore>();
         builder.Services.AddScoped<ReviewReadScope>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<ReviewIdentityMapper>();

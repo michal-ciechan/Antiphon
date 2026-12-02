@@ -1,22 +1,20 @@
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
 public sealed class ReviewWorkflowPolicyService(
     ReviewReadScope reads,
+    IReviewStore store,
     ReviewViewer viewer,
     ReviewWorkflowService workflows,
     IOptions<ReviewPolicySettings> policy)
 {
     public async Task<WorkflowPolicyDto> GetAsync(Guid runId, Guid? revisionId, CancellationToken ct)
     {
-        var run = await reads.Runs(viewer)
-            .Where(run => run.Id == runId)
-            .Select(run => new { run.Subject.Repo, run.WorkflowRevisionId })
-            .SingleOrDefaultAsync(ct)
+        var run = await store.RunHeaderAsync(reads.ScopeFor(viewer), runId, ct)
             ?? throw reads.RunNotFound(runId);
 
         var selected = revisionId ?? run.WorkflowRevisionId;

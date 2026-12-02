@@ -1,13 +1,12 @@
 using System.Text;
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Review;
 
 public sealed record ReviewExecutionSummaryPageDto(string Text, int? NextOffset);
 
-public sealed class ReviewExecutionSummaryReadService(AppDbContext db, ReviewReadScope reads, ReviewViewer viewer)
+public sealed class ReviewExecutionSummaryReadService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer)
 {
     private const int MinPageBytes = 4;
     private const int MaxPageBytes = 4096;
@@ -21,11 +20,7 @@ public sealed class ReviewExecutionSummaryReadService(AppDbContext db, ReviewRea
         // and one behind a nonzero offset to reject offsets inside a CRLF pair.
         var windowOffset = Math.Max(0, offset - 1);
         var windowLength = pageBytes + (offset > 0 ? 2 : 1);
-        var runIds = reads.RunIds(viewer);
-        var window = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(execution => execution.Id == executionId && execution.RunId == runId && runIds.Contains(execution.RunId))
-            .Select(execution => execution.Summary!.Substring(windowOffset, windowLength))
-            .SingleOrDefaultAsync(ct)
+        var window = await store.ExecutionSummaryWindowAsync(reads.ScopeFor(viewer), runId, executionId, windowOffset, windowLength, ct)
             ?? throw reads.NotFound("Review execution summary", executionId);
 
         return PageWindow(window, offset, pageBytes);

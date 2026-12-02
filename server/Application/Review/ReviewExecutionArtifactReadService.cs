@@ -1,11 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -20,7 +19,7 @@ public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKin
 /// The task id is derived from the execution, never taken from the caller. Brief and answer are redacted
 /// (best effort) before paging; the pack is served as the pack route serves it.
 /// </summary>
-public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewReadScope reads, ReviewViewer viewer)
+public sealed class ReviewExecutionArtifactReadService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer)
 {
     public const string Pack = "pack";
     public const string Input = "input";
@@ -30,25 +29,20 @@ public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewRe
 
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
-    private sealed record Execution(Guid Id, Guid RunId, int Iteration, ReviewNodeKind Kind, string? ItemKey,
-        ReviewTransport? Transport, string? OutputJson);
-
     public async Task<ReviewExecutionArtifactsDto> ListAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
         var execution = await FindAsync(runId, executionId, ct);
         if (NoRawReason(execution) is { } none)
             return new(executionId, execution.Kind, [new(Input, null, null, false, none), new(Output, null, null, false, none)]);
 
-        var hasPack = await db.ReviewContextPacks.AnyAsync(pack => pack.RunId == runId && pack.Iteration == execution.Iteration
-            && pack.GroupKey == execution.ItemKey, ct);
+        var hasPack = await store.ContextPackExistsAsync(runId, execution.Iteration, execution.ItemKey!, ct);
         var items = new List<ReviewExecutionArtifactDto>
         {
             new(Pack, null, null, hasPack, hasPack ? null : "No context pack was stored for this reviewer."),
         };
         var ids = Attempts(execution).Select(attempt => (Attempt: attempt, TaskId: TaskId(execution, attempt))).ToList();
         var taskIds = ids.Select(id => id.TaskId).ToList();
-        var answered = await Tasks(execution).Where(task => taskIds.Contains(task.Id))
-            .ToDictionaryAsync(task => task.Id, task => task.Result != null || task.ResultFilePath != null, ct);
+        var answered = await store.ReviewerTaskAnswersAsync(execution.RunId, execution.Id, taskIds, ct);
         foreach (var (attempt, taskId) in ids)
         {
             var kept = answered.TryGetValue(taskId, out var hasAnswer);
@@ -67,7 +61,7 @@ public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewRe
         return Page(text ?? throw reads.NotFound("Review execution artifact", $"{executionId}/{part}"), offset, pageBytes);
     }
 
-    private async Task<string?> ReadAsync(Execution execution, string part, int? attempt, CancellationToken ct)
+    private async Task<string?> ReadAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
     {
         if (part == Pack)
             return attempt is null ? await reads.GetContextPackAsync(viewer, execution.RunId, execution.Iteration, execution.ItemKey!, null, ct) : null;
@@ -79,9 +73,7 @@ public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewRe
         if (!attempts.Contains(selected))
             return null;
         var taskId = TaskId(execution, selected);
-        var task = await Tasks(execution).Where(task => task.Id == taskId)
-            .Select(task => new { task.Id, task.Status, task.Goal, task.Result, task.ResultFilePath })
-            .SingleOrDefaultAsync(ct);
+        var task = await store.ReviewerTaskAsync(execution.RunId, execution.Id, taskId, ct);
         if (task is null)
             return null;
         var text = part == Input
@@ -101,21 +93,13 @@ public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewRe
         return ReviewExecutionSummaryReadService.PageWindow(text[start..], offset, pageBytes);
     }
 
-    private async Task<Execution> FindAsync(Guid runId, Guid executionId, CancellationToken ct)
+    private async Task<ReviewExecutionRef> FindAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
-        var runIds = reads.RunIds(viewer);
-        return await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(execution => execution.Id == executionId && execution.RunId == runId && runIds.Contains(execution.RunId))
-            .Select(execution => new Execution(execution.Id, execution.RunId, execution.Iteration, execution.Kind, execution.ItemKey,
-                execution.Transport, execution.OutputJson))
-            .SingleOrDefaultAsync(ct)
+        return await store.FindExecutionAsync(reads.ScopeFor(viewer), runId, executionId, ct)
             ?? throw reads.NotFound("Review execution", executionId);
     }
 
-    private IQueryable<AgentTask> Tasks(Execution execution) => db.AgentTasks.AsNoTracking()
-        .Where(task => task.ReviewerRunId == execution.RunId && task.ReviewerNodeId == execution.Id);
-
-    private static string? NoRawReason(Execution execution) => execution switch
+    private static string? NoRawReason(ReviewExecutionRef execution) => execution switch
     {
         { Kind: ReviewNodeKind.Agent, Transport: ReviewTransport.OneShot } =>
             "A one-shot CLI reviewer keeps no raw input or output.",
@@ -123,12 +107,12 @@ public sealed class ReviewExecutionArtifactReadService(AppDbContext db, ReviewRe
         _ => $"A {execution.Kind} step keeps no raw input or output.",
     };
 
-    private static IReadOnlyList<int> Attempts(Execution execution)
+    private static IReadOnlyList<int> Attempts(ReviewExecutionRef execution)
     {
         var last = execution.OutputJson is null ? 1 : JsonSerializer.Deserialize<ReviewerOutput>(execution.OutputJson, ReviewWalk.Json)?.Attempts ?? 1;
         return Enumerable.Range(1, Math.Clamp(last, 1, ReviewReviewSteps.MaxReviewerAttempts)).ToList();
     }
 
-    private static Guid TaskId(Execution execution, int attempt) =>
+    private static Guid TaskId(ReviewExecutionRef execution, int attempt) =>
         ReviewPackTaskIdentity.ForAttempt(execution.RunId, execution.Iteration, execution.ItemKey!, execution.Id, attempt);
 }

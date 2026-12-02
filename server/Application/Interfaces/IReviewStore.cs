@@ -1,0 +1,156 @@
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Interfaces;
+
+/// <summary>
+/// The review runs a viewer may read: every run, or (GitHub sign-in) the GitHub runs whose subject's
+/// provider repository key is one of <see cref="RepositoryKeys"/>. Null keys is the instance scope.
+/// </summary>
+public sealed record ReviewRunScope(IReadOnlyCollection<string>? RepositoryKeys)
+{
+    public static ReviewRunScope Instance { get; } = new((IReadOnlyCollection<string>?)null);
+
+    public bool IsInstance => RepositoryKeys is null;
+}
+
+/// <summary>What a run read loads with the run.</summary>
+public enum ReviewRunGraph
+{
+    /// <summary>The run row only.</summary>
+    Run,
+
+    /// <summary>The run and its subject.</summary>
+    Subject,
+
+    /// <summary>The run, its subject, iterations and node executions (split query).</summary>
+    Walk,
+
+    /// <summary>As <see cref="Walk"/>, plus gates and their passes (split query).</summary>
+    Detail,
+}
+
+/// <summary>The run list filters; null or blank means no filter. <see cref="Search"/> matches title, repo, author (case-insensitive) or PR number.</summary>
+public sealed record ReviewRunFilter(
+    ReviewGateKind? Gate = null, ReviewRunStatus? Status = null, ReviewStage? Stage = null, string? Repo = null, string? Search = null);
+
+/// <summary>The open-gate queue: every open gate, the viewer's (assigned to <c>Me</c>, or unassigned and owned by one of its teams), or team-owned ones.</summary>
+public enum ReviewGateQueue
+{
+    All,
+    Mine,
+    Teams,
+}
+
+/// <summary>A run's subject coordinates and pinned workflow revision.</summary>
+public sealed record ReviewRunHeader(ReviewHost Host, string Repo, string AuthorLogin, Guid? WorkflowRevisionId);
+
+/// <summary>One node execution's identity and stored reviewer output, for the raw-artifact reads.</summary>
+public sealed record ReviewExecutionRef(Guid Id, Guid RunId, int Iteration, ReviewNodeKind Kind, string? ItemKey,
+    ReviewTransport? Transport, string? OutputJson);
+
+/// <summary>A reviewer attempt's task: its brief (goal) and answer.</summary>
+public sealed record ReviewerTaskText(Guid Id, AgentTaskStatus Status, string Goal, string? Result, string? ResultFilePath);
+
+/// <summary>Model usage across node executions.</summary>
+public sealed record ReviewModelUsage(string Model, string? Provider, ReviewTransport? Transport, int Calls, decimal Cost);
+
+/// <summary>The review KPI aggregates over one scope.</summary>
+public sealed record ReviewKpiTotals(
+    int InReview, int WaitingOnHumans, double AverageRounds, decimal CostToday, decimal TotalCost, int Accepted,
+    IReadOnlyList<ReviewModelUsage> Usage);
+
+/// <summary>
+/// CARD-1729 Phase 9: the review engine's scoped reads (runs, findings, gates, executions, context packs,
+/// workflow revisions) that <c>ReviewReadScope</c> used to hand out as <see cref="IQueryable{T}"/>s. Every
+/// read takes the <see cref="ReviewRunScope"/> the caller resolved for its viewer, so the grant filter lives
+/// in one place. Tracked reads return entities that the caller's unit of work saves; the EF store is built
+/// over the caller's <c>AppDbContext</c>, so a tracked read and a later <c>SaveChanges</c> share it.
+/// </summary>
+public interface IReviewStore
+{
+    /// <summary>Whether the run exists in scope.</summary>
+    Task<bool> RunVisibleAsync(ReviewRunScope scope, Guid runId, CancellationToken ct);
+
+    /// <summary>The run in scope with <paramref name="graph"/> loaded; tracked when <paramref name="tracked"/>.</summary>
+    Task<ReviewRun?> FindRunAsync(ReviewRunScope scope, Guid runId, ReviewRunGraph graph, bool tracked, CancellationToken ct);
+
+    /// <summary>The matching runs in scope with their subjects, untracked, most recently updated first.</summary>
+    Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);
+
+    /// <summary>The named runs in scope with their subjects, untracked, most recently updated first.</summary>
+    Task<List<ReviewRun>> RunsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
+    /// <summary>The run's subject coordinates and pinned revision, or null when it is not in scope.</summary>
+    Task<ReviewRunHeader?> RunHeaderAsync(ReviewRunScope scope, Guid runId, CancellationToken ct);
+
+    /// <summary>The run's findings with their events, untracked, in no particular order.</summary>
+    Task<List<ReviewFinding>> FindingsAsync(ReviewRunScope scope, Guid runId, ReviewFindingStatus? status, CancellationToken ct);
+
+    /// <summary>The finding with its events, tracked, when its run is in scope.</summary>
+    Task<ReviewFinding?> FindFindingAsync(ReviewRunScope scope, Guid findingId, CancellationToken ct);
+
+    /// <summary>The named findings in scope with their events, tracked, by id.</summary>
+    Task<Dictionary<Guid, ReviewFinding>> FindFindingsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> findingIds, CancellationToken ct);
+
+    /// <summary>
+    /// Open (not Done) gates in scope with their passes, untracked, oldest first. <paramref name="me"/> is
+    /// compared lower-cased with the assignee; with no teams, <see cref="ReviewGateQueue.Teams"/> lists every team-owned gate.
+    /// </summary>
+    Task<List<ReviewGate>> OpenGatesAsync(ReviewRunScope scope, ReviewGateQueue queue, string me, IReadOnlyCollection<string> teams,
+        CancellationToken ct);
+
+    /// <summary>The gate with its passes, tracked, when its run is in scope.</summary>
+    Task<ReviewGate?> FindGateAsync(ReviewRunScope scope, Guid gateId, CancellationToken ct);
+
+    /// <summary>
+    /// KPI aggregates over the runs in scope: runs with an <paramref name="activeStatuses"/> status, runs at a gate or
+    /// waiting on humans, mean round, node cost since <paramref name="since"/>, run cost, findings with an
+    /// <paramref name="acceptedStatuses"/> status, and per-model usage.
+    /// </summary>
+    Task<ReviewKpiTotals> KpisAsync(ReviewRunScope scope, DateTime since, IReadOnlyCollection<ReviewRunStatus> activeStatuses,
+        IReadOnlyCollection<ReviewFindingStatus> acceptedStatuses, CancellationToken ct);
+
+    /// <summary>
+    /// <paramref name="length"/> Unicode scalars of the execution's summary from scalar <paramref name="offset"/>
+    /// (PostgreSQL <c>substr</c>), or null when the execution is not in scope or has no summary.
+    /// </summary>
+    Task<string?> ExecutionSummaryWindowAsync(ReviewRunScope scope, Guid runId, Guid executionId, int offset, int length,
+        CancellationToken ct);
+
+    /// <summary>The execution of the run, when the run is in scope.</summary>
+    Task<ReviewExecutionRef?> FindExecutionAsync(ReviewRunScope scope, Guid runId, Guid executionId, CancellationToken ct);
+
+    /// <summary>Whether a context pack is stored for the run, iteration and group.</summary>
+    Task<bool> ContextPackExistsAsync(Guid runId, int iteration, string group, CancellationToken ct);
+
+    /// <summary>Of the execution's reviewer tasks named in <paramref name="taskIds"/>: whether each kept task has an answer.</summary>
+    Task<Dictionary<Guid, bool>> ReviewerTaskAnswersAsync(Guid runId, Guid executionId, IReadOnlyCollection<Guid> taskIds,
+        CancellationToken ct);
+
+    /// <summary>The execution's reviewer task, or null when it is not kept.</summary>
+    Task<ReviewerTaskText?> ReviewerTaskAsync(Guid runId, Guid executionId, Guid taskId, CancellationToken ct);
+
+    /// <summary>
+    /// Up to <paramref name="take"/> ids of reviewer tasks whose run is in scope, matching <paramref name="taskId"/>
+    /// exactly or, without one, whose id text starts with the lower-case <paramref name="idPrefix"/>.
+    /// </summary>
+    Task<List<Guid>> ReviewerTaskIdsAsync(ReviewRunScope scope, Guid? taskId, string? idPrefix, int take, CancellationToken ct);
+
+    /// <summary>The context pack's content when its run is in scope.</summary>
+    Task<string?> ContextPackAsync(ReviewRunScope scope, Guid runId, int iteration, string group, CancellationToken ct);
+
+    /// <summary>
+    /// The pack bound to the task credential with <paramref name="tokenHash"/>: the task is dispatched or working,
+    /// its attempt within 1..<paramref name="maxAttempts"/>, its agent node running or waiting on the run's latest
+    /// iteration, the run open and the task's session running. The credential's own binding is resolved before the
+    /// coordinates are compared, and a mismatch stops there (one query).
+    /// </summary>
+    Task<string?> TaskContextPackAsync(string tokenHash, Guid runId, int iteration, string group, int maxAttempts, CancellationToken ct);
+
+    /// <summary>
+    /// The workflow revision, untracked. Outside the instance scope it must be pinned by a run in scope, saved at the
+    /// instance scope, or saved on one of the scope's repositories.
+    /// </summary>
+    Task<ReviewWorkflowRevision?> FindRevisionAsync(ReviewRunScope scope, Guid revisionId, CancellationToken ct);
+}
