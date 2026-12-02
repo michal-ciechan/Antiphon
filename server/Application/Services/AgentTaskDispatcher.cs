@@ -7617,7 +7617,9 @@ public sealed partial class AgentTaskDispatcher
             // placeholder only; the resolved value is never stored.
             if (agent.IsPoolDelegate)
             {
-                if (spec.Kind == AgentKind.Codex && task.ModelLevel == AgentModelLevel.Frontier)
+                // A kind that pins its warm model at this level (Codex Frontier) stamps it here;
+                // TryReuseWarmAgentAsync requires the stamp.
+                if (_kindIntegrations.For(spec.Kind).PinsWarmModel(task.ModelLevel))
                     session.EffectiveModelId = LaunchTierAlias(task, spec.Kind);
                 agent.PoolClaudeEffort = spec.Kind == AgentKind.ClaudeCode
                     ? ClaudeLaunchArgs.ReadLaunchEffort(spec.Args) : null;
@@ -7680,14 +7682,9 @@ public sealed partial class AgentTaskDispatcher
             ? TierAliasFor(kind, task.ModelLevel)
             : task.RequestedModelAlias.Trim();
 
+    // The launch ladder: an integration's own ladder (Codex), Grok, Claude Code, otherwise none.
     private static string? TierAliasFor(AgentKind kind, AgentModelLevel level) =>
-        kind == AgentKind.Codex
-            ? ModelLevelAliases.ForCodex(level)
-            : kind == AgentKind.Grok
-                ? ModelLevelAliases.ForGrok(level)
-                : kind == AgentKind.ClaudeCode
-                    ? ModelLevelAliases.ForClaude(level)
-                    : null;
+        ModelLevelAliases.ForLaunch(kind, level);
 
     private List<string> ComposeDelegateArgs(
         AgentTask task,
@@ -9006,8 +9003,9 @@ public sealed partial class AgentTaskDispatcher
         var projectEndpoints = await ProjectProviderEndpointsAsync(claimed.ProjectId, ct);
         // A pre-upgrade Frontier process can survive a server restart. Require the launch slug
         // here so the new ladder cannot hand work to the previous model or an unstamped session.
-        var expectedWarmModel = claimed.AgentKind == AgentKind.Codex && claimed.ModelLevel == AgentModelLevel.Frontier
-            ? ModelLevelAliases.ForCodex(claimed.ModelLevel)
+        var warmKind = _kindIntegrations.For(claimed.AgentKind);
+        var expectedWarmModel = warmKind.PinsWarmModel(claimed.ModelLevel)
+            ? warmKind.LevelModel(claimed.ModelLevel)
             : null;
 
         Agent? agent = null;

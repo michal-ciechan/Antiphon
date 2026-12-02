@@ -12,7 +12,9 @@ public static class StandingSpecialistRoutingPolicy
         if (candidates is null || candidates.Count is < 1 or > 3)
             throw new ValidationException("candidates", "Declare between one and three complete candidates.");
         if (candidates.Any(c => c is null || c.AgentKind is null || c.ModelLevel is null
-            || c.AgentKind is not (AgentKind.ClaudeCode or AgentKind.Codex)
+            // Claude Code or an integration kind that is a specialist candidate (Codex); static, so
+            // the Default registry answers.
+            || !(c.AgentKind == AgentKind.ClaudeCode || AgentKindIntegrations.Default.For(c.AgentKind.Value).Specialist.IsCandidate)
             || !Enum.IsDefined(c.ModelLevel.Value)))
             throw new ValidationException("candidates", "Each candidate must name a supported kind and model level.");
         if (candidates.Distinct().Count() != candidates.Count)

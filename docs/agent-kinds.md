@@ -54,8 +54,8 @@ these facts, and each states its own evidence:
 | Fact | Owner |
 |---|---|
 | What a live session of a kind can *signal* (transcript, turn end, delivery verification, resume, compaction, usage, blocking modals, local commands) | `server/Application/Services/ProviderContractCatalog.cs` |
-| What a *profile* of a kind can be configured to do (model argument, discovery, permission bypass, remote control, system-prompt append) | `server/Application/Services/AgentTuiRunnerCatalog.cs` |
-| Which model a tier resolves to | `server/Application/Services/ModelLevelAliases.cs` |
+| What a *profile* of a kind can be configured to do (model argument, discovery, permission bypass, remote control, system-prompt append) | `server/Application/Services/AgentTuiRunnerCatalog.cs` (Codex: `CodexAgentKindIntegration.TuiRunnerProfile`) |
+| Which model a tier resolves to | `server/Application/Services/ModelLevelAliases.cs` (Codex: `server/Application/Core/CodexModelLadder.cs`) |
 | The env/args that point a CLI at a non-default API endpoint | `src/Antiphon.FakeLlmApi/RealCliStubEnv.cs` |
 
 `ProviderContractCatalog` in particular is written as measured facts with the card that measured
@@ -241,7 +241,7 @@ scripts/antiphon delegate create --role Review --kind Codex --level Frontier --g
 Use the corresponding `--level` from the table for the other tiers, never `--kind Fable`,
 `--kind Opus`, or `--kind Astra`. The [orchestrator bundle](../server/Bundles/orchestrator.md)
 carries the same dispatch rule. The mappings above come from `ModelLevelAliases.ForClaude`
-and `ForCodex`; Codex's short family names describe the tiers but are not CLI model IDs.
+and `CodexModelLadder.ModelFor`; Codex's short family names describe the tiers but are not CLI model IDs.
 
 Three things worth knowing about that table:
 
@@ -692,6 +692,34 @@ routing, settings and display is generic plumbing and stays. Today it covers:
 - I, CLI-version display: `CliVersionDisplayError` / `CliVersionDisplayStale` carry
   `CodexCliObservation`'s display policy for `SessionRunnerCatalogue` and
   `PhoneHomeRunnerDirectory`. The wire DTO and `GetCodexCliVersionAsync` stay at the wire boundary.
+- C, model ladder: `LevelModel(level)` is the kind's own ladder (Codex's is `CodexModelLadder`,
+  full slugs and the same rungs as before), `MinimumCliVersionForModel(model)` its CLI floors, and
+  `PinsWarmModel(level)` says a pool launch stamps the ladder model and warm reuse requires that
+  stamp (Codex Frontier). `ModelLevelAliases.For`/`ForLaunch`/`MinimumCodexCliVersion` ask the
+  integration first and keep the Claude and Grok arms; `AgentTaskDispatcher`'s tier alias and
+  `AgentTuiRunnerCatalog.MapLegacyModel` are `ForLaunch`.
+- D, admission and capability: `RunnerAdmission` (an `AgentKindRunnerAdmission`:
+  `AdmitsWorkerTasks`, `WorkerTasksOnly`, `RefusesSourceLanding`) backs
+  `PhoneHomeLaunchPolicy.IsWorkerAdmittedKind` and `RefuseUnsupportedStart`,
+  `DefaultRunnerRoutingPolicy.ExclusionFor` and `AgentTaskService`'s runner-bound create checks,
+  with the same refusals, codes and messages (the message names the kind). `SupportsPinnedInstructions`
+  backs `AgentPinnedInstructionService.IsRuntimeSupported`, which `InstructionBundleComposer` and
+  `NamedAgentInstructionSelection` now share. `TuiRunnerProfile(profileArguments)` is the kind's TUI
+  catalogue row content (display name, description, curated models, capability rows, guidance);
+  the shared capability builders are `AgentTuiCapabilities`. `ProviderEndpointSettings.IsSupported`
+  reads its existing `SupportedKinds` list.
+- L, specialist seats and routing: `Specialist` (an `AgentKindSpecialistSupport`: `IsCandidate`,
+  `PendingDependencyReason`, `CheckLaunchRefusal`) backs `SpecialistInputPolicy.Fit`,
+  `StandingSpecialistRoutingPolicy.Validate`, the PendingDependency holds in
+  `StandingSpecialistRoutingService.PutAsync` and `StandingSpecialistSeatService`, and
+  `StandingSpecialistProvisioner.RequireCheckLaunchToolPolicy` (Codex Check execution stays pending
+  CARD-0167/CARD-0415).
+
+DI-constructed services take `IAgentKindIntegrations` as an optional last constructor parameter
+(`AgentTaskDispatcher`, `AgentTaskService`, `PhoneHomeLaunchPolicy`, `PhoneHomeRunnerDirectory`,
+`AgentTuiRunnerCatalog`, `StandingSpecialistRoutingService`, `StandingSpecialistSeatService`, among
+others); static helpers (`ModelLevelAliases`, `ProviderEndpointProjection`, `SubscriptionUsageParser`,
+`SessionRunnerCatalogue`, the static policy predicates) read `AgentKindIntegrations.Default`.
 
 The Codex implementation is `CodexAgentKindIntegration` (`server/Application/Core`, launch
 composition, delegating to `CodexLaunchArgs` and `CodexAccountBootstrap`) and
@@ -711,7 +739,8 @@ The guard is `tests/Antiphon.Tests.Invariants/CodexBoundaryGuardTests.cs`, a syn
 
 - Codex-specific types and statics (launch args, account bootstrap, CLI observation and probe
   descriptor, the adapters, submit confirmation and options, startup capture and readiness, the
-  screen detectors and pointer composer evidence, `CodexDeliveryEvidence`, `CodexUsagePanel`),
+  screen detectors and pointer composer evidence, `CodexDeliveryEvidence`, `CodexUsagePanel`,
+  `CodexModelLadder`),
   keyed `path | Type`.
 - Branches on the enum: `AgentKind.Codex` as an `==`/`!=`/`is` operand, a constant pattern (`is`,
   `or`, `not`, a switch-expression arm, a property pattern) or a `case` label, keyed
@@ -724,11 +753,12 @@ branches only (`BranchExemptFiles`, each with its reason in the test): `Provider
 (catalog data), `OrchestratorWorkspaceLayout.cs` and `HerdrAgentKindMap.cs` (kind-to-enum maps),
 `AgentTuiMetrics.cs` and `ProviderCapacityNotice.cs` (display). Every other reference needs a row in
 `codex-boundary-allowlist.txt`, tagged with its group and an operation name; a stale row fails, so
-the list only shrinks. After slice 10 no Codex type reference remains outside the exempt files; the
-26 branch rows are C model ladder (7), D admission and capability policy (9), E sign-in preflight
-and credential custody (2), F the SQL composerless-recovery filter (1), G Herdr transcript format
-(1), I runner CLI-version line parsing (1) and L specialist seats and routing (5). J Codex settings
-and K workspace (`.codex/config.toml`) have no branch rows on the enum.
+the list only shrinks. No Codex type reference remains outside the exempt files. Slice 10 left 26
+branch rows; slice 11 moved C model ladder (7), D admission and capability policy (9) and L
+specialist seats and routing (5) behind the interface, leaving 5: E sign-in preflight and
+credential custody (2), F the SQL composerless-recovery filter (1), G Herdr transcript format (1)
+and I runner CLI-version line parsing (1). J Codex settings and K workspace (`.codex/config.toml`)
+have no branch rows on the enum.
 
 ## 7. Pointing a CLI at a different API endpoint
 

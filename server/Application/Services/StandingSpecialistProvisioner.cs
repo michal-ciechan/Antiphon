@@ -169,10 +169,10 @@ public sealed class StandingSpecialistProvisioner
     /// </summary>
     internal static void RequireCheckLaunchToolPolicy(SpecialistSpec spec, AgentKind effectiveKind)
     {
-        if (effectiveKind == AgentKind.Codex)
-            throw new ConflictException(
-                "Codex Check execution is pending CARD-0167 agent-path configuration injection and CARD-0415 no-tools certification.",
-                "specialist_tool_policy_pending_dependency");
+        // Static: a kind whose Check execution is pending a dependency (Codex) answers through the
+        // Default registry.
+        if (AgentKindIntegrations.Default.For(effectiveKind).Specialist.CheckLaunchRefusal is { } pending)
+            throw new ConflictException(pending, "specialist_tool_policy_pending_dependency");
         if (effectiveKind != AgentKind.ClaudeCode)
             throw new ConflictException(
                 "This provider has no supported Check interpreter tool policy.",

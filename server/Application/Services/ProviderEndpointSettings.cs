@@ -39,8 +39,7 @@ public static class ProviderEndpointSettings
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static bool IsSupported(AgentKind kind) =>
-        kind is AgentKind.ClaudeCode or AgentKind.Grok or AgentKind.Codex;
+    public static bool IsSupported(AgentKind kind) => SupportedKinds.Contains(kind);
 
     /// <summary>Codex names the key variable through <c>env_key</c>, so it must name a key.</summary>
     public static bool RequiresKeyName(AgentKind kind) => AgentKindIntegrations.Default.For(kind).RequiresProviderKeyName;

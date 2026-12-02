@@ -1,7 +1,7 @@
-﻿using Antiphon.Server.Application.Settings;
+﻿using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -9,8 +9,11 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Durable seat reconciliation only. Provider work stays in the existing launch/qualification owners.</summary>
 public sealed class StandingSpecialistSeatService(
     IStandingSpecialistSeatStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks, ISetBasedWriter writer,
-    IOptions<DelegationSettings> options, TimeProvider time, IStandingSpecialistSeatRuntime runtime)
+    IOptions<DelegationSettings> options, TimeProvider time, IStandingSpecialistSeatRuntime runtime,
+    IAgentKindIntegrations? kindIntegrations = null)
 {
+    private readonly IAgentKindIntegrations _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+
     public async Task ReconcileAsync(CancellationToken ct)
     {
         var settings = options.Value;
@@ -98,10 +101,12 @@ public sealed class StandingSpecialistSeatService(
                     state.Status = StandingSpecialistCandidateStatus.Unqualified;
                     state.QualificationAuthorization = Guid.NewGuid();
                 }
-                if (pair.AgentKind == AgentKind.Codex)
+                // A kind whose specialist execution is pending a dependency (Codex).
+                if (pair.AgentKind is { } pairKind
+                    && _kindIntegrations.For(pairKind).Specialist.PendingDependencyReason is { } pending)
                 {
                     state.Status = StandingSpecialistCandidateStatus.PendingDependency;
-                    state.Reason = "Pending CARD-0167 agent-path injection and CARD-0415 capability certification.";
+                    state.Reason = pending;
                     continue;
                 }
                 if (index == 0) state.PhysicalAgentId = owner.Id;

@@ -200,7 +200,7 @@ public static class InstructionBundleComposer
         string resolvedExecutable, IReadOnlyList<string> resolvedOtherArgs, int commandLineBudgetChars,
         int grokRulesMaxFileBytes)
     {
-        if (kind is not AgentKind.ClaudeCode and not AgentKind.Codex and not AgentKind.Grok)
+        if (!AgentPinnedInstructionService.IsRuntimeSupported(kind))
             throw new InvalidOperationException("This provider does not support pinned instruction injection.");
         if (commandLineBudgetChars <= 0 || grokRulesMaxFileBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(commandLineBudgetChars), "Instruction budgets must be positive.");
