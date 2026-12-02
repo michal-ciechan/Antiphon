@@ -3232,17 +3232,16 @@
       "reason": "cap",
       "owed": 79,
       "first": [
+        "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionGenerationExitTests",
-        "AgentAttachHerdrTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests"
       ],
       "owedClasses": [
-        "AgentAttachHerdrTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
@@ -3294,6 +3293,7 @@
         "OutputDistillationDispatchTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
+        "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshServiceTests",
@@ -8345,17 +8345,16 @@
       "reason": "cap",
       "owed": 157,
       "first": [
+        "AgentTaskDispatchBaseGuardTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryPersistenceTests",
         "CapacityRecoveryTaskTests",
         "ChannelBridgeTests",
         "ChannelOutboundUnifiedTransportTests",
         "GrokDelegateEndToEndTests",
-        "HerdrSupervisionFailureEvidenceTests",
-        "ModelAvailabilityTests"
+        "HerdrSupervisionFailureEvidenceTests"
       ],
       "owedClasses": [
-        "AgentAttachHerdrTests",
         "AgentBundleAttachmentTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
@@ -8363,6 +8362,7 @@
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskDeadSessionReconciliationTests",
+        "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskInputSpillTests",
         "AgentTaskInternalDecisionLifecycleTests",
@@ -22348,6 +22348,7 @@
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentStartRecoveryTests",
@@ -22370,7 +22371,6 @@
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
         "PhoneHomeRestartResumeTests",
-        "PinnedCodexProfileDispatchLaunchTests",
         "RemoteExecutableLaunchTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -25158,6 +25158,7 @@
     {
       "path": "server/Application/Services/HerdrLane.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "AgentSessionBackendTests",
         "HerdrBoundaryGuardTests",
         "SessionReconciliationServiceTests"
@@ -28784,11 +28785,11 @@
     {
       "path": "server/Application/Settings/SupervisionSettings.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskDeliveryWatchdogTests",
-        "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandMonitoringTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskReplyIntegrationTests",
