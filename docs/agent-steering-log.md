@@ -763,8 +763,8 @@ master, roughly once an hour.
 
 **What the owner preferred:** Push only a couple of times a day. Verified work stacks on a local branch between
 pushes. After Phase 9 batch 17, pause Phase 9 and work through the `status:backlog` GitHub issues from the lowest
-number up (someone else is going from the top down). Mark each issue `status:in-progress` before picking it up and
-`status:review` when its first cut is done. Aim for working functionality quickly, without full review or wide
+number up (someone else is going from the top down). Mark each issue `status:in-progress` before picking it up, and
+`status:review` only once its commit is pushed to origin/master. Aim for working functionality quickly, without full review or wide
 test runs. Use one worktree, one issue after another. Push everything together after 3-4 issues, when the backlog is
 empty, or after 6-8 hours, and keep rebasing in between. EF migrations are fine for issues if each one has a test
 proving it works; the migrations can be re-squashed later.
