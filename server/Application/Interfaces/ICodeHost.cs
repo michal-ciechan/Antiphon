@@ -31,6 +31,10 @@ public interface ICodeHost
     Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult<CodeHostRepositoryIdentity?>(null);
 
+    /// <summary>Optional, bounded evidence for review templates.</summary>
+    Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
+        string sha, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>?>(null);
+
     /// <summary>The changed files with line stats over <paramref name="range"/>.</summary>
     Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct);
 
@@ -177,6 +181,17 @@ public sealed record CodeHostRange(string BaseSha, string HeadSha, string? Since
     public bool IsIncremental => SinceSha is not null;
 }
 
+public enum CodeHostTemplateEvidence
+{
+    Languages,
+    DefaultBranch,
+    LinkedIssues,
+    Checks,
+    Reviews,
+    CommentsSince,
+    FilesViewed,
+}
+
 public enum CodeHostPullRequestState
 {
     Open,
@@ -198,7 +213,8 @@ public sealed record CodeHostPullRequest(
     string? Url,
     CodeHostPullRequestState State,
     bool IsDraft,
-    CodeHostRepositoryIdentity? Repository = null);
+    CodeHostRepositoryIdentity? Repository = null,
+    IReadOnlyList<string>? Labels = null);
 
 public enum CodeHostFileStatus
 {

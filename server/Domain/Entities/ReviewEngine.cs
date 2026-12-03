@@ -94,6 +94,9 @@ public sealed class ReviewRun
     /// <summary>SHA-256 of the workflow definition this run started on (design 3.3).</summary>
     public string? WorkflowHash { get; set; }
 
+    /// <summary>The prompt templates and render settings pinned when the run first renders a template.</summary>
+    public string? TemplateSnapshotJson { get; set; }
+
     /// <summary>
     /// GitHub #120: the CLI profile this run's reviewers use on the <c>cli</c> transport, ahead of the group, repo and
     /// instance profiles (an eval case's <c>cliProfile</c>, or the create-run request's). Null: no run-level choice.

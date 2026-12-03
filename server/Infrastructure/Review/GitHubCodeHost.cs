@@ -102,6 +102,69 @@ public sealed class GitHubCodeHost(
             : pullRequest;
     }
 
+    public async Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
+        string sha, CancellationToken ct)
+    {
+        async Task<JsonDocument> ReadAsync(string path) =>
+            Parse(await GetAsync(target, path, JsonMediaType, ct), "template evidence");
+
+        var repo = RepoPath(target);
+        switch (kind)
+        {
+            case CodeHostTemplateEvidence.Languages:
+                using (var result = await ReadAsync($"{repo}/languages"))
+                    return result.RootElement.EnumerateObject().Take(100).Select(item => $"{item.Name}: {item.Value}").ToArray();
+            case CodeHostTemplateEvidence.DefaultBranch:
+                using (var result = await ReadAsync(repo))
+                    return Text(result.RootElement, "default_branch") is { } branch ? [branch] : null;
+            case CodeHostTemplateEvidence.Checks:
+                using (var checks = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}/check-runs?per_page=100"))
+                using (var statuses = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}/status?per_page=100"))
+                    return new[] { $"Combined status: {Text(statuses.RootElement, "state")}" }.Concat(
+                        statuses.RootElement.GetProperty("statuses").EnumerateArray().Take(100)
+                            .Select(item => $"{Text(item, "context")}: {Text(item, "state")}")).Concat(
+                        checks.RootElement.GetProperty("check_runs").EnumerateArray().Take(100)
+                            .Select(item => $"{Text(item, "name")}: {Text(item, "status")} {Text(item, "conclusion")}")).ToArray();
+            case CodeHostTemplateEvidence.Reviews:
+                using (var result = await ReadAsync($"{repo}/pulls/{RequirePr(target)}/reviews?per_page=100"))
+                    return result.RootElement.EnumerateArray().Take(100).Select(item =>
+                        $"{Text(item.GetProperty("user"), "login")}: {Text(item, "state")}").ToArray();
+            case CodeHostTemplateEvidence.CommentsSince:
+                using (var commit = await ReadAsync($"{repo}/commits/{Uri.EscapeDataString(sha)}"))
+                {
+                    var date = Text(commit.RootElement.GetProperty("commit").GetProperty("committer"), "date");
+                    if (!DateTimeOffset.TryParse(date, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal, out var since))
+                        return null;
+                    using var comments = await ReadAsync($"{repo}/issues/{RequirePr(target)}/comments?per_page=100&since={Uri.EscapeDataString(since.ToString("O"))}");
+                    return comments.RootElement.EnumerateArray().Take(100)
+                        .Where(item => DateTimeOffset.TryParse(Text(item, "created_at"), out var when) && when > since)
+                        .Select(item => $"{Text(item, "created_at")} {Text(item.GetProperty("user"), "login")}: {Text(item, "body")}").ToArray();
+                }
+            case CodeHostTemplateEvidence.LinkedIssues:
+            case CodeHostTemplateEvidence.FilesViewed:
+                using (var pull = await ReadAsync($"{repo}/pulls/{RequirePr(target)}"))
+                {
+                    if (Text(pull.RootElement, "node_id") is not { } id)
+                        return null;
+                    var connection = kind == CodeHostTemplateEvidence.LinkedIssues ? "closingIssuesReferences" : "files";
+                    var fields = kind == CodeHostTemplateEvidence.LinkedIssues ? "number url title" : "path viewerViewedState";
+                    var query = "query($id: ID!) { node(id: $id) { ... on PullRequest { "
+                        + connection + "(first: 100) { nodes { " + fields + " } } } } }";
+                    using var result = await GraphQlAsync(target, query, new Dictionary<string, object?> { ["id"] = id }, ct);
+                    if (result.RootElement.GetProperty("data").GetProperty("node") is not { ValueKind: JsonValueKind.Object } node
+                        || !node.TryGetProperty(connection, out var items) || items.ValueKind != JsonValueKind.Object)
+                        return null;
+                    return items.GetProperty("nodes").EnumerateArray().Take(100).Where(item => item.ValueKind == JsonValueKind.Object)
+                        .Select(item => kind == CodeHostTemplateEvidence.LinkedIssues
+                            ? $"#{item.GetProperty("number")} {Text(item, "title")} {Text(item, "url")}"
+                            : $"{Text(item, "path")}: {Text(item, "viewerViewedState")}").ToArray();
+                }
+            default:
+                return null;
+        }
+    }
+
     public async Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct)
     {
         var issuer = ApiRoot(Host(target));
@@ -868,7 +931,9 @@ public sealed class GitHubCodeHost(
             Text(head, "sha") ?? "",
             Text(root, "html_url"),
             state,
-            root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True);
+            root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
+            Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null);
     }
 
     public static CodeHostChangedFile ParseFile(JsonElement file) => new(

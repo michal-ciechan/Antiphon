@@ -10280,18 +10280,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
         "ReviewRunsListApiTests",
         "ByoaBearerAndHistoryTests",
         "ReviewPackDispatchApiTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "DecisionChainTests",
         "ReviewCodeHostAuditTests",
         "ReviewCrossCheckDedupeTests",
-        "ReviewRunCloseApiTests",
-        "ReviewFixVerifierTests"
+        "ReviewRunCloseApiTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -10312,6 +10312,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinStoreTests",
         "WholeMigrationHistoryTests"
@@ -10666,9 +10667,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 650,
+      "classes": 651,
       "reason": "cap",
-      "owed": 625,
+      "owed": 626,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11172,6 +11173,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
@@ -11309,9 +11311,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 649,
+      "classes": 650,
       "reason": "cap",
-      "owed": 624,
+      "owed": 625,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -11814,6 +11816,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
@@ -12036,9 +12039,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 649,
+      "classes": 650,
       "reason": "cap",
-      "owed": 624,
+      "owed": 625,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -12541,6 +12544,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
@@ -12712,9 +12716,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 650,
+      "classes": 651,
       "reason": "cap",
-      "owed": 625,
+      "owed": 626,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -13218,6 +13222,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunOpenIdentityMigrationTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",
@@ -17744,9 +17749,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 553,
+      "classes": 554,
       "reason": "cap",
-      "owed": 528,
+      "owed": 529,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -18169,6 +18174,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewReplyDispatcherPostgresTests",
         "ReviewRoundReaderTests",
+        "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewSignInApiTests",
         "ReviewSourcePinStoreTests",
         "ReviewStoreTests",

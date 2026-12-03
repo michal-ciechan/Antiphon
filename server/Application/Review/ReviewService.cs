@@ -138,7 +138,7 @@ public sealed class ReviewService(
         CreateRunAsync(request, trigger, steerPrompt, repositoryKey: null, ct);
 
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
-        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct)
+        CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -227,6 +227,7 @@ public sealed class ReviewService(
             WorkflowName = workflow.Name,
             WorkflowHash = workflow.Hash,
             WorkflowRevisionId = workflow.Id,
+            TemplateSnapshotJson = templateCandidate is null ? null : ReviewWalk.ToJson(templateCandidate),
             SteerPrompt = steer,
             StartedAt = now,
             UpdatedAt = now,

@@ -68,8 +68,8 @@ internal static class ReviewSummaryRenderer
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
                 {
                     if (templateOverride.Text is { } text)
-                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source,
-                            sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal));
+                        ReviewStateTemplate.Record(walk, "publish", text, templateOverride.Source ?? "instance",
+                            sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal), final);
                     return new(final, summaryOnly.Count);
                 }
             }

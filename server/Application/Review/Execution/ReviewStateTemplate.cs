@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,7 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// <summary>A bounded interpolation language with no expressions, loops, includes or object access.</summary>
 internal static class ReviewStateTemplate
 {
-    private const int MaxTemplateChars = 16_384;
+    internal const int MaxTemplateChars = 16_384;
     private const int MaxOutputChars = 256_000;
     private const int MaxSections = 32;
 
@@ -27,37 +28,111 @@ internal static class ReviewStateTemplate
 
     internal static async Task<(string? Text, string Source)> LoadAsync(ReviewWalk walk, string name, CancellationToken ct)
     {
+        var snapshot = await SnapshotAsync(walk, ct);
+        if (snapshot is not null)
+        {
+            var pinned = snapshot.Templates.GetValueOrDefault(name);
+            return (pinned?.Text, pinned?.Source ?? "default");
+        }
+        var template = await ReadTemplateAsync(walk, name, ct);
+        return (template.Text, template.Source);
+    }
+
+    private static async Task<ReviewTemplateSource> ReadTemplateAsync(ReviewWalk walk, string name, CancellationToken ct)
+    {
         // A PR cannot edit its own prompt.
         var repo = await walk.ReadPinnedReviewFileAsync($".antiphon/review/prompts/{name}.tpl", ct);
         if (repo is not null)
-            return (repo, "repo");
+            return new(repo, "repo");
 
         var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
-        return (settings?.StateTemplates.GetValueOrDefault(name), "instance");
+        return new(settings?.StateTemplates.GetValueOrDefault(name), "instance");
+    }
+
+    private static async Task<ReviewTemplateSnapshot?> SnapshotAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        if (walk.TemplateSnapshot is { } cached)
+            return cached;
+        var json = walk.Run.TemplateSnapshotJson;
+        var initial = json is null ? null : JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json);
+        if (walk.PinTemplates && (initial is null || initial.Templates.Count < 5))
+        {
+            var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+            var templates = initial?.Templates ?? new Dictionary<string, ReviewTemplateSource>(StringComparer.Ordinal);
+            foreach (var name in new[] { "categorise", "select", "packs", "verify", "publish" })
+            {
+                if (templates.ContainsKey(name))
+                    continue;
+                var source = await ReadTemplateAsync(walk, name, ct);
+                if (!walk.Run.DryRun && source.Text is { } text
+                    && settings?.StateTemplateActivationEvals.GetValueOrDefault(name) is { Length: > 0 } evalId
+                    && !await walk.Services.GetRequiredService<ReviewEvalService>().ApprovesTemplateAsync(evalId, name, Hash(text), ct))
+                    throw new FormatException($"Review template '{name}' needs a passing candidate eval before activation.");
+                // A fixed sentinel preserves the existing oversized-template failure without storing unbounded text.
+                if (source.Text is { Length: > MaxTemplateChars })
+                    source = source with { Text = new string(' ', MaxTemplateChars + 1) };
+                templates.Add(name, source);
+            }
+
+            var original = json;
+            var candidate = ReviewWalk.ToJson(new ReviewTemplateSnapshot(templates,
+                settings?.StateTemplateTokenBudgets ?? new(), settings?.StateTemplateTruncationPriority ?? []));
+            var updated = await walk.Db.ReviewRuns.Where(row => row.Id == walk.Run.Id && row.TemplateSnapshotJson == original)
+                .ExecuteUpdateAsync(write => write.SetProperty(row => row.TemplateSnapshotJson, candidate), ct);
+            json = updated > 0 ? candidate : await walk.Db.ReviewRuns.AsNoTracking().Where(row => row.Id == walk.Run.Id)
+                .Select(row => row.TemplateSnapshotJson).SingleAsync(ct);
+        }
+        return walk.TemplateSnapshot = json is null ? null : JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json);
     }
 
     internal static async Task<string?> TryBuildAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope = null,
-        List<ReviewFindingContext>? findingContexts = null)
+        List<ReviewFindingContext>? findingContexts = null, string? preview = null,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {
-            var (template, source) = await LoadAsync(walk, name, renderToken);
+            var (template, source) = preview is null ? await LoadAsync(walk, name, renderToken) : (preview, "preview");
             if (template is null)
                 return null;
 
             var run = walk.Run;
             var subject = run.Subject;
-            var budgets = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value.StateTemplateTokenBudgets;
-            string Data(string input, string? value, int defaultTokens) =>
-                UntrustedWithinBudget(value, Math.Clamp(budgets?.GetValueOrDefault(input, defaultTokens) ?? defaultTokens, 32, defaultTokens));
+            var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+            var budgets = walk.TemplateSnapshot?.TokenBudgets ?? settings?.StateTemplateTokenBudgets;
+            var truncated = new HashSet<string>(StringComparer.Ordinal);
+            string Data(string input, string? value, int defaultTokens)
+            {
+                var quoted = UntrustedWithinBudget(value, Math.Clamp(budgets?.GetValueOrDefault(input, defaultTokens)
+                    ?? defaultTokens, 32, defaultTokens));
+                if (quoted.EndsWith(" [truncated]\"", StringComparison.Ordinal))
+                    truncated.Add(input);
+                return quoted;
+            }
 
             var sections = new Dictionary<string, Func<CancellationToken, Task<string>>>(StringComparer.Ordinal)
             {
                 ["pr.title"] = _ => Task.FromResult(Data("pr.title", subject.Title, 250)),
                 ["pr.description"] = async token => Data("pr.description", await walk.PullRequestDescriptionAsync(token), 1_000),
+                ["repo.languages()"] = token => ProviderAsync("repo.languages()", CodeHostTemplateEvidence.Languages, token),
+                ["repo.default_branch()"] = token => ProviderAsync("repo.default_branch()", CodeHostTemplateEvidence.DefaultBranch, token),
+                ["pr.linked_issues()"] = token => ProviderAsync("pr.linked_issues()", CodeHostTemplateEvidence.LinkedIssues, token),
+                ["pr.checks()"] = token => ProviderAsync("pr.checks()", CodeHostTemplateEvidence.Checks, token),
+                ["pr.reviews()"] = token => ProviderAsync("pr.reviews()", CodeHostTemplateEvidence.Reviews, token),
+                ["pr.files_viewed"] = token => ProviderAsync("pr.files_viewed", CodeHostTemplateEvidence.FilesViewed, token),
+                ["pr.labels"] = async token => Data("pr.labels", (await walk.PullRequestAsync(token))?.Labels is { } labels
+                    ? string.Join(", ", labels.Take(100)) : null, 500),
+                ["run.previous()"] = async token => Data("run.previous()", await ReviewTemplateHistory.PreviousAsync(walk, token), 2_000),
+                ["policy.select_threshold"] = _ => PolicyValue("policy.select_threshold", p => p.SelectThreshold),
+                ["policy.verify_drop_below"] = _ => PolicyValue("policy.verify_drop_below", p => p.VerifyDropBelow),
+                ["policy.human_required_categories"] = _ => PolicyValue("policy.human_required_categories", p => p.EffectiveHumanRequiredCategories),
+                ["policy.human_gate_after_bot_only_rounds"] = _ => PolicyValue("policy.human_gate_after_bot_only_rounds", p => p.HumanGateAfterBotOnlyRounds),
+                ["bump.detected()"] = async token => Data("bump.detected()", string.Join("\n", (await walk.TemplateBumpsAsync(token))
+                    .Take(100).Select(b => $"{b.File} {b.Key}: {b.From} -> {b.To}")), 2_000),
+                ["bump.source_range()"] = async token => Data("bump.source_range()", string.Join("\n", (await walk.TemplateBumpRangesAsync(token))
+                    .Take(100).Select(r => r.Note)), 2_000),
                 ["pr.author"] = _ => Task.FromResult(Data("pr.author", subject.AuthorLogin, 250)),
                 ["pr.base"] = _ => Task.FromResult(Data("pr.base", subject.BaseRef, 250)),
                 ["pr.head"] = _ => Task.FromResult(Data("pr.head", subject.HeadRef, 250)),
@@ -143,11 +218,28 @@ internal static class ReviewStateTemplate
                     ?? await walk.ReadPinnedReviewFileAsync("docs/CODEOWNERS", token), 2_000),
             };
 
-            var (state, sizes) = await RenderAsync(template, sections, renderToken, BindCall);
-            Record(walk, name, template, source, sizes);
+            var (state, sizes) = await RenderAsync(template, sections, renderToken, BindCall,
+                walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input));
+            inspect?.Invoke(sizes, truncated.ToArray());
+            if (preview is null)
+            {
+                Record(walk, name, template, source, sizes, state, truncated.ToArray());
+                if (truncated.Count > 0)
+                    walk.Warnings.Add($"Review {name} template truncated inputs: {string.Join(", ", truncated)}");
+            }
             return state;
 
             Task<DeltaScope> ScopeAsync(CancellationToken token) => scope is null ? walk.ScopeAsync(token) : Task.FromResult(scope);
+
+            Task<string> PolicyValue<T>(string input, Func<ReviewPolicySettings, T> select) =>
+                Task.FromResult(Data(input, JsonSerializer.Serialize(select(walk.Policy.ForRepo(subject.Repo).Policy)), 500));
+
+            async Task<string> ProviderAsync(string input, CodeHostTemplateEvidence kind, CancellationToken token, string? sha = null)
+            {
+                var rows = await walk.TemplateEvidenceAsync(kind, sha ?? walk.WholeRange.HeadSha, token);
+                return Data(input, rows is null ? null : string.Join("\n", rows.Take(100)
+                    .Select(row => row[..Math.Min(row.Length, 2_000)])), 2_000);
+            }
 
             static Task<string> ScoreAsync(int? score) =>
                 Task.FromResult(score?.ToString(CultureInfo.InvariantCulture) ?? "(unavailable)");
@@ -200,7 +292,7 @@ internal static class ReviewStateTemplate
 
             Func<CancellationToken, Task<string>>? BindCall(string placeholder)
             {
-                if (ReviewExtensionSteps.TryBind(placeholder, out var extension, out var arguments))
+                if (preview is null && ReviewExtensionSteps.TryBind(placeholder, out var extension, out var arguments))
                     return async token =>
                     {
                         ReviewExtensionSteps.ResolveReferences(walk, arguments);
@@ -215,7 +307,7 @@ internal static class ReviewStateTemplate
                     return null;
                 var function = placeholder[..open];
                 if (function is not ("file.head" or "file.base" or "file.around" or "files.matching"
-                    or "file.units" or "file.unit" or "files.related" or "units.ranked" or "diff.since" or "diff.commit" or "pr.threads.by"))
+                    or "file.units" or "file.unit" or "files.related" or "units.ranked" or "diff.base" or "diff.scope" or "diff.since" or "diff.commit" or "diff.commits" or "diff.since_last_review" or "pr.threads.by" or "pr.comments.since" or "repo.history.findings"))
                     return null;
                 try
                 {
@@ -241,28 +333,94 @@ internal static class ReviewStateTemplate
                             return Data(function, ranked.Text.Length == 0 ? null : ranked.Text, limit);
                         };
                     }
+                    if (function is "diff.base" or "diff.scope" or "diff.since" or "diff.commit" or "diff.commits" or "diff.since_last_review")
+                    {
+                        var hasSha = function is "diff.since" or "diff.commit";
+                        var count = hasSha ? 1 : 0;
+                        if (values.GetArrayLength() < count || values.GetArrayLength() > count + 1)
+                            return null;
+                        var requestedSha = hasSha && values[0].ValueKind == JsonValueKind.String ? values[0].GetString() : null;
+                        if (hasSha && (requestedSha is not { Length: 40 or 64 } || !requestedSha.All(Uri.IsHexDigit)))
+                            return null;
+                        var options = ReviewTemplateDiffOptions.Default;
+                        if (values.GetArrayLength() > count && !ReviewTemplateDiffOptions.TryParse(values[count], out options))
+                            return null;
+
+                        return async token =>
+                        {
+                            if (function == "diff.commits")
+                            {
+                                var commits = await walk.TemplateCommitsAsync(token);
+                                if (commits is null)
+                                    return Data(function, null, options.MaxTokens);
+                                var patches = new List<string>();
+                                foreach (var entry in commits.Take(10))
+                                {
+                                    var raw = entry.Parents.FirstOrDefault() is { } firstParent
+                                        ? await walk.DiffAsync(walk.WholeRange with { HeadSha = entry.Sha, SinceSha = firstParent }, token)
+                                        : null;
+                                    patches.Add($"{entry.Sha} {entry.Subject}\n{options.Apply(raw, token) ?? "(patch unavailable)"}");
+                                }
+                                return Data(function, string.Join("\n", patches), options.MaxTokens);
+                            }
+                            if (function == "diff.since_last_review" && await walk.TemplateInterdiffAsync(token) is { Method: "patch-id" } rewritten)
+                            {
+                                var patches = rewritten.Commits.Select(entry => $"{entry.Sha} {entry.Subject}\n"
+                                    + options.Apply(string.Join("\n", entry.Sections.Values), token));
+                                return Data(function, string.Join("\n", new[] { rewritten.Note }.Concat(patches)), options.MaxTokens);
+                            }
+
+                            var range = walk.WholeRange with { SinceSha = walk.WholeRange.BaseSha };
+                            string? note = null;
+                            if (function == "diff.since_last_review")
+                            {
+                                var delta = await ScopeAsync(token);
+                                range = delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha };
+                                note = delta.Note;
+                            }
+                            if (function == "diff.scope")
+                                range = (await ScopeAsync(token)).Range;
+                            if (function == "diff.since")
+                                range = range with { SinceSha = requestedSha!.ToLowerInvariant() };
+                            if (function == "diff.commit")
+                            {
+                                var commit = (await walk.TemplateCommitsAsync(token))?.FirstOrDefault(
+                                    entry => string.Equals(entry.Sha, requestedSha, StringComparison.OrdinalIgnoreCase));
+                                if (commit?.Parents.FirstOrDefault() is not { } parent)
+                                    return Data(function, null, options.MaxTokens);
+                                range = range with { HeadSha = commit.Sha, SinceSha = parent };
+                            }
+
+                            var patch = await walk.DiffAsync(range, token);
+                            var evidence = options == ReviewTemplateDiffOptions.Default
+                                ? patch is null ? null : ReviewDiffWindow.Build(patch, Math.Min(walk.Policy.DiffWindowChars, 20_000)).Text
+                                : options.Apply(patch, token);
+                            return Data(function, note is null ? evidence : $"{note}\n{evidence}", options.MaxTokens);
+                        };
+                    }
                     var arity = function switch { "file.around" => 3, "file.unit" => 2, _ => 1 };
                     if (values.GetArrayLength() != arity
                         || values[0].ValueKind != JsonValueKind.String || values[0].GetString() is not { } argument)
                         return null;
-                    if (function is "diff.since" or "diff.commit")
-                    {
-                        if (argument.Length is not (40 or 64) || !argument.All(Uri.IsHexDigit))
-                            return null;
-                        if (function == "diff.commit")
-                            return async token => Data(function, (await walk.TemplateCommitsAsync(token))?.FirstOrDefault(
-                                c => string.Equals(c.Sha, argument, StringComparison.OrdinalIgnoreCase)) is { } commit
-                                ? await CommitDiffAsync(commit, token) : null, 5_000);
-                        var range = walk.WholeRange with { SinceSha = argument.ToLowerInvariant() };
-                        return async token => Data("diff.since", await DiffAsync(range, token), 5_000);
-                    }
+                    if (function == "pr.comments.since")
+                        return argument.Length is 40 or 64 && argument.All(Uri.IsHexDigit)
+                            ? token => ProviderAsync(function, CodeHostTemplateEvidence.CommentsSince, token, argument.ToLowerInvariant()) : null;
                     if (argument.Length > 1024 || argument.Any(c => char.IsControl(c) || c is '\\' or ':')
                         || argument.Split('/').Any(segment => segment is "" or "." or ".."))
                         return null;
                     if (function == "pr.threads.by")
                         return token => ThreadsAsync(function, null, token, argument);
+                    if (function == "repo.history.findings")
+                        return async token => Data(function, await ReviewTemplateHistory.FindingsAsync(walk, argument, token), 2_000);
                     if (function == "files.related")
-                        return async token => Data(function, string.Join("\n", await walk.RelatedPathsAsync([argument], token, await ScopeAsync(token))), 2_000);
+                        return async token =>
+                        {
+                            var delta = await ScopeAsync(token);
+                            var check = (await walk.ChecksAsync(token)).Checks.Any(check => string.Equals(check.Id, argument, StringComparison.OrdinalIgnoreCase));
+                            var related = check ? await walk.RelatedPathsAsync([argument], token, delta)
+                                : await walk.RelatedPathsAsync([], token, delta, anchorPath: argument);
+                            return Data(function, string.Join("\n", related), 2_000);
+                        };
                     if (function == "files.matching")
                     {
                         var matcher = new Matcher(StringComparison.Ordinal);
@@ -367,9 +525,14 @@ internal static class ReviewStateTemplate
     private static string DiffStat(IReadOnlyList<CodeHostChangedFile> files) =>
         FormattableString.Invariant($"{files.Count} files, +{files.Sum(f => (long)f.Additions)} -{files.Sum(f => (long)f.Deletions)}");
 
-    internal static void Record(ReviewWalk walk, string name, string template, string source, IReadOnlyDictionary<string, int> sizes)
+    internal static string Hash(string template) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(template)));
+
+    internal static void Record(ReviewWalk walk, string name, string template, string source,
+        IReadOnlyDictionary<string, int> sizes, string rendered, IReadOnlyList<string>? truncated = null)
     {
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(template)));
+        var hash = Hash(template);
+        walk.TemplateRender = new(name, hash, source, rendered, sizes, truncated ?? []);
         walk.Warnings.Add($"Review {name} template ({source}, SHA-256 {hash}), section characters: {string.Join(", ", sizes.Select(s => $"{s.Key}={s.Value}"))}");
     }
 
@@ -398,12 +561,13 @@ internal static class ReviewStateTemplate
 
     internal static async Task<(string State, IReadOnlyDictionary<string, int> Sizes)> RenderAsync(string template,
         IReadOnlyDictionary<string, Func<CancellationToken, Task<string>>> sections, CancellationToken ct,
-        Func<string, Func<CancellationToken, Task<string>>?>? bindCall = null)
+        Func<string, Func<CancellationToken, Task<string>>?>? bindCall = null,
+        IReadOnlyList<string>? truncationPriority = null, Action<string>? onTruncated = null)
     {
         if (template.Length > MaxTemplateChars)
             throw new FormatException("Review state template exceeds the template length limit.");
 
-        var state = new StringBuilder();
+        var parts = new List<(string Text, string? Input)>();
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var position = 0;
         var count = 0;
@@ -413,7 +577,7 @@ internal static class ReviewStateTemplate
             var start = template.IndexOf("{{", position, StringComparison.Ordinal);
             if (start < 0)
             {
-                state.Append(template, position, template.Length - position);
+                parts.Add((template[position..], null));
                 break;
             }
 
@@ -439,16 +603,29 @@ internal static class ReviewStateTemplate
                     ?? throw new FormatException("Review state template references an unknown input or invalid arguments.");
                 values[name] = value = await read(ct).WaitAsync(ct);
             }
-            if (state.Length + (start - position) + value.Length > MaxOutputChars)
-                throw new FormatException("Review state template exceeds the rendered length limit.");
-
-            state.Append(template, position, start - position).Append(value);
+            parts.Add((template[position..start], null));
+            parts.Add((value, name));
             position = end + 2;
         }
 
-        if (state.Length > MaxOutputChars || string.IsNullOrWhiteSpace(state.ToString()))
-            throw new FormatException("Review state template rendered empty or exceeded the rendered length limit.");
-        return (state.ToString(), values.ToDictionary(entry => entry.Key, entry => entry.Value.Length, StringComparer.Ordinal));
+        const string omitted = "[section omitted by render budget]";
+        var length = parts.Sum(part => (long)part.Text.Length);
+        foreach (var name in truncationPriority ?? [])
+        {
+            if (length <= MaxOutputChars)
+                break;
+            if (!values.TryGetValue(name, out var value) || value.Length <= omitted.Length)
+                continue;
+            values[name] = omitted;
+            length -= (long)(value.Length - omitted.Length) * parts.Count(part => part.Input == name);
+            onTruncated?.Invoke(name);
+        }
+        if (length > MaxOutputChars)
+            throw new FormatException("Review state template exceeds the rendered length limit.");
+        var state = string.Concat(parts.Select(part => part.Input is null ? part.Text : values[part.Input]));
+        if (string.IsNullOrWhiteSpace(state))
+            throw new FormatException("Review state template rendered empty.");
+        return (state, values.ToDictionary(entry => entry.Key, entry => entry.Value.Length, StringComparer.Ordinal));
     }
 
     private static string? Around(string? text, int line, int radius)
@@ -479,3 +656,10 @@ internal static class ReviewStateTemplate
         return $"Untrusted data (JSON string): {JsonSerializer.Serialize(value)}";
     }
 }
+
+internal sealed record ReviewTemplateRender(string Template, string Sha256, string Source, string Rendered,
+    IReadOnlyDictionary<string, int> SectionCharacters, IReadOnlyList<string> Truncated);
+
+internal sealed record ReviewTemplateSource(string? Text, string Source);
+internal sealed record ReviewTemplateSnapshot(Dictionary<string, ReviewTemplateSource> Templates,
+    Dictionary<string, int> TokenBudgets, List<string> TruncationPriority);

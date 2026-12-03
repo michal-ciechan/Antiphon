@@ -6,6 +6,8 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
 
@@ -22,6 +24,8 @@ public static class ReviewRunEndpoints
         if (!reads.HasInstanceScope(viewer))
             throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
+
+    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration);
 
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
@@ -179,6 +183,46 @@ public static class ReviewRunEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
         }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/template-render", async (Guid id, Guid executionId,
+            HttpContext http, ReviewReadScope reads, ReviewViewer viewer, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Rendered review templates");
+            http.Response.Headers.CacheControl = "no-store";
+            var render = await artifacts.ReadTemplateRenderAsync(id, executionId, ct);
+            return render is null ? Results.NotFound() : Results.Content(render, "application/json");
+        }).AllowRepositoryReview();
+
+        runs.MapPost("/{id:guid}/template-preview", async (Guid id, TemplatePreviewRequest request, HttpContext http,
+            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, AppDbContext db,
+            ReviewWorkflowService workflows, TimeProvider time, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review template previews");
+            http.Response.Headers.CacheControl = "no-store";
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify") || string.IsNullOrWhiteSpace(request.Text))
+                return Results.BadRequest();
+            var run = await store.FindRunAsync(ReviewRunScope.Instance, id, ReviewRunGraph.Walk, tracked: false, ct)
+                ?? throw reads.RunNotFound(id);
+            var iteration = request.Iteration is int number
+                ? run.Iterations.FirstOrDefault(item => item.Iteration == number)
+                : run.Iterations.MaxBy(item => item.Iteration);
+            if (iteration is null)
+                return Results.NotFound();
+            var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(http.RequestServices, db, run, iteration, workflow, time);
+            IReadOnlyDictionary<string, int>? sectionCharacters = null;
+            IReadOnlyList<string>? truncated = null;
+            try
+            {
+                var rendered = await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text,
+                    inspect: (sizes, dropped) => (sectionCharacters, truncated) = (sizes, dropped));
+                return Results.Ok(new { rendered, sectionCharacters, truncated });
+            }
+            catch (FormatException ex)
+            {
+                throw new BadRequestException(ex.Message, "invalid_review_template");
+            }
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/artifacts.zip", async (Guid id, HttpContext http,
             ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>

@@ -203,6 +203,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     /// <summary>Problems this node noted without failing (a refused commit status); the executor adds them to its summary.</summary>
     public List<string> Warnings { get; } = [];
+    internal bool PinTemplates { get; init; }
+    internal ReviewTemplateSnapshot? TemplateSnapshot { get; set; }
+    internal ReviewTemplateRender? TemplateRender { get; set; }
     internal ReviewExtensionCallCache ExtensionCalls { get; init; } = new();
 
     /// <summary>
@@ -416,6 +419,51 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             _templateCommitsRead = true;
         }
         return _templateCommits;
+    }
+
+    private readonly Dictionary<(CodeHostTemplateEvidence Kind, string Sha), IReadOnlyList<string>?> _templateEvidence = [];
+    private IReadOnlyList<ShippedBump>? _templateBumps;
+    private IReadOnlyList<ShippedRange>? _templateBumpRanges;
+
+    internal async Task<IReadOnlyList<string>?> TemplateEvidenceAsync(CodeHostTemplateEvidence kind, string sha, CancellationToken ct)
+    {
+        var key = (kind, sha);
+        if (_templateEvidence.TryGetValue(key, out var value))
+            return value;
+
+        try
+        {
+            value = await Host.ReadTemplateEvidenceAsync(Binding.Target, kind, sha, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unsupported or CodeHostFailureKind.NotFound
+            or CodeHostFailureKind.Rejected or CodeHostFailureKind.InvalidRequest)
+        {
+            value = null;
+        }
+
+        if (_templateEvidence.Count < 64)
+            _templateEvidence.Add(key, value);
+        return value;
+    }
+
+    internal async Task<IReadOnlyList<ShippedBump>> TemplateBumpsAsync(CancellationToken ct)
+    {
+        if (_templateBumps is not null)
+            return _templateBumps;
+        var sources = Policy.ForRepo(Run.Subject.Repo).Policy.ShippedSources;
+        if (sources is not { Count: > 0 } || !Host.Capabilities.CanReadFiles)
+            return _templateBumps = [];
+        return _templateBumps = await ReviewShippedChanges.DetectAsync(Host, Binding.Target,
+            WholeRange, await WholeFilesAsync(ct), sources, ct);
+    }
+
+    internal async Task<IReadOnlyList<ShippedRange>> TemplateBumpRangesAsync(CancellationToken ct)
+    {
+        if (_templateBumpRanges is not null)
+            return _templateBumpRanges;
+        var bumps = await TemplateBumpsAsync(ct);
+        return _templateBumpRanges = bumps.Count == 0 ? [] : await ReviewShippedChanges.ResolveAsync(
+            Services.GetRequiredService<CodeHostRouter>(), Run.Subject.Host, bumps, ct);
     }
 
     internal async Task<string?> TemplatePostingLoginAsync(CancellationToken ct)

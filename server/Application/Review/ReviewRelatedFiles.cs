@@ -42,6 +42,8 @@ internal static partial class ReviewRelatedFiles
 
         foreach (var path in catalog)
         {
+            if (seedPaths.Any(seed => DirectoryOf(seed) == DirectoryOf(path)))
+                Offer(path, 5);
             if (names.Contains(PairName(path)) && seedPaths.Any(seed => IsTest(seed) != IsTest(path)
                 && Family(seed) == Family(path)
                 && PairName(seed).Equals(PairName(path), StringComparison.OrdinalIgnoreCase)))
@@ -95,7 +97,7 @@ internal static partial class ReviewRelatedFiles
 
         void Offer(string path, int score)
         {
-            if (!changedPaths.Contains(path))
+            if (!changedPaths.Contains(path) && !seedPaths.Contains(path, StringComparer.Ordinal))
                 scores[path] = Math.Max(score, scores.GetValueOrDefault(path));
         }
     }

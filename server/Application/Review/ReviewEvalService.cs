@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
-public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null);
+public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
 
@@ -89,6 +89,15 @@ public sealed class ReviewEvalService(
             throw new ValidationException("modelCache", ex.Message);
         }
 
+        ReviewTemplateSnapshot? candidate = null;
+        if (request.Template is not null || request.TemplateText is not null)
+        {
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish")
+                || string.IsNullOrWhiteSpace(request.TemplateText) || request.TemplateText.Length > ReviewStateTemplate.MaxTemplateChars)
+                throw new ValidationException("template", "An eval candidate needs a known template and bounded template text.");
+            candidate = new(new() { [request.Template] = new(request.TemplateText, "eval") }, new(), []);
+        }
+
         var evalId = Guid.NewGuid().ToString("N")[..12];
         var started = new List<ReviewEvalStartedCase>();
         foreach (var c in cases)
@@ -96,7 +105,7 @@ public sealed class ReviewEvalService(
             var run = await reviews.CreateRunAsync(
                 new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
                     CliProfile: c.CliProfile, ModelCache: modelCache),
-                ReviewEvals.Trigger(evalId, suite, c.Name), null, ct);
+                ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate);
             started.Add(new(c.Name, run.Id));
         }
 
@@ -237,6 +246,27 @@ public sealed class ReviewEvalService(
 
         var tagged = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger))).Where(i => i.Tag is not null).ToList();
         return (tagged[0].Tag!.Value.Suite, tagged.Select(t => (t.RunId, t.Tag!.Value.Case)).ToList());
+    }
+
+    internal async Task<bool> ApprovesTemplateAsync(string evalId, string name, string hash, CancellationToken ct)
+    {
+        var score = await ScoreOneAsync(evalId, ct);
+        if (score.Cases.Count == 0 || score.Cases.Any(item => !item.Passed || item.RunId is null))
+            return false;
+        var runIds = score.Cases.Select(item => item.RunId!.Value).ToArray();
+        var runs = await db.ReviewRuns.AsNoTracking().Where(run => run.DryRun && runIds.Contains(run.Id))
+            .Select(run => new { run.Id, run.TemplateSnapshotJson }).ToListAsync(ct);
+        if (runs.Count != runIds.Length || runs.Any(run => run.TemplateSnapshotJson is not { } json
+            || System.Text.Json.JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json)
+                ?.Templates.GetValueOrDefault(name) is not { Source: "eval", Text: { } text }
+            || ReviewStateTemplate.Hash(text) != hash))
+            return false;
+
+        var marker = $"Review {name} template (eval, SHA-256 {hash}),";
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(node => runIds.Contains(node.RunId) && node.Status == ReviewNodeStatus.Succeeded && node.Warnings != null)
+            .Select(node => new { node.RunId, node.Warnings }).ToListAsync(ct);
+        return nodes.Any(node => node.Warnings!.Any(warning => warning.StartsWith(marker, StringComparison.Ordinal)));
     }
 
     private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)

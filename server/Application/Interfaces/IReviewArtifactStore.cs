@@ -18,6 +18,7 @@ public static class ReviewArtifactParts
     public const string Pack = "pack";
     public const string PackSpans = "pack-spans";
     public const string OutputMetadata = "output-metadata";
+    public const string TemplateRender = "template-render";
     public const string EvalState = "eval-state";
     private const string EvalChunkPrefix = "eval-state-";
 

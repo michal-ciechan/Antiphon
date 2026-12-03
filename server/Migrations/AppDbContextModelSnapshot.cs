@@ -8925,6 +8925,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("TemplateSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("WorkflowHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

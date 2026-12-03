@@ -138,6 +138,14 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         return new(events, reader.Peek() < 0 ? null : offset + events.Count);
     }
 
+    internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        return !Exclude && artifacts.Enabled
+            ? await artifacts.ReadAsync(execution.Location, 1, ReviewArtifactParts.TemplateRender, ct)
+            : null;
+    }
+
     public async Task<ReviewExecutionSummaryPageDto> ReadPageAsync(Guid runId, Guid executionId, string part, int? attempt,
         int offset, int? limit, CancellationToken ct)
     {

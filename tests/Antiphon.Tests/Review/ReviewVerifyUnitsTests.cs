@@ -323,6 +323,43 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Template_filters_diff_context_and_uses_optional_host_evidence()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
+            {{ diff.base({"context":0,"hunks_only":true,"files":["*.cs"],"order":"path"}) }}
+            {{ repo.languages() }} {{ pr.checks() }}
+            """);
+        world.Host.TemplateEvidence = (_, kind, sha) => kind == CodeHostTemplateEvidence.Languages && sha == "head"
+            ? ["C#: 2000"] : null;
+
+        var (request, _) = await world.VerifyAsync();
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("Unlock();");
+        context.ShouldNotContain("Release();");
+        context.ShouldNotContain("diff --git");
+        context.ShouldContain("C#: 2000");
+        context.ShouldContain("(unavailable)");
+    }
+
+    [Test]
+    public async Task Template_omits_the_declared_low_priority_section_before_the_higher_priority_section()
+    {
+        var template = string.Concat(Enumerable.Repeat("{{low}}", 13)) + "{{high}}";
+        var sections = new Dictionary<string, Func<CancellationToken, Task<string>>>
+        {
+            ["low"] = _ => Task.FromResult(new string('L', 20_000)),
+            ["high"] = _ => Task.FromResult("retained"),
+        };
+        var truncated = new List<string>();
+        var (rendered, sizes) = await ReviewStateTemplate.RenderAsync(template, sections, CancellationToken.None,
+            truncationPriority: ["low", "high"], onTruncated: truncated.Add);
+
+        rendered.ShouldEndWith("retained");
+        truncated.ShouldBe(["low"]);
+        sizes["low"].ShouldBeLessThan(20_000);
+    }
+
+    [Test]
     public async Task Template_lists_pinned_files_and_renders_commit_and_thread_evidence()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """

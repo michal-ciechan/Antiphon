@@ -222,6 +222,11 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>CARD-2219: the login reviews post as, per target (null: the host cannot tell).</summary>
     public Func<CodeHostTarget, string?>? PostingLogin { get; set; }
 
+    public Func<CodeHostTarget, CodeHostTemplateEvidence, string, IReadOnlyList<string>?>? TemplateEvidence { get; set; }
+
+    public Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
+        string sha, CancellationToken ct) => Task.FromResult(TemplateEvidence?.Invoke(target, kind, sha));
+
     public Task<string?> GetPostingLoginAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(PostingLogin?.Invoke(target));
 
     public async Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct)

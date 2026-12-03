@@ -1499,6 +1499,54 @@ Referenced inputs are resolved once per render. Diffs, commit listings, head pat
 metadata, threads, posting identity and bounded file reads also use the walk's caches.
 Text inputs are labeled and JSON-quoted. For these
 inputs, set `Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap.
+
+Diff calls accept a final JSON options object. For example,
+`{{ diff.base({"context":1,"hunks_only":true,"exclude":["**/*.lock"],"order":"risk","max_tokens":2000}) }}`
+shows a filtered excerpt of the pinned provider patch. Use `files` and `exclude` for exact-case
+repository globs, `renames:false` to omit renamed sections, and `ignore_whitespace:true` to
+omit adjacent whitespace-only replacements. Context can only be reduced to the requested
+radius from the context supplied by the provider. Hunk coordinates still describe the original
+patch. Risk ordering uses the review diff window's production, test and generated file ranks.
+`files.related("src/Lease.cs")` looks for nearby files, source/test pairs, imports and matching
+symbol definitions or references at the pinned head. Existing check IDs still select the
+check's configured related paths and discovered context.
+
+Optional host inputs include `repo.languages()`, `repo.default_branch()`, `pr.labels`,
+`pr.linked_issues()`, `pr.checks()`, `pr.reviews()`, `pr.files_viewed` and
+`pr.comments.since("full-commit-sha")`. The comment cutoff is the commit's committer timestamp.
+These provider reads are bounded to the first page and missing host evidence renders as
+unavailable. `run.previous()` reads earlier categorisation and outcomes for the same review
+subject. `repo.history.findings("src/Lease.cs")` returns up to 50 earlier findings and their
+last recorded disposition for that path in the same provider repository. Dry runs are excluded.
+
+Policy evidence includes `policy.select_threshold`, `policy.verify_drop_below`,
+`policy.human_required_categories` and `policy.human_gate_after_bot_only_rounds`. The
+`bump.detected()` and `bump.source_range()` inputs use the shipped-source policy and
+its existing bounded code-host resolution.
+
+Use `Review:Decisions:StateTemplateTruncationPriority` to list exact placeholder names in
+removal order when the overall render limit is reached. The renderer preserves literal template
+text and keeps the 256,000-character hard ceiling. Templates with no applicable priority
+entries still fail when they exceed that ceiling.
+
+Instance-wide reviewers can submit proposed text for an existing run to
+`POST /api/review-runs/{id}/template-preview` with `template`, `text`, and an optional
+`iteration`. The preview supports categorise, select, packs and verify with read-only evidence.
+When review artifact storage is enabled and PR text retention is permitted,
+`GET /api/review-runs/{id}/executions/{executionId}/template-render` shows the recorded override
+render, its SHA-256, section character counts and the inputs shortened by the renderer. This
+endpoint requires instance-wide review access and follows artifact retention.
+
+The first template read pins all five template overrides and their render budget settings in
+the run. Later rounds and executor restarts use that snapshot.
+
+To qualify a proposed override, submit a normal eval run with `template` and `templateText` in
+the request. Every case receives the candidate in its dry-run snapshot. Once all cases pass and
+at least one successful node has rendered that candidate, configure
+`Review:Decisions:StateTemplateActivationEvals:<name>` with the eval ID to require that proof
+for the named template. The gate verifies the candidate text's SHA-256 before a live run pins
+it. Without an eval ID for a template name, the existing direct configuration path remains available.
+
 For literal-argument calls, use the function name without parentheses or arguments as the
 budget key, for example `file.around`. The estimate
 uses four rendered characters per token and includes JSON escaping and the truncation marker.

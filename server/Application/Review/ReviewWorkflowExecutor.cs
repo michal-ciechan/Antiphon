@@ -233,7 +233,7 @@ public sealed class ReviewWorkflowExecutor(
             entry.SlidingExpiration = TimeSpan.FromMinutes(30);
             return new ReviewExtensionCallCache();
         });
-        var walk = new ReviewWalk(services, db, run, iteration, workflow, time) { ExtensionCalls = calls! };
+        var walk = new ReviewWalk(services, db, run, iteration, workflow, time) { ExtensionCalls = calls!, PinTemplates = true };
 
         try
         {
@@ -319,6 +319,7 @@ public sealed class ReviewWorkflowExecutor(
 
         NodeResult result;
         walk.Warnings.Clear();
+        walk.TemplateRender = null;
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache);
         try
@@ -352,6 +353,14 @@ public sealed class ReviewWorkflowExecutor(
 
         if (await SupersededAsync(walk, ct))
             return false;
+
+        if (walk.TemplateRender is { } render && walk.Services.GetService<IReviewArtifactStore>() is { Enabled: true } artifactStore
+            && walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText != true)
+        {
+            var snapshot = ReviewWalk.ToJson(render);
+            if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
+                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, execution), 1, ReviewArtifactParts.TemplateRender, snapshot, ct);
+        }
 
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
         // the run goes on along the node's fallback output, else its unlabelled edge.
