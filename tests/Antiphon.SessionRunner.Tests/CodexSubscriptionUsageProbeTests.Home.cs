@@ -49,7 +49,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
         answer.Primary.ShouldBeNull();
         var refusal = Should.Throw<InvalidOperationException>(() => CodexSubscriptionUsageProbe.CreateStartInfo(
-            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), null, fixture.AdditionalInteractiveHomes));
+            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), null, out _, fixture.AdditionalInteractiveHomes));
         refusal.Message.ShouldContain("overlaps an interactive home");
     }
 }

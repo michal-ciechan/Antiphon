@@ -195,7 +195,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     {
         using var fixture = new Replay("verified");
         var start = CodexSubscriptionUsageProbe.CreateStartInfo(
-            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot, fixture.AdditionalInteractiveHomes);
+            fixture.Settings, fixture.Settings.CodexQuota.Bindings.Single(), systemRoot, out _, fixture.AdditionalInteractiveHomes);
 
         start.Environment["CODEX_HOME"].ShouldBe(fixture.Home);
         if (string.IsNullOrEmpty(systemRoot))
