@@ -49,3 +49,7 @@ The repository-invariant sweep is the pre-cut gate. Run it against the intended 
 ## Script-model spawn lane overlap
 
 Pre-cut sweep `609130a6` at `2592ccc824f04dd85f71396fff02b23b4704f893` found both probes failed after entering the lane 1.8424047 seconds apart. The isolated replay on the same build satisfied the one-second assertion and missed the scheduling delay seen under sweep load. Both probes had met while holding their permits in the sweep. The test now uses that rendezvous as its overlap witness, with the existing 120-second watchdog bounding a missing peer.
+
+## Lane category guard read a diff fixture as source
+
+Review fix-verification commit `42fbbc12e625e3eac979c732e14d402fd8523ff4` landed a raw-string diff fixture containing the context line `public class LeaseTests { }`. The lane category guard read that line as a class declaration and counted a later real `[Test]` as one of its members. The land had no lane category guard run, so post-land verification task `48941c9d` caught the false positive on master.

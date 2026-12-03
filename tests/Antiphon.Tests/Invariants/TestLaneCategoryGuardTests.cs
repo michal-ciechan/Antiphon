@@ -1,4 +1,6 @@
-using Antiphon.Tests.TestHelpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
 using TUnit.Core;
 
@@ -15,9 +17,6 @@ public sealed class TestLaneCategoryGuardTests
     [Test]
     public void every_test_class_is_tagged_unit_xor_integration()
     {
-        var missing = new List<string>();
-        var both = new List<string>();
-        var methodBoth = new List<string>();
         var testsRoot = Path.Combine(RepoRoot, "tests", typeof(TestLaneCategoryGuardTests).Assembly.GetName().Name!);
         Directory.Exists(testsRoot).ShouldBeTrue("lane-guard-root-exists");
         // CARD-1729 phase 4: the server-free scripts classes moved to their own project keep this census.
@@ -37,30 +36,81 @@ public sealed class TestLaneCategoryGuardTests
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
 
-        foreach (var path in sourceFiles)
-        {
-            var lines = File.ReadAllLines(path);
-            var rel = Path.GetRelativePath(RepoRoot, path).Replace('\\', '/');
-            for (var i = 0; i < lines.Length; i++)
+        AssertLanes(sourceFiles.Select(path =>
+            (Path.GetRelativePath(RepoRoot, path).Replace('\\', '/'), File.ReadAllText(path))));
+    }
+
+    [Test]
+    public void source_census_reports_the_real_untagged_class_among_fixture_text()
+    {
+        const string source = """"
+            public class Fixtures
             {
-                if (!TryClassName(lines[i], out var name))
+                private const string Raw = """
+                    public class RawFixture
+                    {
+                        [Test]
+                        public void Case() { }
+                    }
+                    """;
+                private const string Verbatim = @"
+                    public class VerbatimFixture
+                    {
+                        [Test]
+                        public void Case() { }
+                    }";
+            }
+            /*
+            public class CommentFixture
+            {
+                [Test]
+                public void Case() { }
+            }
+            */
+            public sealed class UntaggedTests
+            {
+                [Test]
+                public void Case() { }
+            }
+            """";
+
+        Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", source)]))
+            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests");
+    }
+
+    private static void AssertLanes(IEnumerable<(string Path, string Source)> sources)
+    {
+        var missing = new List<string>();
+        var both = new List<string>();
+        var methodBoth = new List<string>();
+
+        foreach (var (path, source) in sources)
+        {
+            var root = CSharpSyntaxTree.ParseText(source, path: path).GetCompilationUnitRoot();
+            foreach (var declaration in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                // Keep the census of public and public sealed classes.
+                if (!declaration.Modifiers.Any(SyntaxKind.PublicKeyword)
+                    || declaration.Modifiers.Any(modifier =>
+                        !modifier.IsKind(SyntaxKind.PublicKeyword) && !modifier.IsKind(SyntaxKind.SealedKeyword)))
                     continue;
 
-                var attrs = PrecedingAttributes(lines, i);
-                var classUnit = attrs.Any(a => a.Contains("Category(\"Unit\")", StringComparison.Ordinal));
-                var classInteg = attrs.Any(a => a.Contains("Category(\"Integration\")", StringComparison.Ordinal));
-                var (hasTest, methodUnit, methodInteg) = ScanBody(lines, i + 1);
-                if (!hasTest)
+                var testMethods = declaration.Members.OfType<MethodDeclarationSyntax>()
+                    .Where(method => method.AttributeLists.SelectMany(list => list.Attributes).Any(IsTest))
+                    .ToArray();
+                if (testMethods.Length == 0)
                     continue;
 
-                var id = rel + "::" + name;
+                var classUnit = HasCategory(declaration.AttributeLists, "Unit");
+                var classInteg = HasCategory(declaration.AttributeLists, "Integration");
+                var id = path + "::" + declaration.Identifier.ValueText;
                 if (!classUnit && !classInteg)
                     missing.Add(id);
                 if (classUnit && classInteg)
                     both.Add(id);
-                if (classUnit && methodInteg)
+                if (classUnit && testMethods.Any(method => HasCategory(method.AttributeLists, "Integration")))
                     methodBoth.Add(id + " (Unit class has an Integration method)");
-                if (classInteg && methodUnit)
+                if (classInteg && testMethods.Any(method => HasCategory(method.AttributeLists, "Unit")))
                     methodBoth.Add(id + " (Integration class has a Unit method)");
             }
         }
@@ -70,80 +120,22 @@ public sealed class TestLaneCategoryGuardTests
         methodBoth.ShouldBeEmpty("methods that inherit one lane and declare the other: " + Format(methodBoth));
     }
 
-    private static bool TryClassName(string line, out string name)
-    {
-        name = "";
-        var trimmed = line.TrimStart();
-        const string pub = "public ";
-        if (!trimmed.StartsWith(pub, StringComparison.Ordinal))
-            return false;
-        trimmed = trimmed[pub.Length..];
-        if (trimmed.StartsWith("sealed class ", StringComparison.Ordinal))
-            trimmed = trimmed["sealed class ".Length..];
-        else if (trimmed.StartsWith("class ", StringComparison.Ordinal))
-            trimmed = trimmed["class ".Length..];
-        else
-            return false;
-        var end = 0;
-        while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] == '_'))
-            end++;
-        if (end == 0)
-            return false;
-        name = trimmed[..end];
-        return true;
-    }
+    private static bool IsTest(AttributeSyntax attribute) =>
+        AttributeName(attribute) is "Test" or "TestAttribute";
 
-    private static List<string> PrecedingAttributes(string[] lines, int classLine)
-    {
-        var attrs = new List<string>();
-        for (var j = classLine - 1; j >= 0; j--)
-        {
-            var t = lines[j].Trim();
-            if (t.Length == 0 || t.StartsWith("///", StringComparison.Ordinal) || t.StartsWith("//", StringComparison.Ordinal))
-                continue;
-            if (t.StartsWith('[') && t.Contains(']'))
-            {
-                attrs.Add(t);
-                continue;
-            }
-            break;
-        }
-        return attrs;
-    }
+    private static bool HasCategory(SyntaxList<AttributeListSyntax> lists, string category) =>
+        lists.SelectMany(list => list.Attributes).Any(attribute =>
+            AttributeName(attribute) is "Category" or "CategoryAttribute"
+            && attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax value
+            && value.Token.ValueText == category);
 
-    private static (bool HasTest, bool MethodUnit, bool MethodInteg) ScanBody(string[] lines, int start)
+    private static string AttributeName(AttributeSyntax attribute) => attribute.Name switch
     {
-        var hasTest = false;
-        var methodUnit = false;
-        var methodInteg = false;
-        var pending = new List<string>();
-        for (var k = start; k < lines.Length; k++)
-        {
-            if (TryClassName(lines[k], out _))
-                break;
-            var t = lines[k].Trim();
-            if (t.StartsWith('[') && t.Contains(']'))
-            {
-                pending.Add(t);
-                if (t.Contains("[Test]", StringComparison.Ordinal))
-                    hasTest = true;
-                continue;
-            }
-            if (t.StartsWith("public ", StringComparison.Ordinal))
-            {
-                if (pending.Any(a => a.Contains("[Test]", StringComparison.Ordinal)))
-                {
-                    hasTest = true;
-                    if (pending.Any(a => a.Contains("Category(\"Unit\")", StringComparison.Ordinal)))
-                        methodUnit = true;
-                    if (pending.Any(a => a.Contains("Category(\"Integration\")", StringComparison.Ordinal)))
-                        methodInteg = true;
-                }
-                pending.Clear();
-            }
-        }
-        return (hasTest, methodUnit, methodInteg);
-    }
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        QualifiedNameSyntax name => name.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax name => name.Name.Identifier.ValueText,
+        _ => "",
+    };
 
     private static string Format(IReadOnlyList<string> hits) =>
         hits.Count == 0 ? "(none)" : string.Join(", ", hits);
