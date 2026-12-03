@@ -86,10 +86,10 @@ public class ScriptModelSpawnLaneTests
         ScriptModelSpawnLimit.Resolve(processorCount, over, slot, isWindows).ShouldBe(expected);
     }
 
-    private static readonly TaskCompletionSource<long> ProbeA =
+    private static readonly TaskCompletionSource ProbeA =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static readonly TaskCompletionSource<long> ProbeB =
+    private static readonly TaskCompletionSource ProbeB =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static int ProbeGaveUp;
@@ -108,10 +108,11 @@ public class ScriptModelSpawnLaneTests
     [NativeLinuxOnly("Linux-only by construction: the probes must run at the same time to prove ScriptModelSpawnLimit is at least 2 wide, and CARD-1984 D-3 makes the lane 1 wide on Windows, so the second probe cannot start until the first gives up. W-1 pins the Windows width of 1. The case remains required on Linux.")]
     public async Task Probe_B_overlaps_probe_A() => await Overlap(ProbeB, ProbeA);
 
-    private static async Task Overlap(TaskCompletionSource<long> mine, TaskCompletionSource<long> peer)
+    private static async Task Overlap(TaskCompletionSource mine, TaskCompletionSource peer)
     {
-        var started = Stopwatch.GetTimestamp();
-        mine.TrySetResult(started);
+        // TUnit holds each lane permit until its probe finishes. The peer must signal
+        // before this probe gives up, proving that both permits were held at once.
+        mine.TrySetResult();
         if (Volatile.Read(ref ProbeGaveUp) != 0)
             throw new InvalidOperationException("peer already gave up");
         var completed = await Task.WhenAny(peer.Task, Task.Delay(TimeSpan.FromSeconds(120))).ConfigureAwait(false);
@@ -123,9 +124,6 @@ public class ScriptModelSpawnLaneTests
 
         if (Volatile.Read(ref ProbeGaveUp) != 0)
             throw new InvalidOperationException("peer already gave up");
-        var other = peer.Task.Result;
-        var delta = Stopwatch.GetElapsedTime(Math.Min(started, other), Math.Max(started, other));
-        delta.ShouldBeLessThan(TimeSpan.FromSeconds(1));
     }
 
     [Test]

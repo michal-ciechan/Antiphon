@@ -45,3 +45,7 @@ Pre-cut sweep `d25a59ee` ran 708 repository invariants across 11 projects at mas
 The managed-home changes starting at `765a962a222635b93a5856f76a19e813e90301ac` introduced nine scanned `FakeLlmApiSelfTests` methods without refreshing the catalog. The first mismatch was the retained-home witness from `3d0c513047a851274a61a72985c0142a330c87d6`. These portable fixture self-tests exercise `RealCliStub` helpers without launching a CLI. The generator assigns them the same `diagnostic` disposition as the existing fixture rows, which keeps them required by rc. The fixture tests and a compile-only Merge cannot detect missing catalog rows.
 
 The repository-invariant sweep is the pre-cut gate. Run it against the intended master cut SHA after the lands are in, including invariants that still run in `Antiphon.Tests` and the other owning projects. Hold the cut on any failure and run the sweep on the repaired tip.
+
+## Script-model spawn lane overlap
+
+Pre-cut sweep `609130a6` at `2592ccc824f04dd85f71396fff02b23b4704f893` found both probes failed after entering the lane 1.8424047 seconds apart. The isolated replay on the same build satisfied the one-second assertion and missed the scheduling delay seen under sweep load. Both probes had met while holding their permits in the sweep. The test now uses that rendezvous as its overlap witness, with the existing 120-second watchdog bounding a missing peer.
