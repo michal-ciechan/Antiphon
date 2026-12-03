@@ -4,7 +4,7 @@
 
 ## Evidence baseline
 
-- `origin/master` and `FETCH_HEAD` after `git fetch origin master` both resolved to `3ecb45aa0c8458dfab95e1ff30b726fdc6348967`.
+- The census and source line references are pinned to `3ecb45aa0c8458dfab95e1ff30b726fdc6348967`, the initial fetched master. Master advanced to `dd34bd6cae52f5743303df5565e0382a8fa16398` during publication. The one-commit delta moves specialist-seat and operator-delivery code and adds no hosted declaration, cancellation catch or guard.
 - `card get CARD-0277 --board Antiphon` returned Backlog, card `d669b91d-8719-4821-8f17-3b829e158faf` on board `8988ca03-7414-47ad-b0b6-51556c701703`. The description requests a focused analyzer or repository contract for long-lived hosted pumps and names owning-token checks and explicit retry as accepted patterns. The two stored revisions were both `ContentEdit`. Revision 1, `2026-09-02T09:57:14.904423Z`, records the CARD-0039 priority migration. Revision 2, `2026-11-26T19:05:47.018572Z`, records the label sweep and contains the same guard description as the current card. Both reads used a previously published `Antiphon.Scripts.dll` because the assigned checkout had a cold CLI launcher.
 - The CARD-0254 plan at `552132be9cd795970fc6fc3527b974e7712fc334` puts the guard in a separate S4 candidate (`docs/superpowers/plans/2026-08-31-card-0254-agents-md-size-optimization-plan.md:238–247`). `c52ffd358cc0b245e66fb05b0a261b02edd309b6` shipped the agent-context size check and preserved the cancellation rule in the runtime documentation. The October census at `05252daf59cabb8a17664f60cdd5bb39e7f62559` still found no hosted-pump guard (`docs/investigations/2026-10-08-backlog-triage.md:382`).
 
@@ -36,7 +36,7 @@ Representative bare catches show why the count alone cannot classify defects.
 - `HostStatsPollService` separates timeouts from shutdown in the per-host sample, while its descriptor catch still excludes every OCE. The desktop capability probe handles its own two-second budget and the direct `HttpClient` timeout. A different live-token OCE would escape `Task.WhenAll` and stop the polling loop (`server/Application/Services/HostStatsPollService.cs:54–61,101,267–274`, `server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerDirectory.cs:979–994`). No such live occurrence was established.
 - `HerdrEventPumpService` labels every non-host OCE as a pane-set recycle without checking the stream token and immediately re-enters the loop. Its native connect timeout is already translated to `HerdrBackendUnavailableException`, which takes the backed-off path (`src/Antiphon.SessionRunner.Herdr/HerdrEventPumpService.cs:89–132`, `src/Antiphon.SessionRunner.Herdr/HerdrTransport.cs:55–64`).
 
-The census does not resolve aliases, indirect inheritance, cross-file call graphs or all broad exception clauses. It identifies the enforcement gap and concrete cases for scoping. The original incident and the test's historical result are from the stored commit and repository record. Original production logs were not independently retrieved, and no current outage, build or test run was attempted in this investigation.
+The census does not resolve aliases, indirect inheritance, cross-file call graphs or all broad exception clauses. It identifies the enforcement gap and concrete cases for scoping. The original incident and the test's historical result are from the stored commit and repository record. Original production logs were not independently retrieved. This investigation established no current outage and ran no builds or tests.
 
 ## Not done, noted
 
