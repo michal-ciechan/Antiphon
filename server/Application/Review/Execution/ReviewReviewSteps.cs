@@ -388,14 +388,9 @@ public static class ReviewReviewSteps
             var related = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             if (settings.Verify.Pool == ReviewContextPool.ChangedAndRelated)
             {
-                var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(check => check.Id, StringComparer.OrdinalIgnoreCase);
                 foreach (var candidate in candidates)
                 {
-                    related[candidate.Cid] = (candidate.AlsoChecks ?? []).Prepend(candidate.Check)
-                        .SelectMany(id => checks.GetValueOrDefault(id)?.RelatedFiles ?? [])
-                        .Where(path => path.Split('/').All(segment => segment is not ("" or "." or ".."))
-                            && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
-                        .Distinct(StringComparer.Ordinal).ToArray();
+                    related[candidate.Cid] = await walk.RelatedPathsAsync((candidate.AlsoChecks ?? []).Prepend(candidate.Check), ct);
                 }
             }
             (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,

@@ -1372,6 +1372,17 @@ characters per token). Kubernetes documents with `apiVersion`, `kind`, and `meta
 use `Kind/name` as the unit name or as the prefix for nested units. Files the structured
 parser rejects use paragraph units.
 
+SQL files contribute semicolon-delimited statements, including the final statement
+when it has no terminator. Semicolons inside comments, quoted values and identifiers,
+and PostgreSQL dollar-quoted bodies stay inside their statement. Unterminated quotes
+and block comments fall back to paragraphs.
+
+The `ChangedAndRelated` verify pool adds `relatedFiles` from the finding's checks
+as declared at the pinned base. Literal paths are read at the pinned head.
+Case-sensitive `*` and `**` patterns expand against the pinned head's file listing,
+with up to 100 glob matches per finding in ordinal path order. Literal paths still
+work when the host cannot list files.
+
 The first four templates use plain text with named placeholders and a fixed list of
 literal-argument calls.
 
@@ -1405,6 +1416,12 @@ Patch for the current review scope: {{ diff.scope() }}
   `files.matching("src/**/*.cs")` lists up to 100 matching paths at the pinned head,
   in ordinal order with case-sensitive glob matching. Arguments use JSON literals.
   The context radius ranges from 0 to 100.
+- Structural context at the pinned head: `file.units("src/Lease.cs")` lists up to
+  100 units with names, line ranges, IDs and estimated tokens.
+  `file.unit("src/Lease.cs", "Lease.Release")` reads the content of units with that
+  exact name, including parts of oversized units, subject to the template budget.
+  `files.related("lease")` lists the paths resolved from the named check's
+  `relatedFiles` declarations.
 - Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
   location, author and comment text returned by the code host. `pr.threads.by("author")`
   selects threads opened by the PR opener. Use `"antiphon"` for the host's posting

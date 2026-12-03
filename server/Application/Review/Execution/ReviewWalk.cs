@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -409,6 +410,36 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             return null;
         return _templateHeadPaths ??= (await Host.ListFilesAsync(Binding.Target, WholeRange.HeadSha, "", ct))
             .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    internal async Task<IReadOnlyList<string>> RelatedPathsAsync(IEnumerable<string> checkIds, CancellationToken ct)
+    {
+        var ids = checkIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var declarations = (await ChecksAsync(ct)).Checks.Where(check => ids.Contains(check.Id))
+            .SelectMany(check => check.RelatedFiles)
+            .Where(path => path.Length <= 1024 && path.Split('/').All(segment => segment is not ("" or "." or ".."))
+                && !path.Contains('\\') && !path.Contains(':') && !path.Any(char.IsControl))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var literals = declarations.Where(path => !path.Contains('*'));
+        var globs = declarations.Where(path => path.Contains('*')).ToArray();
+        if (globs.Length == 0)
+            return literals.ToArray();
+
+        IReadOnlyList<string>? headPaths;
+        try
+        {
+            headPaths = await TemplateHeadPathsAsync(ct);
+        }
+        catch (CodeHostException)
+        {
+            return literals.ToArray();
+        }
+
+        var matcher = new Matcher(StringComparison.Ordinal);
+        foreach (var glob in globs)
+            matcher.AddInclude(glob);
+        return literals.Concat((headPaths ?? []).Where(path => matcher.Match(path).HasMatches).Take(100))
+            .Distinct(StringComparer.Ordinal).ToArray();
     }
 
     internal async Task<IReadOnlyList<CodeHostChangedFile>> WholeFilesAsync(CancellationToken ct) =>

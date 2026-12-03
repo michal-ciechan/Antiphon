@@ -117,15 +117,46 @@ public class ReviewVerifyUnitsTests
             id: lease
             title: Lease
             severity: major
-            relatedFiles: [Support.cs]
+            relatedFiles: [Support.cs, 'src/**/*.cs']
             ---
             # @model: Check
             Check the release timing.
             """;
 
+        world.Host.FileContents[("head", "src/support/Payload.cs")] = "class Payload { void Send() { Release(); } }";
+        world.Host.FileContents[("moved", "src/support/WrongHead.cs")] = "wrong revision";
         var (request, output) = await world.VerifyAsync();
         output.ContextSelections.ShouldNotBeNull().Single().Units.Any(unit => unit.Path == "Support.cs").ShouldBe(includesRelated);
+        output.ContextSelections!.Single().Units.Any(unit => unit.Path == "src/support/Payload.cs").ShouldBe(includesRelated);
+        output.ContextSelections!.Single().Units.Any(unit => unit.Path == "src/support/WrongHead.cs").ShouldBeFalse();
         request.Inputs.Single(input => input.Name == "head-context.C1").Body.ShouldNotContain("old support");
+    }
+
+    [Test]
+    public async Task Template_lists_statement_units_and_reads_the_named_unit_at_head()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
+            {{ file.units("schema.sql") }}
+            {{ file.unit("schema.sql", "statement 2") }}
+            """);
+        world.Host.FileContents[("base", "schema.sql")] = "SELECT 'base';";
+        world.Host.FileContents[("head", "schema.sql")] = """
+            SELECT 'only metadata; for the first statement';
+            /* comment; /* nested; */ still a comment; */
+            DO $body$ BEGIN PERFORM 1; END; $body$;
+            SELECT 'third statement';
+            """;
+
+        var (request, _) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("[schema.sql:1-1 statement statement 1]");
+        context.ShouldContain("[schema.sql:2-3 statement statement 2]");
+        context.ShouldContain("[schema.sql:4-4 statement statement 3]");
+        context.ShouldContain("BEGIN PERFORM 1; END;");
+        context.ShouldNotContain("only metadata");
+        context.ShouldNotContain("third statement");
+        ReviewSqlUnitSpans.Split("SELECT 'unclosed;", CancellationToken.None).ShouldBeEmpty();
     }
 
     [Test]
@@ -277,12 +308,23 @@ public class ReviewVerifyUnitsTests
     public async Task Template_lists_pinned_files_and_renders_commit_and_thread_evidence()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52, """
-            {{ files.matching("src/**/*.cs") }} {{ pr.commits() }} {{ diff.commits() }}
+            {{ files.matching("src/**/*.cs") }} {{ files.related("lease") }} {{ pr.commits() }} {{ diff.commits() }}
             {{ pr.threads.by("antiphon") }}
             """);
         world.Host.FileContents[("head", "src/Lease.cs")] = "";
         world.Host.FileContents[("moved", "src/Unreviewed.cs")] = "";
         world.Host.FileContents[("head", "src/readme.md")] = "";
+        world.Host.FileContents[("head", "support/Helper.cs")] = "";
+        world.Host.FileContents[("base", ".antiphon/review/checks/lease.md")] = """
+            ---
+            id: lease
+            title: Lease
+            severity: major
+            relatedFiles: ['support/**/*.cs']
+            ---
+            # @model: Check
+            Check the release timing.
+            """;
         world.PullRequest.Commits.Add(new("head", ["base"], "Pinned commit message"));
         world.Host.PostingLogin = _ => "review-app[bot]";
         world.Host.Threads[1] =
@@ -294,6 +336,7 @@ public class ReviewVerifyUnitsTests
         var (request, _) = await world.VerifyAsync();
         var context = request.Inputs.Single(input => input.Name == "review-context").Body;
         context.ShouldContain("src/Lease.cs");
+        context.ShouldContain("support/Helper.cs");
         context.ShouldNotContain("Unreviewed.cs");
         context.ShouldNotContain("readme.md");
         context.ShouldContain("Pinned commit message");

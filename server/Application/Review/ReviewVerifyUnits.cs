@@ -15,6 +15,25 @@ internal sealed record ReviewUnitContext(string Text, ReviewFindingContext Selec
 
 internal static partial class ReviewVerifyUnits
 {
+    internal static string? FileContext(string path, string? source, string? name, int maxUnitTokens,
+        IReviewCSharpUnitSplitter csharp, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(source) || source.Contains('\0'))
+            return null;
+
+        var units = Split(path, source.ReplaceLineEndings("\n"), maxUnitTokens * 4, csharp, ct);
+        if (name is not null)
+        {
+            var matches = units.Where(unit => unit.Name == name).Take(100)
+                .Select(unit => unit.Header + unit.Source[unit.Start..(unit.Start + Math.Min(8000, unit.End - unit.Start))]);
+            var text = string.Join("\n\n", matches);
+            return text.Length == 0 ? null : text;
+        }
+
+        return string.Join("\n", units.Take(100).Select(unit =>
+            $"{unit.Header.TrimEnd('\n')} id={unit.Id} tokens={unit.Tokens}"));
+    }
+
     private sealed record Unit(string Path, string Kind, string Name, int Start, int End, string Source, int[] LineStarts,
         HashSet<string> Identifiers)
     {
@@ -27,6 +46,8 @@ internal static partial class ReviewVerifyUnits
         public int StartLine => LineAt(Start);
         public int EndLine => LineAt(End - 1);
         public string Header => $"[{Path}:{StartLine}-{EndLine} {Kind} {Name}]\n";
+        public string Id => $"{Path}:{Start}-{End}";
+        public int Tokens => (Header.Length + End - Start + 3) / 4;
     }
 
     public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage)> BuildAsync(
@@ -196,6 +217,7 @@ internal static partial class ReviewVerifyUnits
             ".cs" => csharp.Split(text, ct),
             ".md" => MarkdownSpans(text),
             ".yaml" or ".yml" or ".json" => ReviewStructuredUnitSpans.Split(text, maxChars, ct),
+            ".sql" => ReviewSqlUnitSpans.Split(text, ct),
             _ => [],
         };
 
@@ -280,8 +302,7 @@ internal static partial class ReviewVerifyUnits
             var block = unit.Header + unit.Source[unit.Start..unit.End];
             budget -= block.Length + 2;
             blocks.Add(block);
-            selected.Add(new($"{unit.Path}:{unit.Start}-{unit.End}", unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine,
-                (block.Length + 3) / 4, score, isAnchor));
+            selected.Add(new(unit.Id, unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine, unit.Tokens, score, isAnchor));
         }
     }
 

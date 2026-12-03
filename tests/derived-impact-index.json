@@ -23565,6 +23565,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewSqlUnitSpans.cs",
+      "classes": [
+        "ReviewVerifyUnitsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewStructuredUnitSpans.cs",
       "classes": [
         "ReviewVerifyUnitsTests"

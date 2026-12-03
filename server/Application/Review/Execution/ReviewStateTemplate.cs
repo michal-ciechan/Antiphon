@@ -204,13 +204,14 @@ internal static class ReviewStateTemplate
                     return null;
                 var function = placeholder[..open];
                 if (function is not ("file.head" or "file.base" or "file.around" or "files.matching"
-                    or "diff.since" or "diff.commit" or "pr.threads.by"))
+                    or "file.units" or "file.unit" or "files.related" or "diff.since" or "diff.commit" or "pr.threads.by"))
                     return null;
                 try
                 {
                     using var args = JsonDocument.Parse("[" + placeholder[(open + 1)..^1] + "]");
                     var values = args.RootElement;
-                    if (values.GetArrayLength() != (function == "file.around" ? 3 : 1)
+                    var arity = function switch { "file.around" => 3, "file.unit" => 2, _ => 1 };
+                    if (values.GetArrayLength() != arity
                         || values[0].ValueKind != JsonValueKind.String || values[0].GetString() is not { } argument)
                         return null;
                     if (function is "diff.since" or "diff.commit")
@@ -229,6 +230,8 @@ internal static class ReviewStateTemplate
                         return null;
                     if (function == "pr.threads.by")
                         return token => ThreadsAsync(function, null, token, argument);
+                    if (function == "files.related")
+                        return async token => Data(function, string.Join("\n", await walk.RelatedPathsAsync([argument], token)), 2_000);
                     if (function == "files.matching")
                     {
                         var matcher = new Matcher(StringComparison.Ordinal);
@@ -237,6 +240,23 @@ internal static class ReviewStateTemplate
                             ? string.Join("\n", paths.Where(p => matcher.Match(p).HasMatches).Take(100)) : null, 2_000);
                     }
                     var sha = function == "file.base" ? walk.WholeRange.BaseSha : walk.WholeRange.HeadSha;
+                    if (function is "file.units" or "file.unit")
+                    {
+                        string? unitName = null;
+                        if (function == "file.unit")
+                        {
+                            if (values[1].ValueKind != JsonValueKind.String || values[1].GetString() is not { Length: > 0 and <= 1024 } requested)
+                                return null;
+                            unitName = requested;
+                        }
+                        return async token =>
+                        {
+                            var splitter = walk.Services.GetRequiredService<IReviewCSharpUnitSplitter>();
+                            var maxTokens = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Splitters.MaxUnitTokens ?? 1500;
+                            return Data(function, ReviewVerifyUnits.FileContext(argument,
+                                await walk.ReadReviewFileAsync(sha, argument, token), unitName, maxTokens, splitter, token), 2_000);
+                        };
+                    }
                     if (function != "file.around")
                         return async token => Data(function, await walk.ReadReviewFileAsync(sha, argument, token), 2_000);
                     if (values[1].ValueKind != JsonValueKind.Number || !values[1].TryGetInt32(out var line) || line < 1
