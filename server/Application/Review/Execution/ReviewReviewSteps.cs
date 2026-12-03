@@ -701,12 +701,14 @@ public static class ReviewReviewSteps
                 }
 
                 finding.Posted = true;
+                finding.PostingMode = proxyHost is null ? "inline" : "proxy_thread";
                 finding.UpdatedAt = walk.Now();
             }
 
             foreach (var finding in summaryOnly)
             {
                 finding.Posted = true;
+                finding.PostingMode = "summary";
                 finding.ExternalThreadUrl ??= posted.Url;
                 finding.UpdatedAt = walk.Now();
             }

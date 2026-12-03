@@ -154,12 +154,23 @@ public sealed class ReviewWorkflowExecutor(
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var now = Now();
-            await db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Status == ReviewNodeStatus.Running)
-                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
-                    .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct);
-            await db.ReviewRuns.Where(r => r.Id == runId && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Failed)
-                    .SetProperty(r => r.WaitingOn, (ReviewWaitingOn?)null).SetProperty(r => r.UpdatedAt, now), ct);
+            var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
+            var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Status == ReviewNodeStatus.Running);
+            await ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
+                nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
+                    .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct), ct);
+            var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == runId
+                && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged, ct);
+            if (run is not null)
+            {
+                run.Status = ReviewRunStatus.Failed;
+                run.WaitingOn = null;
+                run.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             await scope.ServiceProvider.GetRequiredService<IEventBus>()
                 .PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         }
@@ -619,17 +630,26 @@ public sealed class ReviewWorkflowExecutor(
         var summary = advanced ? $"superseded by iteration {current.Latest}" : $"stopped: the run is {current.Status}";
         var now = Now();
         // Use the persisted status so a stale executor cannot replace a refresh's retirement.
-        var updated = await walk.Db.ReviewNodeExecutions
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ReviewWalk.LockIterationWriteAsync(db, walk.Run.Id, ct);
+        var retiring = db.ReviewNodeExecutions
             .Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
                 && (node.Status == ReviewNodeStatus.Running
                     || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)))
-            .ExecuteUpdateAsync(update => update
+                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)));
+        var updated = await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, emitEvents,
+            nodes => nodes.ExecuteUpdateAsync(update => update
                 .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
                 .SetProperty(node => node.Outcome, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                     ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
                 .SetProperty(node => node.CompletedAt, now)
-                .SetProperty(node => node.Summary, summary), ct);
+                .SetProperty(node => node.Summary, summary), ct), ct);
+        if (emitEvents && updated > 0)
+            await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         if (updated > 0)
             await PublishAsync(walk, ct);
 

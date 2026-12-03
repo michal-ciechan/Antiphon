@@ -36,7 +36,8 @@ public sealed class ReviewService(
     IReviewTaskGateway reviewTasks,
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
-    CliReviewAgentRunner? cliReviewers = null)
+    CliReviewAgentRunner? cliReviewers = null,
+    IOptions<ReviewKafkaEventSettings>? kafkaEvents = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -397,15 +398,16 @@ public sealed class ReviewService(
             }
 
             var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
-            await db.ReviewNodeExecutions.Where(node => node.RunId == id && node.Iteration < number
+            var retiring = db.ReviewNodeExecutions.Where(node => node.RunId == id && node.Iteration < number
                     && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                     && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
-                        || node.Status == ReviewNodeStatus.Waiting))
-                .ExecuteUpdateAsync(update => update
+                        || node.Status == ReviewNodeStatus.Waiting));
+            await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, kafkaEvents?.Value.Enabled == true,
+                nodes => nodes.ExecuteUpdateAsync(update => update
                     .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
                     .SetProperty(node => node.Outcome, ReviewNodeExecution.SupersededOutcome)
                     .SetProperty(node => node.CompletedAt, now)
-                    .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct);
+                    .SetProperty(node => node.Summary, $"superseded by iteration {number}"), ct), ct);
 
             // GH-62 S4: only a push starts the next round here; a failed run's recheck is the same round and keeps its graph.
             if (moved)
@@ -618,14 +620,15 @@ public sealed class ReviewService(
             }
 
             var closed = $"closed: {why}";
-            await db.ReviewNodeExecutions.Where(node => node.RunId == id && (node.Status == ReviewNodeStatus.Pending
-                    || node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting))
-                .ExecuteUpdateAsync(update => update
+            var retiring = db.ReviewNodeExecutions.Where(node => node.RunId == id && (node.Status == ReviewNodeStatus.Pending
+                    || node.Status == ReviewNodeStatus.Running || node.Status == ReviewNodeStatus.Waiting));
+            await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, kafkaEvents?.Value.Enabled == true,
+                nodes => nodes.ExecuteUpdateAsync(update => update
                     .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
                     .SetProperty(node => node.Outcome, node => node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
                         ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
                     .SetProperty(node => node.CompletedAt, now)
-                    .SetProperty(node => node.Summary, node => node.Summary == null ? closed : node.Summary + "\n" + closed), ct);
+                    .SetProperty(node => node.Summary, node => node.Summary == null ? closed : node.Summary + "\n" + closed), ct), ct);
             var sequence = await db.ReviewNodeExecutions.Where(node => node.RunId == id).MaxAsync(node => (int?)node.Sequence, ct) ?? 0;
             db.ReviewNodeExecutions.Add(new ReviewNodeExecution
             {

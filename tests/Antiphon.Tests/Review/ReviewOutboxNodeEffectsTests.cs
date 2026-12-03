@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -69,6 +71,56 @@ public sealed class ReviewOutboxNodeEffectsTests
         first.RootElement.GetProperty("executionId").GetGuid().ShouldBe(node.Id);
         new[] { first.RootElement.GetProperty("index").GetInt32(), second.RootElement.GetProperty("index").GetInt32() }
             .Order().ShouldBe([0, 1]);
+    }
+
+    [Test]
+    public void Thread_sync_captures_classified_replies_and_resolution_without_closing_a_blocker()
+    {
+        using var db = CreateContext();
+        var run = new ReviewRun { Id = Guid.NewGuid() };
+        var blocker = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", Severity = ReviewSeverity.Blocker,
+            Status = ReviewFindingStatus.Open, ExternalCommentId = "root", ExternalThreadUrl = "https://example.test/thread",
+        };
+        db.Attach(blocker);
+        var now = DateTime.UtcNow;
+        ReviewThreadSync.Apply(run, [blocker],
+            [new CodeHostReviewThread("thread", true, false, "src/file.cs", 1,
+                [new("root", "antiphon", "finding", now, null), new("reply", "dev", "Fixed in abc1234", now, null)])],
+            now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e));
+        new ReviewOutboxCapture().Capture(db);
+
+        blocker.Status.ShouldBe(ReviewFindingStatus.WillFix);
+        var events = db.ReviewOutboxEvents.Local.ToDictionary(row => row.Type);
+        events.Count.ShouldBe(3);
+        using var reply = JsonDocument.Parse(events["review.finding.reply_received"].Data);
+        reply.RootElement.GetProperty("action").GetString().ShouldBe("Fixed");
+        reply.RootElement.GetProperty("importedCommentId").GetString().ShouldBe("reply");
+        reply.RootElement.GetProperty("text").ValueKind.ShouldBe(JsonValueKind.Null);
+        using var resolution = JsonDocument.Parse(events["review.finding.thread_resolved"].Data);
+        resolution.RootElement.GetProperty("threadId").GetString().ShouldBe("thread");
+        resolution.RootElement.GetProperty("source").GetString().ShouldBe("code_host");
+    }
+
+    [Test]
+    [Arguments("inline")]
+    [Arguments("proxy_thread")]
+    [Arguments("summary")]
+    [Arguments("external_thread")]
+    public void Posting_mode_is_captured_on_the_posted_transition(string mode)
+    {
+        using var db = CreateContext();
+        var finding = new ReviewFinding { Id = Guid.NewGuid(), RunId = Guid.NewGuid(), Key = "F1" };
+        db.Attach(finding);
+        finding.Posted = true;
+        finding.PostingMode = mode;
+        new ReviewOutboxCapture().Capture(db);
+
+        var row = db.ReviewOutboxEvents.Local.ShouldHaveSingleItem();
+        row.Type.ShouldBe("review.finding.posted");
+        using var payload = JsonDocument.Parse(row.Data);
+        payload.RootElement.GetProperty("postingMode").GetString().ShouldBe(mode);
     }
 
     private static AppDbContext CreateContext() =>

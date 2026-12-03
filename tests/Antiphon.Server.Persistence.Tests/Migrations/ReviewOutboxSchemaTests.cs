@@ -12,6 +12,51 @@ namespace Antiphon.Tests.Migrations;
 public sealed class ReviewOutboxSchemaTests
 {
     [Test]
+    public async Task Bulk_node_transitions_capture_only_selected_rows_and_share_the_callers_transaction()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "test/bulk" } };
+        var running = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "running", Status = ReviewNodeStatus.Running, Sequence = 1,
+        };
+        var completed = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "complete", Status = ReviewNodeStatus.Succeeded, Sequence = 2,
+        };
+        db.ReviewRuns.Add(run);
+        db.ReviewNodeExecutions.AddRange(running, completed);
+        await db.SaveChangesAsync();
+
+        async Task FailNodesAsync(bool commit)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {run.Id} FOR NO KEY UPDATE");
+            var candidates = db.ReviewNodeExecutions.Where(node => node.RunId == run.Id && node.Status == ReviewNodeStatus.Running);
+            var count = await ReviewOutboxCapture.UpdateNodesAsync(db, candidates, true,
+                nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(node => node.Status, ReviewNodeStatus.Failed)), default);
+            count.ShouldBe(1);
+            await db.SaveChangesAsync();
+            if (commit)
+                await transaction.CommitAsync();
+            else
+                await transaction.RollbackAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await FailNodesAsync(commit: false);
+        (await db.ReviewNodeExecutions.FindAsync(running.Id))!.Status.ShouldBe(ReviewNodeStatus.Running);
+        (await db.ReviewOutboxEvents.AnyAsync()).ShouldBeFalse();
+        await FailNodesAsync(commit: true);
+        (await db.ReviewNodeExecutions.FindAsync(running.Id))!.Status.ShouldBe(ReviewNodeStatus.Failed);
+        (await db.ReviewNodeExecutions.FindAsync(completed.Id))!.Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        var row = await db.ReviewOutboxEvents.SingleAsync();
+        row.Type.ShouldBe("review.node.failed");
+        row.Data.ShouldContain(running.Id.ToString());
+    }
+
+    [Test]
     public async Task Replay_requeues_only_acknowledged_events_for_the_selected_run_with_original_ids()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();

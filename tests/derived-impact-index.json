@@ -22613,6 +22613,7 @@
         "ReviewFixVerifierTests",
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
+        "ReviewOutboxNodeEffectsTests",
         "ReviewPollingApiTests",
         "ReviewReviewerInstructionsTests",
         "ReviewRunCloseApiTests",
@@ -23579,6 +23580,7 @@
     {
       "path": "server/Application/Review/ReviewThreadSync.cs",
       "classes": [
+        "ReviewOutboxNodeEffectsTests",
         "ReviewPollingApiTests",
         "ReviewThreadRulesTests"
       ]
@@ -33629,6 +33631,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewOutboxCapture.cs",
       "classes": [
+        "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests"
       ]
     },
