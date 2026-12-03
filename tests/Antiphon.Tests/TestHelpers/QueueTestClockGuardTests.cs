@@ -72,15 +72,85 @@ public sealed class QueueTestClockGuardTests
     [Test]
     public async Task Queue_clock_refuses_final_di_replacement_before_startup()
     {
+        await RefuseClockReplacementAsync(scratchRoot =>
+        {
+            scratchRoot.ShouldNotBeNull();
+            Directory.Exists(scratchRoot).ShouldBeFalse();
+        });
+    }
+
+    [Test]
+    public async Task Queue_clock_refusal_preserves_preexisting_session_log_parent()
+    {
+        var ownedRoot = Directory.CreateTempSubdirectory("c0280-session-logs-");
+        var sentinel = Path.Combine(ownedRoot.FullName, "sentinel");
+        const string contents = "Keep these session logs.";
+        try
+        {
+            File.WriteAllText(sentinel, contents);
+            await RefuseClockReplacementAsync(
+                scratchRoot => scratchRoot.ShouldBe(ownedRoot.FullName),
+                Path.Combine(ownedRoot.FullName, "session-logs"));
+
+            File.Exists(sentinel).ShouldBeTrue("Clock refusal must preserve the existing session-log parent.");
+            File.ReadAllText(sentinel).ShouldBe(contents);
+        }
+        finally
+        {
+            if (Directory.Exists(ownedRoot.FullName))
+                ownedRoot.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Queue_clock_rejects_incomplete_attachment_before_allocating_or_starting_worker()
+    {
+        string? scratchRoot = null;
+        IAsyncDisposable? workerProvider = null;
+        var options = AttachmentOptions with
+        {
+            AttachAgentId = null,
+            StartRuntimeActions = true,
+            ConfigureServices = services =>
+            {
+                scratchRoot = Path.GetDirectoryName(SessionSettings(services).SessionLogPath);
+                // Observe the worker startup request before the worker can be constructed.
+                services.AddSingleton<SessionRuntimeActionCoordinator>(sp =>
+                {
+                    workerProvider = (IAsyncDisposable)sp;
+                    throw new InvalidOperationException("Runtime-action worker activation was requested.");
+                });
+            }
+        };
+
+        try
+        {
+            var error = await RefusalAsync(options);
+            var scratchDirectoryExists = Directory.Exists(scratchRoot);
+            var workerActivationRequested = workerProvider is not null;
+            (scratchDirectoryExists, workerActivationRequested).ShouldBe((false, false),
+                "Incomplete attachment must leave no scratch directory and request no runtime-action worker.");
+            error.Message.ShouldBe("AttachSessionId requires AttachAgentId.");
+        }
+        finally
+        {
+            if (workerProvider is not null)
+                await workerProvider.DisposeAsync();
+        }
+    }
+
+    private static async Task RefuseClockReplacementAsync(Action<string?> inspectLogParent, string? logPath = null)
+    {
         string? scratchRoot = null;
         var options = AttachmentOptions with
         {
             StartRuntimeActions = true,
             ConfigureServices = services =>
             {
-                var settings = (IOptions<AgentSessionSettings>)services
-                    .Last(d => d.ServiceType == typeof(IOptions<AgentSessionSettings>)).ImplementationInstance!;
-                scratchRoot = Path.GetDirectoryName(settings.Value.SessionLogPath);
+                var settings = SessionSettings(services);
+                if (logPath is not null)
+                    settings.SessionLogPath = logPath;
+                scratchRoot = Path.GetDirectoryName(settings.SessionLogPath);
                 services.AddSingleton<TimeProvider>(_ => throw new Exception("Clock factory must never run."));
             }
         };
@@ -89,8 +159,7 @@ public sealed class QueueTestClockGuardTests
         {
             var error = await RefusalAsync(options);
             error.Message.ShouldContain("BridgeQueueHarness.ConfigureServices cannot replace the unkeyed TimeProvider");
-            scratchRoot.ShouldNotBeNull();
-            Directory.Exists(scratchRoot).ShouldBeFalse();
+            inspectLogParent(scratchRoot);
         }
         finally
         {
@@ -99,6 +168,10 @@ public sealed class QueueTestClockGuardTests
                     scratchRoot, preserveDatabase: false, () => Task.CompletedTask);
         }
     }
+
+    private static AgentSessionSettings SessionSettings(IServiceCollection services) =>
+        ((IOptions<AgentSessionSettings>)services
+            .Last(d => d.ServiceType == typeof(IOptions<AgentSessionSettings>)).ImplementationInstance!).Value;
 
     [Test]
     public async Task Queue_clock_without_queue_timers_preserves_exact_reads_and_refuses_timers()
