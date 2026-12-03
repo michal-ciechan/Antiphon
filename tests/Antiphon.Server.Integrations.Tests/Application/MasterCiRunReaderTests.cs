@@ -193,6 +193,32 @@ public sealed class MasterCiRunReaderTests
     }
 
     [Test]
+    public async Task Conflicting_run_number_on_another_branch_rejects_master_success()
+    {
+        using var fixture = new CredentialFile();
+        var reader = fixture.Reader(Response(Run(conclusion: "success"), Run(id: RunId + 1, branch: "feat/other")));
+
+        var result = await reader.ReadAsync(CancellationToken.None);
+
+        result.Outcome.ShouldBe(MasterCiReadOutcome.InvalidResponse);
+        result.Run.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Different_workflows_can_reuse_a_run_number()
+    {
+        using var fixture = new CredentialFile();
+        var reader = fixture.Reader(Response(Run(id: RunId + 1, workflow: WorkflowId + 1), Run(conclusion: "success")));
+
+        var result = await reader.ReadAsync(CancellationToken.None);
+
+        result.Outcome.ShouldBe(MasterCiReadOutcome.Observed);
+        var run = result.Run.ShouldNotBeNull();
+        run.RunId.ShouldBe(RunId);
+        run.Conclusion.ShouldBe(MasterCiConclusion.Success);
+    }
+
+    [Test]
     public async Task Missing_empty_and_invalid_token_files_never_start_gh()
     {
         using var fixture = new CredentialFile();
@@ -390,6 +416,39 @@ public sealed class MasterCiRunReaderTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Confirmed_child_exit_after_observer_fault_reopens_polling()
+    {
+        using var fixture = new CredentialFile();
+        var launches = 0;
+        Process? firstChild = null;
+        var firstExitConfirmed = false;
+        var logger = new RecordingLogger(message =>
+        {
+            if (message.StartsWith("Master CI process exit in", StringComparison.Ordinal) && !firstExitConfirmed)
+            {
+                firstExitConfirmed = firstChild!.HasExited;
+                throw new InvalidOperationException("Injected failure in the exit observer");
+            }
+        });
+        var reader = new GhMasterCiRunReader("pwsh", Repo, WorkflowId, fixture.Path, logger, run: null,
+            startProcess: process =>
+            {
+                if (++launches == 1)
+                    firstChild = process;
+                process.StartInfo.ArgumentList.Clear();
+                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write('[]')" })
+                    process.StartInfo.ArgumentList.Add(arg);
+                return process.Start();
+            });
+
+        (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.ProcessUnavailable));
+        firstExitConfirmed.ShouldBeTrue();
+        (await reader.ReadAsync(CancellationToken.None)).ShouldBe(new(MasterCiReadOutcome.NoConclusiveRun));
+        launches.ShouldBe(2);
+    }
+
+    [Test]
     public async Task Cancellation_returns_while_a_blocked_launch_stays_owned()
     {
         using var fixture = new CredentialFile();
@@ -454,14 +513,20 @@ public sealed class MasterCiRunReaderTests
         public void Dispose() => File.Delete(Path);
     }
 
-    private sealed class RecordingLogger : ILogger<GhMasterCiRunReader>
+    private sealed class RecordingLogger(Action<string>? onMessage = null) : ILogger<GhMasterCiRunReader>
     {
         public List<string> Messages { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception) + exception);
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception) + exception;
+            lock (Messages)
+                Messages.Add(message);
+            onMessage?.Invoke(message);
+        }
     }
 }
 
