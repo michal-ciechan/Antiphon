@@ -21,7 +21,11 @@ public sealed record ReviewerOutput(
     string? Summary,
     IReadOnlyList<string> Warnings,
     string? Handle = null,
-    int Attempts = 1);
+    int Attempts = 1)
+{
+    /// <summary>GitHub #115: the reviewer's optional <c>outstanding</c> rows on earlier findings; null in outputs stored before it existed.</summary>
+    public IReadOnlyList<AbfOutstanding>? Outstanding { get; init; }
+}
 
 /// <summary>
 /// A collated finding, before it is verified and published. <see cref="Cid"/> is its candidate id. <see cref="AlsoChecks"/>
@@ -59,7 +63,11 @@ public sealed record ReviewVerification(double? Facts, double? Worth, string? Fa
 
 public sealed record VerifyDecision(string File, int Line, string Title, string Outcome);
 
-public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks);
+public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks)
+{
+    /// <summary>GitHub #115: what the reviewers' outstanding rows did to earlier findings; null when there were none.</summary>
+    public IReadOnlyList<string>? Outstanding { get; init; }
+}
 
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
 {
@@ -184,7 +192,10 @@ public static class ReviewReviewSteps
                     var counts = doc.Checks.GroupBy(c => c.Status).Select(g => $"{g.Count()} {g.Key}");
                     Complete(walk, child, ReviewNodeStatus.Succeeded,
                         $"{doc.Findings.Count} findings; checks: {string.Join(", ", counts)}",
-                        new ReviewerOutput(doc.Findings, doc.Checks, doc.Summary, warnings, null, attempt));
+                        new ReviewerOutput(doc.Findings, doc.Checks, doc.Summary, warnings, null, attempt)
+                        {
+                            Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
+                        });
                     break;
                 }
             }
@@ -321,9 +332,15 @@ public static class ReviewReviewSteps
             dropped.Add(new DroppedFinding(fold.Folded.Group, fold.Folded.Check, fold.Folded.File, fold.Folded.Anchor, fold.Reason,
                 fold.Folded.Severity.ToString().ToLowerInvariant(), fold.Folded.Confidence, fold.Folded.Title, fold.Folded.Line));
         var candidates = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+        // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
+        var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
-            + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "");
-        return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList()));
+            + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
+            + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "");
+        return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
+        {
+            Outstanding = outstanding.Count > 0 ? outstanding : null,
+        });
     }
 
     /// <summary>
@@ -636,7 +653,12 @@ public static class ReviewReviewSteps
             }
         }
 
-        if (canPost && (inline.Count > 0 || summaryOnly.Count > 0))
+        // GitHub #115: a round whose fix check closed, outdated or partly fixed a finding posts its summary even with no new finding,
+        // so a summary-only finding with no thread still gets its verdict on the PR.
+        var fixReport = ReviewFixVerifySteps.Report(walk);
+        var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
+        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive) == true;
+        if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
             var runLink = walk.PublicRunLink;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -652,7 +674,8 @@ public static class ReviewReviewSteps
             }
 
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
-                summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate);
+                summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
+                fixCheck);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);

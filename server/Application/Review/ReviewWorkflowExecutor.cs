@@ -653,7 +653,7 @@ public sealed class ReviewWorkflowExecutor(
 
     private static ReviewStage StageOf(WorkflowNode node, ReviewStage current) => (node.Kind, node.Run) switch
     {
-        (_, "Intake" or "Delta" or "SimpleChange") => ReviewStage.Intake,
+        (_, "Intake" or "Delta" or "FixVerify" or "SimpleChange") => ReviewStage.Intake,
         (_, "Categorise") => ReviewStage.Categorise,
         (_, "SelectChecks" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
         (ReviewNodeKind.FanOut or ReviewNodeKind.Agent, _) => ReviewStage.Review,

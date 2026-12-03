@@ -95,7 +95,28 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (ListChangedFilesFailure?.Invoke(pr.Number) is { } failure)
             throw failure;
         lock (pr)
+        {
+            if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
+                return Task.FromResult(scripted.Files);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #115: the scripted commit graph's <c>base..head</c> (reachable from head, not from base), in scripted order; null when
+    /// the PR has no scripted commits, like a host that cannot list them.
+    /// </summary>
+    public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+        {
+            if (pr.Commits.Count == 0)
+                return Task.FromResult<IReadOnlyList<CodeHostCommit>?>(null);
+            var excluded = pr.Ancestors(baseSha);
+            var included = pr.Ancestors(headSha);
+            return Task.FromResult<IReadOnlyList<CodeHostCommit>?>(pr.Commits.Where(c => included.Contains(c.Sha) && !excluded.Contains(c.Sha)).ToList());
+        }
     }
 
     /// <summary>Code scanning SARIF per head SHA (GitHub #80); none when not scripted.</summary>
@@ -141,7 +162,11 @@ public sealed class ScriptedCodeHost : ICodeHost
 
         var pr = Of(target);
         lock (pr)
+        {
+            if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
+                return Task.FromResult(scripted.Diff);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Diff : pr.Diff);
+        }
     }
 
     public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
@@ -357,7 +382,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public int Number { get; } = number;
     public string Title { get; } = title;
     public string Author { get; } = author;
-    public string BaseSha { get; } = baseSha;
+    public string BaseSha { get; set; } = baseSha;
     public string BaseTip { get; set; } = baseSha;
     public string MergeBase { get; set; } = baseSha;
     public string HeadSha { get; set; } = headSha;
@@ -367,6 +392,41 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string Diff { get; } = diff;
     public Dictionary<string, (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Increments { get; } = new(StringComparer.Ordinal);
     public List<string> BaseMoveFiles { get; set; } = [];
+
+    /// <summary>GitHub #115: the commit graph (any order; parents by SHA) that <c>ListCommitsAsync</c> walks; empty lists none.</summary>
+    public List<CodeHostCommit> Commits { get; } = [];
+
+    /// <summary>GitHub #115: files and diff of <c>from...to</c> (a range with a since SHA), checked before <see cref="Increments"/>.</summary>
+    public Dictionary<(string From, string To), (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Ranges { get; } = new();
+
+    /// <summary><paramref name="sha"/> and every scripted ancestor of it.</summary>
+    public HashSet<string> Ancestors(string sha)
+    {
+        var parents = Commits.ToDictionary(c => c.Sha, c => c.Parents, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<string>([sha]);
+        while (stack.TryPop(out var at))
+        {
+            if (!seen.Add(at) || !parents.TryGetValue(at, out var up))
+                continue;
+            foreach (var parent in up)
+                stack.Push(parent);
+        }
+
+        return seen;
+    }
+
+    /// <summary>GitHub #115: the base branch merged into the PR at <paramref name="mergeHead"/>; the PR's base is now <paramref name="tip"/>.</summary>
+    public void MergeBaseIn(string tip, string mergeHead)
+    {
+        lock (this)
+        {
+            BaseSha = tip;
+            BaseTip = tip;
+            MergeBase = tip;
+            HeadSha = mergeHead;
+        }
+    }
 
     public List<CodeHostReview> Reviews { get; } = [];
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);

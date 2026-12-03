@@ -412,8 +412,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). Until interdiffs by patch
-        // id exist, a moved base reviews the whole change again.
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
+        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
             note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "

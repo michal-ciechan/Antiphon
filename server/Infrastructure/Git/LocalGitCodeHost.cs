@@ -67,6 +67,24 @@ public sealed class LocalGitCodeHost(GitWorkspaceService git) : ICodeHost
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
         RunAsync(RequirePath(target), ct, "diff", "--find-renames", Spec(range), "--");
 
+    /// <summary>GitHub #115: <c>base..head</c> in one <c>git log</c>, oldest first: SHA, parents and message per commit.</summary>
+    public async Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
+    {
+        var path = RequirePath(target);
+        if (!IsSafeRef(baseSha) || !IsSafeRef(headSha))
+            throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"'{baseSha}..{headSha}' is not a commit range.");
+        return ParseLog(await RunAsync(path, ct, "log", "--reverse", "--format=%H%x00%P%x00%B%x1e", $"{baseSha}..{headSha}", "--"));
+    }
+
+    /// <summary><c>git log --format=%H%x00%P%x00%B%x1e</c>: one record per commit, ended by a record separator.</summary>
+    public static List<CodeHostCommit> ParseLog(string output) => output
+        .Split('\x1e', StringSplitOptions.RemoveEmptyEntries)
+        .Select(record => record.TrimStart('\r', '\n').Split('\0'))
+        .Where(fields => fields.Length >= 3 && fields[0].Trim().Length > 0)
+        .Select(fields => new CodeHostCommit(fields[0].Trim(),
+            fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), fields[2].Trim()))
+        .ToList();
+
     public async Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {
         var path = RequirePath(target);

@@ -18,7 +18,7 @@ internal static class ReviewSummaryRenderer
 
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
-        string? runLink = null, (string? Text, string Source) templateOverride = default)
+        string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
@@ -30,7 +30,7 @@ internal static class ReviewSummaryRenderer
         var newline = authored ? "\n" : Environment.NewLine;
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
-        var footer = Footer(belowBar, verify, verifySkipped, newline);
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck);
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = walk.Services is not null && walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.SummaryOnlyDetails;
         // The composed overview is emitted once: at its slot, else after the header. Without a usable Prompt
@@ -128,13 +128,16 @@ internal static class ReviewSummaryRenderer
         return $"{body.TrimEnd()}{newline}{newline}{runLink}{newline}";
     }
 
-    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline)
+    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
             text.Append(newline).Append(below).Append(newline);
         if (Verification(verify, verifySkipped) is { } verification)
             text.Append(newline).Append(verification).Append(newline);
+        // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
+        if (fixCheck is not null)
+            text.Append(newline).Append(fixCheck).Append(newline);
         return text.ToString();
     }
 

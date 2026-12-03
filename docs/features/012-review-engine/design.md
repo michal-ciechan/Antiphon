@@ -301,6 +301,7 @@ sections:
 nodes:
   intake:        { kind: code, run: Intake }
   delta:         { kind: code, run: Delta }            # full on first iteration, delta afterwards
+  fix-verify:    { kind: code, run: FixVerify, onFailure: continue }  # a verdict per open finding before route counts them (4.2.1)
   categorise:    { kind: decision, run: Categorise, chain: decisions-default }
   select:        { kind: decision, run: SelectChecks }
   group:         { kind: code, run: GroupChecks }
@@ -322,7 +323,7 @@ nodes:
   update-branch: { kind: code, run: UpdateBranch }     # outputs: approved | open; after base-drift or an author opt-in; rebase or merge base in, AI conflict resolution
   await-merge:   { kind: wait, on: [merge, close, push, base-moved], description: "Holds the approved PR until it's merged or closed. Keeps the approval while only the base branch moves." }
 edges:
-  - intake -> delta -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
+  - intake -> delta -> fix-verify -> categorise -> select -> group -> packs -> review -> collate -> verify -> publish -> route
   - route[bot-round-limit] -> human-review
   - route[findings] -> await-fixes
   - route[clean] -> needs-human-approval
@@ -421,6 +422,7 @@ rest of the summary verbatim.
 |---|---|---|---|---|---|
 | PR snapshot | JSON record | `intake` | delta, categorise, packs, approval, publish | SHAs pinned in the mirror; config read at base (D-8) | `antiphon.areas.json`, `policy.yaml` intake tags, CODEOWNERS |
 | Change delta | JSON record | `delta` | categorise, select, packs, collate | every open finding re-anchored or outdated, with a `still_present` answer | `.antiphon/review/questions/recheck.yaml` |
+| Fix verdicts | decision | `fix-verify` | packs, collate, publish, route | every open finding judged fixed, partly, not fixed, outdated, unverified or untouched, with its evidence and model (4.2.1) | `Review:Policy:FixVerify` |
 | Categorisation | decision | `categorise` | select, group, packs, approval, publish, gates | every question answered or refused; served-by recorded; escalations below threshold | `.antiphon/review/questions/categorise.yaml`; provider chain settings |
 | Check selection | decision | `select` | group, approval | every candidate recorded with its probability; ≤ 128 questions per call | check `# @model: Selector` sections and triggers; `policy.yaml` `rounds.post` |
 | Reviewer groups | JSON record | `group` | packs, review | each check in exactly one group; bypass groups alone; suffix budget | `.antiphon/review/groups/` |
@@ -474,6 +476,53 @@ rest of the summary verbatim.
    categorise, select and review again. Cached decisions and pack chunks are reused by hash.
 5. **Brief reviewers.** Their packs list the outstanding findings, so they don't re-report them and
    can confirm fixes.
+
+With a `fix-verify` node in the graph (the default) and `Review:Policy:FixVerify:Enabled` on (the
+default), steps 2 and 3 are done by that node (4.2.1) on every iteration after the first, whatever
+the range; delta's own `still_present` recheck runs only without it.
+
+### 4.2.1 Fix verification (GitHub #115)
+
+Before, a moved base (the base merged into, or rebased under, the PR) made delta review the whole
+change and skip its `still_present` recheck, so fixed findings stayed `Open` and route kept counting
+them. The `fix-verify` node runs after delta and before categorise, select and review, on every
+iteration after the first, so route counts findings only after it.
+
+1. **The author's own change since each finding was raised.** One listing of the commits since the
+   oldest open finding's head (`ICodeHost.ListCommitsAsync`, one `git log` on a local host, one
+   compare call on GitHub), walked along the head's first-parent chain: commits a merge of the base
+   brought in are left out. A merge on that chain is diffed against its PR-side (first) parent and
+   keeps only the files the base side did not change. When the reviewed head is not an ancestor (a
+   rebase or force push), the PR's commits are matched to the earlier ones by patch id and only new
+   patches count. When the host lists no commits, or there are more than `MaxCommits`, one diff from
+   the last reviewed head is used, limited to the findings' files. Each finding sees only the commits
+   after the head it was raised at.
+2. **Evidence per finding.** Hunks touching its anchor, near its original place, elsewhere in its
+   file, and in related files (its test file and files its body names), each with its commit SHA and
+   message; where its anchor is now (same line, moved, reformatted, gone, file deleted, unknown); its
+   original hunk; and the thread replies (#64). Callers and callees of the anchored symbol come with
+   structural context selection (#107). A file deleted at the head makes the finding `Outdated` with no
+   model call; a finding whose files the author did not touch is `untouched` and keeps its status.
+3. **Cheap model first.** One batched call through `Review:Policy:FixVerify:Chain` (the node's
+   `chain` param overrides it) asks, per finding, `fixed`, `partly`, `not-fixed` or `outdated`, and
+   which listed line at the head shows it. At or above `Threshold` (0.8): `fixed` sets `Fixed` with a
+   bot `Fixed` event naming the commit and `file:line`, which finding sync replies with and resolves
+   the thread by; `partly` and `not-fixed` stay open with a reply saying what is left; `outdated` sets
+   `Outdated`. Below it, the finding is asked again through `EscalationChain` (`decisions-strong`, not
+   configured by default); still below it, the finding stays open with an "unverified" note. No
+   answer at all is recorded on the node only.
+4. **Feed the re-review.** The packs carry a "Fix check" section (verified fixed, partly fixed, still
+   present, not verified), and a reviewer may answer with an optional `outstanding` record in
+   review-findings/1 (`<finding-key> fixed|still-present [<detail>]`). At collate a `fixed` row closes
+   a finding the check left unverified, partly fixed or untouched (the round's reviewer is the
+   escalation); a `still-present` row reopens a finding the check fixed this iteration. The round's PR
+   summary lists the verdicts, and is posted even with no new finding when the check closed, outdated or
+   partly fixed one, so a summary-only finding with no thread still gets its verdict on the PR.
+5. **Route after verification.** The node records each finding's verdict, confidence, evidence,
+   commit, citation and model; route reads the statuses it left.
+6. **Reconcile and the finish check** run the same check first when the head moved since the last
+   review; the anchor rule (#65) backs it up for findings it could not judge, and a confident
+   `not-fixed` or `partly` is not overridden by a missing anchor line.
 
 ### 4.3 Categorisation and blast radius
 

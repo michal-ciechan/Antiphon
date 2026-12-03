@@ -21,6 +21,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         var problems = new List<string>();
         var root = ReviewPolicySettings.SectionName;
         Check(problems, root, options.SimpleChange, options.Facts, options.NoHuman);
+        if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
+            problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         foreach (var (repo, entry) in options.Repos)
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
         return problems;

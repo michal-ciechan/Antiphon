@@ -194,6 +194,12 @@ public sealed class ReviewPolicySettings
     public bool FinishComment { get; set; }
 
     /// <summary>
+    /// GitHub #115: the fix check. On every re-review (the <c>fix-verify</c> node), and in reconcile and the finish check, each
+    /// still-open finding is judged against the author's own change since it was raised. On by default.
+    /// </summary>
+    public ReviewFixVerifySettings FixVerify { get; set; } = new();
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
@@ -307,6 +313,40 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #117: replaces the instance <c>NoHuman</c> whole.</summary>
     public ReviewNoHumanSettings? NoHuman { get; set; }
+}
+
+/// <summary>
+/// GitHub #115: <c>Review:Policy:FixVerify</c>. Each still-open finding (Open, WillFix, Disputed) whose file or related files the
+/// author changed since it was raised is asked "fixed, partly, not fixed or outdated?" through <see cref="Chain"/>, given the
+/// author's own commits (base commits left out), the hunks around the finding, where its anchor is now and the thread replies.
+/// An answer at or above <see cref="Threshold"/> is accepted; a lower one is asked again through <see cref="EscalationChain"/>,
+/// and a finding still below it stays open with an "unverified" note.
+/// </summary>
+public sealed class ReviewFixVerifySettings
+{
+    /// <summary>
+    /// On by default: GitHub #115 is a bug (fixed findings stayed open and kept blocking the run), and the check costs one
+    /// batched cheap-model call per re-review only when an open finding's files changed. False restores the delta-only recheck.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The confidence a verdict needs to be acted on (0 to 1).</summary>
+    public double Threshold { get; set; } = 0.8;
+
+    /// <summary>The cheap decision chain asked first; a workflow node's <c>chain</c> param overrides it.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>
+    /// The strong decision chain a verdict below <see cref="Threshold"/> is escalated to. Not configured by default
+    /// (<c>Review:Decisions:Chains</c>); without it a low-confidence verdict leaves the finding open, noted as unverified.
+    /// </summary>
+    public string? EscalationChain { get; set; } = "decisions-strong";
+
+    /// <summary>The most author commits read one by one; a longer range falls back to one diff over it.</summary>
+    public int MaxCommits { get; set; } = 30;
+
+    /// <summary>The evidence shown per finding, in characters.</summary>
+    public int EvidenceChars { get; set; } = 6000;
 }
 
 /// <summary>

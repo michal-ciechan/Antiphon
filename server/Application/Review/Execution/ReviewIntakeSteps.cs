@@ -40,6 +40,7 @@ public static class ReviewIntakeSteps
     /// Delta (design 4.2): picks the scope, posts the pickup status, and on a recheck asks
     /// <c>still_present</c> once per open finding whose file changed (one batched call). A finding whose
     /// file was deleted is outdated; one no longer present is fixed, with a bot event that syncs a reply.
+    /// GitHub #115: when the workflow has a fix-verify node and the fix check is on, that node checks the open findings instead.
     /// </summary>
     public static async Task<NodeResult> DeltaAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -56,7 +57,12 @@ public static class ReviewIntakeSteps
             summary.Append("\nA base drift was recorded while fixes were awaited; the drift re-check in delta comes later (design 4.2 step 1).");
         }
 
-        if (scope.Range.IsIncremental)
+        // GitHub #115: with a fix-verify node in the graph, it checks every open finding on every iteration (whatever the range);
+        // delta's still_present recheck runs only without one, or with the fix check off.
+        var checkedByFixVerify = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.Enabled && walk.NodesOf(ReviewFixVerifySteps.Step).Count > 0;
+        if (checkedByFixVerify && PreviousIteration(walk) is not null)
+            summary.Append("\nOpen findings are checked by fix-verify against the author's own change.");
+        if (scope.Range.IsIncremental && !checkedByFixVerify)
         {
             var changed = scope.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
             var open = await OpenFindingsAsync(walk, ct);

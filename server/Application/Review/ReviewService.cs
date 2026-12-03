@@ -826,7 +826,7 @@ public sealed class ReviewService(
         await SyncThreadsAsync(run, now, ct);
         var reviewed = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
         var report = await FinishCheckAsync(run, reviewed, pr.HeadSha, "Reconciled", now, ct, ReconcileNode, replyStillPresent: true, threadVerdicts: true,
-            livePullRequest: pr.State == CodeHostPullRequestState.Open);
+            livePullRequest: pr.State == CodeHostPullRequestState.Open, baseSha: pr.State == CodeHostPullRequestState.Open ? pr.BaseSha : null);
         run.UpdatedAt = now;
         // CARD-2220: an overlapping reconcile or finish that saved first has already queued these replies.
         await SaveClaimedAsync(run.Id, requireUnfinished: false, ct);
@@ -975,12 +975,46 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #115: the fix check (<see cref="ReviewFixVerifier"/>) for reconcile and the finish check, when it is on, a decision
+    /// chain is registered and the head moved since the last review. Null when it did not run or the code host failed.
+    /// </summary>
+    private async Task<FixVerifyReport?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
+        CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
+    {
+        var settings = policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify;
+        if (!settings.Enabled || decisions is null || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
+        var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
+            f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue));
+        try
+        {
+            var result = await new ReviewFixVerifier(decisions, settings, () => now)
+                .VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => db.ReviewFindingEvents.Add(e), null, ct);
+            return result.Report;
+        }
+        catch (CodeHostException)
+        {
+            // The anchor rule still runs.
+            return null;
+        }
+    }
+
+    private static string FixDetail(FixVerdict verdict) =>
+        $"fix check: {verdict.Verdict}"
+        + (verdict.Commit is { } commit ? $" in {ReviewIntake.Short(commit)}" : "")
+        + (verdict.Citation is { } at ? $" at {at}" : "")
+        + (verdict.Confidence is { } p ? $" (p={p:0.00})" : "")
+        + (verdict.Note is { } note ? $"; {note}" : "");
+
+    /// <summary>
     /// GitHub #65: before a run ends on merge or close, its open findings are checked against the final head
     /// (<see cref="ReviewFinishCheck"/>) and a <see cref="FinishReportNode"/> node records the verdicts and what is left open.
     /// The check reads files through the code host; without file reads every open finding is reported as still open.
     /// </summary>
     private async Task<ReviewFinishReport> FinishCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string outcome, DateTime now,
-        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false, bool threadVerdicts = false, bool livePullRequest = false)
+        CancellationToken ct, string nodeId = FinishReportNode, bool replyStillPresent = false, bool threadVerdicts = false, bool livePullRequest = false,
+        string? baseSha = null)
     {
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         CodeHostBinding? binding = null;
@@ -999,11 +1033,17 @@ public sealed class ReviewService(
             return await binding.Host.ReadFileAsync(binding.Target, finalHead, path, ct);
         }
 
+        // GitHub #115: the fix check first, on the author's own change since each open finding was raised; the anchor rule below is
+        // the backup for what it could not judge (no model answer, or a confidence under the threshold).
+        var fixReport = await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct);
+        var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly)
+            .ToDictionary(v => v.Key, StringComparer.Ordinal);
+
         ReviewFinishReport report;
         try
         {
-            report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings, ReadAsync, now, e => db.ReviewFindingEvents.Add(e),
-                replyStillPresent, livePullRequest);
+            report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
+                e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest);
         }
         catch (CodeHostException ex)
         {
@@ -1014,6 +1054,22 @@ public sealed class ReviewService(
                 open.Count(f => f.Flags.Contains(ReviewThreadSync.ExternalFlag)));
         }
 
+        if (fixReport is not null)
+        {
+            var decided = fixReport.Verdicts.Where(v => v.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated || judged.ContainsKey(v.Key))
+                .Select(v => new ReviewFinishVerdict(v.Key, v.Verdict switch
+                {
+                    FixVerifyVerdicts.Fixed => "fixed",
+                    FixVerifyVerdicts.Outdated => "outdated",
+                    _ => "still-present",
+                }, FixDetail(v))).ToList();
+            report = report with
+            {
+                Verdicts = decided.Concat(report.Verdicts.Where(r => decided.All(d => d.Key != r.Key))).ToList(),
+                FixCheck = fixReport,
+            };
+        }
+
         // GitHub #66: a verdict on each open thread another reviewer opened.
         if (threadVerdicts)
         {
@@ -1022,10 +1078,11 @@ public sealed class ReviewService(
             report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
 
-        // GitHub #65: a model still_present check of what the anchor rule kept open, on the change since the last review.
+        // GitHub #65: a model still_present check of what the anchor rule kept open, on the change since the last review; findings
+        // the fix check judged (GitHub #115) are not asked again.
         var repoPolicy = policy.Value.ForRepo(run.Subject.Repo).Policy;
         if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
-            report = await FinishModelCheckAsync(report, findings, binding, repoPolicy, now, ct);
+            report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), binding, repoPolicy, now, ct);
 
         var sequence = run.Nodes.Count == 0 ? 0 : run.Nodes.Max(n => n.Sequence);
         db.ReviewNodeExecutions.Add(new ReviewNodeExecution
