@@ -53,6 +53,9 @@ internal static partial class CodexTestHome
         var fixture = fixtureRoot is null
             ? ResolveDirectory(Path.Combine(temp, $"antiphon-codex-stub-{Guid.NewGuid():N}"), windows)
             : ResolveDirectory(fixtureRoot.FullName, windows, requireExisting: true, rejectLeafAlias: true);
+        if (!Below(fixture.Path, temp))
+            throw Refusal("the disposable home must be below the fixture temp root");
+
         var home = ResolveDirectory(candidate ?? Path.Combine(fixture.Path, "home"), windows);
 
         if (!string.IsNullOrEmpty(inputs.LocalAppData))
@@ -87,7 +90,7 @@ internal static partial class CodexTestHome
                 RejectProtected(Path.Combine(xdgRoot, "codex"));
         }
 
-        if (!Below(fixture.Path, temp) || !Below(home.Path, fixture.Path))
+        if (!Below(home.Path, fixture.Path))
             throw Refusal("the disposable home must be below the fixture temp root");
         if (home.Exists)
             throw Refusal("the disposable home already exists");

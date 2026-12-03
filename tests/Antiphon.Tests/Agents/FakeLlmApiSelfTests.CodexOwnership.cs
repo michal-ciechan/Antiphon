@@ -34,7 +34,7 @@ public partial class FakeLlmApiSelfTests
             File.ReadAllText(sentinel).ShouldBe("synthetic CLI output");
             File.Exists(Path.Combine(home, "auth.json")).ShouldBeTrue();
             File.Exists(Path.Combine(home, "config.toml")).ShouldBeTrue();
-            TestContext.Current!.Output.GetErrorOutput().ShouldContain($"Retained disposable test CODEX_HOME: {home}");
+            TestContext.Current!.Output.GetErrorOutput().ShouldContain("Retained disposable test CODEX_HOME: " + home);
         }
         finally
         {
