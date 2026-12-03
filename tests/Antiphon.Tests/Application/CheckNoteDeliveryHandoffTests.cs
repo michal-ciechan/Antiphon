@@ -614,8 +614,9 @@ public partial class CheckNoteDeliveryHandoffTests
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureDbContext: o => o.AddInterceptors(failure),
-            // Exercise the inline delivery supported by the PTY's measured safe size.
-            configureDelegation: settings => settings.BriefInlineMaxBytes = settings.PtyInlineSafeChars);
+            // This fake adapter supports the wider single-write limit. Keep the full digest in
+            // the prompt so the assertion checks the wire body as well as the queue receipt.
+            configureDelegation: settings => settings.PtySingleChunkBytes = 2_000);
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
         Guid sessionId;
@@ -663,7 +664,8 @@ public partial class CheckNoteDeliveryHandoffTests
 
         await AssertNoteArrivedWholeAsync(h, taskId);
         var prompt = (await h.PromptsAsync(h.SessionId)).ShouldHaveSingleItem();
-        prompt.ShouldContain(observation);
+        prompt.Split('\n').Single(line => line.StartsWith("  CONTEXT OBSERVATION ", StringComparison.Ordinal))
+            .ShouldBe($"  CONTEXT OBSERVATION ClaudeCode: {observation}");
         prompt.Split(observation, StringSplitOptions.None).Length.ShouldBe(2, "exactly one captured reading");
         prompt.ShouldNotContain("context unavailable (compacted)");
     }
