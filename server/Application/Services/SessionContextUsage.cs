@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -41,12 +42,36 @@ public sealed record SessionContextUsageResult(
     string? ModelId,
     ContextFullnessState State);
 
+/// <summary>A captured observation for diagnostics. The ceiling and its source are resolved at capture.</summary>
+public sealed record SessionContextDiagnostic(
+    AgentKind Provider,
+    ContextFullnessState? State = null,
+    string? UnavailableReason = null,
+    DateTime? UsageAt = null,
+    double? Fullness = null,
+    int? CeilingTokens = null,
+    ContextWindowCeilingSource CeilingSource = ContextWindowCeilingSource.None,
+    string? ModelId = null,
+    bool Historical = false);
+
+internal sealed record ContextDiagnosticSession(
+    Guid Id,
+    AgentKind Provider,
+    string? EffectiveModelId,
+    SessionStatus Status,
+    DateTime StartedAt,
+    DateTime? LaunchResumedAt,
+    DateTime? EndedAt);
+
 /// <summary>
 /// Live context fullness from the newest usage-bearing transcript row (CARD-0082). Pure
 /// computation — no cache, no persisted column. The session DTO recomputes this on read.
 /// </summary>
 public static class SessionContextUsage
 {
+    private const int DiagnosticRowLimit = 4096;
+    private static readonly TimeSpan DiagnosticReadTimeout = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Claude's own auto-compact fires around ~92%. A computed fullness below this on an
     /// <c>(auto)</c> CompactBoundary means our configured ceiling is too big.
@@ -61,12 +86,23 @@ public static class SessionContextUsage
         string? fallbackModelId,
         ContextWindowSettings settings,
         ILogger? logger = null,
-        ContextWindowUsageContract? contract = null)
+        ContextWindowUsageContract? contract = null) =>
+        Compute(rows, fallbackModelId, settings, logger, contract, out _, out _);
+
+    private static SessionContextUsageResult Compute(
+        IReadOnlyList<TranscriptContextRow> rows,
+        string? fallbackModelId,
+        ContextWindowSettings settings,
+        ILogger? logger,
+        ContextWindowUsageContract? contract,
+        out DateTime? usageAt,
+        out ContextWindowCeilingSource ceilingSource,
+        bool automaticCompactionOnly = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
         var accounting = contract?.UsageAccounting ?? ProviderUsageAccounting.AdditiveCache;
-        var occupancy = rows.Where(r => IsOccupancyBearing(r, accounting));
+        var occupancy = rows.Where(r => IsOccupancyBearing(r, accounting, automaticCompactionOnly));
         var usage = accounting == ProviderUsageAccounting.TurnSumInclusiveCache
             ? occupancy
                 .OrderByDescending(r => r.Timestamp ?? DateTime.MinValue)
@@ -76,16 +112,15 @@ public static class SessionContextUsage
                 .OrderByDescending(r => r.Sequence)
                 .FirstOrDefault();
 
+        usageAt = usage?.Timestamp;
+        var modelId = FirstNonEmpty(usage?.Model, fallbackModelId);
+        var (ceiling, source) = ResolveCeiling(modelId, settings, contract);
+        ceilingSource = source;
         if (usage is null)
-        {
-            var emptyCeiling = ResolveCeiling(fallbackModelId, settings, contract);
             return new SessionContextUsageResult(
-                null, null, emptyCeiling, fallbackModelId, ContextFullnessState.NoUsageYet);
-        }
+                null, null, ceiling, modelId, ContextFullnessState.NoUsageYet);
 
         var tokens = TokensOf(usage, accounting);
-        var modelId = FirstNonEmpty(usage.Model, fallbackModelId);
-        var ceiling = ResolveCeiling(modelId, settings, contract);
 
         if (contract is { State: AgentTuiCapabilityState.Degraded,
             CeilingSource: ContextWindowCeilingSource.SelfReported })
@@ -130,6 +165,99 @@ public static class SessionContextUsage
 
         return new SessionContextUsageResult(
             fullness, ToInt(tokens), ceiling, modelId, ContextFullnessState.Known);
+    }
+
+    internal static async Task<SessionContextDiagnostic> LoadDiagnosticAsync(
+        AppDbContext db, ContextDiagnosticSession session, ContextWindowSettings settings, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var contract = ProviderContractCatalog.For(session.Provider).ContextWindowUsage;
+        if (contract.State == AgentTuiCapabilityState.Unknown)
+            return new(session.Provider, UnavailableReason: "provider contract unknown");
+        if (contract.State == AgentTuiCapabilityState.Degraded)
+            return new(session.Provider, ContextFullnessState.Suppressed);
+        if (contract.State != AgentTuiCapabilityState.Supported
+            || contract.CeilingSource == ContextWindowCeilingSource.None)
+            return new(session.Provider, UnavailableReason: "provider contract unsupported");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(DiagnosticReadTimeout);
+        var unavailable = new SessionContextDiagnostic(session.Provider, UnavailableReason: "lookup unavailable");
+        List<TranscriptContextRow> rows;
+        try
+        {
+            var usesTurnSums = contract.UsageAccounting == ProviderUsageAccounting.TurnSumInclusiveCache;
+            // Validate the bound generation in the same statement as the read. A matching session
+            // with no eligible history yields an empty list. A changed or missing session yields no row.
+            var observed = await db.AgentSessions.AsNoTracking().TagWith("Context fullness diagnostic")
+                .Where(s => s.Id == session.Id && s.StartedAt == session.StartedAt
+                    && s.LaunchResumedAt == session.LaunchResumedAt && s.EndedAt == session.EndedAt
+                    && s.Status == session.Status && s.AgentKind == session.Provider
+                    && s.EffectiveModelId == session.EffectiveModelId)
+                .Select(_ => new
+                {
+                    Rows = db.TranscriptEntries.AsNoTracking()
+                        .Where(t => t.AgentSessionId == session.Id && (
+                            (t.InputTokens != null && (!usesTurnSums || t.ModelCalls == 1))
+                            || t.Kind == TranscriptKinds.CompactBoundary
+                            || (t.Kind == TranscriptKinds.UserPrompt && t.Text != null
+                                && t.Text.Contains(TranscriptKinds.LocalCommandPrefix)
+                                && t.Text.Contains(ClearCommandName))))
+                        .OrderByDescending(t => t.Sequence)
+                        .Take(DiagnosticRowLimit + 1)
+                        .Select(t => new TranscriptContextRow(
+                            t.Sequence, t.Kind,
+                            t.Kind == TranscriptKinds.CompactBoundary || t.Kind == TranscriptKinds.UserPrompt
+                                ? t.Text : null,
+                            t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
+                            t.Model, t.IsApiError, t.ModelCalls, t.Timestamp))
+                        .ToList(),
+                }).SingleOrDefaultAsync(deadline.Token);
+            deadline.Token.ThrowIfCancellationRequested();
+            if (observed is null || observed.Rows.Count > DiagnosticRowLimit)
+                return unavailable;
+            rows = observed.Rows;
+        }
+        catch (Exception)
+        {
+            ct.ThrowIfCancellationRequested();
+            return unavailable;
+        }
+
+        var usage = Compute(rows, session.EffectiveModelId, settings, null, contract,
+            out var usageAt, out var ceilingSource, automaticCompactionOnly: true);
+        var launch = session.LaunchResumedAt is { } resumed && resumed > session.StartedAt
+            ? resumed : session.StartedAt;
+        var historical = session.EndedAt is not null || session.Status is SessionStatus.Stopped or SessionStatus.Failed
+            || (usageAt is { } at && at < launch);
+        return new(session.Provider, usage.State, UsageAt: usageAt, Fullness: usage.Fullness,
+            CeilingTokens: usage.CeilingTokens, CeilingSource: ceilingSource, ModelId: usage.ModelId,
+            Historical: historical);
+    }
+
+    internal static string FormatDiagnostic(SessionContextDiagnostic diagnostic)
+    {
+        if (diagnostic.Fullness is not { } fullness || diagnostic.CeilingTokens is not { } ceiling)
+        {
+            var reason = diagnostic.State switch
+            {
+                ContextFullnessState.NoUsageYet => "no usage yet",
+                ContextFullnessState.Compacted => "compacted",
+                ContextFullnessState.Cleared => "cleared",
+                ContextFullnessState.Suppressed => "suppressed",
+                _ => diagnostic.UnavailableReason ?? "lookup unavailable",
+            };
+            return $"context unavailable ({reason})";
+        }
+
+        var ceilingSource = diagnostic.CeilingSource == ContextWindowCeilingSource.SelfReported
+            ? "provider-reported" : "configured";
+        var capture = diagnostic.Historical ? " at capture" : "";
+        var age = diagnostic.Historical ? "historical " : "";
+        var observation = diagnostic.UsageAt is { } at
+            ? $"{age}transcript usage at {at.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture)}"
+            : $"{age}transcript usage time unavailable; age unverified";
+        return FormattableString.Invariant($"{fullness * 100:F1}% ({ceilingSource} ceiling {ceiling} tokens{capture}; {observation})");
     }
 
     /// <summary>
@@ -289,13 +417,13 @@ public static class SessionContextUsage
         && !TranscriptKinds.IsApiErrorStub(row.Kind, row.IsApiError);
 
     private static bool IsOccupancyBearing(
-        TranscriptContextRow row, ProviderUsageAccounting accounting)
+        TranscriptContextRow row, ProviderUsageAccounting accounting, bool automaticCompactionOnly)
     {
         if (accounting != ProviderUsageAccounting.TurnSumInclusiveCache)
             return IsUsageBearing(row);
 
-        if (row.Kind == TranscriptKinds.CompactBoundary && row.InputTokens is not null)
-            return true;
+        if (row.Kind == TranscriptKinds.CompactBoundary)
+            return row.InputTokens is not null && (!automaticCompactionOnly || IsAutoCompactBoundary(row));
 
         return row.InputTokens is not null
             && row.ModelCalls == 1
@@ -317,13 +445,15 @@ public static class SessionContextUsage
         return row.Sequence > usage.Sequence;
     }
 
-    private static int ResolveCeiling(
+    private static (int Tokens, ContextWindowCeilingSource Source) ResolveCeiling(
         string? modelId, ContextWindowSettings settings, ContextWindowUsageContract? contract)
     {
-        var fallback = settings.DefaultContextTokens > 0 ? settings.DefaultContextTokens : 200_000;
-        return settings.ResolveOverrideOrNull(modelId)
-            ?? contract?.SelfReportedCeilingTokens
-            ?? fallback;
+        if (settings.ResolveOverrideOrNull(modelId) is { } configured)
+            return (configured, ContextWindowCeilingSource.Configured);
+        if (contract?.SelfReportedCeilingTokens is { } reported)
+            return (reported, ContextWindowCeilingSource.SelfReported);
+        return (settings.DefaultContextTokens > 0 ? settings.DefaultContextTokens : 200_000,
+            ContextWindowCeilingSource.Configured);
     }
 
     private static bool IsInvalidator(TranscriptContextRow row) =>
