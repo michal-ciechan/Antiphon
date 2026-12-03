@@ -89,7 +89,7 @@ public static class RealCliStubEnv
 
     internal static LaunchOverlay ForCodex(
         string baseUrl, string syntheticKey, string codexHome, DirectoryInfo fixtureRoot,
-        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null)
+        CodexTestHomeInputs? inputs, Action<string>? beforeSeedCreate = null, Action? beforeHomeCreate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(syntheticKey);
@@ -106,6 +106,7 @@ public static class RealCliStubEnv
         var validatedHome = CodexTestHome.ValidateDisposable(codexHome, fixtureRoot, inputs ?? CodexTestHome.RuntimeInputs());
         try
         {
+            beforeHomeCreate?.Invoke();
             SeedCodexHome(validatedHome, beforeSeedCreate);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

@@ -100,9 +100,11 @@ public class CodexRealCliStubProxyCanaryTests
         }
         finally
         {
-            RealCliStubBServerHarness.TryDelete(tempRoot);
+            CleanupExecFixture(tempRoot);
         }
     }
+
+    internal static void CleanupExecFixture(string tempRoot) => RealCliStubBServerHarness.TryDelete(tempRoot);
 
     [Test]
     [Timeout(PerTestBudgetSeconds * 1000)]

@@ -58,6 +58,7 @@ Both placement GETs returned 200 on December 3. The catalogue showed eligible Wi
 | CP-6 | S1-repair | `tests/Antiphon.Tests -> bin-c0278-s1-repair/` | stub-home-repair | `/*/Antiphon.Tests.Agents/FakeLlmApiSelfTests/*` | P1-A, P1-B, P1-C, P2, seed rollback | Class including all five repair witnesses, 0 failed/skipped | 18 | 10 |
 | CP-7 | S1-repair | CP-6 | stub-home-repair | `/*/Antiphon.Tests.ApiKeys/ProviderEndpointProjectionTests/*` | Public builder at the portable projection call site | Class, 0 failed/skipped | 35 | 1 |
 | CP-8 | S1-repair | CP-6 | codex-real-cli-boot | `/*/Antiphon.Tests.Agents/CodexBootPointerCanaryTests/Real_Codex_consumes_and_submits_the_boot_pointer` | Canonical disposable home at the impacted boot-pointer call site | Exact local stub canary, 0 failed/skipped | 1 | 3 |
+| CP-9 | S1-ownership-red | `tests/Antiphon.Tests -> bin-c0278-ownership-red/` | stub-home-ownership | `/*/Antiphon.Tests.Agents/FakeLlmApiSelfTests/Codex_ownership_*` | Review c4bb0ce4 findings P1-1 through P1-3 | Four failing behavior witnesses on the pre-fix implementation | 4 | 10 |
 
 CP-6 through CP-8 share one build for the repair round. Native Windows junction, casing, 8.3 and volume behavior remains owed in the Windows rc lane. Native macOS profile and filesystem calls and a Linux bind-mount crossing need native witnesses. The Linux case-comparison witness exercises the macOS comparison semantics. The other live Codex and Herdr canaries require their opt-in Windows runner setups.
 
