@@ -115,6 +115,79 @@ public sealed partial class CodexSubscriptionUsageProbeTests
     }
 
     [Test]
+    public async Task Overlapping_requests_for_one_home_start_only_one_child(CancellationToken ct)
+    {
+        using var fixture = new Replay("timeout");
+        using var firstCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = fixture.DispatchAsync(fixture.Request, firstCancellation.Token);
+        try
+        {
+            var child = fixture.Child.ShouldNotBeNull();
+            first.IsCompleted.ShouldBeFalse();
+            child.HasExited.ShouldBeFalse();
+
+            fixture.Scenario = "verified";
+            var second = await fixture.DispatchAsync(fixture.Request with { RequestId = Guid.NewGuid() }, ct);
+
+            fixture.ChildCount.ShouldBe(1, "one physical home must admit only one child at a time");
+            second.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+            second.Primary.ShouldBeNull();
+        }
+        finally
+        {
+            firstCancellation.Cancel();
+            try { await first; }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        }
+    }
+
+    [Test]
+    public async Task Independent_home_is_served_while_another_home_retains_a_child(CancellationToken ct)
+    {
+        var killAttempts = 0;
+        using var fixture = new Replay("timeout", _ =>
+        {
+            ++killAttempts;
+            throw new System.ComponentModel.Win32Exception("synthetic termination failure");
+        });
+        var independent = fixture.AddBinding();
+        var first = await fixture.DispatchAsync(fixture.Request, ct);
+        first.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        var retained = fixture.Child.ShouldNotBeNull();
+        retained.HasExited.ShouldBeFalse();
+
+        fixture.Scenario = "verified";
+        var next = await fixture.DispatchAsync(independent, ct);
+
+        next.Status.ShouldBe(CodexQuotaReadStatus.Observed, "a retained child owns only its own home");
+        next.Primary!.RemainingPercent.ShouldBe(73);
+        fixture.Child.ShouldNotBeSameAs(retained);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        retained.HasExited.ShouldBeFalse();
+        killAttempts.ShouldBe(1, "an independent request does not need to attempt cleanup of the retained child");
+    }
+
+    [Test]
+    [Arguments("late-startup-unchanged", CodexQuotaReadStatus.Observed)]
+    [Arguments("late-startup-crossed-workspace", CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("late-startup-crossed-user", CodexQuotaReadStatus.AccountUnverified)]
+    public async Task Startup_update_after_second_read_requires_confirmation_of_both_ids(
+        string scenario, CodexQuotaReadStatus expected, CancellationToken ct)
+    {
+        using var fixture = new Replay(scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        answer.Status.ShouldBe(expected);
+        fixture.Child.ShouldNotBeNull().HasExited.ShouldBeTrue();
+        if (expected == CodexQuotaReadStatus.Observed)
+            answer.Primary!.RemainingPercent.ShouldBe(73);
+        else
+            answer.Primary.ShouldBeNull();
+        File.Exists(Path.Combine(fixture.Home, "limits-read")).ShouldBe(expected == CodexQuotaReadStatus.Observed,
+            "an identity crossed during startup must be refused before reading quota");
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments("")]
     [Arguments("synthetic-system-root")]
@@ -141,6 +214,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         public PhoneHomeSettings Settings { get; }
         public string Home { get; }
         public Process? Child => _children.LastOrDefault();
+        public int ChildCount => _children.Count;
         public string Scenario { get; set; }
         public string?[] AdditionalInteractiveHomes => [null, Path.Combine(_root, "profile", ".codex")];
 
@@ -173,6 +247,14 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             _dispatcher = new PhoneHomeCommandDispatcher(null!, Settings, codexQuota: probe);
         }
 
+        public CodexQuotaReadRequest AddBinding()
+        {
+            var binding = Settings.CodexQuota.Bindings.Single() with { BindingId = Guid.NewGuid() };
+            Directory.CreateDirectory(Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}"));
+            Settings.CodexQuota.Bindings = [.. Settings.CodexQuota.Bindings, binding];
+            return Request with { RequestId = Guid.NewGuid(), BindingId = binding.BindingId };
+        }
+
         public async Task<CodexQuotaReadResult> DispatchAsync(CodexQuotaReadRequest request, CancellationToken ct)
         {
             var frame = new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.ReadCodexQuota,
@@ -188,8 +270,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         {
             start.ArgumentList.ShouldBe(new[] { "app-server", "--listen", "stdio://" });
             start.FileName.ShouldBe(Settings.CodexQuota.Executable);
-            start.WorkingDirectory.ShouldBe(Home);
-            start.Environment["CODEX_HOME"].ShouldBe(Home);
+            Settings.CodexQuota.Bindings.ShouldContain(binding =>
+                Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}") == start.WorkingDirectory);
+            start.Environment["CODEX_HOME"].ShouldBe(start.WorkingDirectory);
             start.Environment.ContainsKey("OPENAI_API_KEY").ShouldBeFalse();
             start.Environment.ContainsKey("CODEX_API_KEY").ShouldBeFalse();
             start.Environment.Keys.ShouldAllBe(key => key == "CODEX_HOME" || key == "HOME" || key == "USERPROFILE" || key == "SystemRoot");
@@ -268,7 +351,22 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         $baseline = Request 'account/read' 3
         if ($baseline.params.refreshToken -ne $false) { exit 39 }
         Account 3 $user $workspace
-        $limits = Request 'account/rateLimits/read' 4
+        if ($scenario.StartsWith('late-startup-')) {
+            [System.Threading.Thread]::Sleep(100)
+            [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+            $limits = [Console]::ReadLine() | ConvertFrom-Json
+            if ($limits.method -ceq 'account/read' -and $limits.id -eq 6 -and $limits.params.refreshToken -eq $false) {
+                $newUser = if ($scenario -eq 'late-startup-crossed-user') { 'user-synthetic-b' } else { $user }
+                $newWorkspace = if ($scenario -eq 'late-startup-crossed-workspace') { 'workspace-synthetic-b' } else { $workspace }
+                Account 6 $newUser $newWorkspace
+                $limits = [Console]::ReadLine() | ConvertFrom-Json
+            }
+            if ($null -eq $limits) { exit 0 }
+            if ($limits.method -cne 'account/rateLimits/read' -or $limits.id -ne 4) { exit 40 }
+            [System.IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'limits-read'), 'ready')
+        } else {
+            $limits = Request 'account/rateLimits/read' 4
+        }
         if (!$limits.params.excludeResetCreditDetails -or $limits.params.supportsLunaReserve -ne $false) { exit 34 }
         if ($scenario -eq 'timeout') {
             [System.IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'limits-read'), 'ready')

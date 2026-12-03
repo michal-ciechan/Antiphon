@@ -8,6 +8,28 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed partial class CodexSubscriptionUsageProbeTests
 {
     [Test]
+    public async Task Distinct_homes_sharing_a_credential_file_cannot_start_a_quota_child(CancellationToken ct)
+    {
+        using var fixture = new Replay("verified");
+        var interactiveHome = Directory.CreateDirectory(fixture.Settings.CodexHome).FullName;
+        var interactiveAuth = Path.Combine(interactiveHome, "auth.json");
+        var quotaAuth = Path.Combine(fixture.Home, "auth.json");
+        File.WriteAllText(interactiveAuth, "inert test file");
+        NativeHardLink.Create(quotaAuth, interactiveAuth);
+        var file = NativeHardLink.Observe(quotaAuth);
+        file.Links.ShouldBe(2u);
+        file.ShouldBe(NativeHardLink.Observe(interactiveAuth));
+        RunnerWorkspaceNoFollowDelete.Identity(fixture.Home, directStore: true)
+            .ShouldNotBe(RunnerWorkspaceNoFollowDelete.Identity(interactiveHome, directStore: true));
+
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+
+        fixture.Child.ShouldBeNull("shared credential files must be rejected before process launch");
+        answer.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        answer.Primary.ShouldBeNull();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Interactive_home_alias_cannot_start_a_quota_child(bool linkIsAncestor, CancellationToken ct)

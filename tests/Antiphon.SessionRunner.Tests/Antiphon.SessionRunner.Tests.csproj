@@ -46,6 +46,7 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.0" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\GitTreeTemplate.cs" Link="TestSupport\GitTreeTemplate.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectoryLink.cs" Link="TestSupport\DirectoryLink.cs" />
+    <Compile Include="..\Antiphon.Tests\TestHelpers\NativeHardLink.cs" Link="TestSupport\NativeHardLink.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolation.cs" Link="TestSupport\LibGit2ConfigIsolation.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="TestSupport\TestOwnedPtyHost.cs" />
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
