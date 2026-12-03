@@ -1069,6 +1069,9 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
+                    b.Property<string>("CheckFactsSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("CommitBaselineSha")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

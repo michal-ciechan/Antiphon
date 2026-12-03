@@ -79,7 +79,8 @@ public class DelegateCheckProbeTests
         (await ReadDigestAsync()).ShouldContain("context unavailable (compacted)");
         DelegateCheckProbe.RenderDigest(Deserialize(json)).ShouldBe(digest);
 
-        var clear = Row(3, TranscriptKinds.UserPrompt, launch.AddMinutes(2), text: "<command-name>/clear</command-name>");
+        var clear = Row(3, TranscriptKinds.UserPrompt, launch.AddMinutes(2),
+            text: "\u00a0<command-name>\t/clear </command-name>");
         db.TranscriptEntries.Add(clear);
         await db.SaveChangesAsync(ct);
         (await ReadDigestAsync()).ShouldContain("context unavailable (cleared)");
@@ -108,10 +109,16 @@ public class DelegateCheckProbeTests
         session.AgentKind = AgentKind.ClaudeCode;
         await db.SaveChangesAsync(ct);
         fault.Enabled = true;
-        var unavailable = await probe.GatherAsync(seed.Task, ct);
+        using var checkBound = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        checkBound.CancelAfter(TimeSpan.FromSeconds(5));
+        var unavailable = await probe.GatherAsync(seed.Task, checkBound.Token);
         fault.DeadlineObserved.ShouldBeTrue("the blocked diagnostic must see cancellation before the five-second safety bound");
+        checkBound.IsCancellationRequested.ShouldBeFalse("the Check must complete before its safety bound");
         DelegateCheckProbe.RenderDigest(unavailable).ShouldContain("context unavailable (lookup unavailable)");
         unavailable.Task.ShouldBe(captured.Task);
+        unavailable.Session!.SessionId.ShouldBe(seed.SessionId);
+        unavailable.Session.Status.ShouldBe(SessionStatus.Running);
+        unavailable.Session.TranscriptEntries.ShouldBe(3);
         unavailable.PendingMessages.ShouldBeEmpty();
         unavailable.Incidents.ShouldBeEmpty();
         readOnly.ChangeTracker.Entries().ShouldBeEmpty();
@@ -165,7 +172,7 @@ public class DelegateCheckProbeTests
         stub.IsApiError = true;
         db.TranscriptEntries.Add(stub);
         await db.SaveChangesAsync();
-        using var probeDb = CreateContext();
+        await using var probeDb = CreateContext();
         var probe = new DelegateCheckProbe(probeDb, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new FakeTimeProvider(FrozenNow), Options.Create(new SupervisionSettings()));
 

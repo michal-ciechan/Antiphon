@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -611,6 +612,7 @@ public partial class CheckNoteDeliveryHandoffTests
     public async Task A_note_whose_queue_row_cannot_be_persisted_fails_cleanly_and_the_retry_delivers()
     {
         const string observation = "463.3% (configured ceiling 200000 tokens at capture; historical transcript usage at 2026-08-19 14:59:00Z)";
+        var observedAt = new DateTime(2026, 8, 19, 14, 59, 0, DateTimeKind.Utc);
         var failure = new FailFirstInsert("SessionQueuedMessages");
         await using var h = await Handoff.CreateAsync(withInterpreter: false,
             configureDbContext: o => o.AddInterceptors(failure),
@@ -623,13 +625,15 @@ public partial class CheckNoteDeliveryHandoffTests
         await using (var db = h.CreateContext())
         {
             sessionId = await db.AgentTasks.Where(t => t.Id == taskId).Select(t => t.AgentSessionId!.Value).SingleAsync();
+            await db.AgentSessions.Where(s => s.Id == sessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, observedAt.AddMinutes(1)));
             var sequence = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).MaxAsync(t => t.Sequence);
             db.TranscriptEntries.Add(new TranscriptEntry
             {
                 Id = Guid.NewGuid(), AgentSessionId = sessionId, Sequence = sequence + 1,
                 Kind = TranscriptKinds.TurnEnd, InputTokens = 900_000, CacheReadTokens = 20_000,
                 CacheCreationTokens = 6_000, OutputTokens = 651, CreatedAt = DateTime.UtcNow,
-                Timestamp = new DateTime(2026, 8, 19, 14, 59, 0, DateTimeKind.Utc),
+                Timestamp = observedAt,
             });
             await db.SaveChangesAsync();
         }
@@ -649,6 +653,11 @@ public partial class CheckNoteDeliveryHandoffTests
             (await db.AgentTaskEvents.CountAsync(
                     e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Check))
                 .ShouldBe(0, "and no timeline row claiming the caller was told");
+            var snapshot = await db.AgentTasks.Where(t => t.Id == taskId)
+                .Select(t => t.CheckFactsSnapshotJson).SingleAsync();
+            snapshot.ShouldNotBeNull("the first capture is durable before the caller enqueue");
+            DelegateCheckProbe.RenderDigest(JsonSerializer.Deserialize<DelegateCheckProbe.CheckFacts>(snapshot)!)
+                .ShouldContain(observation);
         }
 
         (await h.PromptsAsync(h.SessionId)).ShouldBeEmpty();

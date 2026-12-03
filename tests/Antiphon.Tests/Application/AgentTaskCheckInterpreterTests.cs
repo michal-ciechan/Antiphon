@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -513,21 +514,31 @@ public class AgentTaskCheckInterpreterTests
         var reads = new ContextDiagnosticReads();
         await using var h = await Harness.CreateAsync(wireRequests: true, interceptor: reads);
         var specialist = await h.EnsureSpecialistAsync();
+        await h.DeclareRoutingAsync(specialist.Id, StandingSpecialistCandidateStatus.Qualified);
         var seed = await h.SeedDelegateAsync(taskId: Guid.Parse("2c0f09c7-db21-4ecb-b9cf-70728b7d86db"),
             sessionId: Guid.Parse("dc6e7c50-7699-4bc8-81d0-4e3292cb3510"));
+        var requestId = Guid.NewGuid();
         await using (var db = h.CreateContext())
         {
+            await db.AgentTasks.Where(t => t.Id == seed.Task.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.CheckCount, 1));
+            await db.AgentSessions.Where(s => s.Id == seed.DelegateSessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, AgentKind.ClaudeCode));
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(), AgentSessionId = seed.DelegateSessionId, Sequence = 1,
+                Kind = TranscriptKinds.TurnEnd, InputTokens = 100_000, CreatedAt = h.StartedAt,
+            });
             db.SpecialistRequests.Add(new SpecialistRequest
             {
-                Id = Guid.NewGuid(), AgentId = specialist.Id, CheckedTaskId = seed.Task.Id, CheckNumber = 1,
+                Id = requestId, AgentId = specialist.Id, CheckedTaskId = seed.Task.Id, CheckNumber = 1,
                 Purpose = SpecialistRequestPurpose.Check, Status = SpecialistRequestStatus.Succeeded,
                 StartedAt = h.StartedAt, DeadlineAt = h.StartedAt.AddMinutes(1), CompletedAt = h.StartedAt,
+                HealthAppliedAt = h.StartedAt,
                 FactsSnapshotJson = snapshot,
             });
             await db.SaveChangesAsync();
         }
-        await h.SeedDelegateTranscriptAsync(seed.DelegateSessionId, seed.Task.Id);
-
         (await h.Checks.RunCheckAsync(seed.Task.Id, CancellationToken.None))
             .ShouldBe(AgentTaskCheckService.CheckOutcome.Delivered);
 
@@ -536,15 +547,18 @@ public class AgentTaskCheckInterpreterTests
         note.ShouldContain("pre-S1 recorded prompt");
         note.ShouldNotContain("CONTEXT OBSERVATION");
         reads.Count.ShouldBe(0);
+        await using var verify = h.CreateContext();
+        var published = await verify.SpecialistRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
+        published.CallerPublishedAt.ShouldNotBeNull();
     }
 
     private sealed class ContextDiagnosticReads : DbCommandInterceptor
     {
         public int Count { get; private set; }
 
-        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
-            System.Data.Common.DbCommand command, CommandEventData eventData,
-            InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.StartsWith("-- Context fullness diagnostic", StringComparison.Ordinal))
                 Count++;

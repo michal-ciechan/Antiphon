@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -80,6 +81,13 @@ public static class SessionContextUsage
 
     /// <summary>Local-command name that wipes the conversation (invalidates stored usage).</summary>
     public const string ClearCommandName = "/clear";
+
+    // Match the leading command tag and trimmed name that TryReadLocalCommandName accepts.
+    // Spell out .NET whitespace so SQL and the calculator agree independently of database locale.
+    private const string CommandWhitespace = "[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]";
+    private const string ClearCommandPattern =
+        "^" + CommandWhitespace + "*" + TranscriptKinds.LocalCommandPrefix
+        + CommandWhitespace + "*" + ClearCommandName + CommandWhitespace + "*</command-name>";
 
     public static SessionContextUsageResult Compute(
         IReadOnlyList<TranscriptContextRow> rows,
@@ -171,8 +179,8 @@ public static class SessionContextUsage
         AppDbContext db, ContextDiagnosticSession session, ContextWindowSettings settings, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var contract = ProviderContractCatalog.For(session.Provider).ContextWindowUsage;
-        if (contract.State == AgentTuiCapabilityState.Unknown)
+        var contract = ProviderContractCatalog.Find(session.Provider)?.ContextWindowUsage;
+        if (contract is null || contract.State == AgentTuiCapabilityState.Unknown)
             return new(session.Provider, UnavailableReason: "provider contract unknown");
         if (contract.State == AgentTuiCapabilityState.Degraded)
             return new(session.Provider, ContextFullnessState.Suppressed);
@@ -198,11 +206,12 @@ public static class SessionContextUsage
                 {
                     Rows = db.TranscriptEntries.AsNoTracking()
                         .Where(t => t.AgentSessionId == session.Id && (
-                            (t.InputTokens != null && (!usesTurnSums || t.ModelCalls == 1))
+                            (t.InputTokens != null && (!usesTurnSums || t.ModelCalls == 1)
+                                && (t.IsApiError != true
+                                    || (t.Kind != TranscriptKinds.AssistantText && t.Kind != TranscriptKinds.TurnEnd)))
                             || t.Kind == TranscriptKinds.CompactBoundary
                             || (t.Kind == TranscriptKinds.UserPrompt && t.Text != null
-                                && t.Text.Contains(TranscriptKinds.LocalCommandPrefix)
-                                && t.Text.Contains(ClearCommandName))))
+                                && Regex.IsMatch(t.Text, ClearCommandPattern))))
                         .OrderByDescending(t => t.Sequence)
                         .Take(DiagnosticRowLimit + 1)
                         .Select(t => new TranscriptContextRow(
