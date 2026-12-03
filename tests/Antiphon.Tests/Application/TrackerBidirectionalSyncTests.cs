@@ -77,7 +77,7 @@ public class TrackerBidirectionalSyncTests
 
             await importer.SyncAsync(clock.GetUtcNow().UtcDateTime, ct);
 
-            candidateReads.Order().ShouldBe([0, 1], "Each scheduled candidate read must use its board's stored credential.");
+            candidateReads.Order().ShouldBe([0, 1]);
             byIdReads.Order().ShouldBe([0, 1]);
             await using var verify = CreateContext();
             (await verify.ExternalIssueRefs.AnyAsync(r =>
