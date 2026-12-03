@@ -24,6 +24,7 @@ public sealed class CoverageCommand
             var contract = new PlanCoverageReader().Read(report.Plan, planText, checklistText);
             var census = !contract.Invalid && contract.SelectedClassCensus ? new ClassCensusSelection() : null;
             var selected = new Dictionary<string, CoverageSource>(PathComparer());
+            var projects = new Dictionary<string, ProjectSourceInventory>(PathComparer());
             var explicitSet = new HashSet<string>(PathComparer());
             foreach (var path in tests ?? [])
             {
@@ -73,16 +74,22 @@ public sealed class CoverageCommand
                 var build = imported.Manifest.Builds.Single(b => b.Id == row.Build);
                 var project = SelectPath(build.Project, true);
                 var directory = Directory.Exists(project) ? project : Path.GetDirectoryName(project)!;
-                var candidates = ProjectSources(root, directory, selected.Values, path => Read(path, ConfinedFileReader.SourceLimit), census is not null);
-                var index = new TestAssertionIndex(candidates);
+                if (!projects.TryGetValue(directory, out var inventory))
+                {
+                    inventory = ReadProjectSourcePaths(root, directory, path => Read(path, ConfinedFileReader.SourceLimit));
+                    projects.Add(directory, inventory);
+                }
+                var (candidates, index) = inventory.Select(selected.Keys, census is not null,
+                    path => new CoverageSource(Relative(root, path), Read(path, ConfinedFileReader.SourceLimit)));
                 if (index.Diagnostics.Any()) throw new InvalidDataException("invalid selected project syntax");
                 census?.Add(row, planText, index);
                 foreach (var operand in classOperands)
                 {
                     var token = operand.TrimEnd('*'); var suffix = operand.EndsWith('*');
-                    var matches = candidates.Where(s => index.Classes(s.Path).Any(c => MatchesClass(c, token, suffix, segments[2]))).ToArray();
-                    if (matches.Length == 0) throw new InvalidDataException("unresolved selected class");
-                    foreach (var source in matches)
+                    var matchingPaths = index.Declarations.Where(c => MatchesClass(c.Class, token, suffix, segments[2]))
+                        .Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+                    if (matchingPaths.Count == 0) throw new InvalidDataException("unresolved selected class");
+                    foreach (var source in candidates.Where(s => matchingPaths.Contains(s.Path)))
                     {
                         var path = SelectPath(source.Path);
                         if (!path.StartsWith(directory.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) && !selected.ContainsKey(path))
@@ -138,9 +145,31 @@ public sealed class CoverageCommand
             : suffix ? simple.StartsWith(token, StringComparison.Ordinal) : simple == token;
         return match && (ns == "*" || name.StartsWith(ns + ".", StringComparison.Ordinal));
     }
-    private static List<CoverageSource> ProjectSources(string root, string directory, IEnumerable<CoverageSource> explicitSources, Func<string, string> read, bool includeExplicitLinks = false)
+    private sealed class ProjectSourceInventory(HashSet<string> localPaths, List<string> linkedPaths)
+    {
+        private string[] _lastLinks = [];
+        private CoverageSource[] _sources = [];
+        private TestAssertionIndex? _index;
+
+        public (CoverageSource[] Sources, TestAssertionIndex Index) Select(IEnumerable<string> selectedPaths, bool includeExplicitLinks,
+            Func<string, CoverageSource> read)
+        {
+            // Outside census mode, a linked file already in scope need not select its class again.
+            var links = linkedPaths.Where(path => includeExplicitLinks || !selectedPaths.Contains(path, StringComparer.Ordinal)).ToArray();
+            if (_index is null || !_lastLinks.SequenceEqual(links, StringComparer.Ordinal))
+            {
+                _sources = localPaths.Concat(links).Distinct(PathComparer()).Order(StringComparer.Ordinal).Select(read).ToArray();
+                _index = new TestAssertionIndex(_sources);
+                _lastLinks = links;
+            }
+            return (_sources, _index);
+        }
+    }
+
+    private static ProjectSourceInventory ReadProjectSourcePaths(string root, string directory, Func<string, string> read)
     {
         var paths = new HashSet<string>(PathComparer());
+        var links = new List<string>();
         var visited = new HashSet<string>(PathComparer());
         void Walk(string dir)
         {
@@ -160,15 +189,11 @@ public sealed class CoverageCommand
             {
                 var value = include.Value.Replace('\\', Path.DirectorySeparatorChar);
                 if (value.Contains('*') || value.Contains('$')) throw new InvalidDataException("unsupported linked source requires literal scope");
-                var linked = Confined(root, Path.Combine(directory, value));
-                if (includeExplicitLinks || !explicitSources.Any(s => Confined(root, s.Path) == linked))
-                {
-                    // In-root linked files may declare a filter-selected class. External links are never admitted.
-                    paths.Add(linked);
-                }
+                // In-root linked files may declare a filter-selected class. External links are never admitted.
+                links.Add(Confined(root, Path.Combine(directory, value)));
             }
         }
-        return paths.Order(StringComparer.Ordinal).Select(path => new CoverageSource(Relative(root, path), read(path))).ToList();
+        return new ProjectSourceInventory(paths, links);
     }
     private static StringComparer PathComparer() => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');

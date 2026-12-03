@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Checkpoints;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -28,10 +29,9 @@ public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
         })
         {
             var first = new StringWriter(); var second = new StringWriter();
-            var command = new CoverageCommand();
-            var firstExit = command.Run(CheckpointFixtures.RepoRoot, path, format: "json", output: first);
+            var firstExit = RunCoverage(CheckpointFixtures.RepoRoot, path, null, first);
             CheckpointNativeDiagnostics.Coverage(firstExit, CheckpointFixtures.RepoRoot, first).ShouldBe(0, "c1046-real-plans");
-            var secondExit = command.Run(CheckpointFixtures.RepoRoot, path, format: "json", output: second);
+            var secondExit = RunCoverage(CheckpointFixtures.RepoRoot, path, null, second);
             CheckpointNativeDiagnostics.Coverage(secondExit, CheckpointFixtures.RepoRoot, second).ShouldBe(0, "c1046-real-plans");
             second.ToString().ShouldBe(first.ToString(), "c1046-real-plans-deterministic");
             using var document = JsonDocument.Parse(first.ToString());
@@ -88,7 +88,6 @@ public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
         rename.ShouldContain(retired, Case.Sensitive, "c1055-rename-record");
         rename.ShouldContain(current, Case.Sensitive, "c1055-rename-record");
 
-        var command = new CoverageCommand();
         Bind(root, "docs/superpowers/plans/2026-10-01-card-0891-plan-to-test-coverage-check-plan.md", null, "R-1", 72, "c1055-0891");
         string[] censusSources =
         [
@@ -121,11 +120,23 @@ public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
             Path.Combine(censusRoot, "tests/Antiphon.Tests/Checkpoints/CheckpointNamespaceCensusUsageTests.cs"));
         Bind(censusRoot, censusPlan, censusSources, "R-4", 177, "c1055-1005");
 
+        cancellationToken.ThrowIfCancellationRequested();
+        var validPlan = File.ReadAllText(Path.Combine(censusRoot, censusPlan));
+        var missingClassPlan = validPlan.Replace("(CheckpointImportTests*)", "(AbsentCheckpointCoverageFixture*)", StringComparison.Ordinal);
+        missingClassPlan.ShouldNotBe(validPlan);
+        const string missingClassPath = "docs/superpowers/plans/missing-coverage-fixture.md";
+        File.WriteAllText(Path.Combine(censusRoot, missingClassPath), missingClassPlan);
+        var rejected = new StringWriter();
+        RunCoverage(censusRoot, missingClassPath, censusSources, rejected).ShouldBe(2);
+        using var rejection = JsonDocument.Parse(rejected.ToString());
+        rejection.RootElement.GetProperty("diagnostics").EnumerateArray().Single()
+            .GetProperty("detail").GetString().ShouldBe("unresolved selected class");
+
         void Bind(string sourceRoot, string plan, string[]? tests, string id, int obligations, string label)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var output = new StringWriter();
-            var exit = command.Run(sourceRoot, plan, tests, "json", output: output);
+            var exit = RunCoverage(sourceRoot, plan, tests, output);
             CheckpointNativeDiagnostics.Coverage(exit, sourceRoot, output).ShouldBe(0, label);
             using var document = JsonDocument.Parse(output.ToString());
             var report = document.RootElement;
@@ -147,6 +158,12 @@ public sealed class PlanCoverageBindingInvariantTests : CheckpointTestBase
         }
 
         return Task.CompletedTask;
+    }
+
+    private static int RunCoverage(string root, string plan, string[]? tests, TextWriter output)
+    {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "checkpoint-coverage-bind");
+        return new CoverageCommand().Run(root, plan, tests, "json", output: output);
     }
 
     [Test]
