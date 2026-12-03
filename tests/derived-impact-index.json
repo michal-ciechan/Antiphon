@@ -16423,9 +16423,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 631,
+      "classes": 632,
       "reason": "cap",
-      "owed": 606,
+      "owed": 607,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16892,6 +16892,7 @@
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
         "ReviewCostSummaryTests",
+        "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
@@ -30411,6 +30412,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
+        "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLiveGitHubTests",
         "ReviewPromptNodeTests",

@@ -403,8 +403,14 @@ public static class ReviewWorkflowValidator
 
         // onFailure: continue | stop, with an optional fallback output (the edge a failed-continued step takes).
         var onFailure = node.StringParam("onFailure");
-        if (onFailure is not null && onFailure is not ("continue" or "stop"))
-            diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' onFailure '{onFailure}' must be continue or stop.", [node.Id]));
+        if (node.Kind == ReviewNodeKind.Extension && onFailure == "default")
+        {
+            if (!ReviewExtensionSteps.TryReadDefault(node, out _))
+                diagnostics.Add(Error(Codes.OnFailure, $"Extension '{node.Id}' needs defaultValue as a JSON string up to 16 KiB.", [node.Id])
+                    with { Field = "defaultValue" });
+        }
+        else if (onFailure is not null && onFailure is not ("continue" or "stop"))
+            diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' onFailure '{onFailure}' must be continue or stop{(node.Kind == ReviewNodeKind.Extension ? " or default" : "")}.", [node.Id]));
         else if (onFailure == "continue" && node.Kind is ReviewNodeKind.Gate or ReviewNodeKind.Wait or ReviewNodeKind.FanOut)
             diagnostics.Add(Error(Codes.OnFailure, $"Node '{node.Id}' is a {node.Kind}: only a step that does work can continue past a failure.", [node.Id]));
         if (node.StringParam("fallback") is { } fallback && node.ListParam("outputs") is { Count: > 0 } outputs && !outputs.Contains(fallback, StringComparer.Ordinal))

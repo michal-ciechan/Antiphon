@@ -1,20 +1,24 @@
 using System.Net.Http.Headers;
 using System.Net.Mime;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 
 namespace Antiphon.Server.Infrastructure.Review;
 
-internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, IHttpClientFactory clients) : IReviewExtensionRegistry
+internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, IHttpClientFactory clients) : IReviewExtensionRegistry, IDisposable
 {
     internal const string ClientName = "ReviewExtensions";
     internal const int MaxResponseBytes = 16 * 1024;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 256 });
 
     public async Task<ReviewExtensionResult> InvokeAsync(string name, ReviewExtensionRequest input, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var registry = configuration.GetSection("Review:Extensions");
         var entry = registry.GetSection(name);
         if (input.Context.RepositoryKey is not { } repositoryKey || !Contains(entry.GetSection("Repositories"), repositoryKey))
@@ -33,6 +37,8 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             return new("invalid-configuration");
 
         if (!int.TryParse(entry["TimeoutSeconds"] ?? "10", out var seconds) || seconds is < 1 or > 30)
+            return new("invalid-configuration");
+        if (!int.TryParse(entry["CacheSeconds"] ?? "0", out var cacheSeconds) || cacheSeconds is < 0 or > 3600)
             return new("invalid-configuration");
 
         using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, uri);
@@ -57,6 +63,22 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         }
 
+        // Include all context sent to the endpoint and isolate cached values across configuration changes.
+        string? cacheKey = null;
+        if (cacheSeconds > 0)
+        {
+            var cacheIdentity = new
+            {
+                name, uri, post, output, seconds, cacheSeconds,
+                credential = request.Headers.Authorization?.Parameter,
+                input = input with { Arguments = input.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) },
+            };
+            cacheKey = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(cacheIdentity)));
+            if (_cache.TryGetValue(cacheKey, out ReviewExtensionResult? cached) && cached is not null)
+                return cached with { CacheHit = true };
+        }
+
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
@@ -74,10 +96,17 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
             if (length > MaxResponseBytes)
                 return new("response-too-large");
 
-            if (output == "text")
-                return new("ok", JsonSerializer.SerializeToElement(Utf8.GetString(buffer, 0, length)));
-            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 32 });
-            return new("ok", document.RootElement.Clone());
+            var value = output == "text"
+                ? JsonSerializer.SerializeToElement(Utf8.GetString(buffer, 0, length))
+                : JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan(0, length), new JsonSerializerOptions { MaxDepth = 32 });
+            var result = new ReviewExtensionResult("ok", value);
+            if (cacheKey is not null)
+                _cache.Set(cacheKey, result, new MemoryCacheEntryOptions
+                {
+                    Size = 1,
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cacheSeconds),
+                });
+            return result;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -95,4 +124,6 @@ internal sealed class HttpReviewExtensionRegistry(IConfiguration configuration, 
 
     private static bool Contains(IConfigurationSection section, string value) =>
         section.GetChildren().Any(item => string.Equals(item.Value, value, StringComparison.OrdinalIgnoreCase));
+
+    public void Dispose() => _cache.Dispose();
 }

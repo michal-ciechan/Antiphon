@@ -14,6 +14,7 @@ Instance administrators can register read-only HTTPS sources for specific pull r
         "Repositories": ["<provider repository key>"],
         "Auth": { "BearerSecret": "Review:Secrets:CatalogToken" },
         "TimeoutSeconds": 10,
+        "CacheSeconds": 600,
         "Output": "json"
       }
     }
@@ -42,10 +43,16 @@ edges:
 
 Connect the fragment to the surrounding graph, including a successor for `compose`. The default failure policy stops the workflow. With `onFailure: continue`, the existing workflow routing can use a `fallback` edge and the Prompt sees unavailable evidence after a failed call.
 
+To supply evidence on a remote failure, set `onFailure: default` and add a quoted JSON value to the node, for example `defaultValue: '{"team":"unknown"}'`. The value must fit within 16 KiB and 32 levels of JSON nesting. Timeouts, transport and HTTP errors, and invalid or oversized responses take the success route with this value. The node audit retains the original failure status and sets `usedDefault`. Repository admission, configuration and input failures retain normal failure routing. An instance `OnFailure` override takes precedence over the workflow setting.
+
 Set `Method` to `POST` for a source that takes a JSON request. An extension node can declare up to eight distinct preceding producer IDs in `inputs`. Each producer becomes a named argument with the same structured evidence records available to a Prompt. For example, `inputs: [ticket]` sends the projected ticket records under `arguments.ticket`. An unavailable input fails the node before dispatch and uses the workflow's failure routing.
 
 The POST body contains `arguments` and `context`. Context contains `repositoryKey`, `pullRequest`, `baseSha`, `headSha`, and `round`. The total body limit is 16 KiB. Use POST endpoints that perform read-only operations, since dry runs and repeated review attempts can send the request. GET continues to call the configured fixed URL and requires an empty argument map.
 
 HTTP calls use the configured URL and an exact host allowlist. The client uses HTTPS on its default port and disables redirects. Responses must be valid JSON or UTF-8 text, according to `Output`, and fit within 16 KiB. The timeout is configurable from 1 to 30 seconds. The run's node output records the registered name, an argument hash, latency and result status alongside any accepted value.
 
-JSON Schema checks, caching, direct template and policy calls, resolver integration, MCP and script backends, and registry discovery and testing are follow-up work.
+Set `CacheSeconds` from 1 to 3600 to reuse successful responses during and across runs in the same server process. Omit it or use zero to disable caching. The cache holds up to 256 responses and keys them by extension configuration, named arguments and the full review context, including the repository and head SHA. Admission and credential checks precede cache lookup, and hits set `cacheHit` in the node audit. Concurrent misses can each call the endpoint.
+
+JSON Schema checks, direct template and policy calls, resolver integration, findings and decision outputs, MCP and script backends, and registry discovery and testing are follow-up work.
+
+Agents authoring an extension can use the [Antiphon review extensions skill](../../../.claude/skills/antiphon-review-extensions/SKILL.md).

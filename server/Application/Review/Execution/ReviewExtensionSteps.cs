@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
@@ -8,12 +9,31 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
-internal sealed record ReviewExtensionOutput(string Extension, string ArgumentsHash, long LatencyMs, string Status, JsonElement? Value);
+internal sealed record ReviewExtensionOutput(string Extension, string ArgumentsHash, long LatencyMs, string Status,
+    JsonElement? Value, bool CacheHit = false, bool UsedDefault = false);
 
 internal static class ReviewExtensionSteps
 {
     private const string Prefix = "ext.";
     internal const int MaxInputs = 8;
+
+    internal static bool TryReadDefault(WorkflowNode node, out JsonElement value)
+    {
+        value = default;
+        if (!node.Params.TryGetValue("defaultValue", out var raw) || raw is not string json
+            || Encoding.UTF8.GetByteCount(json) > 16 * 1024)
+            return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+            value = document.RootElement.Clone();
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     internal static bool ValidRun(string? run) =>
         run is { Length: > 4 and <= 68 } && run.StartsWith(Prefix, StringComparison.Ordinal)
@@ -42,9 +62,13 @@ internal static class ReviewExtensionSteps
         var start = Stopwatch.GetTimestamp();
         var result = await registry.InvokeAsync(name, request, ct);
         var output = new ReviewExtensionOutput(name, argumentsHash, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds,
-            result.Status, result.Value);
-        return result.Status == "ok"
-            ? NodeResult.Ok(null, "Extension completed.", output)
-            : NodeResult.Fail($"Extension failed ({result.Status}).", output: output);
+            result.Status, result.Value, result.CacheHit);
+        if (result.Status == "ok")
+            return NodeResult.Ok(null, "Extension completed.", output);
+        if (node.StringParam("onFailure") == "default" && ReviewWalk.OnFailure(walk.Policy, node) == "default"
+            && result.Status is "timeout" or "http-error" or "transport-error" or "invalid-output" or "response-too-large"
+            && TryReadDefault(node, out var value))
+            return NodeResult.Ok(null, "Extension failed and supplied its configured default.", output with { Value = value, UsedDefault = true });
+        return NodeResult.Fail($"Extension failed ({result.Status}).", output: output);
     }
 }

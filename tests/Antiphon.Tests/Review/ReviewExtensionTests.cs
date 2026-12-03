@@ -3,11 +3,13 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -63,7 +65,9 @@ public sealed class ReviewExtensionTests
     }
 
     [Test]
-    public async Task Registered_extension_output_reaches_prompt_evidence()
+    [Arguments("""{"team":"payments"}""", "ok", false)]
+    [Arguments("invalid JSON", "invalid-output", true)]
+    public async Task Registered_extension_output_reaches_prompt_evidence(string response, string status, bool usedDefault)
     {
         var workflow = ReviewWorkflowYaml.Parse("""
             workflow: extensions
@@ -72,6 +76,8 @@ public sealed class ReviewExtensionTests
               catalog:
                 kind: extension
                 run: ext.catalog
+                onFailure: default
+                defaultValue: '{"team":"payments"}'
               prompt:
                 kind: prompt
                 inputs: [catalog]
@@ -84,8 +90,9 @@ public sealed class ReviewExtensionTests
             .Where(diagnostic => diagnostic.Severity == WorkflowDiagnosticSeverity.Error && diagnostic.NodeIds.Contains("catalog"))
             .ShouldBeEmpty();
 
-        var registry = Registry("""{"team":"payments"}""", out var client);
-        using var services = new ServiceCollection().AddSingleton<IReviewExtensionRegistry>(registry).BuildServiceProvider();
+        using var registry = Registry(response, out var client);
+        using var services = new ServiceCollection().AddSingleton<IReviewExtensionRegistry>(registry)
+            .AddSingleton(Options.Create(new ReviewPolicySettings())).BuildServiceProvider();
         var row = new ReviewNodeExecution { NodeId = "catalog", Kind = ReviewNodeKind.Extension, Iteration = 1, Sequence = 1 };
         var run = new ReviewRun { GitHubRepositoryKey = "repo-1", Nodes = [row] };
         var walk = new ReviewWalk(services, null!, run, new ReviewIteration { Iteration = 1 }, workflow, TimeProvider.System);
@@ -95,7 +102,8 @@ public sealed class ReviewExtensionTests
         result.Kind.ShouldBe(NodeResultKind.Succeeded);
         var output = result.Output.ShouldBeOfType<ReviewExtensionOutput>();
         output.Extension.ShouldBe("catalog");
-        output.Status.ShouldBe("ok");
+        output.Status.ShouldBe(status);
+        output.UsedDefault.ShouldBe(usedDefault);
         output.ArgumentsHash.Length.ShouldBe(64);
         client.Calls.ShouldBe(1);
 
@@ -104,6 +112,26 @@ public sealed class ReviewExtensionTests
         var prompt = new ReviewNodeExecution { NodeId = "prompt", Iteration = 1, Sequence = 2 };
         var request = ReviewPromptInputs.BuildRequest(walk, prompt, ["catalog"], "Use {{input.catalog}}.");
         request.Inputs.Single().Body.ShouldBe("""{"team":"payments"}""");
+    }
+
+    [Test]
+    public async Task Cached_calls_are_partitioned_by_arguments_and_context()
+    {
+        using var registry = Registry("{}", out var client, method: "POST", cacheSeconds: "60");
+        var input = Request("repo-1") with { Arguments = new Dictionary<string, JsonElement>
+        {
+            ["ticket"] = JsonSerializer.SerializeToElement("ABC-123"),
+        } };
+        (await registry.InvokeAsync("catalog", input, CancellationToken.None)).CacheHit.ShouldBeFalse();
+        (await registry.InvokeAsync("catalog", input, CancellationToken.None)).CacheHit.ShouldBeTrue();
+        var newHead = input with { Context = input.Context with { HeadSha = "new" } };
+        (await registry.InvokeAsync("catalog", newHead, CancellationToken.None)).CacheHit.ShouldBeFalse();
+        var newArguments = input with { Arguments = new Dictionary<string, JsonElement>
+        {
+            ["ticket"] = JsonSerializer.SerializeToElement("ABC-456"),
+        } };
+        (await registry.InvokeAsync("catalog", newArguments, CancellationToken.None)).CacheHit.ShouldBeFalse();
+        client.Calls.ShouldBe(3);
     }
 
     [Test]
@@ -119,9 +147,11 @@ public sealed class ReviewExtensionTests
     [Test]
     public async Task Invalid_and_oversized_responses_are_rejected()
     {
-        var malformed = Registry("not JSON", out _);
+        using var malformed = Registry("not JSON", out var client, cacheSeconds: "60");
         (await malformed.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("invalid-output");
-        var oversized = Registry(new string('x', HttpReviewExtensionRegistry.MaxResponseBytes + 1), out _);
+        (await malformed.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("invalid-output");
+        client.Calls.ShouldBe(2);
+        using var oversized = Registry(new string('x', HttpReviewExtensionRegistry.MaxResponseBytes + 1), out _);
         (await oversized.InvokeAsync("catalog", Request("repo-1"), CancellationToken.None)).Status.ShouldBe("response-too-large");
     }
 
@@ -129,7 +159,7 @@ public sealed class ReviewExtensionTests
         new(new Dictionary<string, JsonElement>(), new(repositoryKey, null, null, null, 1));
 
     private static HttpReviewExtensionRegistry Registry(string response, out FakeClient client,
-        string allowedHost = "catalog.example.invalid", string method = "GET")
+        string allowedHost = "catalog.example.invalid", string method = "GET", string cacheSeconds = "0")
     {
         client = new FakeClient(response, method);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -137,6 +167,7 @@ public sealed class ReviewExtensionTests
             ["Review:ExtensionAllowedHosts:0"] = allowedHost,
             ["Review:Extensions:catalog:Kind"] = "http",
             ["Review:Extensions:catalog:Method"] = method,
+            ["Review:Extensions:catalog:CacheSeconds"] = cacheSeconds,
             ["Review:Extensions:catalog:Url"] = "https://catalog.example.invalid/team",
             ["Review:Extensions:catalog:Repositories:0"] = "repo-1",
         }).Build();
