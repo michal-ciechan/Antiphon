@@ -1358,7 +1358,8 @@ supplies the content.
   requires a visible `{{findings}}` or `{{defaultBody}}` section. Invalid or oversized summaries
   use the bounded default.
 
-The first four templates use plain text with named placeholders.
+The first four templates use plain text with named placeholders and a fixed list of
+literal-argument calls.
 
 ```text
 Assess the change using the following inputs.
@@ -1368,15 +1369,31 @@ Patch for the current review scope: {{ diff.scope() }}
 ```
 
 - PR and run metadata: `pr.title`, `pr.description`, `pr.author`, `pr.base`, `pr.head`,
-  `run.round`, `run.iteration`, `run.categories`, `run.steer`.
+  `pr.draft`, `run.round`, `run.iteration`, `run.categories`, and `run.steer`.
 - Current review scope: `files.changed()`, `diff.scope()`, `diff.summary()` (per-file counts),
-  and `diff.renames()`. Use `diff.base()` for the whole PR patch.
+  and `diff.renames()`. Use `diff.base()` for the patch across the iteration's pinned
+  base and head, and `diff.since_last_review()` for the review delta with its fallback
+  explanation when scope falls back to the whole change. `diff.since("sha")` compares
+  the given full hexadecimal commit SHA to the pinned head using the host's three-dot
+  comparison.
 - Files at the recorded base revision: `repo.readme()`, `repo.agents_md()`,
   `repo.claude_md()`, and `repo.contributing()`.
+- Files by repository-relative path: `file.base("src/Lease.cs")` and
+  `file.head("src/Lease.cs")` read from the pinned revisions. Use
+  `file.around("src/Lease.cs", 42, 3)` for head lines around one-based line 42.
+  Arguments use JSON literals. The context radius ranges from 0 to 100.
+- Review threads: `pr.threads.resolved()` and `pr.threads.unresolved()` include the
+  location, author and comment text returned by the code host.
+- Review evidence: `run.findings.open()`, `run.findings.fixed()` and
+  `run.findings.disputed()` list findings in the corresponding recorded status.
+  `checks.candidates()` and `checks.selected()` use the latest recorded selection
+  output in the current iteration and are unavailable before that output exists.
 
-Referenced inputs are resolved once per render. Diffs and PR descriptions also use the
-walk's caches. Text inputs are labeled and JSON-quoted. For these inputs, set
-`Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap. The estimate
+Referenced inputs are resolved once per render. Diffs, PR metadata, threads and bounded
+file reads also use the walk's caches. Text inputs are labeled and JSON-quoted. For these
+inputs, set `Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap.
+For literal-argument calls, use the function name without parentheses or arguments as the
+budget key, for example `file.around`. The estimate
 uses four rendered characters per token and includes JSON escaping and the truncation marker.
 Text retains its beginning and diff windows retain the existing file priority. Invalid or
 oversized model templates fail the node under its existing failure policy. A successful

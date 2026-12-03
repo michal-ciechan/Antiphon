@@ -128,6 +128,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private CodeHostBinding? _binding;
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
+    private IReadOnlyList<CodeHostReviewThread>? _reviewThreads;
 
     public IServiceProvider Services { get; } = services;
     public AppDbContext Db { get; } = db;
@@ -203,25 +205,28 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>GH-62 S4: the run's pinned revision changed as a round started; the walk ends so the next one loads the new graph.</summary>
     public bool GraphSwitched { get; set; }
 
-    private string? _description;
-    private bool _descriptionRead;
+    private CodeHostPullRequest? _pullRequest;
+    private bool _pullRequestRead;
 
     /// <summary>GitHub #71: the PR description from the code host, read once per walk; null when there is none or it cannot be read.</summary>
-    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct)
+    public async Task<string?> PullRequestDescriptionAsync(CancellationToken ct) =>
+        (await PullRequestAsync(ct))?.Description;
+
+    internal async Task<CodeHostPullRequest?> PullRequestAsync(CancellationToken ct)
     {
-        if (_descriptionRead)
-            return _description;
+        if (_pullRequestRead)
+            return _pullRequest;
         try
         {
-            _description = (await Host.GetPullRequestAsync(Binding.Target, ct)).Description;
+            _pullRequest = await Host.GetPullRequestAsync(Binding.Target, ct);
         }
         catch (CodeHostException)
         {
-            _description = null;
+            _pullRequest = null;
         }
 
-        _descriptionRead = true;
-        return _description;
+        _pullRequestRead = true;
+        return _pullRequest;
     }
 
     private ReviewFactSet? _facts;
@@ -268,6 +273,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         Iteration = next;
         _scope = null;
         _diffs.Clear();
+        _reviewFiles.Clear();
+        _reviewThreads = null;
+        _pullRequestRead = false;
     }
 
     /// <summary>The latest top-level execution of the iteration: where the walk stands.</summary>
@@ -334,23 +342,36 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct) =>
         _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
 
-    /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
-    internal async Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct)
+    internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
+        ReadReviewFileAsync(WholeRange.BaseSha, path, ct);
+
+    internal async Task<string?> ReadReviewFileAsync(string sha, string path, CancellationToken ct)
     {
-        var baseSha = WholeRange.BaseSha;
-        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(baseSha))
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(sha))
             return null;
 
+        var key = (sha, path);
+        if (_reviewFiles.TryGetValue(key, out var cached))
+            return cached;
+
+        string? content;
         try
         {
-            return await Host.ReadFileAsync(Binding.Target, baseSha, path, ct).WaitAsync(ct);
+            content = await Host.ReadFileAsync(Binding.Target, sha, path, ct).WaitAsync(ct);
         }
-        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge)
         {
-            return null;
+            content = null;
         }
+        if (_reviewFiles.Count < 128 && (content?.Length ?? 0) <= 256_000)
+            _reviewFiles[key] = content;
+        return content;
     }
 
+    internal async Task<IReadOnlyList<CodeHostReviewThread>> ReviewThreadsAsync(CancellationToken ct) =>
+        _reviewThreads ??= await Host.ListReviewThreadsAsync(Binding.Target, ct).WaitAsync(ct);
+
+    /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
         var key = $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";

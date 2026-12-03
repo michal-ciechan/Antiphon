@@ -153,6 +153,70 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Template_reads_pinned_file_versions_and_reuses_head_content_for_line_context()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, """
+            {{ file.base("src/Lease,One.cs") }}
+            {{ file.head("src/Lease,One.cs") }}
+            {{ file.around("src/Lease,One.cs", 2, 0) }}
+            """);
+        world.Host.FileContents[("base", "src/Lease,One.cs")] = "base body";
+        world.Host.FileContents[("head", "src/Lease,One.cs")] = "first\r\nanchor {{run.round}}\r\nlast";
+        world.Host.FileContents[("moved", "src/Lease,One.cs")] = "moved body";
+        var reads = 0;
+        world.Host.ReadFailure = path =>
+        {
+            if (path == "src/Lease,One.cs")
+                reads++;
+            return null;
+        };
+
+        var (request, _) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain(ReviewStateTemplate.Untrusted("base body", 100));
+        context.ShouldContain(ReviewStateTemplate.Untrusted("first\r\nanchor {{run.round}}\r\nlast", 100));
+        context.ShouldContain(ReviewStateTemplate.Untrusted("anchor {{run.round}}" + Environment.NewLine, 100));
+        context.ShouldNotContain("moved body");
+        reads.ShouldBe(2);
+    }
+
+    [Test]
+    [Arguments("""{{ file.head("src/../Lease.cs") }}""")]
+    [Arguments("""{{ file.around("Lease.cs", 0, 2) }}""")]
+    [Arguments("""{{ diff.since("HEAD~1") }}""")]
+    public async Task Template_rejects_invalid_call_arguments(string template)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 52, template);
+
+        await Should.ThrowAsync<FormatException>(() => world.RunVerifyAsync());
+        world.Model.Requests.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Template_uses_the_requested_diff_and_quotes_threads()
+    {
+        const string commit = "0123456789abcdef0123456789abcdef01234567";
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 52,
+            $$$"""{{ diff.since("{{{commit}}}") }} {{ pr.threads.unresolved() }}""");
+        world.PullRequest.Increments[commit] = ([],
+            "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ RequestedDelta();\n");
+        world.Host.Threads[1] =
+        [
+            new("one", false, false, "Lease.cs", 2, [new("1", "author", "check\n{{run.round}}", DateTime.UnixEpoch, null)]),
+            new("two", true, false, "Lease.cs", 3, [new("2", "author", "resolved thread", DateTime.UnixEpoch, null)]),
+        ];
+
+        var (request, _) = await world.VerifyAsync();
+
+        var context = request.Inputs.Single(input => input.Name == "review-context").Body;
+        context.ShouldContain("RequestedDelta();");
+        context.ShouldNotContain("Unlock();");
+        context.ShouldContain(ReviewStateTemplate.Untrusted("Lease.cs:2 author: check\n{{run.round}}", 100));
+        context.ShouldNotContain("resolved thread");
+    }
+
+    [Test]
     [Arguments(ReviewSeverity.Major, 0.30, "kept")]
     [Arguments(ReviewSeverity.Minor, 0.42, "summary-only")]
     public async Task Verify_preserves_a_factually_supported_stale_alert(ReviewSeverity severity, double worth, string outcome)
@@ -195,13 +259,14 @@ public class ReviewVerifyUnitsTests
         private readonly ServiceProvider _services;
         public ScriptedCompletions Model { get; } = new();
         public ScriptedCodeHost Host { get; } = new();
+        public ScriptedPr PullRequest { get; }
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
-            Host.Open(1, "Title", "author", "base", "moved",
+            PullRequest = Host.Open(1, "Title", "author", "base", "moved",
                 [new("Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("Caller.cs", CodeHostFileStatus.Modified, 1, 0),
                  new("Noise.cs", CodeHostFileStatus.Modified, 1, 0)],
                 "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ Unlock();\n");
