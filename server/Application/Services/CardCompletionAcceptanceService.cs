@@ -1,15 +1,15 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
-using System.Text.Json;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Append-only acceptance authority. Writers serialize with close and task admission.</summary>
-public sealed class CardCompletionAcceptanceService(AppDbContext db, TimeProvider clock)
+public sealed class CardCompletionAcceptanceService(ICardCompletionAcceptanceStore store, IUnitOfWork unitOfWork,
+    IRowLocks rowLocks, ICardCompletionReviewEvidence reviewEvidence, TimeProvider clock)
 {
     public async Task<CardCompletionAcceptance> WriteAsync(Guid cardId, WriteCardCompletionAcceptanceRequest request,
         string actor, CancellationToken ct)
@@ -20,27 +20,27 @@ public sealed class CardCompletionAcceptanceService(AppDbContext db, TimeProvide
             || string.IsNullOrWhiteSpace(request.DecisionRevision) || request.DecisionRevision.Length > 200
             || request.AcceptanceItems is null || request.DeploymentItems is null || request.Companion is null)
             throw new ValidationException("acceptance", "Explicit revision, policy, decision and obligation sets are required.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockCardAsync(db, cardId, ct);
-        var card = await db.Cards.AsNoTracking().Include(c => c.Board).SingleOrDefaultAsync(c => c.Id == cardId, ct)
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await rowLocks.LockAsync<Card>(cardId, ct);
+        var card = await store.ReadCardAsync(cardId, includeBoard: true, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
         if (card.ConcurrencyToken != request.ExpectedCardToken) throw Refuse("card_changed");
         if (card.ArchivedAt is not null || card.Status is CardStatus.Done or CardStatus.Canceled) throw Refuse("card_ineligible");
-        await RequireWorkflowAsync(db, card, request.WorkflowRunId, request.PipelineDefinitionRevisionId,
+        await RequireWorkflowAsync(store, rowLocks, card, request.WorkflowRunId, request.PipelineDefinitionRevisionId,
             request.CurrentStageId, request.WorkflowUpdatedAt, ct);
-        var latest = await LatestAsync(db, cardId, ct);
+        var latest = await store.ReadLatestAsync(cardId, ct);
         if ((latest?.Revision ?? 0) != request.ExpectedRevision) throw Refuse("acceptance_changed");
-        var evidence = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == request.ReviewEvidenceId, ct)
+        var evidence = await store.ReadEvidenceAsync(request.ReviewEvidenceId, ct)
             ?? throw Refuse("review_missing");
         if (evidence.StageTaskId is not Guid reviewId) throw Refuse("review_missing");
-        await ReviewEvidenceRecoveryService.LockTasksAsync(db, [request.ImplementationTaskId, reviewId], ct);
-        var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.ImplementationTaskId, ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(rowLocks, [request.ImplementationTaskId, reviewId], ct);
+        var owner = await store.ReadTaskAsync(request.ImplementationTaskId, ct);
         RequireOwner(card, owner, request.RepositoryPath, request.SourceRef);
-        await LandApproval.LoadUsableEvidenceAsync(db, request.ReviewEvidenceId, request.ReviewedSourceSha, owner!, ct);
+        await reviewEvidence.RequireUsableAsync(request.ReviewEvidenceId, request.ReviewedSourceSha, owner!, ct);
         if ((request.OperationId is null) != (request.LandedSha is null)) throw Refuse("publication_incomplete");
         if (request.OperationId is Guid operationId)
         {
-            var operation = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == operationId, ct);
+            var operation = await store.ReadPublicationAsync(operationId, ct);
             RequirePublication(operation, owner!, request.ReviewEvidenceId, request.ReviewedSourceSha, request.LandedSha);
         }
         var instant = clock.GetUtcNow().UtcDateTime;
@@ -73,35 +73,30 @@ public sealed class CardCompletionAcceptanceService(AppDbContext db, TimeProvide
             CompanionObligationJson = JsonSerializer.Serialize(request.Companion), ReadyForRelease = request.ReadyForRelease,
             Actor = actor, RecordedAt = now,
         };
-        db.CardCompletionAcceptances.Add(row);
-        await db.SaveChangesAsync(ct);
+        store.Add(row);
+        await unitOfWork.SaveAsync(ct);
         await tx.CommitAsync(ct);
         return row;
     }
 
     public async Task<CardCompletionView> GetAsync(Guid cardId, CancellationToken ct)
     {
-        var card = await db.Cards.AsNoTracking().SingleOrDefaultAsync(c => c.Id == cardId, ct)
+        var card = await store.ReadCardAsync(cardId, includeBoard: false, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
-        var row = await LatestAsync(db, cardId, ct);
-        var receipt = await db.CardCompletionReceipts.AsNoTracking().Where(r => r.CardId == cardId)
-            .OrderByDescending(r => r.RecordedAt).FirstOrDefaultAsync(ct);
+        var row = await store.ReadLatestAsync(cardId, ct);
+        var receipt = await store.ReadReceiptAsync(cardId, ct);
         return new(row, row is { ReadyForRelease: true } && card.Status == CardStatus.Review
             && card.ConcurrencyToken == row.ExpectedCardToken ? "ready for release" : null, receipt);
     }
 
-    internal static Task LockCardAsync(AppDbContext db, Guid cardId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"Cards\" WHERE \"Id\" = {cardId} FOR UPDATE", ct);
-    internal static Task<CardCompletionAcceptance?> LatestAsync(AppDbContext db, Guid cardId, CancellationToken ct) =>
-        db.CardCompletionAcceptances.AsNoTracking().Where(a => a.CardId == cardId).OrderByDescending(a => a.Revision).FirstOrDefaultAsync(ct);
-    internal static async Task RequireWorkflowAsync(AppDbContext db, Card card, Guid? runId, Guid? definition,
-        Guid? stage, DateTime? updated, CancellationToken ct)
+    internal static async Task RequireWorkflowAsync(ICardCompletionAcceptanceStore store, IRowLocks rowLocks,
+        Card card, Guid? runId, Guid? definition, Guid? stage, DateTime? updated, CancellationToken ct)
     {
         if (card.ActiveWorkflowRunId != runId) throw Refuse("workflow_changed");
         if (runId is Guid id)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"CardWorkflowRuns\" WHERE \"Id\" = {id} FOR UPDATE", ct);
-            var run = await db.CardWorkflowRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+            await rowLocks.LockAsync<CardWorkflowRun>(id, ct);
+            var run = await store.ReadWorkflowAsync(id, ct);
             if (run is null || run.CardId != card.Id || run.PipelineDefinitionRevisionId != definition
                 || run.CurrentStageId != stage || run.UpdatedAt != updated) throw Refuse("workflow_changed");
         }

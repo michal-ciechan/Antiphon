@@ -42,6 +42,7 @@ public class SessionMessageQueueInterruptedAttemptTests
         await using var h = await BridgeQueueHarness.CreateAsync(new()
         {
             ConnectionString = schema.ConnectionString, TimeProvider = clock, Supervision = settings,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Step from 79 to 80 seconds on a previously sent attempt."),
         });
         var id = await h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, origin: QueuedMessageOrigin.Delegation,
             status: QueuedMessageStatus.Sent, lastDeliveryStartedAt: h.Now);

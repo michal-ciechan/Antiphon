@@ -23,12 +23,9 @@ public static class StandingSpecialistSeatPolicy
     /// <summary>Any physical seat: the logical owner or one of its declared alternates.</summary>
     public static readonly Expression<Func<Agent, bool>> Seat = a => a.StandingSpecialistRole == Role;
 
-    /// <summary>The logical owner — the seat that owns itself.</summary>
-    public static readonly Expression<Func<Agent, bool>> Owner =
-        a => a.StandingSpecialistRole == Role && a.StandingSpecialistOwnerId == a.Id;
+    public static readonly Expression<Func<Agent, bool>> Owner = StandingSpecialistSeats.Owner;
 
-    /// <summary>Work admitted to a standing seat.</summary>
-    public static readonly Expression<Func<AgentTask, bool>> SeatWork = t => t.Role == Role;
+    public static readonly Expression<Func<AgentTask, bool>> SeatWork = StandingSpecialistSeats.SeatWork;
 
     /// <summary>EF twin of <see cref="IsCheck(Agent, DelegationSettings)"/>, compatibility slug included.</summary>
     public static Expression<Func<Agent, bool>> SeatOrSlug(DelegationSettings settings)

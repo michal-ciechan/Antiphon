@@ -76,11 +76,16 @@ interface NodeExecutionDto {
   itemKey: string | null /* fan-out item, e.g. the reviewer group 'security' */
   outcome: string | null /* the outgoing edge label taken, e.g. 'moved', 'clean' */
   provider: string | null; model: string | null; transport: Transport | null
+  cliName?: string | null /* GitHub #120: the one-shot CLI profile that ran it, e.g. 'claude-code', 'codex'; null for other transports */
+  cliVersion?: string | null /* GitHub #120: the version that CLI's executable reported (--version); null when unknown */
+  cacheStatus?: 'hit' | 'miss' | 'bypassed' | null /* GitHub #118: what the model-call cache did; null when it was not in play */
+  cacheKey?: string | null /* GitHub #118: the first cached call's key (SHA-256 hex) */; cacheSavedUsd?: number /* GitHub #118: what the hits cost when first made */
   inputTokens: number; outputTokens: number; costUsd: number
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
   decision?: NodeDecisionDto | null /* GH-61: Decision executions only */
   prompt?: NodePromptDto | null /* GH-63: Prompt executions only */
+  approval?: NodeApprovalDto | null /* GitHub #117: needs-human-approval and bot-approve executions only */
   summaryTruncated?: boolean /* GH-61 S-PAY: summary is a preview; page the rest from .../summary */
   summaryLength?: number | null /* when truncated: body length in Unicode scalars, without the warning block */
 }
@@ -242,6 +247,15 @@ shape from the stored output of a Decision execution: a `changeKind` with the si
 categories, or `candidates` with the checks marked selected. Other kinds, rows with no output and
 mistyped output read `null`, so older executions render as before.
 
+`NodeExecutionDto.approval` (GitHub #117) is additive and may be absent or `null`. It is
+`{ rationale: string | null, facts: { key, values: string[], source }[] | null, factNotes: string[] | null }`,
+read by shape from a Code execution's stored output: `needs-human-approval` stores the rationale
+(when it answered `no` and a template is configured) and the facts it read (`source` is `path`,
+`change-ticket`, `static` or a registered facts source); `bot-approve` stores the rationale its
+approval carried. `factNotes` names a facts source that failed. Other executions and older rows read
+`null`. The rationale is the value reserved for the `{{approval.rationale}}` summary slot (GitHub #114,
+not built).
+
 `NodeExecutionDto.prompt` (GH-63) is additive and may be absent or `null`. The server reads the
 stored `PromptOutput` of a Prompt execution: only the parsed values and per-call metadata are stored,
 never the prompt, the input data or the raw response, so the run view's inspector has no raw view. A
@@ -286,7 +300,7 @@ on the `kind` field. See the
 |---|---|---|---|
 | GET | `/api/review-runs` | `?status=&repo=&stage=&q=` | `{ items: ReviewRunSummaryDto[], total }` |
 | GET | `/api/review-runs/kpis` | | `ReviewKpisDto` |
-| POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title? }` (manual intake through `ICodeHost`). `GitHub` needs `prNumber`. `Local` needs `baseSha` (any ref); `headSha` defaults to `HEAD`. The title defaults to the PR or commit title. | `ReviewRunDetailDto`: 201 for a new run; 200 with `existing: true` when the pull request already has an open (not `Closed`) run, which is returned unchanged. One open run per repository identity and PR number is a unique index (GH-56); only an explicit close (or the PR closing on GitHub) lets the next intake start a new run. 403 `review_run_repo_scope` without a grant, before any lookup. |
+| POST | `/api/review-runs` | `{ host, repo, prNumber?, baseSha?, headSha?, title?, cliProfile?, modelCache? }` (manual intake through `ICodeHost`). `modelCache` (GitHub #118: `use`, `refresh` or `bypass`) is how this run uses an active model-call cache (`Review:ModelCache:Mode`); any other value is a 422 on `modelCache`. `GitHub` needs `prNumber`. `Local` needs `baseSha` (any ref); `headSha` defaults to `HEAD`. The title defaults to the PR or commit title. `cliProfile` (GitHub #120: `claude-code` or `codex`) runs this run's reviewers on that CLI profile on the `cli` transport, ahead of the group, repo and instance profiles. An unknown profile, or one that cannot stay read-only (`grok`), is a 422 on `cliProfile`. | `ReviewRunDetailDto`: 201 for a new run; 200 with `existing: true` when the pull request already has an open (not `Closed`) run, which is returned unchanged. One open run per repository identity and PR number is a unique index (GH-56); only an explicit close (or the PR closing on GitHub) lets the next intake start a new run. 403 `review_run_repo_scope` without a grant, before any lookup. |
 | POST | `/api/review-runs/resolve` | `{ text }`: what was typed into "New review". | `ReviewIntakeResolutionDto` (200). Creates nothing. Requires instance-wide access. Read in order: (1) a pull request link under a configured GitHub host's web root (trailing `/files`, `/commits`, a query and a fragment are ignored), `owner/repo#N`, or `repo#N` when one known repo has that name, then the PR is read through its code host; (2) a full path inside a repo of `Review:CodeHosts:Repos` or one of its worktrees, that repo's name, or `repo@branch`, compared with origin's default branch; (3) anything else goes to the `Review:Intake:Chain` model, whose pick is accepted only for a repo it was offered and then read as in (1) or (2). A missing PR, a path outside every configured repo, a branch with nothing ahead, no model or a failed model call is `Unresolved` with `problem` set, never an error. 422 with `errors.text` when the text is empty or longer than 4,000 characters. |
 | POST | `/api/review-runs/demo` | | `{ items: ReviewRunSummaryDto[], total }`. Requires instance-wide review access. Seeds about 10 realistic runs when `Review:DemoSeedEnabled` is true (on in Development); otherwise 404, which the UI uses to hide "Load demo data". The executor never picks up demo runs. |
 | GET | `/api/review-runs/{id}` | | `ReviewRunDetailDto` |
@@ -318,15 +332,16 @@ on the `kind` field. See the
 | GET | `/api/review-polling` | | `ReviewPollingDto` (design 8.5 Polling). Lists the viewer's repositories and the latest result for each. The running flag and pass timestamps use only those repositories. |
 | POST | `/api/review-polling/poll` | | Returns `ReviewPollingDto` after checking configured repositories in the viewer's scope, even when the timer is off. Waits only for a check on the same repository. The 90 s budget leaves completed repository results available. Detailed errors require instance-wide access. |
 | GET | `/api/review-triggers` | | GitHub #100. `ReviewTriggerStatusDto`: the Kafka webhook trigger source's state, last message, lag, last error, decode failures, handled, ignored and failed counts by event type, and the polling interval in force. Instance-wide access. |
-| GET | `/api/review-sources` | | GitHub #68. `ReviewSourceStatusDto[]`: each `Review:Sources` entry's upstream state (`current`, `moved`, `not-watched`, `error`), with the files changed under its path and their diff when moved. Instance-wide access. |
+| GET | `/api/review-sources` | | GitHub #68. `ReviewSourceStatusDto[]`: each `Review:Sources` entry's upstream state (`current`, `moved`, `not-watched`, `error`), with the files changed under its path and their diff when moved. GitHub #119: `mode` (`checks`, `instructions` or `watch`), `outputs` `{ checks[], instructions[] }` (what the source declares as converted from it), `flagged` (the same outputs while the source is `moved`, else empty: a move flags exactly those) and `draft` `{ upstreamSha, text, chain, model, costUsd, at }` or null. A `moved` source is an open gate for accept or reject. Instance-wide access. |
 | POST | `/api/review-sources/check` | | GitHub #68. Checks every source now and returns the same list. |
-| POST | `/api/review-sources/{name}/accept` | `{ toSha, note? }` | GitHub #68. Accepts a watched source's upstream commit: `toSha` must be the commit the watcher reports as moved. The source's effective pin moves there while its configured `Sha` is unchanged, and the decision (who, when, old and new SHA, changed paths, note) is recorded. 409 `review_source_not_watched` or `review_source_not_moved`. |
+| POST | `/api/review-sources/{name}/draft` | | GitHub #119. Has the completion chain named by `Review:SourceDraftChain` draft the changes a moved source's upstream diff implies for its declared outputs (the conversion rules of GitHub #70), and keeps the draft on the source's status for the gate. Returns `ReviewSourceDraftDto` `{ upstreamSha, text, chain, model, costUsd, at }`. Nothing is written to the converted files. 409 `review_source_draft_disabled` when no chain is set or it is not configured, `review_source_not_moved`, `review_source_not_watched`, or `review_source_draft_failed`. Instance-wide access. |
+| POST | `/api/review-sources/{name}/accept` | `{ toSha, note?, draft? }` | GitHub #68. Accepts a watched source's upstream commit: `toSha` must be the commit the watcher reports as moved. The source's effective pin moves there while its configured `Sha` is unchanged, and the decision (who, when, old and new SHA, changed paths, note) is recorded. GitHub #119: `draft` is the conversion as the person edited or wrote it; absent, the agent's draft is recorded as proposed. The decision also records the flagged outputs. 409 `review_source_not_watched` or `review_source_not_moved`. |
 | POST | `/api/review-sources/{name}/reject` | `{ toSha, note? }` | GitHub #68. Records that the upstream commit was looked at and not taken: the watcher reports it as `rejected` until a newer commit arrives. |
-| GET | `/api/review-sources/{name}/history` | | GitHub #68. The source's accept and reject decisions, newest first. |
+| GET | `/api/review-sources/{name}/history` | | GitHub #68. The source's accept and reject decisions, newest first. GitHub #119: each also has `flaggedOutputs` (`check:<id>`, `instructions:<file>`), `draft` and `draftOrigin` (`proposed`, `edited` or `manual`), null on older rows. |
 | GET | `/api/review-evals/suites` | | GitHub #94. `[{ suite, cases[] }]` from `Review:EvalSuitesPath`. Instance-wide access. |
 | POST | `/api/review-evals/suites/{suite}/import` | `{ runId, case, overwrite? }` | GitHub #94. Writes `<suite>/<case>.yaml` from a past run's labelled outcomes: findings fixed, will-fix or accepted, and other reviewers' findings (#64), become `mustFind` (file, line window of 5, severity); dismissed ones become `mustNotPost`. 409 `review_eval_case_exists` without `overwrite`; 422 when the run has nothing labelled. Instance-wide access. |
-| POST | `/api/review-evals/runs` | `{ suite }` | GitHub #94. 202 `{ evalId, suite, cases: [{ case, runId }] }`: one dry run per case. |
-| GET | `/api/review-evals/runs/{evalId}` | Optional query `baseline` | GitHub #94. `ReviewEvalScore`: per case pass or fail per expectation, recall, noise and cost; with `baseline`, the regressions and improvements. |
+| POST | `/api/review-evals/runs` | `{ suite, modelCache? }` | GitHub #94. 202 `{ evalId, suite, cases: [{ case, runId }] }`: one dry run per case. `modelCache` (GitHub #118: `use`, `refresh`, `bypass`) applies to every case run; any other value is a 422. |
+| GET | `/api/review-evals/runs/{evalId}` | Optional query `baseline` | GitHub #94. `ReviewEvalScore`: per case pass or fail per expectation, recall, noise and cost (`costUsd` spent and, GitHub #118, `savedUsd` served from the model-call cache, also totalled); with `baseline`, the regressions and improvements. |
 | GET | `/api/review-me` | | `ReviewViewerDto`. With sign-in on (`Review:Auth:Mode` GitHub), the signed-in GitHub login. With it off, the server resolves the viewer from `Review:DefaultViewerLogin`. The `X-Review-Viewer` header may override that login when `Review:AllowViewerHeader` is true. This defaults to enabled in Development and can be explicitly enabled in other environments. Mutations record this viewer as the actor. `maySaveInstanceWorkflow` is false when the viewer is repository-restricted or off a non-empty `Review:WorkflowEditors` list; the Workflow tab then disables the all-repositories save scope. |
 | GET | `/api/review-auth/status` | | `{ mode: 'None' \| 'GitHub', signedIn, login, displayName }`. Always open. |
 | GET | `/api/review-auth/login` | Optional `?returnUrl=` | 302 to GitHub's authorize page, with a one-time state in a 10-minute cookie. 404 while sign-in is off. Always open. |

@@ -78,7 +78,8 @@ public static class NativeLinuxPolicyWitness
     // Herdr/Codex extraction slice 2: the five Codex canary records (CodexCanaryTests, CodexComposerCanaryTests,
     // CodexDoneDetectionCanaryTests, CodexMcpBootProbeTests, CodexOverlayCanaryTests) move from suite agents-pty to the
     // manual codex suite, whose assembly now holds those classes. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "3c139e6b1fd4d553014958e6171974fbe66e5bb7349bfa81ec1378b88f935c6f";
+    // CARD-0275 adds one Linux exclusion for the native Windows job cancellation witness.
+    public const string LegacyExclusionDigest = "d2ffa53e8e9c428de98228f842255bb2f86a71148843ecc4bbc865ff23b03d47";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

@@ -213,6 +213,34 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         return _description;
     }
 
+    private ReviewFactSet? _facts;
+
+    /// <summary>
+    /// GitHub #117: the change's facts at the accepted head, cached per run: resolved once per walk, and taken from an earlier
+    /// needs-human-approval execution of this run at the same head instead of asking the sources again.
+    /// </summary>
+    public async Task<ReviewFactSet> FactsAsync(CancellationToken ct)
+    {
+        if (_facts is not null && string.Equals(_facts.HeadSha, HeadSha, StringComparison.OrdinalIgnoreCase))
+            return _facts;
+        var ids = NodesOf("NeedsHumanApproval");
+        var earlier = Run.Nodes
+            .Where(n => ids.Contains(n.NodeId) && n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded)
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .Select(n => Output<ApprovalVerdict>(n)?.Facts)
+            .FirstOrDefault(f => f is not null && string.Equals(f.HeadSha, HeadSha, StringComparison.OrdinalIgnoreCase));
+        if (earlier is not null)
+            return _facts = earlier;
+
+        var settings = Policy.ForRepo(Run.Subject.Repo).Policy.Facts;
+        var files = await Host.ListChangedFilesAsync(Binding.Target, WholeRange, ct);
+        ReviewFactsResolver.PullRequestText? text = null;
+        if (!string.IsNullOrWhiteSpace(settings?.ChangeTicketPattern))
+            text = new(Run.Subject.Title, await PullRequestDescriptionAsync(ct), Run.Subject.HeadRef);
+        return _facts = await Services.GetRequiredService<ReviewFactsResolver>()
+            .ResolveAsync(Run.Subject.Repo, HeadSha, settings, files.Select(f => f.Path).ToList(), text, ct);
+    }
+
     /// <summary>The recipient backlink to this run, or null without a valid public base URL.</summary>
     public string? PublicRunLink =>
         ReviewRunUrl.Link(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);

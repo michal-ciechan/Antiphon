@@ -76,6 +76,7 @@ public class ProviderQuotaRefusalAcceptanceTests
         {
             ConnectionString = schema.ConnectionString,
             TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Replay quota holds, exact resets and recovery gates without sending input."),
             ConfigureServices = services => services.AddSingleton<AgentTaskReplyService>(),
         });
         var id = Guid.NewGuid();

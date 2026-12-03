@@ -91,7 +91,9 @@ public static class ReviewReviewSteps
         var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
-        var runner = walk.Services.GetRequiredService<IReviewAgentRunner>();
+        // GitHub #118: the reviewer session behind the model-call cache (a pass-through when the cache is off).
+        var runner = Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(),
+            walk.Services.GetService<Cache.ReviewModelCache>());
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
@@ -119,8 +121,9 @@ public static class ReviewReviewSteps
                 {
                     var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
-                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id), ct);
+                        previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile), ct);
                     Usage(child, result.Usage);
+                    CacheOutcome(child, result.Cache);
                     if (result.Status == ReviewAgentStatus.Retry)
                     {
                         const string retrySummary = "reviewer creation waiting for workspace admission";
@@ -143,6 +146,8 @@ public static class ReviewReviewSteps
                     var parsed = AbfParser.ParseReviewFindings(result.Text, AbfMode.Tolerant, group.CheckIds);
                     if (parsed.HasErrors || parsed.Value is null)
                     {
+                        // GitHub #118: an answer that does not parse is never cached (and a cached one is dropped).
+                        Cache.ReviewModelCacheScope.Discard(result.Text);
                         var errors = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error)
                             .Select(d => d.Name is null ? d.Code : $"{d.Code} ({d.Name})").Distinct().Take(8));
                         if (attempt < MaxReviewerAttempts)
@@ -626,6 +631,18 @@ public static class ReviewReviewSteps
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
+        if (usage.CliName is not null)
+            (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
+    }
+
+    /// <summary>GitHub #118: what the model-call cache did for this reviewer's answer, and what a hit saved.</summary>
+    private static void CacheOutcome(ReviewNodeExecution child, ReviewModelCacheOutcome? cache)
+    {
+        if (cache is null)
+            return;
+        child.CacheStatus = cache.Status;
+        child.CacheKey = cache.Key ?? child.CacheKey;
+        child.CacheSavedUsd += cache.SavedUsd;
     }
 
     private static string CommentBody(ReviewFinding finding, string? findingLink)

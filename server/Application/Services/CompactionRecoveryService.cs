@@ -1,13 +1,8 @@
 using System.Collections.Concurrent;
-using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -24,29 +19,16 @@ namespace Antiphon.Server.Application.Services;
 /// (<c>AgentSession.CompactionRecoveryWatermark</c>) — an incident-row check would be defeated by
 /// incident pruning. The in-memory latch just keeps the common same-process replay cheap.
 /// </summary>
-public sealed class CompactionRecoveryService
+public sealed class CompactionRecoveryService(IServiceScopeFactory scopeFactory)
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly SessionMessageQueueService _queue;
-    private readonly ILogger<CompactionRecoveryService> _logger;
     private readonly ConcurrentDictionary<Guid, long> _handledSequences = new();
-
-    public CompactionRecoveryService(
-        IServiceScopeFactory scopeFactory,
-        SessionMessageQueueService queue,
-        ILogger<CompactionRecoveryService> logger)
-    {
-        _scopeFactory = scopeFactory;
-        _queue = queue;
-        _logger = logger;
-    }
 
     public async Task OnCompactBoundaryAsync(Guid sessionId, long sequence, CancellationToken ct)
     {
-        using (var rulesScope = _scopeFactory.CreateScope())
+        using (var rulesScope = scopeFactory.CreateScope())
         {
-            var rulesDb = rulesScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (await rulesDb.AgentSessions.AnyAsync(s => s.Id == sessionId && s.AgentKind == AgentKind.Grok && s.GrokRulesGeneration != null, ct))
+            var rulesStore = rulesScope.ServiceProvider.GetRequiredService<ICompactionRecoveryStore>();
+            if (await rulesStore.UsesGrokRulesAsync(sessionId, ct))
             {
                 await rulesScope.ServiceProvider.GetRequiredService<GrokRulesRefreshService>().ReconcileAsync(sessionId, ct);
                 return;
@@ -56,62 +38,35 @@ public sealed class CompactionRecoveryService
         var seen = _handledSequences.GetOrAdd(sessionId, 0);
         if (sequence <= seen)
             return;
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ICompactionRecoveryStore>();
+        var session = await store.FindSessionAsync(sessionId, ct);
         if (session is null || session.CompactionRecoveryWatermark >= sequence) return;
-        var sessionText = sessionId.ToString("D");
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.PersistentSessionId == sessionText, ct);
+        var agent = await store.FindStandingAgentAsync(sessionId, ct);
+        var runtime = scope.ServiceProvider.GetRequiredService<ICompactionRecoveryRuntime>();
         var recoveryBody = string.IsNullOrWhiteSpace(agent?.SystemPromptAppend) ? null : ChannelPreamble.RecoveryNoteBody;
         var compactionBody = session.AgentKind == AgentKind.ClaudeCode ? null
-            : await CompactionBodyAsync(scope.ServiceProvider, db, session, ct);
+            : await runtime.ReadInstructionsNoteAsync(session, ct);
 
         // The transcript action remains the durable obligation until these stable queue keys
         // exist. An interrupted second enqueue retries without duplicating the first note.
         if (recoveryBody is not null)
-            await _queue.EnqueueAsync(sessionId, recoveryBody, MessageSendMode.WhenIdle, ct,
-                origin: QueuedMessageOrigin.System, deliverIfIdle: false,
-                runtimeActionKey: $"compaction:{sequence}:recovery");
+            await runtime.EnqueueAsync(sessionId, recoveryBody, $"compaction:{sequence}:recovery", ct);
         if (compactionBody is not null)
-            await _queue.EnqueueAsync(sessionId, compactionBody, MessageSendMode.WhenIdle, ct,
-                origin: QueuedMessageOrigin.System, deliverIfIdle: false,
-                runtimeActionKey: $"compaction:{sequence}:instructions");
+            await runtime.EnqueueAsync(sessionId, compactionBody, $"compaction:{sequence}:instructions", ct);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var advanced = await db.AgentSessions.Where(s => s.Id == sessionId
-            && (s.CompactionRecoveryWatermark == null || s.CompactionRecoveryWatermark < sequence))
-            .ExecuteUpdateAsync(s => s.SetProperty(s => s.CompactionRecoveryWatermark, sequence), ct);
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var writer = scope.ServiceProvider.GetRequiredService<ISetBasedWriter>();
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        var advanced = await writer.UpdateAsync<AgentSession>(s => s.Id == sessionId
+            && (s.CompactionRecoveryWatermark == null || s.CompactionRecoveryWatermark < sequence),
+            [ColumnValue<AgentSession>.Of(s => s.CompactionRecoveryWatermark, sequence)], ct);
         if (advanced > 0 && agent is not null)
         {
-            var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-            await supervisor.RecordIncidentAsync(agent.Id, sessionId, AgentIncidentKind.ContextCompacted,
-                AlertSeverity.Info, $"Context compacted (transcript boundary seq {sequence}).", raiseAlert: false, ct: ct);
-            await db.SaveChangesAsync(ct);
+            await runtime.RecordIncidentAsync(agent.Id, sessionId, sequence, ct);
+            await unitOfWork.SaveAsync(ct);
         }
         await tx.CommitAsync(ct);
         _handledSequences.AddOrUpdate(sessionId, sequence, (_, prior) => Math.Max(prior, sequence));
-    }
-    private static async Task<string?> CompactionBodyAsync(
-        IServiceProvider services, AppDbContext db, AgentSession session, CancellationToken ct)
-    {
-        var settings = services.GetRequiredService<IOptions<DelegationSettings>>().Value;
-        if (!settings.OrchestratorInstructions.Enabled)
-            return null;
-
-        var population = await OrchestratorInstructionsService.LoadPopulationAsync(db, ct);
-        var chosen = OrchestratorInstructionsRecipients.Select(
-            population.Agents,
-            population.Sessions,
-            population.Tasks,
-            currentVersion: null,
-            OrchestratorInstructionsNotify.All);
-        if (!chosen.Contains(session.Id))
-            return null;
-
-        var path = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
-            OrchestratorInstructionsPaths.FromCurrentProcess(),
-            settings.OrchestratorInstructions.Path);
-        var url = settings.ApiBaseUrl.TrimEnd('/') + "/api/orchestrator-instructions";
-        return ChannelPreamble.OrchestratorInstructionsCompactionBody(path, url);
     }
 }

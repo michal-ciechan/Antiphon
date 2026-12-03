@@ -114,6 +114,7 @@ public class SessionRuntimeActionLogVolumeTests
         {
             ConnectionString = schema.ConnectionString,
             TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Advance a failed transcript publication through its exact retry time."),
             ConfigureServices = services =>
             {
                 services.AddSingleton<ILogger<SessionRuntimeActionCoordinator>>(log);
@@ -151,6 +152,7 @@ public class SessionRuntimeActionLogVolumeTests
         {
             ConnectionString = connectionString,
             TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Measure log cadence across deferred queue actions."),
             ConfigureServices = services => services.AddSingleton<ILogger<SessionRuntimeActionCoordinator>>(log),
         });
 

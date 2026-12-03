@@ -36,6 +36,12 @@ public sealed record ReviewCheck(
     string Source,
     bool OwnGroup = false)
 {
+    /// <summary>
+    /// GitHub #119: the external source this check was converted from (<c>Review:Sources</c> <c>Outputs:Checks</c>), as
+    /// <c>name@sha12</c>, with <c>; upstream moved to ...</c> while the source has moved; null for a check no source claims.
+    /// </summary>
+    public string? DerivedFrom { get; init; }
+
     /// <summary>Where the check came from (GitHub #73): <c>seed</c>, <c>instance</c> or <c>repo</c>, from <see cref="Source"/>.</summary>
     public string Layer => Source.StartsWith("seed:", StringComparison.Ordinal) ? "seed"
         : Source.StartsWith("instance:", StringComparison.Ordinal) ? "instance"

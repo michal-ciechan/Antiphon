@@ -333,6 +333,9 @@ internal static class WindowsUnitSkipRoster
     internal const string SessionRunnerCmdReason = "CARD-2068: the session runner launcher fixture uses cmd.exe from the Windows system directory.";
     internal static readonly Entry[] WindowsOnly =
     [
+        new("Antiphon.Tests.Scripts", "ServerTestsCommandTests", "Windows_cancellation_joins_the_live_job_helper_before_returning_130", 1, "CARD-0275: live cancellation requires a native Windows job and private console."),
+        new("Antiphon.Tests.Scripts", "BuildSlotScriptTests", "C1048_WindowsPowerShellStartsWithoutTheCallersModulePath", 1, "CARD-1048: the module-path rule applies to Windows PowerShell 5.1."),
+        new("Antiphon.Tests.Scripts", "BuildSlotScriptTests", "C1048_WrapperWindowsPowerShellGetFileHash", 1, "CARD-1048: the native wrapper witness loads Get-FileHash from Windows PowerShell 5.1's own modules."),
         new("Antiphon.Tests.Checkpoints", "CheckpointOutputConfinementTests", "windows_confined_build_leaves_use_app_host_unset", 1, "CARD-1310: the confined build resolves dotnet.exe through the Windows CreateProcess PATH and leaves UseAppHost unset."),
         new("Antiphon.Tests.Infrastructure", "LandingRemovalPolicyControlTests", "C665_LockedFileMidDeleteResumesOnLaterPass", 1, WindowsSharingModeReason),
         new("Antiphon.Tests.Infrastructure", "LandingRemovalPolicyControlTests", "C721_HeldHandleDuringCleanupStaysRegisteredOrRecorded", 1, WindowsSharingModeReason),

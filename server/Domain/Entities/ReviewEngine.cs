@@ -94,6 +94,18 @@ public sealed class ReviewRun
     /// <summary>SHA-256 of the workflow definition this run started on (design 3.3).</summary>
     public string? WorkflowHash { get; set; }
 
+    /// <summary>
+    /// GitHub #120: the CLI profile this run's reviewers use on the <c>cli</c> transport, ahead of the group, repo and
+    /// instance profiles (an eval case's <c>cliProfile</c>, or the create-run request's). Null: no run-level choice.
+    /// </summary>
+    public string? CliProfile { get; set; }
+
+    /// <summary>
+    /// GitHub #118: how this run uses an active model-call cache: <c>use</c> (null is the same), <c>refresh</c> (call
+    /// again and replace) or <c>bypass</c> (neither read nor write). Whether the cache is active is <c>Review:ModelCache:Mode</c>.
+    /// </summary>
+    public string? ModelCache { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 
@@ -216,6 +228,25 @@ public sealed class ReviewNodeExecution
     /// <summary><c>actual</c> or <c>api-equivalent</c> (D-20).</summary>
     public string? CostBasis { get; set; }
 
+    /// <summary>GitHub #120: the one-shot CLI profile that ran this execution (<c>claude-code</c>, <c>codex</c>); null otherwise.</summary>
+    public string? CliName { get; set; }
+
+    /// <summary>GitHub #120: the version that CLI's executable reported (<c>--version</c>); null when unknown.</summary>
+    public string? CliVersion { get; set; }
+
+    /// <summary>
+    /// GitHub #118: the model-call cache for this execution's calls: <c>hit</c> (every call served from the cache),
+    /// <c>miss</c> (at least one call made and stored), <c>bypassed</c> (calls made, nothing read or stored). Null when
+    /// the cache was not in play (mode off, or this run is not covered) or the execution made no model call.
+    /// </summary>
+    public string? CacheStatus { get; set; }
+
+    /// <summary>GitHub #118: the cache key (SHA-256, lower-case hex) of the execution's first cached call.</summary>
+    public string? CacheKey { get; set; }
+
+    /// <summary>GitHub #118: what the calls served from the cache cost when they were first made (not spent again).</summary>
+    public decimal CacheSavedUsd { get; set; }
+
     public string? InputsHash { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
@@ -226,6 +257,38 @@ public sealed class ReviewNodeExecution
 
     /// <summary>The node's outputs as canonical JSON (design 3.4): selected checks, groups, a reviewer's findings, a verdict.</summary>
     public string? OutputJson { get; set; }
+}
+
+/// <summary>
+/// GitHub #118: one cached model call. <see cref="Key"/> is the SHA-256 over every answer-changing input
+/// (<c>ReviewModelCacheKey</c>); <see cref="Response"/> is the call's good answer as JSON; the usage columns are what
+/// the original call cost, reported as saved on a hit. Never holds a credential.
+/// </summary>
+public sealed class ReviewModelCacheEntry
+{
+    public Guid Id { get; set; }
+    public string Key { get; set; } = "";
+
+    /// <summary><c>decision</c>, <c>completion</c> or <c>reviewer</c>.</summary>
+    public string Kind { get; set; } = "";
+
+    public string Epoch { get; set; } = "";
+    public int SchemaVersion { get; set; }
+    public string Response { get; set; } = "";
+    public string? Provider { get; set; }
+    public string? Model { get; set; }
+    public string? Transport { get; set; }
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+    public decimal CostUsd { get; set; }
+    public string? CostBasis { get; set; }
+    public string? CliName { get; set; }
+    public string? CliVersion { get; set; }
+    public int SizeBytes { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime LastUsedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public int Hits { get; set; }
 }
 
 /// <summary>One reviewer group's context pack (design 4.6): the text the reviewer is given, and its hashes.</summary>
@@ -380,4 +443,16 @@ public sealed class ReviewSourcePinEvent
     public string? Note { get; set; }
     public List<string> ChangedPaths { get; set; } = [];
     public DateTime At { get; set; }
+
+    /// <summary>
+    /// GitHub #119: the converted outputs the move flagged (<c>check:ID</c>, <c>instructions:path</c>), as declared by the
+    /// source at the decision; null on rows from before #119.
+    /// </summary>
+    public List<string>? FlaggedOutputs { get; set; }
+
+    /// <summary>GitHub #119: the conversion accepted with the commit: the agent's draft as proposed, or as the person edited it.</summary>
+    public string? Draft { get; set; }
+
+    /// <summary>GitHub #119: where <see cref="Draft"/> came from: <c>proposed</c>, <c>edited</c> or <c>manual</c> (no agent draft); null without a draft.</summary>
+    public string? DraftOrigin { get; set; }
 }

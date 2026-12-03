@@ -93,6 +93,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                 PreserveDatabaseOnDispose = true,
                 AlwaysOn = false,
                 TimeProvider = clock,
+                QueueClockOptIn = QueueTestClock.DriveQueueTimers("JoinDeliveryAsync drives registered settle and separate-Enter timers under the test deadline."),
                 Delegation = settings,
                 ConfigureServices = services =>
                 {

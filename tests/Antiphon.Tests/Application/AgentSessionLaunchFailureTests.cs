@@ -599,8 +599,7 @@ public class AgentSessionLaunchFailureTests
         {
             services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
             services.AddScoped<WorkspaceUseAdmission>();
-            services.AddSingleton<TimeProvider>(clock);
-        }, database.ConnectionString);
+        }, database.ConnectionString, timeProvider: clock);
         var cardId = await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
 
@@ -3584,20 +3583,25 @@ public class AgentSessionLaunchFailureTests
             FakeAgentProtocolAdapter adapter,
             Action<DbContextOptionsBuilder> configureDb,
             Action<IServiceCollection> extraServices,
-            string? connectionString = null) =>
-            CreateCoreAsync(new QueueAdapterFactory([adapter]), extraServices, configureDb, connectionString);
+            string? connectionString = null,
+            TimeProvider? timeProvider = null) =>
+            CreateCoreAsync(new QueueAdapterFactory([adapter]), extraServices, configureDb, connectionString, timeProvider);
 
         private static async Task<LaunchFixture> CreateCoreAsync(
             IAgentProtocolAdapterFactory adapterFactory,
             Action<IServiceCollection>? extraServices,
             Action<DbContextOptionsBuilder>? configureDb = null,
-            string? connectionString = null)
+            string? connectionString = null,
+            TimeProvider? timeProvider = null)
         {
             var harness = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
             {
                 AlwaysOn = false,
                 ConnectionString = connectionString,
                 ConfigureDbContext = configureDb,
+                TimeProvider = timeProvider,
+                QueueClockOptIn = timeProvider is null ? null : QueueTestClock.WithoutQueueTimers(
+                    "Advance the clock past the Starting generation's reconciliation grace while direct resume waits for admission."),
                 ConfigureServices = s =>
                 {
                     s.AddSingleton(adapterFactory);

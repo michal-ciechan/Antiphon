@@ -38,7 +38,6 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
             "JsonSerializer.SerializeToElement(new { code = \"unsupported_operation\" })"),
         // ReviewRecoveryWorld.RowsAsync is List<StageOutcome>; StageOutcome has no navigation
         // (pinned by Allow_list_premises_hold), so no entity graph is walked. Predates CARD-1137.
-        ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize(await w.RowsAsync())"),
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize((await w.RowsAsync()).Single())"),
         ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize(rows.Single(o => o.Id == w.OldId))"),
     ];

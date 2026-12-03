@@ -55,7 +55,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
         id: 'execution-2',
         iteration: 2,
         summary: null,
-        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }] },
+        decision: { changeKind: null, scores: null, categories: null, selectedChecks: [{ id: 'sec-01', title: 'Validate input', layer: 'source prompts@c0ffee00c0ff' }, { id: 'perf-02', title: null }, { id: 'ACME-0001', title: null, layer: 'instance', derivedFrom: 'review-skill@111111111111' }] },
       }),
     )
 
@@ -70,7 +70,7 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
 
     expect(within(selected).queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(within(within(selected).getByRole('list', { name: 'Selected checks' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02'])
+      .toEqual(['sec-01 · Validate input (source prompts@c0ffee00c0ff)', 'perf-02', 'ACME-0001 (instance) · from review-skill@111111111111'])
   })
 
   it('renders nothing extra for executions without decision fields', () => {
@@ -83,6 +83,42 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(screen.queryAllByRole('group', { name: 'Decision fields' })).toHaveLength(0)
     expect(screen.queryByRole('table', { name: 'Scores' })).toBeNull()
     expect(screen.getByText('legacy summary')).toBeTruthy()
+  })
+})
+
+describe('NodeSidePanel approval rationale (GitHub #117)', () => {
+  const approvalDef: WorkflowNodeDto = { id: 'needs-human-approval', kind: 'Code', run: 'NeedsHumanApproval', description: 'Must a human approve?', params: {} }
+
+  it('shows the rationale, each fact with its source, and a failed source note', () => {
+    renderFor(approvalDef, execution({
+      nodeId: approvalDef.id,
+      kind: 'Code',
+      outcome: 'no',
+      summary: null,
+      approval: {
+        rationale: 'Simple production image bump of a risk category C application.',
+        facts: [
+          { key: 'env', values: ['production'], source: 'path' },
+          { key: 'app.riskCategory', values: ['C'], source: 'static' },
+        ],
+        factNotes: ['facts source catalog failed: timeout'],
+      },
+    }))
+
+    const group = screen.getByRole('group', { name: 'Approval rationale' })
+    expect(within(group).getByText('Simple production image bump of a risk category C application.', { selector: '[data-field="rationale"]' })).toBeTruthy()
+    expect(within(within(group).getByRole('table', { name: 'Facts' })).getAllByRole('row').map((row) => row.textContent))
+      .toEqual(['envproductionpath', 'app.riskCategoryCstatic'])
+    expect(within(group).getByRole('list', { name: 'Fact notes' }).textContent).toBe('facts source catalog failed: timeout')
+  })
+
+  it('renders no approval block for executions without a rationale or facts', () => {
+    renderFor(approvalDef,
+      execution({ nodeId: approvalDef.id, kind: 'Code', summary: 'No rule needs a human' }),
+      execution({ id: 'empty', nodeId: approvalDef.id, kind: 'Code', iteration: 2, summary: 'x', approval: { rationale: null, facts: [], factNotes: null } }),
+    )
+
+    expect(screen.queryAllByRole('group', { name: 'Approval rationale' })).toHaveLength(0)
   })
 })
 
@@ -162,5 +198,40 @@ describe('NodeSidePanel prompt execution (GH-63)', () => {
 
     expect(screen.queryAllByRole('group', { name: 'Prompt execution' })).toHaveLength(0)
     expect(screen.queryByText('No raw prompt or response is stored.')).toBeNull()
+  })
+})
+
+describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+
+  it('shows the CLI profile and version an execution recorded, and nothing for rows without one', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'cli', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', model: 'claude-opus-5-5', cliName: 'codex', cliVersion: '0.172.0' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'correctness', model: 'claude-sonnet-5-5' }),
+    )
+
+    expect(screen.getByText('cli codex 0.172.0')).toBeTruthy()
+    expect(screen.getAllByText(/^cli /)).toHaveLength(1)
+  })
+})
+
+describe('NodeSidePanel model-call cache (GitHub #118)', () => {
+  const reviewerDef: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+  const key = '1a2b3c4d5e6f'.padEnd(64, '0')
+
+  it('shows a hit with its key prefix and what it saved, a miss and a bypass, and nothing when the cache was not in play', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'hit', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', cacheStatus: 'hit', cacheKey: key, cacheSavedUsd: 0.0234 }),
+      execution({ id: 'miss', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'security', cacheStatus: 'miss', cacheKey: key }),
+      execution({ id: 'bypassed', nodeId: 'reviewer', kind: 'Agent', iteration: 3, itemKey: 'security', cacheStatus: 'bypassed' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 4, itemKey: 'correctness' }),
+    )
+
+    expect(screen.getByText('cache hit 1a2b3c4d5e6f saved $0.0234').getAttribute('title')).toContain(key)
+    expect(screen.getByText('cache miss 1a2b3c4d5e6f')).toBeTruthy()
+    expect(screen.getByText('cache bypassed')).toBeTruthy()
+    expect(screen.getAllByText(/^cache /)).toHaveLength(3)
   })
 })

@@ -21,7 +21,8 @@ public interface IReviewAgentRunner
 /// <summary>
 /// One reviewer group's work: its pack (and hash), its assigned checks, and where the change lives.
 /// <see cref="Tier"/> is the group's tier (<c>deep</c> or <c>standard</c>); <see cref="LocalPath"/>
-/// is the repository of a local-git subject.
+/// is the repository of a local-git subject. <see cref="CliProfile"/> is the run's own CLI profile (GitHub #120), which
+/// the <c>cli</c> transport puts ahead of the group, repo and instance profiles; other transports ignore it.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -39,7 +40,8 @@ public sealed record ReviewAgentRequest(
     string? Tier = null,
     ReviewHost Host = ReviewHost.GitHub,
     string? LocalPath = null,
-    Guid? NodeExecutionId = null);
+    Guid? NodeExecutionId = null,
+    string? CliProfile = null);
 
 public enum ReviewAgentStatus
 {
@@ -61,9 +63,15 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
     public static ReviewAgentResult Pending(string handle) => new(ReviewAgentStatus.Pending, null, handle);
 
     public static ReviewAgentResult Retry() => new(ReviewAgentStatus.Retry, null);
+
+    /// <summary>GitHub #118: the model-call cache's part in a completed answer; null when the cache was not in play.</summary>
+    public ReviewModelCacheOutcome? Cache { get; init; }
 }
 
-/// <summary>What the reviewer cost: a seat is <c>api-equivalent</c> (D-20).</summary>
+/// <summary>
+/// What the reviewer cost: a seat is <c>api-equivalent</c> (D-20). <see cref="CliName"/> and <see cref="CliVersion"/> are the
+/// one-shot CLI profile and its executable's version (GitHub #120); null for other transports or when not known.
+/// </summary>
 public sealed record ReviewAgentUsage(
     string Provider,
     string? Model,
@@ -71,6 +79,20 @@ public sealed record ReviewAgentUsage(
     long InputTokens,
     long OutputTokens,
     decimal CostUsd,
-    string CostBasis);
+    string CostBasis,
+    string? CliName = null,
+    string? CliVersion = null);
+
+/// <summary>
+/// GitHub #118: what the model-call cache did for one call: <see cref="Status"/> is <c>hit</c>, <c>miss</c> or
+/// <c>bypassed</c>; <see cref="Key"/> is the cache key (null when the call could not be keyed); <see cref="SavedUsd"/> is
+/// what a hit's original call cost.
+/// </summary>
+public sealed record ReviewModelCacheOutcome(string Status, string? Key, decimal SavedUsd)
+{
+    public const string Hit = "hit";
+    public const string Miss = "miss";
+    public const string Bypassed = "bypassed";
+}
 
 public sealed class ReviewAgentRunnerException(string message) : Exception(message);

@@ -1,3 +1,4 @@
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -127,7 +128,8 @@ public sealed class C0824RefOnlyPreparationTests
             // New service scope: retry has no in-memory success flag or ref ownership cache.
             var settings = new Antiphon.Server.Application.Settings.GitSettings { WorktreeBasePath = f.Git.Root };
             var graph = DelegationTestServices.CreateGitGraph(settings, fresh);
-            var resumed = new RefOnlyDesktopProvisioner(fresh, new(fresh), graph.Worktrees,
+            var resumed = new RefOnlyDesktopProvisioner(new RefOnlyPreparationStore(fresh), new EfUnitOfWork(fresh),
+                new EfRowLocks(fresh), new(fresh), graph.Worktrees,
                 f.Git.Git, f.Git.Git, f.Git.Leases, Microsoft.Extensions.Options.Options.Create(settings));
             var result = await resumed.PublishAsync(durable, default);
             result.Pushed.ShouldBeTrue(cut + ": " + result.Warning);

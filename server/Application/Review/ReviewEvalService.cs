@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -9,7 +10,8 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-public sealed record ReviewEvalStartRequest(string Suite);
+/// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
+public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
 
@@ -65,12 +67,31 @@ public sealed class ReviewEvalService(
         if (cases.Count == 0)
             throw new ValidationException("suite", $"Suite '{suite}' has no cases.");
 
+        // GitHub #120: refuse a bad CLI profile before any case's run is created.
+        foreach (var c in cases)
+        {
+            if (ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", c.CliProfile) is { } problem)
+                throw new ValidationException("cliProfile", problem);
+        }
+
+        // GitHub #118: refuse an unknown cache directive before any case's run is created.
+        string? modelCache;
+        try
+        {
+            modelCache = ReviewModelCacheDirectives.Normalize(request.ModelCache);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("modelCache", ex.Message);
+        }
+
         var evalId = Guid.NewGuid().ToString("N")[..12];
         var started = new List<ReviewEvalStartedCase>();
         foreach (var c in cases)
         {
             var run = await reviews.CreateRunAsync(
-                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId),
+                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
+                    CliProfile: c.CliProfile, ModelCache: modelCache),
                 ReviewEvals.Trigger(evalId, suite, c.Name), null, ct);
             started.Add(new(c.Name, run.Id));
         }
@@ -140,6 +161,13 @@ public sealed class ReviewEvalService(
             .GroupBy(n => n.RunId)
             .ToDictionary(g => g.Key, g => ReviewWalk.Output<SelectOutput>(g.OrderByDescending(n => n.Iteration).First())?.Selected ?? []);
 
+        // GitHub #118: what each run's cache hits saved (the spent cost is the run's own CostUsd).
+        var saved = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => runIds.Contains(n.RunId) && n.CacheSavedUsd != 0)
+            .GroupBy(n => n.RunId)
+            .Select(g => new { RunId = g.Key, Saved = g.Sum(n => n.CacheSavedUsd) })
+            .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
+
         var cases = LoadSuite(suite);
         var scores = new List<ReviewEvalCaseScore>();
         foreach (var c in cases)
@@ -150,7 +178,7 @@ public sealed class ReviewEvalService(
             {
                 state = new ReviewEvalRunState(run.Id, run.Status, run.Categories, selects.GetValueOrDefault(run.Id) ?? [],
                     findings[run.Id].Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
-                    run.CostUsd);
+                    run.CostUsd, saved.GetValueOrDefault(run.Id));
             }
 
             scores.Add(ReviewEvals.Score(c, state));

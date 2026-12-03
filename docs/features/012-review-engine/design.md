@@ -636,6 +636,32 @@ answers one question: must a human approve? `yes` goes to the `human-approve` ga
 The approval records the SHA it covers and the base it was reviewed against. Either approval then
 goes to `base-moved` (4.12). The UI and summary list which rules fired.
 
+**Approval rationale and facts (GitHub #117).** A `no` also says why, in the organisation's own
+terms, for example "Simple production image bump of a risk category C application (1.2.149 ->
+1.2.150). Policy CP-7 3.2: category C release bumps need no reviewer approval."
+
+- **Facts.** `needs-human-approval` resolves the change's facts once per run and head: named
+  captures from per-repo path patterns (`tenants/<team>/<cluster>_<env>/apps/<app>/` gives `env`,
+  `app` and `app.name`), the change ticket found in the PR title, description or branch
+  (`change.ticket`), then each registered `IReviewFactsSource` in order. The built-in source is
+  static configuration keyed by app (`app.riskCategory`, `app.owner`, `app.criticality`, any key).
+  The first source to answer a key wins, as in the identity resolver chain (GitHub #97). The facts,
+  their values and the source of each are stored on the execution and shown in the decide section;
+  a later execution at the same head reuses them instead of asking the sources again.
+- **Gating.** `RequireFacts` on a matched simple-change rule, or on the policy's `NoHuman` path,
+  lists the allowed values per fact. A missing fact, a value outside the list, or a source that
+  failed (its facts are missing) adds a reason naming the fact and value, so a person must approve.
+  The gate fails closed.
+- **Rationale.** Each matched rule's `Rationale` template is rendered with `{{slot}}` values (the
+  facts, `old`, `new`, `policy.ref`, `rule.id`, `repo`). With none, the policy's
+  `NoHuman:Rationale` is used. A missing slot renders as `{{name?}}`. The rationale is stored on the
+  `needs-human-approval` and `bot-approve` executions and follows the fixed first line of the
+  approval review body. With none configured, the body is unchanged.
+- **Extension points not built yet.** A GitHub #103 extension or a catalog/CMDB/change-system
+  resolver plugs in as another `IReviewFactsSource`; a ticket's risk class comes only from such a
+  source. The summary-template slot `{{approval.rationale}}` (GitHub #114) and the event field
+  (GitHub #106) are reserved; neither is wired, because neither feature is built.
+
 ### 4.11 Status checks
 
 These are commit statuses on the head SHA, linking to the run page in Antiphon:
@@ -884,7 +910,7 @@ list of provider entries. Each entry is a provider plus a transport.
 |---|---|---|
 | HTTP | P1 | Jev (all dialects below), OpenAI-compatible chat, the Anthropic Messages API. Company gateways via `baseUrl`. |
 | Standing seat | P1 | One or more warm agent sessions per runner container. Each takes one ABF request (`decision-request/1` or a completion request) and returns ABF. `/clear` runs after each request, every N requests, or when context passes a threshold. A seat pool gives concurrency. Reuses specialist-seat stall detection, transcripts and quota. |
-| One-shot CLI | P4 | `claude -p --output-format json`, `codex exec`, Grok equivalent. `claude -p` is implemented for reviewers, completions and decisions (7.7). |
+| One-shot CLI | P4 | `claude -p --output-format json`, `codex exec`, Grok equivalent. `claude -p` is implemented for reviewers, completions and decisions (7.7). GitHub #120 makes the CLI a profile (`claude-code` by default, `codex` with its read-only sandbox, `grok` refused because no read-only flag is documented), chosen per run, group, repo or instance. See getting-started, CLI profiles. |
 
 Decisions over a chat model (seat or HTTP) ask for `decision-response/1` with a probability per
 option. Those probabilities are **not calibrated**; see 7.5.
@@ -1078,6 +1104,30 @@ from `usage` (input counts cache reads and writes), the model from the main `mod
 A configured `Review:Decisions:Providers` replaces the default provider set (Jev and the seats),
 and a configured chain replaces the default chains, so the block above runs on the CLI alone. The
 default decision `TimeoutSeconds` is 30, which is too short for a cold `claude -p` start; give it 120.
+
+### 7.8 Model-call cache (GitHub #118)
+
+A content-addressed cache sits at the transport boundary: `DecisionChain` and `CompletionChain`
+wrap each model they hold, and the reviewer step wraps `IReviewAgentRunner`, so no call site
+changes. The executor opens a cache scope per node step carrying the run's `DryRun` flag and its
+`modelCache` directive (`use`, `refresh`, `bypass`); a wrapped call outside a step, or with
+`Review:ModelCache:Mode` not covering the run (`off`; `eval` and a live run), goes straight to the
+model and records nothing, so `off` is the behaviour without the cache. Inside a covered step a call
+is keyed by `ReviewModelCacheKey`: SHA-256 over a canonical JSON of the call kind, the
+request-builder schema version, the instance epoch, the provider (id, dialect, transport, endpoint,
+requested model), the CLI (profile, `--version`, output mode, read-only enforcement, tools and the
+fixed isolation flags) for a one-shot call, the sampling parameters, and the exact request. A whole
+reviewer session is one unit keyed on its initial input (the brief with the run identity blanked, the
+pack, the checks, the agent) and the repository commit it reads. Credentials, timeouts, prices and
+run identity never enter the key. A hit returns the stored answer with zero tokens and cost; the
+execution records `cacheStatus`, `cacheKey` and `cacheSavedUsd` (the original cost). A miss is
+queued and written after the step, unless the caller rejected it first (a completion that failed its
+schema, a reviewer answer that does not parse); failed, truncated and refused calls throw or carry a
+refusal and are never queued. Entries live in `ReviewModelCacheEntries`, with a TTL, an entry cap
+and a byte cap enforced by a throttled least-recently-used prune that also drops other epochs and
+schema versions. Not built: object storage (#110), N samples per key for variance, and an HTTP proxy
+mode for external harnesses. Operator detail is in getting-started, "Model-call cache for replays
+and A/B evals".
 
 ## 8. Code host
 

@@ -72,6 +72,9 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #88: a dry run sends nothing to the code host.</summary>
     public bool DryRun { get; init; }
+
+    /// <summary>GitHub #118: the run's model-call cache directive (<c>use</c>, <c>refresh</c>, <c>bypass</c>); null is <c>use</c>.</summary>
+    public string? ModelCache { get; init; }
 }
 
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
@@ -126,6 +129,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #64: findings imported from other reviewers' PR threads (found by others, not by Antiphon).</summary>
     public int FoundByOthers { get; init; }
+
+    /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
+    public decimal CacheSavedUsd { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -151,7 +157,22 @@ public sealed record NodeExecutionDto(
     NodeDecisionDto? Decision = null,
     NodePromptDto? Prompt = null,
     bool SummaryTruncated = false,
-    int? SummaryLength = null);
+    int? SummaryLength = null,
+    string? CliName = null,
+    string? CliVersion = null,
+    string? CacheStatus = null,
+    string? CacheKey = null,
+    decimal CacheSavedUsd = 0m,
+    NodeApprovalDto? Approval = null);
+
+/// <summary>
+/// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
+/// Null for other executions and older rows.
+/// </summary>
+public sealed record NodeApprovalDto(string? Rationale, IReadOnlyList<NodeFactDto>? Facts, IReadOnlyList<string>? FactNotes);
+
+/// <summary>GitHub #117: one fact (<c>env</c>, <c>app.riskCategory</c>, <c>change.ticket</c>), its values and the source that answered.</summary>
+public sealed record NodeFactDto(string Key, IReadOnlyList<string> Values, string Source);
 
 /// <summary>
 /// A decision execution's structured output (GH-61): categorise's change kind, its six 1-5 scores and
@@ -166,7 +187,8 @@ public sealed record NodeDecisionDto(
 /// <summary>The categorise blast radius, each on a 1-5 scale.</summary>
 public sealed record DecisionScoresDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
-public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null);
+/// <summary>A selected check; <see cref="DerivedFrom"/> is the source it was converted from (GitHub #119).</summary>
+public sealed record DecisionCheckDto(string Id, string? Title, string? Layer = null, string? DerivedFrom = null);
 
 /// <summary>
 /// A Prompt execution's stored output (GH-63): the accepted schema values (null after a failure), every
@@ -323,7 +345,9 @@ public sealed record CreateReviewRunRequest(
     string? HeadSha = null,
     string? Title = null,
     bool DryRun = false,
-    Guid? WorkflowRevisionId = null);
+    Guid? WorkflowRevisionId = null,
+    string? CliProfile = null,
+    string? ModelCache = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

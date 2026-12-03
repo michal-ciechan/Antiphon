@@ -398,7 +398,7 @@ public sealed class CheckpointSourceApprovalTests
             await using var world = await C544World.CreateAsync();
             var old = await world.SettleReviewAsync(reviewedSourceClean: true);
             await using var db = world.CreateContext();
-            var finding = await new StageOutcomeService(db).RecordFindingAsync(old.StageTaskId!.Value,
+            var finding = await new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).RecordFindingAsync(old.StageTaskId!.Value,
                 new RecordStageFindingRequest("Review", Found: false, Detail: "new finding",
                     ReviewedSourceSha: assertion is null ? null : world.OwnerSha,
                     ReviewedSourceClean: assertion), CancellationToken.None);
@@ -415,7 +415,7 @@ public sealed class CheckpointSourceApprovalTests
         {
             var old = await world.SettleReviewAsync(reviewedSourceClean: true);
             await using var db = world.CreateContext();
-            var service = new StageOutcomeService(db);
+            var service = new StageOutcomeService(new StageOutcomeStore(db), new EfUnitOfWork(db), new EfRowLocks(db));
             var originalCount = await db.StageOutcomes.CountAsync();
             foreach (var body in new[]
             {

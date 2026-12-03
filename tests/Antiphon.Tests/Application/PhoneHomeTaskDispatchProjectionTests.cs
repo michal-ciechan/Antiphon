@@ -242,7 +242,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var session = await db.AgentSessions.SingleAsync(s => s.Id == task.AgentSessionId);
         var git = new LandingGit();
         var verification = new VerificationExecutionService(
-            db, new SourceLandingAdmission(new SourceLandingAdmissionStore(db), new EfUnitOfWork(db),
+            new VerificationExecutionStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db),
+            new SourceLandingAdmission(new SourceLandingAdmissionStore(db), new EfUnitOfWork(db),
                 new EfAdvisoryLocks(db), git, host.Directory), TimeProvider.System, git);
         var prepared = await verification.PrepareLaunchAsync(session, launch, CancellationToken.None);
         await new PhoneHomeRunnerClient(live).StartAsync(session.Id, prepared, CancellationToken.None);
@@ -536,7 +537,8 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
     private static DispatchGraph CreateDispatcher(
         IsolatedTestSchema schema, PhoneHomeTestHost host, RecordingLaunchSink sink,
         PushGit? git = null, bool allowDelegatedTasks = true,
-        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null)
+        bool grokCredentialProbe = false, string? grokHome = null, RemoteSpillCourier? spills = null,
+        TimeProvider? dispatcherClock = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -593,7 +595,10 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<RemoteWorkspacePreparer>();
         services.AddSingleton<IAgentTaskLaunchSink>(sink);
         services.AddScoped<AgentTaskService>();
-        services.AddScoped<AgentTaskDispatcher>();
+        if (dispatcherClock is null)
+            services.AddScoped<AgentTaskDispatcher>();
+        else
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(sp, dispatcherClock));
         var provider = services.BuildServiceProvider();
         return new DispatchGraph(
             provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(),

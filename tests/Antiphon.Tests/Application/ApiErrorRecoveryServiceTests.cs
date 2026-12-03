@@ -230,8 +230,7 @@ public class ApiErrorRecoveryServiceTests
         // shared uuid, both IsApiError, rate_limit/429. Sweep used to parse "" and write 6h.
         var now = new DateTimeOffset(2026, 9, 5, 15, 16, 0, TimeSpan.Zero);
         var time = new FakeTimeProvider(now);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(
-            new BridgeQueueHarness.HarnessOptions { AlwaysOn = true, TimeProvider = time });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
 
         var text = UsageLimitWallParser.SessionLimitProductionText;
         text.Length.ShouldBe(61);
@@ -265,8 +264,7 @@ public class ApiErrorRecoveryServiceTests
     {
         var now = new DateTimeOffset(2026, 9, 5, 15, 16, 0, TimeSpan.Zero);
         var time = new FakeTimeProvider(now);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(
-            new BridgeQueueHarness.HarnessOptions { AlwaysOn = true, TimeProvider = time });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
 
         await SeedStubAsync(h.SessionId, "rate_limit", 429, UsageLimitWallParser.SessionLimitProductionText,
             timestamp: now.UtcDateTime);
@@ -288,8 +286,7 @@ public class ApiErrorRecoveryServiceTests
     {
         var now = new DateTimeOffset(2026, 9, 5, 15, 16, 0, TimeSpan.Zero);
         var time = new FakeTimeProvider(now);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(
-            new BridgeQueueHarness.HarnessOptions { AlwaysOn = true, TimeProvider = time });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
 
         var text = UsageLimitWallParser.SessionLimitProductionText;
         var (seq, uuid) = await SeedProductionClaudeStubAsync(h.SessionId, text, createdAt: now.UtcDateTime);
@@ -334,8 +331,7 @@ public class ApiErrorRecoveryServiceTests
     {
         var now = TruncateUtcNow();
         var time = new FakeTimeProvider(now);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(
-            new BridgeQueueHarness.HarnessOptions { AlwaysOn = true, TimeProvider = time });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
         await SeedStubAsync(h.SessionId, "rate_limit", 429, UsageLimitWallParser.FableModelCapIncidentText,
             timestamp: now.UtcDateTime);
 
@@ -365,8 +361,7 @@ public class ApiErrorRecoveryServiceTests
     {
         var now = TruncateUtcNow();
         var time = new FakeTimeProvider(now);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(
-            new BridgeQueueHarness.HarnessOptions { AlwaysOn = true, TimeProvider = time });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
         await using (var stamp = CreateContext())
         {
             await stamp.AgentSessions.Where(s => s.Id == h.SessionId)

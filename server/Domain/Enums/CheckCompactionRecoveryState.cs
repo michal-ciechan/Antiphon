@@ -32,6 +32,14 @@ public static class CheckCompactionRecoveryStates
         CheckCompactionRecoveryState.DisabledNeedsDecision,
     ];
 
+    public static bool ClosesAdmission(CheckCompactionRecoveryState state) =>
+        state is CheckCompactionRecoveryState.Confirmed
+            or CheckCompactionRecoveryState.StopRequested
+            or CheckCompactionRecoveryState.Stopped
+            or CheckCompactionRecoveryState.ResumeReserved
+            or CheckCompactionRecoveryState.NeedsDecision
+            or CheckCompactionRecoveryState.DisabledNeedsDecision;
+
     public static bool IsUnresolved(CheckCompactionRecoveryState state)
     {
         foreach (var candidate in Unresolved)

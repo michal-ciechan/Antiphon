@@ -8,7 +8,14 @@ using YamlDotNet.RepresentationModel;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>One changed file a simple-change rule explains, with the YAML keys that changed in it.</summary>
-public sealed record SimpleChangeFile(string Path, string RuleId, IReadOnlyList<string> Keys);
+public sealed record SimpleChangeFile(string Path, string RuleId, IReadOnlyList<string> Keys)
+{
+    /// <summary>GitHub #117: each changed value, old and new, for a rationale's <c>{{old}}</c> and <c>{{new}}</c> slots.</summary>
+    public IReadOnlyList<SimpleChangeValue> Values { get; init; } = [];
+}
+
+/// <summary>One YAML value a simple change changed (GitHub #117): its dotted key and its text at base and head (null when absent).</summary>
+public sealed record SimpleChangeValue(string Key, string? Old, string? New);
 
 /// <summary>
 /// The simple-change verdict for a PR: <see cref="Simple"/> when every changed file is explained by one
@@ -78,10 +85,10 @@ public static class ReviewSimpleChange
             SimpleChangeFile? hit = null;
             foreach (var rule in rules)
             {
-                var broken = Explain(file, rule, out var keys, out var mismatch);
+                var broken = Explain(file, rule, out var keys, out var values, out var mismatch);
                 if (broken is null)
                 {
-                    hit = new(file.Path, rule.Id, keys);
+                    hit = new(file.Path, rule.Id, keys) { Values = values };
                     break;
                 }
 
@@ -119,9 +126,11 @@ public static class ReviewSimpleChange
     }
 
     /// <summary>Null when <paramref name="rule"/> explains the whole change to <paramref name="file"/>; else why not.</summary>
-    private static string? Explain(FileChange file, ReviewSimpleChangeRule rule, out IReadOnlyList<string> keys, out SimpleChangeMismatch? mismatch)
+    private static string? Explain(FileChange file, ReviewSimpleChangeRule rule, out IReadOnlyList<string> keys,
+        out IReadOnlyList<SimpleChangeValue> values, out SimpleChangeMismatch? mismatch)
     {
         keys = [];
+        values = [];
         mismatch = null;
         if (!FileMatches(rule, file.Path))
             return "the file is outside the rule's files";
@@ -207,6 +216,10 @@ public static class ReviewSimpleChange
         }
 
         keys = paths.Distinct(StringComparer.Ordinal).ToList();
+        values = changed
+            .Select(c => new SimpleChangeValue((before.Leaves.GetValueOrDefault(c) ?? after.Leaves[c]).Path,
+                before.Leaves.GetValueOrDefault(c)?.Value, after.Leaves.GetValueOrDefault(c)?.Value))
+            .ToList();
         return null;
     }
 

@@ -131,6 +131,30 @@ public sealed class ReviewService(
             throw new ValidationException("prNumber", "A PR number is positive.");
         if (request.Host == ReviewHost.Local && string.IsNullOrWhiteSpace(request.BaseSha))
             throw new ValidationException("baseSha", "A local review needs a base commit or ref.");
+        // GitHub #120: a run-level CLI profile must be one that can run a read-only reviewer.
+        string? cliProfile = null;
+        if (!string.IsNullOrWhiteSpace(request.CliProfile))
+        {
+            try
+            {
+                cliProfile = ReviewCliProfiles.RequireReadOnly(request.CliProfile).Name;
+            }
+            catch (CliProfileRefusedException ex)
+            {
+                throw new ValidationException("cliProfile", ex.Message);
+            }
+        }
+
+        // GitHub #118: use (the default), refresh or bypass; anything else is refused before the run exists.
+        string? modelCache;
+        try
+        {
+            modelCache = ReviewModelCacheDirectives.Normalize(request.ModelCache);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("modelCache", ex.Message);
+        }
 
         var repo = request.Repo.Trim();
         var restricted = !reads.HasInstanceScope(viewer);
@@ -189,6 +213,8 @@ public sealed class ReviewService(
             StartedAt = now,
             UpdatedAt = now,
             DryRun = dryRun,
+            CliProfile = cliProfile,
+            ModelCache = modelCache,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -1783,6 +1809,7 @@ public sealed class ReviewService(
         WaitingOn = run.WaitingOn,
         OpenGate = openGate,
         DryRun = run.DryRun,
+        ModelCache = run.ModelCache,
     };
 
     private ReviewRunDetailDto ToDetail(
@@ -1812,6 +1839,8 @@ public sealed class ReviewService(
             WaitingOn = summary.WaitingOn,
             OpenGate = summary.OpenGate,
             DryRun = summary.DryRun,
+            ModelCache = summary.ModelCache,
+            CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,
@@ -1840,7 +1869,8 @@ public sealed class ReviewService(
             n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
-            NodePromptFields.Read(n), summary.Truncated, summary.Length);
+            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion, n.CacheStatus, n.CacheKey, n.CacheSavedUsd,
+            NodeApprovalFields.Read(n));
     }
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>

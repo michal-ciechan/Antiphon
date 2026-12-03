@@ -267,7 +267,7 @@ public class SpecialistQualificationTests
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 (await db.SpecialistAttempts.CountAsync(a => a.RequestId == db.SpecialistRequests
                     .Where(r => r.Purpose == SpecialistRequestPurpose.Check).Select(r => r.Id).Single())).ShouldBe(0);
-                var healthService = new StandingSpecialistHealthService(db, Options.Create(settings), TimeProvider.System, h.EventBus,
+                var healthService = new StandingSpecialistHealthService(new StandingSpecialistHealthStore(db), new EfUnitOfWork(db), new EfRowLocks(db), Options.Create(settings), TimeProvider.System, h.EventBus,
                     NullLogger<StandingSpecialistHealthService>.Instance);
                 await healthService.ReconcileOwnerAsync(h.AgentId, CancellationToken.None);
                 var health = await db.StandingSpecialistHealths.SingleAsync();
@@ -351,7 +351,7 @@ public class SpecialistQualificationTests
                     submitted.Count.ShouldBe(qualificationTurns + 2);
                     var taskIds = attempts.Select(a => a.TaskId).ToArray();
                     (await db.AgentTasks.Where(t => taskIds.Contains(t.Id)).Select(t => t.Goal).Distinct().CountAsync()).ShouldBe(1);
-                    await new StandingSpecialistHealthService(db, Options.Create(settings), TimeProvider.System, h.EventBus,
+                    await new StandingSpecialistHealthService(new StandingSpecialistHealthStore(db), new EfUnitOfWork(db), new EfRowLocks(db), Options.Create(settings), TimeProvider.System, h.EventBus,
                         NullLogger<StandingSpecialistHealthService>.Instance).ReconcileOwnerAsync(h.AgentId, CancellationToken.None);
                     (await db.StandingSpecialistHealths.SingleAsync()).Status.ShouldBe(thirdSession is null
                         ? StandingSpecialistHealthStatus.Unavailable : StandingSpecialistHealthStatus.Suspect);
@@ -386,7 +386,7 @@ public class SpecialistQualificationTests
                 attempts[1].SessionId.ShouldBe(alternateSession.Value);
                 attempts[1].DeadlineAt.ShouldBe(winningRequest.DeadlineAt);
                 (await verify.StandingSpecialistCandidateStates.SingleAsync(c => c.Id == candidateId)).Status.ShouldBe(StandingSpecialistCandidateStatus.Quarantined);
-                await new StandingSpecialistHealthService(verify, Options.Create(settings), TimeProvider.System, h.EventBus,
+                await new StandingSpecialistHealthService(new StandingSpecialistHealthStore(verify), new EfUnitOfWork(verify), new EfRowLocks(verify), Options.Create(settings), TimeProvider.System, h.EventBus,
                     NullLogger<StandingSpecialistHealthService>.Instance).ReconcileOwnerAsync(h.AgentId, CancellationToken.None);
                 (await verify.StandingSpecialistHealths.SingleAsync()).Status.ShouldBe(StandingSpecialistHealthStatus.UsingFallback);
             }

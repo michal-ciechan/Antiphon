@@ -30,7 +30,7 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
     public required PhoneHomeTestHost Host { get; init; }
     public required BridgeQueueHarness Bridge { get; set; }
     public required PendingInventoryProbe Probe { get; init; }
-    public required OutageQueueClock QueueClock { get; init; }
+    public required ScaledTimeProvider QueueClock { get; init; }
     public required FakeTimeProvider Clock { get; init; }
     public Guid SourceId { get; private set; }
     public Guid CardId { get; private set; }
@@ -54,7 +54,7 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
         var host = await PhoneHomeTestHost.StartAsync(clock, schema.ConnectionString,
             configureDbContext: o => o.AddInterceptors(probe));
         if (warmEmpty) host.Directory.UnknownRemoteSessionIds().ShouldBeEmpty();
-        var queueClock = new OutageQueueClock();
+        var queueClock = QueueTestClock.Advancing();
         var bridge = await CreateBridgeAsync(host, schema.ConnectionString, clock: queueClock);
         var h = new PhoneHomeOutageHarness { Schema = schema, Host = host, Bridge = bridge, Probe = probe, Clock = clock, QueueClock = queueClock };
         if (remote)
@@ -267,11 +267,4 @@ internal sealed class PendingInventoryProbe : DbCommandInterceptor
         }
         return result;
     }
-}
-
-internal sealed class OutageQueueClock : TimeProvider
-{
-    private TimeSpan _offset;
-    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
-    public void Advance(TimeSpan span) => _offset += span;
 }

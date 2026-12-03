@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,7 +13,8 @@ using Antiphon.SessionRunner.Contracts;
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Initial ref-only producer. Admission belongs to the dispatcher.</summary>
-public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceContextResolver contexts,
+public sealed class RefOnlyDesktopProvisioner(IRefOnlyPreparationStore store, IUnitOfWork unitOfWork,
+    IRowLocks locks, TaskWorkspaceContextResolver contexts,
     DelegationWorktreeService worktrees, ILandingGit git, ITaskProgressGit progress,
     IRepositoryMutationLease leases, IOptions<GitSettings> settings,
     IOptions<DelegationSettings>? delegation = null)
@@ -27,7 +26,7 @@ public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceCont
     {
         try
         {
-            if (db.Database.CurrentTransaction is not null) throw Refuse("ref_only_claim_not_committed");
+            if (unitOfWork.InTransaction) throw Refuse("ref_only_claim_not_committed");
             var context = await contexts.ResolveCurrentAsync(task, ct);
             if (context.Kind != DesktopWorkspaceKind.RefOnly || !RemoteWorkspaceService.IsEligible(task)
                 || RunnerRequestIntent.IsDesktopAlias(task.RunnerId)) throw Refuse("ref_only_requires_remote_runner");
@@ -143,9 +142,7 @@ public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceCont
     private async Task RequireCurrentAsync(AgentTask task, TaskWorkspaceContext expected, CancellationToken ct)
     {
         if (await contexts.ResolveCurrentAsync(task, ct) != expected
-            || !await db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == task.Id && t.Attempt == task.Attempt
-                && t.RunnerId == task.RunnerId && t.Status == AgentTaskStatus.Queued
-                && t.ConcurrencyToken == task.ConcurrencyToken, ct))
+            || !await store.IsCurrentQueuedAttemptAsync(task, ct))
             throw Refuse("ref_only_binding_state_changed");
     }
 
@@ -168,21 +165,18 @@ public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceCont
     private async Task<TaskWorkspaceContext> TransitionAsync(AgentTask task, TaskWorkspaceContext context,
         TaskRefWorkspacePreparationState next, ProgressRemoteBaseline? remote, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE", ct);
+        await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+        await locks.LockAsync<AgentTask>(task.Id, ct);
         await RequireCurrentAsync(task, context, ct);
-        var changed = await db.TaskRefWorkspaceBindings.Where(b => b.Id == context.BindingId
-                && b.TaskId == task.Id && b.Revision == context.BindingRevision && b.PreparationState == context.PreparationState)
-            .ExecuteUpdateAsync(u => u.SetProperty(b => b.PreparationState, next)
-                .SetProperty(b => b.Revision, b => b.Revision + 1), ct);
+        var changed = await store.AdvanceBindingAsync(context.BindingId, task.Id, context.BindingRevision,
+            context.PreparationState, next, ct);
         if (changed != 1) throw Refuse("ref_only_binding_state_changed");
         if (remote is not null)
         {
             var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)!;
-            if (db.Entry(task).State == EntityState.Detached) db.Attach(task);
-            task.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(baseline with { Primary = baseline.Primary with { Remote = remote } });
-            db.Entry(task).Property(t => t.ProgressBaselineJson).IsModified = true;
-            await db.SaveChangesAsync(ct);
+            store.StageProgressBaseline(task,
+                TaskProgressJson.SerializeBaseline(baseline with { Primary = baseline.Primary with { Remote = remote } }));
+            await unitOfWork.SaveAsync(ct);
         }
         await tx.CommitAsync(ct);
         return context with { PreparationState = next, BindingRevision = context.BindingRevision + 1 };
@@ -209,8 +203,7 @@ public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceCont
         var branch = await worktrees.MintBranchAsync(task, ct);
         var endpoint = await progress.EndpointFingerprintAsync(repo, ct);
         if (endpoint is null) throw Refuse("ref_only_endpoint_required");
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using var transaction = await unitOfWork.BeginAsync(ct);
         task.RepoPath = repo;
         task.WorktreeBranch = branch;
         task.WorktreeBaseSha = selected.Sha;
@@ -232,8 +225,8 @@ public sealed class RefOnlyDesktopProvisioner(AppDbContext db, TaskWorkspaceCont
             new(repo, common, task.Id, null, context.FullRef, selected.Sha!,
                 new(ProgressRemoteState.Unavailable, EndpointFingerprint: endpoint, Reason: "ref_only_planned"))
             { DesktopWorkspaceKind = DesktopWorkspaceKind.RefOnly, TaskRefWorkspaceBindingId = context.BindingId }, null));
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        await unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         return context;
     }
 
