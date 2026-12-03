@@ -1,0 +1,98 @@
+# Herdr and Codex extraction: done so far, and what is next (parked 2026-12-03)
+
+**Owner decision (2026-12-01):** Herdr and Codex each live in their own project(s), with their own tests that run only
+when someone is testing that integration. The rest of the app reaches them only through an interface.
+
+**Status:** parked after slice 11 so GitHub issue work can resume. Herdr is done apart from two leftovers. Codex is
+about two-thirds through its interface stage and has not yet moved into its own projects.
+
+**Why it started:** the trace of rc chunk `antiphon-ordinary-all-group-73` (7.6 min) showed 424 of its 434 s were tests
+that run one at a time. Herdr and Codex classes were part of that (`HerdrAlwaysOnChannelParityTests`,
+`CodexStartupDeliveryTests`; about 119 s between them).
+
+## Where things are now
+
+| Area | State on master |
+|---|---|
+| Tests | Opt-in manual suites `herdr` (`tests/Antiphon.Herdr.Tests`, 704 tests) and `codex` (`tests/Antiphon.Agents.Codex.Tests`, about 290 tests). Neither is in `defaultSuites` or the nightly or rc `requiredSuites`. Their live/headed gates stay catalogued in `tests/live-lanes.json`. |
+| Herdr, server | Reached only through `IHerdrLane` (`server/Application/Interfaces/IHerdrLane.cs`). The code builds as `src/Antiphon.Server.Herdr`. Guard: `tests/Antiphon.Tests.Invariants/HerdrBoundaryGuardTests.cs`, with 9 `lane-fallback` rows. |
+| Herdr, session runner | Reached only through `IHerdrRunnerBackend`. The code builds as `src/Antiphon.SessionRunner.Herdr`; shared types are in `src/Antiphon.SessionRunner.Abstractions`. The runner implements `IHerdrRunnerHost` and `IHerdrRunnerSession`. Guard: `HerdrRunnerBoundaryGuardTests.cs`, with 10 rows (per-session state). Builds and passes on Linux. |
+| Codex, server | `IAgentKindIntegration` / `IAgentKindIntegrations` (one integration per agent kind; `NeutralAgentKindIntegration` for kinds with no special behaviour) covers adapter creation, launch composition, endpoint projection, delivery evidence, usage parsing, CLI-version display, the model ladder (`CodexModelLadder`), runner admission, pinned-instruction support, the TUI catalogue row and specialist support. Guard: `CodexBoundaryGuardTests.cs`, which counts Codex types and `AgentKind.Codex` branches; 5 rows left. |
+
+Owner docs: [Herdr boundary](../../herdr-sessions.md) (the "Herdr boundary" sections) and [Codex boundary](../../agent-kinds.md)
+(§6). The interface exception for provider/backend boundaries is recorded in [project-context.md](../../project-context.md) rule 2.
+
+## Slices on master
+
+| Slice | Commit(s) | What |
+|---|---|---|
+| 0 | `3aca1140f5` | `CodexBootPointerCanaryTests` made OptIn and rc-excluded (it started real codex in every lane). Neutral names: `TuiResponseAnalyzer`, `LaunchEnvTokens`, `NativeResumeGuard`. Stale `layers.txt` row removed. |
+| 0b | `d72aa0a440` | Generic shell-child helpers moved from `HerdrTestProcess` to `tests/Shared/TestShell.cs`. |
+| 1 | `b5f8717dfa` | `Antiphon.Herdr.Tests`, the manual `herdr` suite (37 files from SessionRunner.Tests). |
+| 2 | `c25e807be2`, `62daf9c2de` | `Antiphon.Agents.Codex.Tests`, the manual `codex` suite (35 files from five projects). The live-lane gate scan covers both new assemblies. |
+| 3 | `e015eec326` | `IHerdrLane`: pairing, supervision hold, failure evidence. Boundary guard. |
+| 4 | `29acf0ed37` | Launch options, placement lock, reconciliation alert clock, status corroboration. The guard covers the Herdr wire types. |
+| 5 | `3b65bcb1d5` | Attach/inspect and delivery-unreachable behind the lane; allow-list emptied. |
+| 6 | `7106184af8` | `src/Antiphon.Server.Herdr` project and the Herdr layer in `layers.txt`. |
+| 7 | `2f16fae88d` | `IHerdrRunnerBackend` in the session runner; `SessionRunnerRuntime.cs` 5,542 → about 2,500 lines. |
+| 8 | `25fa74b28b`, `e68745e1d3` | `src/Antiphon.SessionRunner.Herdr` and `.Abstractions`. |
+| 9 | `214042bc2b`, `f69de15da7` | `IAgentKindIntegration`: adapter creation and launch composition (the duplicated Codex launch block now lives once). Kind-neutral `StartupFailureReason.Merge`. |
+| 10 | `d1358ce512` | Endpoint projection, delivery evidence, usage parsing, CLI-version display. The guard counts `AgentKind.Codex` branches. |
+| 11 | see `git log --grep "slice 11"` | Model ladder (`CodexModelLadder`), runner admission, pinned-instruction support, TUI catalogue row, specialist support. Allow-list 26 → 5. |
+
+Each slice was built and focused-tested before its push. The safety-critical ones (7, 9, 10, 11) also had an
+independent read-only review against the parent commit, and none of those reviews found a behaviour change. Land-graph
+refresh and `chore(impact)` commits follow each slice that needed them.
+
+## What is next
+
+| # | Slice | Scope | Risks and checks |
+|---|---|---|---|
+| 12 | Last Codex server branches | E sign-in preflight (`RefuseUnauthenticatedRunnerCodexAsync`, runner credential env/home), G (Herdr transcript format), I (runner version-line parsing). The F row (`ComposerlessUnknownAttempts`) stays: it is an EF query, and moving it would change the SQL. | Sign-in refusals: same 409 codes and remedy text. Run `CodexBoundaryGuardTests`, the sign-in and phone-home tests, and `RefOnlyProductionCompositionTests`. |
+| 13 | Codex server project | Move the Codex server code (`CodexAgentKindIntegration`, `CodexModelLadder`, `CodexDeliveryEvidence`, `CodexUsagePanel`, `CodexLaunchArgs`, `RunnerCodexAdapter`, …) and the Codex screen detectors in `Antiphon.Agents.Pty` (`CodexDetectors`, `CodexStartupReadiness`, `CodexAccountBootstrap`, `CodexPointerComposerEvidence`) into Codex projects. Follow the pattern of slice 6 (`7106184af8`). | Watch for project cycles: `TuiResponseAnalyzer` and `StartupFailureReason` stay in Agents.Pty. Add a layer row; land-graph refresh. |
+| 14 | Codex runner interface | `CodexWindowsLaunchPolicy`, `CodexTranscriptTailer`/`RolloutProbe`/`Normalizer`, the auth and CLI-version probes, and resume detection behind a runner interface plus a guard. Follow the pattern of slice 7 (`2f16fae88d`). | Launch argv byte-identical (Windows command-line budget). Get an independent review. Run `SessionRunner.Tests` Codex users and the full `codex` suite. |
+| 15 | Codex runner project | `src/Antiphon.SessionRunner.Codex`, including the A2A `codex exec` endpoint (the whole `A2A/` folder is Codex-only). Follow the pattern of slice 8 (`25fa74b28b`). | Linux build in the test container. No `<Using>` items in csproj files. |
+| 16 | Herdr per-session runner state | `RunnerSession`'s pane child, sidecars, allocator, attach result and exceptions become backend-owned state. | Read and written under the session lock and pane lease together with pty-host state. Needs a callback per locked section. Get an independent review. Possibly two slices. |
+| 17–18 | Herdr/Codex classes still in `Antiphon.Tests` | About 24 Herdr and 20+ Codex classes that need the server/DB harness (`TestDbFixture`, Program boot), e.g. `HerdrAlwaysOnChannelParityTests`, `CodexStartupDeliveryTests`. Mixed classes switch to fakes behind the interfaces; Herdr-subject or Codex-subject ones move to the opt-in suites. | Harness linking; the PtyHost control arms of `HerdrAlwaysOnChannelParityTests` stay in the main suite. Reseal the policy hash, the live-lane digest and the legacy exclusion digest. |
+
+Small items that are not slices:
+- About nine services name the concrete `HerdrLane` in constructor fallbacks (the `lane-fallback` rows). Removing them
+  means changing hand-built test harnesses (54 for `AttentionService`).
+- A few static helpers read `AgentKindIntegrations.Default` while DI-built services use the injected registry. Both give
+  the same answers today, but a future integration registered only in DI would be missed by the static sites.
+- `SessionMessageQueueService` still names Grok in the judge-from-composer check, because Grok has no integration yet.
+  Claude and Grok integrations would also take over their own launch arms.
+
+## Lessons from the run
+
+- Land path:
+  - **The land-graph audit refuses `<Using Include>` items in a csproj** (`action=refuse reason=property-or-construct`).
+    Put extra implicit usings in `GlobalUsings.cs`.
+  - **csproj or sln changes need** `scripts\antiphon.cmd land-graph-land-refresh --base <start sha>` and an approved
+    `land-graph-audit --check` before pushing. The refresh runs on Windows here.
+- Rebase:
+  - **Rebase, then build before pushing:** CARD-1729 ports often edit the same services (`AntiphonComposition.cs`,
+    the specialist seats).
+  - **A rebase can stop on a conflict.** Never run commit steps unattended after `git rebase`; check
+    `git status` for "rebase in progress" first.
+- Tests:
+  - **One test class per invocation in the runner test projects:** a parenthesised alternation filter matched 0 tests
+    there.
+  - **Policy registry edits reseal three identities:** the policy hash (`live-lane-emit-policy-hash`),
+    `LiveLaneInputDigest.Pinned` (`live-lane-input-digest`) and `NativeLinuxPolicyWitness.LegacyExclusionDigest` (the
+    failing `Shipped_legacy_digest_is_pinned…` test prints the value).
+  - **The live-lane gate scan reads a fixed project list** (`LiveLaneGateScan.Projects`). A new test assembly with
+    live gates must be added there, or its gates drop out of `tests/live-lanes.json`.
+  - **Environment-only failures on the HP laptop:** `NativeResumeGuardTests.Claude_unreadable_native_storage…`
+    (elevated session); `UnixPtyArgvAdmissionTests` (Unix-only). Both pass in the Linux container.
+- Process:
+  - **A build-slot invocation can hang idle** (0 CPU, no child) after the laptop sleeps. Stop it and retry once.
+  - **Review the delivery and launch paths independently.** Slices 9–11 each had a review of the moved code against
+    the parent commit. It found one latent difference (the startup-failure merge), which was fixed before landing.
+
+## Open questions for the owner
+
+1. In production, attaching to an existing Herdr pane sends workspace key `"none"` (since CARD-0213; the attach-only
+   resolver is not registered). It is preserved as-is. Should production resolve a real key?
+2. `ReleaseGatePlatformTests.LinuxOnlyWindowsExclusionPolicy` fails on master (C1323 markers-and-rows-agree, rows from
+   `5cc7794530`). That is unrelated to this work and needs its own Debug fix.

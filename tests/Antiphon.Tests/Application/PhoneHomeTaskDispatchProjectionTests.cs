@@ -68,7 +68,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
             {
                 Id = sessionId, DefinitionName = "codex", AgentKind = AgentKind.Codex,
                 Status = SessionStatus.Running, Cwd = workspace.Path,
-                EffectiveModelId = ModelLevelAliases.ForCodex(task.ModelLevel),
+                EffectiveModelId = CodexModelLadder.ModelFor(task.ModelLevel),
                 RunnerId = host.AllowedRunnerId, RunnerStoreId = host.StoreId, RunnerCwd = "/work/c959-warm",
                 Cols = 120, Rows = 30, CreatedAt = now, StartedAt = now, LastSeenAt = now,
             });

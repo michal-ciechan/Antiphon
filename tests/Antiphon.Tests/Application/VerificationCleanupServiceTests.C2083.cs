@@ -18,13 +18,39 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-public sealed partial class VerificationCleanupServiceTests
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+public sealed class VerificationCleanupPostgresTests
 {
     [Test]
     public Task C2083_Late_host_exit_is_recovered_without_another_cleanup() => VerifyCustodyRetryAsync(hostExits: true);
 
     [Test]
     public Task C2083_Live_host_keeps_one_intent_until_operator_close() => VerifyCustodyRetryAsync(hostExits: false);
+
+    [Test]
+    public async Task Cleanup_commits_the_seal_before_asking_the_runner()
+    {
+        await using var world = await PostLandMutationWorld.CreateAsync();
+        var binding = await world.ReserveAsync();
+        await world.TerminalAsync();
+        var runner = (FakeSessionRunnerClient)world.Runner;
+        runner.VerificationCustody = async (observed, seal, _) =>
+        {
+            seal.ShouldBeTrue();
+            observed.ShouldBe(binding);
+            await using var reader = world.Host.CreateContext();
+            var task = await reader.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId);
+            var committed = JsonSerializer.Deserialize<VerificationCleanupSeal>(task.VerificationCleanupSealJson!);
+            committed.ShouldNotBeNull().Executions.ShouldBe([binding.ExecutionId]);
+            return new VerificationCustodyStatus(observed, VerificationCustodyState.Unknown, "fixture custody response");
+        };
+
+        await using var scope = world.Host.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<VerificationCleanupService>()
+            .CleanupAsync(world.TaskId, default);
+        result.Residue.ShouldContain("fixture custody response");
+    }
 
     private static async Task VerifyCustodyRetryAsync(bool hostExits)
     {
@@ -63,9 +89,12 @@ public sealed partial class VerificationCleanupServiceTests
             : null;
 
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var workspace = new RecordingWorkspaceDirectory();
+        var workspace = new VerificationCleanupServiceTests.RecordingWorkspaceDirectory();
         await using var scope = world.Host.Services.CreateAsyncScope();
-        var cleanup = new VerificationCleanupService(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+        var services = scope.ServiceProvider;
+        var cleanup = new VerificationCleanupService(services.GetRequiredService<IVerificationCleanupStore>(),
+            services.GetRequiredService<IUnitOfWork>(), services.GetRequiredService<IRowLocks>(),
+            services.GetRequiredService<ISetBasedWriter>(), services.GetRequiredService<IVerificationCustodyReleaseRecorder>(),
             runner.Directory, world.Host.Services.GetRequiredService<IRepositoryMutationLease>(),
             world.Host.Services.GetRequiredService<IWorktreeManager>(), clock, workspace);
         (await cleanup.CleanupAsync(world.TaskId, default)).Residue.ShouldContain(hostPresent);
@@ -176,5 +205,12 @@ public sealed partial class VerificationCleanupServiceTests
             peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
             peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(0);
         }
+    }
+
+    private static async Task BindToRemoteRunnerAsync(PostLandMutationWorld world, string runnerId)
+    {
+        await using var db = world.Host.CreateContext();
+        await db.AgentTasks.Where(t => t.Id == world.TaskId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RunnerId, runnerId));
     }
 }

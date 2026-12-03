@@ -262,6 +262,7 @@ public sealed class ExpectationWatchdogJobTests
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             services.AddScoped<ExpectationResponseService>();
+            services.AddScoped<IExpectationOperatorDeliveryStore, ExpectationOperatorDeliveryStore>();
             services.AddScoped<ExpectationOperatorDeliveryService>();
             services.AddTransient<ExpectationWatchdogJob>();
             services.AddSingleton<BlockedDefaultJob>();

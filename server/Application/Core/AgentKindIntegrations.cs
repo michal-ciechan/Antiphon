@@ -69,6 +69,22 @@ public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindInte
     public string? CliVersionDisplayError(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
 
     public bool? CliVersionDisplayStale(Antiphon.SessionRunner.Contracts.RunnerCodexCliVersionDto? sample, DateTimeOffset now) => null;
+
+    /// <summary>No integration ladder: the caller's own arm for the kind applies.</summary>
+    public string? LevelModel(AgentModelLevel level) => null;
+
+    public Antiphon.SessionRunner.Contracts.CodexCliVersion? MinimumCliVersionForModel(string? model) => null;
+
+    public bool PinsWarmModel(AgentModelLevel level) => false;
+
+    public AgentKindRunnerAdmission RunnerAdmission => AgentKindRunnerAdmission.None;
+
+    /// <summary>False here; the generic kinds that take pinned instructions are answered by their callers.</summary>
+    public bool SupportsPinnedInstructions => false;
+
+    public AgentTuiRunnerProfile? TuiRunnerProfile(IReadOnlyList<string>? profileArguments) => null;
+
+    public AgentKindSpecialistSupport Specialist => AgentKindSpecialistSupport.None;
 }
 
 /// <summary>

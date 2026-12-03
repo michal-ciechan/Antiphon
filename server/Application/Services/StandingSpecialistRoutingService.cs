@@ -17,8 +17,11 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class StandingSpecialistRoutingService(
     AppDbContext db, IOptions<DelegationSettings> settings, TimeProvider time,
-    IEventBus events, ILogger<StandingSpecialistRoutingService> logger)
+    IEventBus events, ILogger<StandingSpecialistRoutingService> logger,
+    IAgentKindIntegrations? kindIntegrations = null)
 {
+    private readonly IAgentKindIntegrations _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
+
     public async Task<StandingSpecialistRoutingDto> GetAsync(Guid agentId, CancellationToken ct)
     {
         var owner = await RequireOwnerAsync(agentId, false, ct);
@@ -90,10 +93,12 @@ public sealed class StandingSpecialistRoutingService(
                 var reason = request.Enabled
                     ? (index == 0 ? "Awaiting qualification of the current primary." : "Awaiting standing-start admission; next eligibility is unknown.")
                     : "Routing is disabled.";
-                if (request.Enabled && pair.AgentKind == AgentKind.Codex)
+                // A kind whose specialist execution is pending a dependency (Codex).
+                if (request.Enabled && pair.AgentKind is { } pairKind
+                    && _kindIntegrations.For(pairKind).Specialist.PendingDependencyReason is { } pending)
                 {
                     status = StandingSpecialistCandidateStatus.PendingDependency;
-                    reason = "Pending CARD-0167 agent-path injection and CARD-0415 capability certification.";
+                    reason = pending;
                 }
                 if (state is null)
                 {

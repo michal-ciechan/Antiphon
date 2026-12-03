@@ -130,7 +130,7 @@ public sealed class RunnerTempSweep
             "scripts/lib/Antiphon.Nightly/ReviewScratch.cs", "\"antiphon-review-\"", "antiphon-review-0123abcd",
             DefaultEnabled: false, MinAgeHours: 168),
         new(SessionAnsi, "^[0-9a-f]{32}\\.ansi\\.log\\z",
-            "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs", "$\"{_sessionId:N}.ansi.log\"",
+            "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs", "$\"{_sessionId:N}.ansi.log\"",
             "0123456789abcdef0123456789abcdef.ansi.log", DefaultEnabled: false, MinAgeHours: 168, FilesOnly: true),
         // CARD-1981. The SDK 10.0.404 RestoringCommand leaves one empty mode-0700 directory
         // named with six [A-Za-z0-9] characters. No repository file creates it. Off unless flagged.

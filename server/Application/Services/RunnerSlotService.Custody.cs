@@ -112,3 +112,9 @@ public static partial class RunnerSlotService
         }
     }
 }
+
+internal sealed class VerificationCustodyReleaseRecorder(AppDbContext db) : IVerificationCustodyReleaseRecorder
+{
+    public Task RecordAsync(string? runnerId, VerificationExecutionBinding binding, DateTime now, CancellationToken ct) =>
+        RunnerSlotService.RecordCustodyReleaseAsync(db, runnerId, binding, now, ct);
+}

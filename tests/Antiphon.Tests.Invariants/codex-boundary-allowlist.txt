@@ -4,33 +4,11 @@
 # reference has gone fails the guard, and a new reference outside the exempt files needs
 # IAgentKindIntegration instead.
 #
-# Groups A (adapter creation), B (launch composition, provider-endpoint projection), F (delivery
-# evidence), H (usage parsing) and I (CLI-version display) are covered by the interface; their
-# remaining rows below say why they stay. C-L are later slices: C model ladder, D
-# admission/capability policy, E sign-in preflight and credential custody, G transcript/liveness,
-# J Codex settings, K workspace, L specialist seats and routing.
-
-# C: model ladder (Codex tier slugs, the Frontier launch slug, the CLI floor for a model).
-C launch-model-stamp | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@BuildLaunchSpecAsync
-C tier-alias | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@TierAliasFor
-C warm-reuse-model | server/Application/Services/AgentTaskDispatcher.cs | AgentKind.Codex@TryReuseWarmAgentAsync
-C legacy-model-map | server/Application/Services/AgentTuiRunnerCatalog.cs | AgentKind.Codex@MapLegacyModel
-C level-alias | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@For
-C launch-alias | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@ForLaunch
-C model-cli-floor | server/Application/Services/ModelLevelAliases.cs | AgentKind.Codex@MinimumCodexCliVersion
-
-# D: admission and capability policy (runner-bound Codex is Worker-only without SourceLanding;
-# kind lists for pinned instructions, named instructions and provider endpoints; the TUI runner
-# descriptor).
-D pinned-instruction-kinds | server/Application/Services/AgentPinnedInstructionService.cs | AgentKind.Codex@IsRuntimeSupported
-D runner-task-admission | server/Application/Services/AgentTaskService.cs | AgentKind.Codex@CreateCoreAsync
-D tui-runner-descriptor | server/Application/Services/AgentTuiRunnerCatalog.cs | AgentKind.Codex@Get
-D runner-routing-exclusion | server/Application/Services/DefaultRunnerRoutingPolicy.cs | AgentKind.Codex@ExclusionFor
-D pin-payload-kinds | server/Application/Services/InstructionBundleComposer.cs | AgentKind.Codex@BuildPinPayload
-D named-instruction-kinds | server/Application/Services/NamedAgentInstructionSelection.cs | AgentKind.Codex@Select
-D runner-worker-kinds | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@IsWorkerAdmittedKind
-D runner-start-refusal | server/Application/Services/PhoneHomeLaunchPolicy.cs | AgentKind.Codex@RefuseUnsupportedStart
-D provider-endpoint-kinds | server/Application/Services/ProviderEndpointSettings.cs | AgentKind.Codex@IsSupported
+# Groups A (adapter creation), B (launch composition, provider-endpoint projection), C (model
+# ladder), D (admission and capability), F (delivery evidence), H (usage parsing), I (CLI-version
+# display) and L (specialist seats and routing) are covered by the interface; their remaining rows
+# below say why they stay. E, G, J and K are later slices: E sign-in preflight and credential
+# custody, G transcript/liveness, J Codex settings, K workspace.
 
 # E: sign-in preflight and credential custody on the runner.
 E runner-auth-preflight | server/Application/Services/AgentTaskService.cs | AgentKind.Codex@RefuseUnauthenticatedRunnerCodexAsync
@@ -46,10 +24,3 @@ G herdr-transcript-format | server/Application/Services/HerdrLane.cs | AgentKind
 
 # I: runner CLI-version line parsing for the TUI profile (display name and version regex per kind).
 I runner-version-parse | server/Application/Services/AgentTuiProfileService.cs | AgentKind.Codex@NormalizeRunnerVersion
-
-# L: specialist seats and routing (Codex Check execution is pending CARD-0167/CARD-0415).
-L specialist-input-kinds | server/Application/Services/SpecialistInputPolicy.cs | AgentKind.Codex@Fit
-L check-launch-tool-policy | server/Application/Services/StandingSpecialistProvisioner.cs | AgentKind.Codex@RequireCheckLaunchToolPolicy
-L routing-kinds | server/Application/Services/StandingSpecialistRoutingPolicy.cs | AgentKind.Codex@Validate
-L routing-pending-dependency | server/Application/Services/StandingSpecialistRoutingService.cs | AgentKind.Codex@PutAsync
-L seat-pending-dependency | server/Application/Services/StandingSpecialistSeatService.cs | AgentKind.Codex@ReconcileOwnerAsync

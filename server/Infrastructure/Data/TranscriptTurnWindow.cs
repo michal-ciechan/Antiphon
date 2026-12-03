@@ -1,13 +1,12 @@
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
-namespace Antiphon.Server.Application.Services;
+namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
 /// CARD-0233: the owning prompt of a turn, and the next prompt that may cap its extraction window.
-/// Shared by <see cref="ChannelReplyDispatcher"/> and <see cref="ReviewReplyDispatcher"/> so the
+/// Shared by the channel and review reply dispatchers so the
 /// kind set cannot drift (CARD-0154).
 /// </summary>
 internal static class TranscriptTurnWindow

@@ -1,3 +1,5 @@
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -32,6 +34,9 @@ public class SessionRuntimeActionDeferralTests
             ConnectionString = schema.ConnectionString, AlwaysOn = false,
             ConfigureServices = services =>
             {
+                services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddSingleton<ReviewReplyDispatcher>();
                 services.AddScoped<ReviewThreadService>();
                 services.AddScoped<AgentFilesService>();
@@ -89,6 +94,9 @@ public class SessionRuntimeActionDeferralTests
             ConnectionString = schema.ConnectionString,
             ConfigureServices = services =>
             {
+                services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
+                services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+                services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddSingleton<ReviewReplyDispatcher>();
                 services.AddScoped<ReviewThreadService>();
                 services.AddScoped<AgentFilesService>();

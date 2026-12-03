@@ -487,6 +487,8 @@ public class SessionHealthTests
         services.AddSingleton<SessionHealthStateStore>();
         services.AddScoped<SessionHealthService>();
         services.AddScoped<AgentSupervisorService>();
+        services.AddScoped<IAlertStore, AlertStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
         services.AddScoped<AgentControlService>();

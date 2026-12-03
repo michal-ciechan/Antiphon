@@ -93,6 +93,8 @@ public sealed class WorktreeRetirementRaceTests
         await using var world = await RaceWorld.CreateAsync(interceptor: waiter, configure: services =>
         {
             services.AddSingleton(Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
+            services.AddScoped<IAlertStore, AlertStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<IAlertService, AlertService>();
             services.AddSingleton<IAlertRouter, NullAlertRouter>();
         });
