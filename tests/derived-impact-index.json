@@ -8349,18 +8349,22 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 30,
+      "classes": 32,
       "reason": "cap",
-      "owed": 5,
+      "owed": 7,
       "first": [
+        "ReviewReadScopeTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewWorkflowScopedSaveApiTests"
       ],
       "owedClasses": [
         "ReviewPackDispatchApiTests",
+        "ReviewReadScopeTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -15602,9 +15606,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 617,
+      "classes": 618,
       "reason": "cap",
-      "owed": 592,
+      "owed": 593,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
@@ -16073,6 +16077,7 @@
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowOverlayTests",
@@ -21704,10 +21709,12 @@
         "ReviewIntakeResolverTests",
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewThreadRulesTests",
         "ReviewWorkflowScopedSaveApiTests"
@@ -21722,7 +21729,8 @@
         "ReviewEndToEndApiTests",
         "ReviewIntakeResolverTests",
         "ReviewPromptInputTests",
-        "ReviewPromptNodeTests"
+        "ReviewPromptNodeTests",
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -21737,7 +21745,8 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
         "ReviewIntakeResolverTests",
-        "ReviewPromptNodeTests"
+        "ReviewPromptNodeTests",
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -22083,7 +22092,8 @@
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
         "ReviewCheckLayersTests",
-        "ReviewRoundsPolicyTests"
+        "ReviewRoundsPolicyTests",
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -22091,7 +22101,8 @@
       "classes": [
         "ReviewCheckCatalogueInstanceTests",
         "ReviewCheckLayersTests",
-        "ReviewCheckParserTests"
+        "ReviewCheckParserTests",
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -22099,6 +22110,12 @@
       "classes": [
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Checks/ReviewSources.cs",
+      "classes": [
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -22137,6 +22154,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests"
       ]
     },
@@ -22148,7 +22166,8 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
-        "ReviewPromptNodeTests"
+        "ReviewPromptNodeTests",
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -22456,8 +22475,15 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewSourcePins.cs",
+      "classes": [
+        "ReviewSourceConversionTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewSourceWatcher.cs",
       "classes": [
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests"
       ]
     },
@@ -29170,6 +29196,7 @@
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -29198,9 +29225,9 @@
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
-        "ReviewReadScopeTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewTrustedProxyViewerTests",
         "ReviewWorkflowOverlayTests"
@@ -29261,6 +29288,12 @@
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewSourceSettingsValidator.cs",
+      "classes": [
+        "ReviewSourceConversionTests"
       ]
     },
     {
@@ -42707,10 +42740,12 @@
         "ReviewLiveGitHubTests",
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewWorkflowScopedSaveApiTests",
         "ScriptedCodeHostTests"
