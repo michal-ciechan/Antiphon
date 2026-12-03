@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
+internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChangesInterceptor
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -21,7 +21,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(SavingChanges(eventData, result));
 
-    private static void Capture(AppDbContext db)
+    private void Capture(AppDbContext db)
     {
         // EF enumerates added entries before modified ones. Describe the run and round before
         // their child changes when both are flushed by the same save.
@@ -85,6 +85,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                         finding.Id, finding.Key, finding.CheckId, status = finding.Status.ToString(),
                         severity = finding.Severity.ToString(), finding.ExternalThreadUrl,
                         finding.ExternalCommentId, finding.ExternalThreadId,
+                        body = includeBodies ? CapText(finding.Body) : null,
                     };
                     if (added)
                         Enqueue(db, finding.RunId, "review.finding.raised", details);
@@ -102,6 +103,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                             response.Id, response.FindingId, parent.Key, parent.ExternalThreadUrl,
                             parent.ExternalCommentId, parent.ExternalThreadId,
                             action = response.Action.ToString(), response.ActorLogin,
+                            text = includeBodies ? CapText(response.Text) : null,
                         });
                     break;
                 case ReviewGate gate:
@@ -109,6 +111,7 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                     {
                         gate.Id, gate.NodeId, gate.Iteration, kind = gate.Kind.ToString(),
                         gate.AssigneeLogin, decision = gate.Decision?.ToString(), gate.DecidedBy,
+                        steerPrompt = includeBodies ? CapText(gate.SteerPrompt) : null,
                     };
                     if (added)
                         Enqueue(db, gate.RunId, "review.gate.opened", gateDetails);
@@ -121,6 +124,15 @@ internal sealed class ReviewOutboxCapture : SaveChangesInterceptor
                     break;
             }
         }
+    }
+
+    private static string? CapText(string? text)
+    {
+        const int maxLength = 4096;
+        if (text is null || text.Length <= maxLength)
+            return text;
+        var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return text[..length];
     }
 
     private static JsonElement? DecisionAnswers(string? output)

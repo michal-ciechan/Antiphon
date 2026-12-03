@@ -5,6 +5,20 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 internal sealed class ReviewOutboxDispatcher(AppDbContext db) : IReviewOutboxDispatcher
 {
+    public async Task<int?> ReplayAsync(Guid runId, CancellationToken ct)
+    {
+        if (!await db.ReviewRuns.AnyAsync(run => run.Id == runId, ct))
+            return null;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize replay with acknowledgement so a send in flight cannot swallow the reset.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(106, 1)", ct);
+        var requeued = await db.ReviewOutboxEvents.Where(row => row.RunId == runId && row.PublishedAt != null)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedAt, (DateTime?)null), ct);
+        await transaction.CommitAsync(ct);
+        return requeued;
+    }
+
     public async Task<bool> DispatchNextAsync(Func<ReviewOutboxMessage, CancellationToken, Task> publish, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

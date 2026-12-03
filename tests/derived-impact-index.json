@@ -30391,6 +30391,12 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
+      "classes": [
+        "ReviewOutboxNodeEffectsTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewModelCacheSettings.cs",
       "classes": [
         "ReviewEndToEndApiTests",
@@ -33598,6 +33604,12 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewOutboxCapture.cs",
+      "classes": [
+        "ReviewOutboxSchemaTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewOutboxDispatcher.cs",
       "classes": [
         "ReviewOutboxSchemaTests"
       ]

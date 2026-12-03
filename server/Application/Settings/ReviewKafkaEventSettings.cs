@@ -8,6 +8,7 @@ public sealed class ReviewKafkaEventSettings
     public bool Enabled { get; set; }
     public string BootstrapServers { get; set; } = "";
     public string Topic { get; set; } = "";
+    public Dictionary<string, string> FamilyTopics { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string ClientId { get; set; } = "antiphon-review-events";
     public SecurityProtocol SecurityProtocol { get; set; } = SecurityProtocol.Plaintext;
     public SaslMechanism? SaslMechanism { get; set; }
@@ -16,4 +17,13 @@ public sealed class ReviewKafkaEventSettings
     public string? SslCaLocation { get; set; }
     public string[] EventTypes { get; set; } = [];
     public string[] Repos { get; set; } = [];
+    public bool IncludeBodies { get; set; }
+
+    public string TopicFor(string type)
+    {
+        var family = type.Split('.', 3).ElementAtOrDefault(1);
+        return family is not null && FamilyTopics.TryGetValue(family, out var topic) && !string.IsNullOrWhiteSpace(topic)
+            ? topic
+            : Topic;
+    }
 }

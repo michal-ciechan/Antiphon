@@ -4,6 +4,20 @@ Set `Review:Events:Kafka:Enabled` to `true` with `BootstrapServers` and `Topic` 
 
 The JSON value uses CloudEvents 1.0. The Kafka key is the run UUID. Headers are UTF-8 strings named `ce_type`, `ce_id`, `schema_version` (currently `1`), `repo` and `pr`. The PR header is empty for local runs. The schema identifier is `urn:antiphon.review.v1`.
 
+`Topic` is the default destination. Set `FamilyTopics` entries such as
+`Review:Events:Kafka:FamilyTopics:finding` to route a family to a dedicated topic.
+Family names are case-insensitive and come from the second segment of the event
+type. Keep all families on the default topic if consumers require Kafka
+partition ordering across event types for a run. With dedicated topics Kafka
+partition ordering applies within each topic.
+
+`IncludeBodies` defaults to false. When enabled, captured finding events can
+include `body`, reply events can include `text`, and gate events can include
+`steerPrompt`. Each field is capped at 4,096 UTF-16 code units without splitting
+a surrogate pair. The default captures null for those fields. This setting
+affects new captures. Previously persisted payloads retain their captured text,
+including on replay.
+
 ```json
 {
   "specversion": "1.0",
@@ -42,4 +56,16 @@ The outbox records these persisted changes:
 
 Events are captured in the same PostgreSQL transaction as tracked changes and the executor's queued-to-running claim. Capture describes the final state written by each save. The drainer processes committed rows in outbox sequence order and retains them after acknowledgement or filtering. It resolves repository, PR and URL from the run at dispatch time. Missing subject metadata is null in the JSON and empty in headers. Kafka failures keep the head row pending and retry with exponential backoff. A successful send followed by an interrupted database acknowledgement can redeliver the same ID. Consumers should deduplicate by `id`.
 
-Remaining coverage includes bulk node retirement and executor failure updates, finding posting mode, imported replies classified as other finding actions, resolutions observed during a host refresh, individual code-host writes and config events. MessagePack, per-family topics, optional capped bodies, replay, retention, dead-letter handling and backlog/lag metrics are follow-ups.
+An instance-wide review operator can call
+`POST /api/review-runs/{id}/events/replay` to return acknowledged events for
+that run to the pending queue. A 202 response reports the number requeued.
+The drainer sends them in their original sequence with their original event
+IDs and timestamps. Current filters and topic routing apply, and existing
+pending events participate in the same drain. A consumer intentionally
+rebuilding state should account for its existing deduplication history.
+
+Remaining coverage includes bulk node retirement and executor failure updates,
+finding posting mode, imported replies classified as other finding actions,
+resolutions observed during a host refresh, individual code-host writes and
+config events. MessagePack, model prompt capture, outbox retention, dead-letter
+handling and backlog/lag metrics are follow-ups.

@@ -26,6 +26,11 @@ first when the contract changes. Owner design: [design.md](design.md).
   `POST /api/review-gates/{id}/decision`. Otherwise 403 `byoa_scope_required`. The BYOA requests made
   against a run are `GET /api/byoa/activity?reviewRunId=`. Contract: [BYOA API](../014-byoa/api.md).
 
+`POST /api/review-runs/{id}/events/replay` requires instance-wide review access.
+With Kafka events enabled it returns 202 with `{ requeued: number }` for an existing
+run. Previously acknowledged events become pending again. Already pending events
+stay queued. The route returns 404 for an unknown run and 409 when capture is disabled.
+
 ## Enums
 
 ```ts

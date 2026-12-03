@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,21 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public sealed class ReviewOutboxNodeEffectsTests
 {
+    [Test]
+    public void Family_topics_override_the_default_only_for_configured_families()
+    {
+        var settings = new ReviewKafkaEventSettings
+        {
+            Topic = "review-events",
+            FamilyTopics = { ["FINDING"] = "review-findings", ["gate"] = "" },
+        };
+
+        settings.TopicFor("review.finding.raised").ShouldBe("review-findings");
+        settings.TopicFor("review.finding.posted").ShouldBe("review-findings");
+        settings.TopicFor("review.gate.opened").ShouldBe("review-events");
+        settings.TopicFor("review.run.created").ShouldBe("review-events");
+    }
+
     [Test]
     public void Policy_results_enqueue_structured_events_without_saving()
     {

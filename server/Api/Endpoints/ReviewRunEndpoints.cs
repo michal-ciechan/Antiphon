@@ -3,6 +3,7 @@ using Antiphon.Server.Api.Byoa;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -16,10 +17,10 @@ namespace Antiphon.Server.Api.Endpoints;
 /// </summary>
 public static class ReviewRunEndpoints
 {
-    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer)
+    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer, string resource = "Review sources")
     {
         if (!reads.HasInstanceScope(viewer))
-            throw new ForbiddenException("Review sources need instance-wide review access.", "review_instance_scope_required");
+            throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
 
     public static void MapReviewRunEndpoints(this WebApplication app)
@@ -103,6 +104,17 @@ public static class ReviewRunEndpoints
 
         runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)))
             .AllowRepositoryReview();
+
+        runs.MapPost("/{id:guid}/events/replay", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
+            IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review event replays");
+            if (!settings.Value.Enabled)
+                throw new ConflictException("Review Kafka events are disabled.", "review_events_disabled");
+
+            var requeued = await outbox.ReplayAsync(id, ct) ?? throw new NotFoundException("Review run", id);
+            return Results.Accepted(value: new { requeued });
+        }).AllowRepositoryReview();
 
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/summary", async (Guid id, Guid executionId, int? offset, int? limit,
             HttpContext http, ReviewExecutionSummaryReadService summaries, CancellationToken ct) =>
