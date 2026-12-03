@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -171,6 +172,11 @@ public sealed class ExternalTrackerSyncService
         try
         {
             issues = await cache.FetchCandidatesAsync(tracker, config, ct);
+        }
+        catch (InsecureGitHubTrackerTransportException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Fail(result, TrackerImportFailure.InsecureTransport);
         }
         catch (Exception ex)
         {
@@ -788,6 +794,7 @@ internal enum TrackerImportFailure
 {
     TokenUnresolved,
     KeyStoreFailure,
+    InsecureTransport,
     CandidateFetchFailure,
     SecondaryReadFailure,
     SaveFailure

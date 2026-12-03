@@ -283,10 +283,16 @@ public sealed class GitHubIssuesTracker : IBidirectionalIssueTracker
         ResilienceBudget? budget = null)
     {
         var baseUri = new Uri(config.BaseUrl.TrimEnd('/') + "/");
-        using var request = new HttpRequestMessage(method, new Uri(baseUri, path));
+        var endpoint = new Uri(baseUri, path);
+        var token = ResolveToken(config);
+        if (!string.IsNullOrWhiteSpace(config.TokenKeyName) && token is { Length: > 0 }
+            && endpoint.Scheme != Uri.UriSchemeHttps)
+            throw new InsecureGitHubTrackerTransportException();
+
+        using var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon", "1.0"));
-        if (ResolveToken(config) is { Length: > 0 } token)
+        if (token is { Length: > 0 })
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         if (content is not null)

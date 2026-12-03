@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -171,6 +172,7 @@ public sealed class TrackerBidirectionalSyncService
         {
             TrackerImportFailure.TokenUnresolved => "The stored tracker key could not be resolved.",
             TrackerImportFailure.KeyStoreFailure => "The tracker key store could not be read.",
+            TrackerImportFailure.InsecureTransport => InsecureGitHubTrackerTransportException.UserMessage,
             TrackerImportFailure.CandidateFetchFailure => "Tracker issue import failed to fetch candidates.",
             TrackerImportFailure.SecondaryReadFailure => "Tracker issue import was partial because a follow-up read failed.",
             TrackerImportFailure.SaveFailure => "Tracker issue import failed to save its changes.",

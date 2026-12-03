@@ -78,7 +78,8 @@ Work on {{ issue.identifier }}.
 For GitHub, both triggers resolve a configured `token_key` once per board per pass, using the
 board's project key before a global key with the same name. Candidate and follow-up reads use
 that credential.
-When the stored key is missing, unreadable or blank, the import fails before any tracker request.
+The stored key requires an HTTPS endpoint. An insecure endpoint or a missing, unreadable or
+blank stored key fails the import before any tracker request.
 Workflows without a stored key can use `api_key_env` or run unauthenticated.
 
 An explicit import failure appears in the board's `error` field and makes `github-sync` exit 1.
