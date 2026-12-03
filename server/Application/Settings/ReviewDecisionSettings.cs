@@ -100,6 +100,12 @@ public sealed class ReviewDecisionProvider
     /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
     public double? PriceMultiplier { get; set; }
 
+    /// <summary>
+    /// <c>claude-cli</c> only (GitHub #120): the CLI profile (<c>claude-code</c>, <c>codex</c>); absent is <c>claude-code</c>.
+    /// A profile that cannot run tool-less and read-only is refused at startup.
+    /// </summary>
+    public string? CliProfile { get; set; }
+
     /// <summary>The proxy retries for us (<c>retry: proxy-managed</c>): no backoff retry on 429/529.</summary>
     public bool ProxyManagedRetry { get; set; }
 
@@ -253,6 +259,12 @@ public sealed class ReviewCompletionProvider
 
     /// <summary><c>claude-cli</c> only: scales the CLI's list-price cost, for a gateway that bills at another rate.</summary>
     public double? PriceMultiplier { get; set; }
+
+    /// <summary>
+    /// <c>claude-cli</c> only (GitHub #120): the CLI profile (<c>claude-code</c>, <c>codex</c>); absent is <c>claude-code</c>.
+    /// A profile that cannot run tool-less and read-only is refused at startup.
+    /// </summary>
+    public string? CliProfile { get; set; }
 
     /// <summary>
     /// The API root. <c>openai-chat</c> needs it (the LiteLLM proxy, the same root as Jev);

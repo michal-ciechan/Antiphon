@@ -20,6 +20,9 @@ namespace Antiphon.Server.Application.Review;
 /// (<c>Review:Agents:Cli:Models</c>), the brief with the pack always inline, and
 /// <c>Review:Agents:TimeoutMinutes</c>. At most <c>Review:Agents:Cli:MaxParallel</c> run at once. Runs
 /// live in memory: a handle from before a restart is reported lost, and Refresh reruns the review.
+/// GitHub #120: the CLI is a profile (<see cref="ReviewCliProfiles"/>; <c>claude-code</c> by default), chosen per run,
+/// reviewer group, repo row or instance (<see cref="ReviewAgentSettings.CliProfileFor"/>). A profile that cannot keep
+/// the reviewer read-only is refused at the first call, before a checkout. The usage records the profile and its version.
 /// </summary>
 public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
 {
@@ -62,13 +65,27 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         if (request.Handle is { Length: > 0 } handle)
             return Task.FromResult(Poll(request, handle));
 
+        // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
+        // checkout or a process: the node fails with the reason.
+        var (name, source) = _settings.Value.CliProfileFor(request.CliProfile, request.GroupKey, request.Repo);
+        ReviewCliProfile profile;
+        try
+        {
+            profile = ReviewCliProfiles.RequireReadOnly(name);
+        }
+        catch (CliProfileRefusedException ex)
+        {
+            throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started ({source} CLI profile): {ex.Message}");
+        }
+
         var id = Guid.NewGuid().ToString("N");
         var run = new Run();
         var key = HandlePrefix + id;
         _runs[key] = run;
-        run.Work = Task.Run(() => ExecuteAsync(request, id, run, _stopping.Token), CancellationToken.None);
-        _logger.LogInformation("Review run {RunId} reviewer {Group}: started claude -p ({Model}) as {Handle} at {HeadSha}",
-            request.RunId, request.GroupKey, _settings.Value.Cli.ModelFor(request.Tier), key, request.HeadSha);
+        run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
+        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}) as {Handle} at {HeadSha}",
+            request.RunId, request.GroupKey, profile.Label, _settings.Value.Cli.ModelFor(profile, request.Tier), source, profile.Name, key,
+            request.HeadSha);
         return Task.FromResult(ReviewAgentResult.Pending(key));
     }
 
@@ -97,10 +114,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         }
     }
 
-    private async Task ExecuteAsync(ReviewAgentRequest request, string id, Run run, CancellationToken stopping)
+    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, string id, Run run, CancellationToken stopping)
     {
         var options = _settings.Value;
-        var model = options.Cli.ModelFor(request.Tier);
+        var model = options.Cli.ModelFor(profile, request.Tier);
+        var call = string.IsNullOrWhiteSpace(model) ? profile.Label : $"{profile.Label} {model}";
+        // The default profile's request stays exactly what it was before GitHub #120 (no profile name on it).
+        var requested = profile.Name == ReviewCliProfiles.ClaudeCodeName ? null : profile.Name;
         var timeout = TimeSpan.FromMinutes(Math.Max(1, options.TimeoutMinutes));
         var acquired = false;
         try
@@ -120,11 +140,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
             try
             {
                 var prompt = DelegationReviewAgentRunner.Brief(request, options, inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
-                var answer = await _cli.RunAsync(new ClaudeCliRequest(prompt, model, ReviewerTools, directory, timeout), stopping);
-                Finish(run, answer.Text, new ReviewAgentUsage(Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens, answer.OutputTokens,
-                    ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier), ClaudeCliCostBasis.Resolve(options.Cli.CostBasis)), null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: claude -p {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost})",
-                    request.RunId, request.GroupKey, answer.Model, answer.InputTokens, answer.OutputTokens, answer.CostUsd);
+                var answer = await _cli.RunAsync(new ClaudeCliRequest(prompt, model, ReviewerTools, directory, timeout, requested), stopping);
+                Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
+                    answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
+                    ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost}; {CliName} {CliVersion})",
+                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, answer.CostUsd,
+                    answer.CliName, answer.CliVersion);
             }
             finally
             {
@@ -136,12 +158,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         }
         catch (ClaudeCliException ex) when (ex.TimedOut)
         {
-            Fail(run, request, $"Reviewer {request.GroupKey} (claude -p {model}) did not finish within {timeout.TotalMinutes:0} minutes " +
+            Fail(run, request, $"Reviewer {request.GroupKey} ({call}) did not finish within {timeout.TotalMinutes:0} minutes " +
                 "(Review:Agents:TimeoutMinutes); it was stopped.");
         }
         catch (ClaudeCliException ex)
         {
-            Fail(run, request, $"Reviewer {request.GroupKey} (claude -p {model}) failed: {ex.Message}");
+            Fail(run, request, $"Reviewer {request.GroupKey} ({call}) failed: {ex.Message}");
         }
         catch (ReviewAgentRunnerException ex)
         {
@@ -154,7 +176,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Review run {RunId} reviewer {Group}: the one-shot reviewer could not run", request.RunId, request.GroupKey);
-            Fail(run, request, $"Reviewer {request.GroupKey} (claude -p {model}) could not run: {ex.Message}");
+            Fail(run, request, $"Reviewer {request.GroupKey} ({call}) could not run: {ex.Message}");
         }
         finally
         {

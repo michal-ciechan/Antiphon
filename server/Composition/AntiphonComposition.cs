@@ -163,6 +163,8 @@ internal static class AntiphonComposition
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
                 $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default) or '{ReviewAgentTransports.Cli}'.")
             .ValidateOnStart();
+        // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
+        builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
         builder.Services.Configure<ReviewPolicySettings>(builder.Configuration.GetSection(ReviewPolicySettings.SectionName));
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));

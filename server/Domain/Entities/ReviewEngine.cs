@@ -94,6 +94,12 @@ public sealed class ReviewRun
     /// <summary>SHA-256 of the workflow definition this run started on (design 3.3).</summary>
     public string? WorkflowHash { get; set; }
 
+    /// <summary>
+    /// GitHub #120: the CLI profile this run's reviewers use on the <c>cli</c> transport, ahead of the group, repo and
+    /// instance profiles (an eval case's <c>cliProfile</c>, or the create-run request's). Null: no run-level choice.
+    /// </summary>
+    public string? CliProfile { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 
@@ -215,6 +221,12 @@ public sealed class ReviewNodeExecution
 
     /// <summary><c>actual</c> or <c>api-equivalent</c> (D-20).</summary>
     public string? CostBasis { get; set; }
+
+    /// <summary>GitHub #120: the one-shot CLI profile that ran this execution (<c>claude-code</c>, <c>codex</c>); null otherwise.</summary>
+    public string? CliName { get; set; }
+
+    /// <summary>GitHub #120: the version that CLI's executable reported (<c>--version</c>); null when unknown.</summary>
+    public string? CliVersion { get; set; }
 
     public string? InputsHash { get; set; }
     public DateTime? StartedAt { get; set; }

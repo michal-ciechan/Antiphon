@@ -131,6 +131,19 @@ public sealed class ReviewService(
             throw new ValidationException("prNumber", "A PR number is positive.");
         if (request.Host == ReviewHost.Local && string.IsNullOrWhiteSpace(request.BaseSha))
             throw new ValidationException("baseSha", "A local review needs a base commit or ref.");
+        // GitHub #120: a run-level CLI profile must be one that can run a read-only reviewer.
+        string? cliProfile = null;
+        if (!string.IsNullOrWhiteSpace(request.CliProfile))
+        {
+            try
+            {
+                cliProfile = ReviewCliProfiles.RequireReadOnly(request.CliProfile).Name;
+            }
+            catch (CliProfileRefusedException ex)
+            {
+                throw new ValidationException("cliProfile", ex.Message);
+            }
+        }
 
         var repo = request.Repo.Trim();
         var restricted = !reads.HasInstanceScope(viewer);
@@ -189,6 +202,7 @@ public sealed class ReviewService(
             StartedAt = now,
             UpdatedAt = now,
             DryRun = dryRun,
+            CliProfile = cliProfile,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -1840,7 +1854,7 @@ public sealed class ReviewService(
             n.Id, n.NodeId, n.Iteration, n.Kind, n.IsSuperseded ? ReviewNodeStatus.Superseded : n.Status,
             n.ItemKey, n.IsSuperseded ? null : n.Outcome, n.Provider, n.Model, n.Transport, n.InputTokens,
             n.OutputTokens, n.CostUsd, n.StartedAt, n.CompletedAt, summary.Summary, n.Warnings, NodeDecisionFields.Read(n),
-            NodePromptFields.Read(n), summary.Truncated, summary.Length);
+            NodePromptFields.Read(n), summary.Truncated, summary.Length, n.CliName, n.CliVersion);
     }
 
     /// <summary>A gate as the viewer sees it: which decisions it allows and whether the viewer may decide.</summary>

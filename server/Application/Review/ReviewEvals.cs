@@ -21,6 +21,13 @@ public sealed class ReviewEvalCase
 
     /// <summary>The workflow revision the case runs on (#69); absent, the repository's current one.</summary>
     public Guid? WorkflowRevisionId { get; set; }
+
+    /// <summary>
+    /// GitHub #120: the CLI profile the case's reviewers use on the <c>cli</c> transport (<c>claude-code</c>, <c>codex</c>),
+    /// ahead of the group, repo and instance profiles, so two cases can compare harnesses on one PR; absent, no run-level choice.
+    /// </summary>
+    public string? CliProfile { get; set; }
+
     public ReviewEvalExpectations Expect { get; set; } = new();
 }
 
@@ -184,7 +191,7 @@ public static partial class ReviewEvals
     public static string Write(ReviewEvalCase c) =>
         "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n" + YamlOut.Serialize(new
         {
-            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.Expect,
+            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect,
         });
 
     /// <summary>The window either side of a finding's line that an imported expectation accepts.</summary>
