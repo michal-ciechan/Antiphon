@@ -325,6 +325,148 @@ public sealed class HostedPumpCancellationGuardTests
     }
 
     [Test]
+    public void Follows_switch_break_to_return_or_retry()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                async Task Exits(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        switch (Kind())
+                        {
+                            default:
+                                try { await ReadAsync(owner); continue; }
+                                catch (OperationCanceledException) { Log(); }
+                                break;
+                        }
+                        return;
+                    }
+                }
+
+                async Task Retries(CancellationToken owner)
+                {
+                    while (!owner.IsCancellationRequested)
+                    {
+                        switch (Kind())
+                        {
+                            default:
+                                try { await ReadAsync(owner); continue; }
+                                catch (OperationCanceledException) { Log(); }
+                                break;
+                        }
+                        Log();
+                    }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.Select(finding => (finding.Key.Method, finding.Exit))
+            .ShouldBe([("Exits", "return")]);
+    }
+
+    [Test]
+    public void Rejects_back_edge_when_cancellation_clears_loop_flag()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                async Task FallsThrough(CancellationToken owner)
+                {
+                    var running = true;
+                    while (running)
+                    {
+                        try { await ReadAsync(owner); continue; }
+                        catch (OperationCanceledException) { running = false; }
+                    }
+                }
+
+                async Task Continues(CancellationToken owner)
+                {
+                    var running = true;
+                    while (running)
+                    {
+                        try { await ReadAsync(owner); }
+                        catch (OperationCanceledException)
+                        {
+                            if (Enabled())
+                            {
+                                running = false;
+                                continue;
+                            }
+                            Log();
+                        }
+                    }
+                }
+
+                async Task RestoresFlag(CancellationToken owner)
+                {
+                    var running = true;
+                    while (running)
+                    {
+                        try { await ReadAsync(owner); }
+                        catch (OperationCanceledException) { running = false; }
+                        running = true;
+                    }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.Select(finding => (finding.Key.Method, finding.Exit))
+            .ShouldBe([("FallsThrough", "loop condition false"), ("Continues", "loop condition false")]);
+    }
+
+    [Test]
+    public void Rejects_setup_deadline_as_enumerator_owner()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                async Task SetupDeadline(CancellationToken deadline)
+                {
+                    try
+                    {
+                        await foreach (var value in (await OpenReaderAsync(deadline)).ReadAllAsync(_worker.Token))
+                            await ProcessAsync(value);
+                    }
+                    catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return; }
+                }
+
+                async Task EnumerationToken(CancellationToken deadline, CancellationToken owner)
+                {
+                    var stop = owner;
+                    try
+                    {
+                        await foreach (var value in (await OpenReaderAsync(deadline)).ReadAllAsync(stop))
+                            await ProcessAsync(value);
+                    }
+                    catch (OperationCanceledException) when (owner.IsCancellationRequested) { return; }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.Select(finding => (finding.Key.Method, finding.Exit))
+            .ShouldBe([("SetupDeadline", "return")]);
+    }
+
+    [Test]
+    public void Accepts_hosted_shutdown_with_an_unresolved_loop_token()
+    {
+        const string source = """
+            class Worker : BackgroundService
+            {
+                protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+                {
+                    while (!_worker.Token.IsCancellationRequested)
+                    {
+                        try { await ReadAsync(_worker.Token); }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+                    }
+                }
+            }
+            """;
+        Scan(source, "worker.cs").Findings.ShouldBeEmpty();
+    }
+
+    [Test]
     public void Repository_has_no_unexplained_pump_exit()
     {
         var root = Repository.Discover(AppContext.BaseDirectory)
