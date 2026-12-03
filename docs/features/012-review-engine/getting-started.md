@@ -1771,7 +1771,47 @@ in the PR segment. The server also reads legacy files at the execution's recorde
 write. Set `Review:Artifacts:SweepEnabled` to `true` for physical expiry at startup and hourly
 afterward. Leave it off when the share or bucket has its own lifecycle policy. When sharing a
 filesystem root, use the same sweep setting across writers so file replacement and deletion
-coordinate through the directory lock.
+coordinate through the directory lock. The sweep expires single parts by their write time and does
+not check whether the run is still open. The pruner described next removes whole finished runs.
+
+#### Pruning stored artifacts (GitHub #134)
+
+`RetentionDays` alone only hides old parts. The server's pruner deletes them. It runs at startup and
+then every `Review:Artifacts:Prune:Interval` (default `01:00:00`, between one minute and seven days).
+It is on by default when `Review:Artifacts:Path` is set. Set `Review:Artifacts:Prune:Enabled` to
+`false` to turn it off, or to `true` to prune an S3 or Postgres store. Because the pruner runs inside
+the server, it works on a ReadWriteOnce volume that only the server pod can mount.
+
+The pruner deletes all the artifacts of a run at once, and only for finished runs. A run is finished
+when it is merged or closed, or when it has been failed for longer than
+`Review:RunsList:FailedActiveDays`. Its finish time is its last update. An open run is never pruned,
+however old its artifacts are. A run with no row in the database is dated by the newest dated
+folder, or the newest write if that is later. It is pruned only when that date is older than the
+cutoff. Two rules pick runs:
+
+- Retention: runs that finished more than `Review:Artifacts:RetentionDays` (default 30) ago.
+- Size cap: when `Review:Artifacts:MaxTotalBytes` is above 0 (the default 0 means no cap) and the
+  store is larger, the oldest finished runs go first until the store is under the cap. Runs that
+  finished in the last hour are skipped, so a late write never races a delete.
+
+Every pass logs the runs, files and bytes it freed, the open runs it kept and any failures. A failed
+run is logged and the pass carries on. For the file store the pruner works only inside the
+configured root. It resolves each path in full and requires it to be strictly under the root. It
+never follows or deletes a symbolic link, junction or mount point. It deletes only run folders in the
+dated layout (`yyyy/MM/dd/<run>` or `yyyy/MM/dd/repo/pr/<run>`, where the run is a 32-digit hex ID),
+and only the files in their `iteration/execution` folders, one exact path at a time. It removes
+empty folders up to the root but never the root itself. Anything else in a run folder is kept, and so
+is the folder. The Postgres store deletes a run's rows by `RunId`. The S3 store deletes only the
+run's keys in the dated layout under its prefix, using the same conditional delete as the sweep.
+
+`GET /api/review-artifacts/status` reports the store's size, file count, oldest dated folder and the
+last prune. For the file store it also reports the volume's free and total bytes. `lowSpace` is
+`true` when free space is below `Review:Artifacts:LowSpaceFreeBytes` (default 1 GiB). After each
+prune the server also logs a warning when space is low. `POST /api/review-artifacts/prune` previews
+the next pass and deletes nothing. Add `?dryRun=false` to prune now. Both routes need instance-wide
+review access. The meter `Antiphon.Review.Artifacts` publishes `review.artifacts.pruned.runs`,
+`review.artifacts.pruned.bytes`, `review.artifacts.prune.failures`, and the gauges
+`review.artifacts.bytes`, `review.artifacts.files` and `review.artifacts.free_bytes`.
 
 To use an S3-compatible bucket, set `Review:Artifacts:Store` to `S3`. Under
 `Review:Artifacts:S3`, set `Bucket` and optionally `Prefix` (default `review-artifacts`) and

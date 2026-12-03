@@ -100,6 +100,47 @@ public sealed class S3ReviewArtifactStoreTests : ReviewArtifactStoreContract
         (await store.ListAsync(location, ct)).ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task Inventory_groups_managed_keys_by_run_and_run_deletion_removes_only_that_runs_keys()
+    {
+        // GitHub #134: the pruner's whole-run listing and deletion over the bucket.
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
+        var client = new MemoryS3(clock);
+        var settings = new ReviewArtifactSettings { S3 = new() { Bucket = "reviews", Prefix = "tenant/review" } };
+        using var store = new S3ReviewArtifactStore(client, settings, clock, NullLogger<S3ReviewArtifactStore>.Instance);
+        var ct = CancellationToken.None;
+        var started = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
+        var gone = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, started, started, "owner/repo", 7, "review", "security");
+        var legacy = new ReviewArtifactLocation(gone.RunId, Guid.NewGuid(), 2, started.AddDays(1));
+        var kept = gone with { RunId = Guid.NewGuid(), ExecutionId = Guid.NewGuid() };
+        await store.WriteAsync(gone, 1, "input", "brief", ct);
+        await store.WriteAsync(gone, 1, "output", "answer", ct);
+        await store.WriteAsync(legacy, 1, "input", "legacy brief", ct);
+        await store.WriteAsync(kept, 1, "input", "kept brief", ct);
+        client.Objects[$"tenant/review/2026/11/01/{gone.RunId:N}/notes.txt"] = new([1, 2, 3], started, "unmanaged");
+        client.Objects[$"tenant/other/2026/11/01/{gone.RunId:N}/1/{gone.ExecutionId:N}/1-input.txt.gz"] = new([1], started, "outside");
+
+        store.CanPrune.ShouldBeTrue();
+        var inventory = await store.InventoryAsync(ct);
+        inventory.Runs.Select(run => run.RunId).ShouldBe([gone.RunId, kept.RunId], ignoreOrder: true);
+        var usage = inventory.Runs.Single(run => run.RunId == gone.RunId);
+        usage.Files.ShouldBe(3);
+        usage.OldestDate.ShouldBe(new DateOnly(2026, 11, 1));
+        usage.LastWrittenAt.ShouldBe(clock.GetUtcNow().UtcDateTime, "the last write is later than the end of the newest dated folder");
+        usage.Bytes.ShouldBe(client.Objects.Where(o => o.Key.Contains(gone.RunId.ToString("N")) && o.Key.EndsWith(".txt.gz")
+            && o.Key.StartsWith("tenant/review/")).Sum(o => (long)o.Value.Body.Length));
+        inventory.FreeBytes.ShouldBeNull();
+
+        var deleted = await store.DeleteRunsAsync([gone.RunId], ct);
+        deleted.ShouldHaveSingleItem().Files.ShouldBe(3);
+        deleted[0].Bytes.ShouldBe(usage.Bytes);
+        client.Objects.Keys.ShouldNotContain(key => key.StartsWith("tenant/review/2026/") && key.EndsWith(".txt.gz") && key.Contains(gone.RunId.ToString("N")));
+        client.Objects.Keys.ShouldContain($"tenant/review/2026/11/01/{gone.RunId:N}/notes.txt", "an unmanaged key is never deleted");
+        client.Objects.Keys.ShouldContain($"tenant/other/2026/11/01/{gone.RunId:N}/1/{gone.ExecutionId:N}/1-input.txt.gz", "outside the prefix");
+        (await store.ReadAsync(kept, 1, "input", ct)).ShouldBe("kept brief");
+        (await store.DeleteRunsAsync([Guid.NewGuid()], ct)).ShouldHaveSingleItem().Files.ShouldBe(0);
+    }
+
     private sealed record StoredObject(byte[] Body, DateTime Written, string ETag);
 
     private sealed class MemoryS3(FakeTimeProvider clock) : AmazonS3Client(
@@ -144,7 +185,7 @@ public sealed class S3ReviewArtifactStoreTests : ReviewArtifactStoreContract
                 NextContinuationToken = keys.FirstOrDefault(),
                 S3Objects = keys.Take(1).Select(key => new S3Object
                 {
-                    Key = key, LastModified = Objects[key].Written, ETag = Objects[key].ETag,
+                    Key = key, LastModified = Objects[key].Written, ETag = Objects[key].ETag, Size = Objects[key].Body.Length,
                 }).ToList(),
             });
         }

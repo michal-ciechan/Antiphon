@@ -36,6 +36,32 @@ public static class ReviewArtifactParts
            && Guid.TryParseExact(part.AsSpan(RangePrefix.Length), "N", out _);
 }
 
+/// <summary>
+/// GitHub #134: one run's stored artifacts. <see cref="OldestDate"/> is the earliest dated location (or first write) of
+/// any of its parts; <see cref="LastWrittenAt"/> is the latest time the store can vouch a part was written (the end of
+/// the newest dated folder, or the newest write, whichever is later). <see cref="Bytes"/> is the size as stored.
+/// </summary>
+public sealed record ReviewArtifactRunUsage(Guid RunId, DateOnly OldestDate, DateTime LastWrittenAt, long Bytes, int Files);
+
+/// <summary>
+/// GitHub #134: what a store holds, by run. <see cref="FreeBytes"/> and <see cref="VolumeBytes"/> describe the volume
+/// under a file store's root; null for a store with no local volume.
+/// </summary>
+public sealed record ReviewArtifactInventory(IReadOnlyList<ReviewArtifactRunUsage> Runs, long? FreeBytes = null, long? VolumeBytes = null)
+{
+    public static ReviewArtifactInventory Empty { get; } = new([]);
+
+    public long TotalBytes => Runs.Sum(run => run.Bytes);
+    public int FileCount => Runs.Sum(run => run.Files);
+    public DateOnly? OldestDate => Runs.Count == 0 ? null : Runs.Min(run => run.OldestDate);
+}
+
+/// <summary>
+/// GitHub #134: what deleting one run's artifacts removed. <see cref="Kept"/> counts entries left in place because they
+/// are outside the store's layout or are links; <see cref="Error"/> is set when the run's deletion failed part way.
+/// </summary>
+public sealed record ReviewArtifactRunDeletion(Guid RunId, int Files, long Bytes, int Kept = 0, string? Error = null);
+
 public interface IReviewArtifactStore
 {
     bool Enabled { get; }
@@ -45,4 +71,19 @@ public interface IReviewArtifactStore
     Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct);
     Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct);
     Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct);
+
+    /// <summary>GitHub #134: whether this store can list its artifacts by run and delete whole runs (the pruner).</summary>
+    bool CanPrune => false;
+
+    /// <summary>GitHub #134: the store's artifacts grouped by run. Only called when <see cref="CanPrune"/>.</summary>
+    Task<ReviewArtifactInventory> InventoryAsync(CancellationToken ct) =>
+        throw new NotSupportedException("This review artifact store cannot list artifacts by run.");
+
+    /// <summary>
+    /// GitHub #134: deletes every stored part of the named runs and nothing else; one result per named run (zero when it
+    /// had none). A failure on one run is reported on its result and does not stop the others. Only called when
+    /// <see cref="CanPrune"/>.
+    /// </summary>
+    Task<IReadOnlyList<ReviewArtifactRunDeletion>> DeleteRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
+        throw new NotSupportedException("This review artifact store cannot delete whole runs.");
 }

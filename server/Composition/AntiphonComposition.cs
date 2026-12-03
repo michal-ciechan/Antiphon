@@ -1205,7 +1205,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         // GitHub #136: why an execution hit or missed the model-call cache.
         builder.Services.AddScoped<ReviewModelCacheReadService>();
-        builder.Services.Configure<ReviewArtifactSettings>(builder.Configuration.GetSection(ReviewArtifactSettings.Section));
+        // GitHub #134: a bad Review:Artifacts:Prune:Interval, MaxTotalBytes or LowSpaceFreeBytes stops startup with its key.
+        builder.Services.AddOptions<ReviewArtifactSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewArtifactSettings.Section))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewArtifactSettings>, ReviewArtifactSettingsValidator>();
         var artifactStore = builder.Configuration[$"{ReviewArtifactSettings.Section}:Store"]?.Trim();
         switch (artifactStore?.ToUpperInvariant())
         {
@@ -1229,6 +1233,10 @@ internal static class AntiphonComposition
             builder.Services.AddHostedService<ReviewArtifactSweeper>();
             builder.Services.AddScoped<IReviewTaskTranscriptWorkStore, ReviewTaskTranscriptWorkStore>();
             builder.Services.AddHostedService<ReviewTaskTranscriptService>();
+        // GitHub #134: the run-aware pruner (finished runs only) and the status/prune routes it serves. It decides at start
+        // whether to run (Review:Artifacts:Prune:Enabled, on by default when Review:Artifacts:Path is set).
+        builder.Services.AddSingleton<ReviewArtifactPruner>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewArtifactPruner>());
         builder.Services.AddScoped<ReviewTraceExportService>();
         builder.Services.AddScoped(sp =>
         {
@@ -1442,7 +1450,8 @@ internal static class AntiphonComposition
                 .AddSource(builder.Configuration.GetValue<bool>("Observability:ExportEnabled") ? LiveTiming.SourceName : "Antiphon.Live.Disabled")
                 .AddConsoleExporter())
             .WithMetrics(metrics => metrics.AddAntiphonResilienceMetrics())
-            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName));
+            .WithMetrics(metrics => metrics.AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName))
+            .WithMetrics(metrics => metrics.AddMeter(ReviewArtifactPruner.MeterName));
 
         return hangfirePostgres;
     }

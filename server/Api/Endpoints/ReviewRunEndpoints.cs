@@ -60,6 +60,24 @@ public static class ReviewRunEndpoints
             return Results.Ok(health.ToDto());
         }).AllowRepositoryReview();
 
+        // GitHub #134: the artifact store's size, free space and last prune; prune now (a dry-run preview unless dryRun=false).
+        var artifactsGroup = review.MapGroup("/api/review-artifacts");
+        artifactsGroup.MapGet("/status", async (HttpContext http, ReviewArtifactPruner pruner, ReviewReadScope reads, ReviewViewer viewer,
+            CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review artifacts");
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await pruner.StatusAsync(ct));
+        }).AllowRepositoryReview();
+        artifactsGroup.MapPost("/prune", async (string? dryRun, HttpContext http, ReviewArtifactPruner pruner, ReviewReadScope reads,
+            ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer, "Review artifacts");
+            http.Response.Headers.CacheControl = "no-store";
+            var preview = string.IsNullOrWhiteSpace(dryRun) || ParseBool("dryRun", dryRun);
+            return Results.Ok(await pruner.PruneAsync(preview, ct));
+        }).AllowRepositoryReview();
+
         // GitHub #68: upstream changes to pinned review sources.
         var sourcesGroup = review.MapGroup("/api/review-sources");
         sourcesGroup.MapGet("/", (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer) =>

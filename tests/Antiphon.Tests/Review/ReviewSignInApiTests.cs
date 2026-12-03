@@ -1201,6 +1201,27 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         }
     }
 
+    [Test]
+    public async Task Artifact_store_routes_refuse_a_repository_scoped_person_with_403()
+    {
+        // GitHub #134: the artifact store's status and pruning cover every repository's runs.
+        using var restricted = NewClient();
+        await SignInAsync(restricted, "dev-code", "/reviews");
+
+        foreach (var (method, route) in new[]
+        {
+            (HttpMethod.Get, "/api/review-artifacts/status"),
+            (HttpMethod.Post, "/api/review-artifacts/prune"),
+            (HttpMethod.Post, "/api/review-artifacts/prune?dryRun=false"),
+        })
+        {
+            using var request = new HttpRequestMessage(method, route);
+            using var refused = await restricted.SendAsync(request);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, route);
+            (await refused.Content.ReadAsStringAsync()).ShouldContain("review_instance_scope_required", Case.Sensitive, route);
+        }
+    }
+
     public sealed class FakeGitHubSignIn : IGitHubSignIn
     {
         public const string AuthorizePrefix = "https://github.test/authorize?state=";
