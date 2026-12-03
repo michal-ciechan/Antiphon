@@ -934,9 +934,9 @@
     },
     {
       "path": "README.md",
-      "classes": 141,
+      "classes": 138,
       "reason": "cap",
-      "owed": 116,
+      "owed": 113,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
@@ -980,10 +980,6 @@
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "ClaudeRealCliStubProxyCanaryTests",
         "ClosingReportNudgeLifecycleTests",
-        "CodexBootPointerCanaryTests",
-        "CodexBootWedgeProbeTests",
-        "CodexCommandLengthSessionTests",
-        "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexRealCliStubProxyCanaryTests",
         "CommitOnSettlePolicyTests",
         "ContinuationSettlementTests",
@@ -995,6 +991,7 @@
         "DeliverableBundleServiceTests",
         "DeployLocalTests",
         "EvidenceGitFixtureTests",
+        "FakeLlmApiSelfTests",
         "GitDiffSpikeTests",
         "GitServiceTests",
         "GrokHerdrRealCliStubProxyCanaryTests",
@@ -34311,6 +34308,18 @@
       ]
     },
     {
+      "path": "src/Antiphon.FakeLlmApi/CodexTestHome.Owned.cs",
+      "classes": [
+        "FakeLlmApiSelfTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.FakeLlmApi/CodexTestHome.cs",
+      "classes": [
+        "FakeLlmApiSelfTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.FakeLlmApi/FakeLlmApiOptions.cs",
       "classes": [
         "Card0168InteractiveProbeTests",
@@ -40233,6 +40242,7 @@
     {
       "path": "tests/Antiphon.Tests/Agents/CodexRealCliStubProxyCanaryTests.cs",
       "classes": [
+        "FakeLlmApiSelfTests",
         "ProcessSpawnLimitTests"
       ]
     },
@@ -40366,11 +40376,8 @@
       "classes": [
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "ClaudeRealCliStubProxyCanaryTests",
-        "CodexBootPointerCanaryTests",
-        "CodexBootWedgeProbeTests",
-        "CodexCommandLengthSessionTests",
-        "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexRealCliStubProxyCanaryTests",
+        "FakeLlmApiSelfTests",
         "GrokHerdrRealCliStubProxyCanaryTests",
         "GrokRealCliStubProxyCanaryTests",
         "GrokRulesCompactionAcceptanceTests",
@@ -44937,6 +44944,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "DirectoryLinkFixtureTests",
         "DirectoryLinkFixtureWindowsTests",
+        "FakeLlmApiSelfTests",
         "LandGraphAuditCleanupTests",
         "LandingRemovalPolicyControlTests",
         "TempRootSweepAnchoredDeleteTests",
