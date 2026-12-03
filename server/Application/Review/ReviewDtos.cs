@@ -237,7 +237,10 @@ public sealed record ReviewFindingDto(
     bool Posted,
     ReviewSyncState SyncState,
     string? ExternalThreadUrl,
-    IReadOnlyList<FindingEventDto> Events);
+    IReadOnlyList<FindingEventDto> Events)
+{
+    public Execution.ReviewVerification? Verification { get; init; }
+}
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an
@@ -256,7 +259,8 @@ public sealed record DroppedFindingDto(
     string? Severity,
     double? Confidence,
     double? VerifierProbability,
-    string Reason);
+    string Reason,
+    Execution.ReviewVerification? Verification = null);
 
 /// <summary><c>GET /api/review-runs/{id}/findings/export</c>: posted, kept below the bar (not posted), and dropped.</summary>
 public sealed record ReviewFindingsExportDto(

@@ -1,6 +1,7 @@
 import { Alert, Anchor, Box, Button, Code, Collapse, Divider, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
 import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, TbRefresh } from 'react-icons/tb'
+import { VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { DiffHunk } from '../../components/DiffHunk'
@@ -174,6 +175,7 @@ export function FindingDetail({
       )}
       <Box fz="sm">
         <RenderedMarkdown>{f.body}</RenderedMarkdown>
+        <VerificationDetails verification={f.verification} />
       </Box>
       {f.suggestion && (
         <Box>

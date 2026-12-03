@@ -382,7 +382,15 @@ export interface FindingEventDto {
   createdAt: string
 }
 
+export interface ReviewVerification {
+  facts: number | null
+  worth: number | null
+  factsReason: string | null
+  worthReason: string | null
+}
+
 export interface ReviewFindingDto {
+  verification?: ReviewVerification | null
   id: string
   runId: string
   /** F1 */
@@ -414,6 +422,7 @@ export interface ReviewFindingDto {
 
 /** A candidate dropped before publishing (GitHub #79): by collate (duplicate, anchor not found) or the verifier. */
 export interface DroppedFindingDto {
+  verification?: ReviewVerification | null
   iteration: number
   stage: 'collate' | 'verify' | (string & {})
   group: string

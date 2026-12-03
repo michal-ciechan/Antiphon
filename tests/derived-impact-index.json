@@ -22446,6 +22446,7 @@
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
+        "ReviewVerificationTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -29542,6 +29543,7 @@
         "ReviewShippedChangesTests",
         "ReviewSimpleChangeTests",
         "ReviewSummaryDetailsTests",
+        "ReviewVerificationTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",

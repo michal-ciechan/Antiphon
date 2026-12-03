@@ -1242,7 +1242,27 @@ public sealed class ReviewService(
     {
         await reads.RequireRunAsync(runId, viewer, ct);
         var findings = await store.FindingsAsync(Scope, runId, status, ct);
-        var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal).Select(ToDto).ToList();
+        var verification = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
+        if (findings.Count != 0)
+        {
+            var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
+            var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
+            var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
+            var publishes = await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => n.RunId == runId && publishIds.Contains(n.NodeId) && n.ItemKey == null
+                    && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+                .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).ToListAsync(ct);
+            foreach (var execution in publishes)
+            {
+                if (ReviewWalk.Output<PublishOutput>(execution)?.VerificationByFinding is not { } assessments)
+                    continue;
+                foreach (var (key, assessment) in assessments)
+                    verification.TryAdd(key, assessment);
+            }
+        }
+
+        var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
+            .Select(f => ToDto(f) with { Verification = verification.GetValueOrDefault(f.Key) }).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -1276,7 +1296,7 @@ public sealed class ReviewService(
                 : ReviewWalk.Output<VerifyOutput>(execution)?.Dropped;
             foreach (var d in dropped ?? [])
                 items.Add(new DroppedFindingDto(execution.Iteration, stage, d.Group, d.Check, d.File, d.Line, d.Anchor, d.Title,
-                    d.Severity, d.Confidence, d.VerifierProbability, d.Reason));
+                    d.Severity, d.Confidence, d.VerifierProbability, d.Reason, d.Verification));
         }
 
         return new ReviewItemsDto<DroppedFindingDto>(items);

@@ -1418,6 +1418,10 @@ expect:
   mustNotPost:               # known false positives
     - file: src/Sync.cs
       phrases: [naming]
+  verify:
+    - file: src/Sync.cs      # file suffix and title substring identify the candidate
+      title: aborts the loop
+      outcome: summary-only # kept, dropped, summary-only, or unverified
   categories: [reliability]  # categorise must assign these
   selectIncludes: [SEED-0001]
   selectExcludes: [SEED-0006]
