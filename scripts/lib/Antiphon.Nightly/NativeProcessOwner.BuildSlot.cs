@@ -16,7 +16,8 @@ namespace Antiphon.Nightly
         internal static int RunBuildSlotPhase(ProcessStartInfo start, CancellationToken cancellation)
         {
             IntPtr job = IntPtr.Zero, root = IntPtr.Zero, thread = IntPtr.Zero, environment = IntPtr.Zero;
-            var assigned = false;
+            IntPtr attributes = IntPtr.Zero, jobList = IntPtr.Zero;
+            var attributesInitialized = false;
             try
             {
                 job = CreateJobObjectW(IntPtr.Zero, null);
@@ -29,18 +30,28 @@ namespace Antiphon.Nightly
                     .Select(pair => pair.Key + "=" + pair.Value);
                 environment = Marshal.StringToHGlobalUni(string.Join("\0", entries) + "\0");
                 var command = new StringBuilder(Quote(start.FileName) + " " + string.Join(" ", start.ArgumentList.Select(Quote)));
-                var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
+                var size = IntPtr.Zero;
+                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+                attributes = Marshal.AllocHGlobal(size);
+                Check(InitializeProcThreadAttributeList(attributes, 1, 0, ref size), "InitializeProcThreadAttributeList");
+                attributesInitialized = true;
+                jobList = Marshal.AllocHGlobal(IntPtr.Size);
+                Marshal.WriteIntPtr(jobList, job);
+                const int jobListAttribute = 0x0002000D; // PROC_THREAD_ATTRIBUTE_JOB_LIST (Windows 10+).
+                Check(UpdateProcThreadAttribute(attributes, 0, (IntPtr)jobListAttribute, jobList, (IntPtr)IntPtr.Size,
+                    IntPtr.Zero, IntPtr.Zero), "UpdateProcThreadAttribute job list");
+                var startup = new StartupInfoEx
+                {
+                    Startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfoEx>() },
+                    Attributes = attributes,
+                };
+                // The root belongs to the kill-on-close job even if this CLI dies inside CreateProcess.
                 Check(CreateProcessW(start.FileName, command, IntPtr.Zero, IntPtr.Zero, true,
-                    CreateSuspended | CreateUnicodeEnvironment, environment,
+                    CreateSuspended | CreateUnicodeEnvironment | ExtendedStartupInfoPresent, environment,
                     string.IsNullOrEmpty(start.WorkingDirectory) ? null : start.WorkingDirectory, ref startup, out var info),
-                    "CreateProcess suspended");
+                    "CreateProcess in build-slot job");
                 root = info.Process;
                 thread = info.Thread;
-                uint packageLength = 0;
-                if (GetPackageFullName(root, ref packageLength, null) != 15700)
-                    throw new InvalidOperationException("build-slot job custody requires an unpackaged executable");
-                Check(AssignProcessToJobObject(job, root), "AssignProcessToJobObject");
-                assigned = true;
                 if (!cancellation.IsCancellationRequested)
                     Check(ResumeThread(thread) != uint.MaxValue, "ResumeThread");
 
@@ -58,35 +69,29 @@ namespace Antiphon.Nightly
             {
                 try
                 {
-                    if (root != IntPtr.Zero) JoinBuildSlotPhase(job, root, assigned);
+                    if (root != IntPtr.Zero) JoinBuildSlotPhase(job, root);
                 }
                 finally
                 {
                     Close(ref job);
                     Close(ref root);
                     Close(ref thread);
+                    if (attributesInitialized) DeleteProcThreadAttributeList(attributes);
+                    if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
+                    if (jobList != IntPtr.Zero) Marshal.FreeHGlobal(jobList);
                     if (environment != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(environment);
                 }
             }
         }
 
-        private static void JoinBuildSlotPhase(IntPtr job, IntPtr root, bool assigned)
+        private static void JoinBuildSlotPhase(IntPtr job, IntPtr root)
         {
             var clock = Stopwatch.StartNew();
             try
             {
-                if (assigned)
-                {
-                    if (Count(job) != 0)
-                        Check(TerminateJobObject(job, 1) || Count(job) == 0, "TerminateJobObject");
-                }
-                else
-                {
-                    // An unassigned root is still suspended and could never have spawned a child.
-                    Check(TerminateProcess(root, 1) || RootExited(root), "TerminateProcess");
-                }
-
-                while (!RootExited(root) || (assigned && Count(job) != 0))
+                if (Count(job) != 0)
+                    Check(TerminateJobObject(job, 1) || Count(job) == 0, "TerminateJobObject");
+                while (!RootExited(root) || Count(job) != 0)
                 {
                     if (clock.ElapsedMilliseconds >= BuildSlotProcesses.CleanupMilliseconds)
                         throw new BuildSlotCleanupException("Windows phase still has processes with no confirmed exit");

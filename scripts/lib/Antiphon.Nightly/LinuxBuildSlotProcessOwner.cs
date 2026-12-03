@@ -1,142 +1,230 @@
 using System;
+using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Threading;
 
 namespace Antiphon.Nightly
 {
-    /// <summary>Owns a single phase inside the dedicated test-server CLI process.</summary>
-    internal static class LinuxBuildSlotProcessOwner
+    /// <summary>One private Linux subreaper per server-test phase.</summary>
+    public static class LinuxBuildSlotProcessOwner
     {
-        private const int SetChildSubreaper = 36;
-        private const int GetChildSubreaper = 37;
+        public const string WorkerArgument = "--internal-build-slot-phase";
         private const int NoHang = 1;
-        private const int Exited = 4;
-        private const int NoWait = 0x01000000;
         private const int NoChild = 10;
         private const int Interrupted = 4;
-        private const int NoSuchProcess = 3;
-        private const int SigKill = 9;
 
         internal static int Run(ProcessStartInfo start, CancellationToken cancellation)
         {
-            // Adoption is process-wide. The dedicated serial CLI has no concurrent child launches.
-            // Refuse to take responsibility for a process that was already present.
-            if (ObserveChildren())
-                throw new BuildSlotCleanupException("Linux process ownership requires a CLI with no existing children");
-            if (ReadPrctl(GetChildSubreaper, out var original, 0, 0, 0) != 0
-                || WritePrctl(SetChildSubreaper, 1, 0, 0, 0) != 0)
-                throw new BuildSlotCleanupException("cannot establish Linux child ownership", new Win32Exception());
+            using var stop = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+            using var result = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            var command = start.FileName;
+            var arguments = start.ArgumentList.ToArray();
+            start.ArgumentList.Clear();
+            start.FileName = Environment.ProcessPath ?? throw new InvalidOperationException("cannot find the scripts CLI executable");
+            if (BuildSlotCommandLine.IsDotnet(start.FileName))
+                start.ArgumentList.Add(Assembly.GetEntryAssembly()?.Location
+                    ?? throw new InvalidOperationException("cannot find the scripts CLI assembly"));
+            start.ArgumentList.Add(WorkerArgument);
+            start.ArgumentList.Add(stop.GetClientHandleAsString());
+            start.ArgumentList.Add(result.GetClientHandleAsString());
+            start.ArgumentList.Add(command);
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
 
+            using var worker = Process.Start(start) ?? throw new InvalidOperationException("the Linux phase worker did not start");
+            stop.DisposeLocalCopyOfClientHandle();
+            result.DisposeLocalCopyOfClientHandle();
+            while (!cancellation.IsCancellationRequested && !worker.WaitForExit(50)) { }
+            // EOF also requests cleanup if the CLI dies. Never signal a worker by a recycled PID.
+            stop.Close();
+            if (!worker.WaitForExit(BuildSlotProcesses.CleanupMilliseconds) || worker.ExitCode != 0)
+                throw new BuildSlotCleanupException("Linux phase worker did not confirm process cleanup");
+            using var reader = new BinaryReader(result);
+            try { return reader.ReadInt32(); }
+            catch (EndOfStreamException e)
+            {
+                throw new BuildSlotCleanupException("Linux phase worker returned no exit status", e);
+            }
+        }
+
+        /// <summary>Entry point for a fresh worker before the CLI creates any other children.</summary>
+        public static int RunWorker(string[] args)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.ProcessId == 1 || args.Length < 4) return 1;
             try
             {
-                using var root = Process.Start(start) ?? throw new InvalidOperationException("the command did not start");
-                try
+                using var stop = new AnonymousPipeClientStream(PipeDirection.In, args[1]);
+                using var result = new AnonymousPipeClientStream(PipeDirection.Out, args[2]);
+                var stopFd = stop.SafePipeHandle.DangerousGetHandle().ToInt32();
+                Check(Fcntl(stopFd, 2, 1) == 0, "close stop pipe on exec");
+                Check(Fcntl(result.SafePipeHandle.DangerousGetHandle().ToInt32(), 2, 1) == 0, "close result pipe on exec");
+                // This worker cannot adopt other launches or act as PID 1. Use default SIGCHLD
+                // and native waits throughout: nobody can reap a child while a signal is pending.
+                Check(Signal(17, IntPtr.Zero) != new IntPtr(-1), "reset SIGCHLD");
+                Check(Prctl(36, 1, 0, 0, 0) == 0, "set child subreaper");
+                Check(SetSid() >= 0, "isolate phase from the CLI console signal group");
+
+                using var writer = new BinaryWriter(result);
+                writer.Write(StopRequested(stopFd) ? BuildSlot.Interrupted : RunDriver(args[3..], stopFd));
+                return 0;
+            }
+            catch (Exception e) when (e is Win32Exception || e is IOException || e is UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("test-server: Linux phase worker: " + e.Message);
+                return 1;
+            }
+        }
+
+        private static int RunDriver(string[] arguments, int stopFd)
+        {
+            using var argv = new Utf8Vector(arguments);
+            using var env = new Utf8Vector(Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+                .Select(pair => pair.Key + "=" + pair.Value).ToArray());
+            var error = PosixSpawnPath(out var pid, arguments[0], IntPtr.Zero, IntPtr.Zero, argv.Pointer, env.Pointer);
+            if (error != 0)
+            {
+                Console.Error.WriteLine("test-server: cannot start " + arguments[0] + ": " + new Win32Exception(error).Message);
+                return 1;
+            }
+            try
+            {
+                while (!StopRequested(stopFd))
                 {
-                    while (!cancellation.IsCancellationRequested && !root.WaitForExit(250)) { }
-                    return cancellation.IsCancellationRequested ? BuildSlot.Interrupted : root.ExitCode;
+                    if (Wait(pid, out var status) == pid)
+                    {
+                        var signal = status & 0x7f;
+                        return signal != 0 ? 128 + signal : (status >> 8) & 0xff;
+                    }
+                    Thread.Sleep(20);
                 }
-                finally
-                {
-                    Join(root);
-                }
+                return BuildSlot.Interrupted;
             }
             finally
             {
-                if (WritePrctl(SetChildSubreaper, (nuint)original, 0, 0, 0) != 0)
-                    throw new BuildSlotCleanupException("cannot restore Linux child ownership", new Win32Exception());
+                Join();
             }
         }
 
-        private static void Join(Process root)
+        private static void Join()
         {
             var clock = Stopwatch.StartNew();
-            try
+            while (clock.ElapsedMilliseconds < BuildSlotProcesses.CleanupMilliseconds)
             {
-                if (!root.HasExited)
-                {
-                    try { root.Kill(); }
-                    catch (InvalidOperationException) when (root.HasExited) { }
-                }
-                if (!root.WaitForExit(Remaining(clock)))
-                    throw new BuildSlotCleanupException($"Linux process {root.Id} still has no confirmed exit");
+                var reaped = Wait(-1, out _);
+                if (reaped < 0) return; // ECHILD: the private worker has no descendants left.
+                if (reaped > 0) continue;
 
-                while (true)
+                // Only this thread forks and waits. Orphaned descendants (including those in
+                // other sessions) become this worker's children, never a foreign PID 1's work.
+                foreach (var entry in File.ReadAllText("/proc/thread-self/children").Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    // A process in a different session is still reparented here. Each kill can
-                    // expose another generation. ECHILD is the kernel's confirmation of emptiness.
-                    var reaped = WaitPid(-1, IntPtr.Zero, NoHang);
-                    var errno = Marshal.GetLastPInvokeError();
-                    if (reaped == -1 && errno == NoChild) return;
-                    if (reaped == -1 && errno != Interrupted)
-                        throw new Win32Exception(errno, "waitpid");
-                    if (Remaining(clock) == 0)
-                        throw new BuildSlotCleanupException($"Linux descendants of process {root.Id} still have no confirmed exit");
-                    if (reaped != 0) continue;
-
-                    SignalAdoptedChildren();
-                    Thread.Sleep(Math.Min(20, Remaining(clock)));
+                    if (!int.TryParse(entry, NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid <= 1)
+                        throw new IOException("invalid Linux phase child identity");
+                    // waitid confirms direct parentage in this PID namespace, even if procfs
+                    // is mounted from another one. Keep any zombie unreaped until after kill.
+                    if (WaitId(1, pid, out _, 4 | NoHang | 0x01000000) != 0)
+                    {
+                        if (Marshal.GetLastPInvokeError() == NoChild) continue;
+                        throw new Win32Exception();
+                    }
+                    if (Kill(pid, 9) != 0 && Marshal.GetLastPInvokeError() != 3)
+                        throw new Win32Exception();
                 }
+                Thread.Sleep(20);
             }
-            catch (Exception e) when (e is Win32Exception || e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)
-            {
-                throw new BuildSlotCleanupException($"cannot verify Linux process cleanup for pid {root.Id}", e);
-            }
+            throw new IOException("Linux phase still has children with no confirmed exit");
         }
 
-        private static int Remaining(Stopwatch clock) =>
-            Math.Max(0, BuildSlotProcesses.CleanupMilliseconds - (int)clock.ElapsedMilliseconds);
-
-        private static bool ObserveChildren()
+        private static int Wait(int pid, out int status)
         {
-            while (true)
-            {
-                if (WaitId(0, 0, out _, Exited | NoHang | NoWait) == 0) return true;
-                var errno = Marshal.GetLastPInvokeError();
-                if (errno == NoChild) return false;
-                if (errno != Interrupted)
-                    throw new BuildSlotCleanupException("cannot verify initial Linux child ownership", new Win32Exception(errno));
-            }
+            int waited;
+            do { waited = WaitPid(pid, out status, NoHang); }
+            while (waited < 0 && Marshal.GetLastPInvokeError() == Interrupted);
+            if (waited < 0 && (pid != -1 || Marshal.GetLastPInvokeError() != NoChild))
+                throw new Win32Exception();
+            return waited;
         }
 
-        private static void SignalAdoptedChildren()
+        private static bool StopRequested(int fd)
         {
-            foreach (var task in Directory.EnumerateDirectories("/proc/self/task"))
-            {
-                string children;
-                try { children = File.ReadAllText(Path.Combine(task, "children")); }
-                catch (FileNotFoundException) { continue; }
-                catch (DirectoryNotFoundException) { continue; }
+            var poll = new PollFd { Fd = fd, Events = 1 }; // POLLIN, or HUP when the owner closes the pipe.
+            int ready;
+            do { ready = Poll(ref poll, 1, 0); }
+            while (ready < 0 && Marshal.GetLastPInvokeError() == Interrupted);
+            Check(ready >= 0, "poll phase stop");
+            return ready > 0;
+        }
 
-                foreach (var entry in children.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        private static void Check(bool success, string operation)
+        {
+            if (!success) throw new Win32Exception(Marshal.GetLastPInvokeError(), operation);
+        }
+
+        private sealed class Utf8Vector : IDisposable
+        {
+            public IntPtr Pointer { get; }
+            private readonly IntPtr[] _strings;
+
+            internal Utf8Vector(string[] entries)
+            {
+                _strings = new IntPtr[entries.Length + 1];
+                Pointer = Marshal.AllocHGlobal(_strings.Length * IntPtr.Size);
+                try
                 {
-                    if (!int.TryParse(entry, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) || pid <= 1)
-                        throw new IOException("invalid adopted Linux child identity");
-                    // Only our own unreaped direct children are listed. Their PIDs cannot be
-                    // reused before the next waitpid. A partial list cannot establish completion.
-                    if (Kill(pid, SigKill) != 0 && Marshal.GetLastPInvokeError() != NoSuchProcess)
-                        throw new Win32Exception(Marshal.GetLastPInvokeError(), $"kill adopted pid {pid}");
+                    for (var i = 0; i < entries.Length; i++)
+                        _strings[i] = Marshal.StringToCoTaskMemUTF8(entries[i]);
+                    Marshal.Copy(_strings, 0, Pointer, _strings.Length);
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
                 }
             }
+
+            public void Dispose()
+            {
+                foreach (var entry in _strings) Marshal.FreeCoTaskMem(entry);
+                Marshal.FreeHGlobal(Pointer);
+            }
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PollFd { public int Fd; public short Events, Returned; }
 
         [StructLayout(LayoutKind.Sequential, Size = 128)]
         private struct SignalInfo { public int Signal; }
 
-        [DllImport("libc", EntryPoint = "prctl", SetLastError = true)]
-        private static extern int ReadPrctl(int option, out int value, nuint arg3, nuint arg4, nuint arg5);
+        [DllImport("libc", EntryPoint = "setsid", SetLastError = true)]
+        private static extern int SetSid();
+
+        [DllImport("libc", EntryPoint = "posix_spawnp")]
+        private static extern int PosixSpawnPath(out int pid, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            IntPtr actions, IntPtr attributes, IntPtr argv, IntPtr envp);
+
+        [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+        private static extern int Fcntl(int fd, int command, int value);
+
+        [DllImport("libc", EntryPoint = "signal", SetLastError = true)]
+        private static extern IntPtr Signal(int signal, IntPtr handler);
 
         [DllImport("libc", EntryPoint = "prctl", SetLastError = true)]
-        private static extern int WritePrctl(int option, nuint value, nuint arg3, nuint arg4, nuint arg5);
+        private static extern int Prctl(int option, nuint value, nuint arg3, nuint arg4, nuint arg5);
+
+        [DllImport("libc", EntryPoint = "poll", SetLastError = true)]
+        private static extern int Poll(ref PollFd fds, nuint count, int timeout);
 
         [DllImport("libc", EntryPoint = "waitid", SetLastError = true)]
         private static extern int WaitId(int type, int id, out SignalInfo info, int options);
 
         [DllImport("libc", EntryPoint = "waitpid", SetLastError = true)]
-        private static extern int WaitPid(int pid, IntPtr status, int options);
+        private static extern int WaitPid(int pid, out int status, int options);
 
         [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
         private static extern int Kill(int pid, int signal);

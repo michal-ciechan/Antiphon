@@ -196,7 +196,9 @@ continue to apply.
 The command reports the project, phase and exit code for each failure. If a build
 fails, its test host is skipped and the other project still gets an attempt.
 Each phase joins its process tree and confirms release of any granted lease.
-Unconfirmed cleanup stops the sequence and returns 1 with a phase diagnostic.
+An unconfirmed grant or cleanup stops the sequence and returns 1 with a phase
+diagnostic. The command budgets five seconds for process cleanup and ten more
+for lease release, renewal shutdown and scratch cleanup.
 With confirmed cleanup, the shell receives the first nonzero phase code,
 including 4 on slot timeout, or 0 when both projects succeed. Cancellation
 returns 130 after confirmed cleanup. Check

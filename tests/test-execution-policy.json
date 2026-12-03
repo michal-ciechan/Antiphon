@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "86e492c9d01eb71ff57623ccba0200a3a5de9b708ece3e5f8115d11aefd557d1",
+  "policyHash": "e8d25ed73b9028d3da555a89d633b88267ef9f8a90459edaad38533294f5f255",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -77,6 +77,22 @@
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
+        {
+          "suite": "antiphon-scripts",
+          "class": "ServerTestsCommandTests",
+          "methods": ["Linux_phase_has_an_exclusive_supervisor_separate_from_the_lease_holder"],
+          "platform": "windows",
+          "reason": "The private Linux subreaper is observed through procfs.",
+          "owner": "CARD-0275"
+        },
+        {
+          "suite": "antiphon-scripts",
+          "class": "ServerTestsCommandTests",
+          "methods": ["Windows_cancellation_joins_the_live_job_helper_before_returning_130"],
+          "platform": "linux",
+          "reason": "The live cancellation witness requires a native Windows job and private console.",
+          "owner": "CARD-0275"
+        },
         {
           "suite": "e2e",
           "class": "DelegationPipelineE2ETests",

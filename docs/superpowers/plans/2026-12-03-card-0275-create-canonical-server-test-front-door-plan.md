@@ -40,15 +40,29 @@ Checked on `origin/master` at `dd34bd6cae52f5743303df5565e0382a8fa16398`. The [i
 - **R-1 (RED).** Add `ServerTestsCommandTests.Test_server_help_is_available` first. Launch the already staged `antiphon-scripts/Antiphon.Scripts.dll` with literal `test-server --help`, with `ANTIPHON_CLI_CHECK` removed from that child, and require exit 0 and command-specific usage. It compiles before S1 and fails on current master because `Program.Main` returns 2 for the unknown verb. Use one isolated checkpoint build and `/*/*/ServerTestsCommandTests/Test_server_help_is_available`, minimum one. Commit and push this test-only red revision before running it. Capture one executed assertion failure and the checked SHA. The staged CLI launches no tests or broker requests for help. Apply the scripts assembly's `ParallelLimiter<ProcessSpawnLimit>` to the test class for this CLI child.
 - **V-1 (GREEN).** In the same class, keep R-1 and use a recording `BuildSlotRunner` for the other nine cases. Two cases assert build/run order, successful build before each `--no-build`, literal per-project filters and explicit default/opt-in child environment. Four unfiltered test-host exit pairs `(0,0)`, `(17,0)`, `(0,23)`, `(17,23)` assert the aggregate, failed-phase diagnostics and omission of filter arguments. One build failure case asserts the own host is skipped and the other project still runs. One cancellation case asserts 130 and no later slot calls. One invalid-arguments case asserts exit 2 and zero slot calls. Assert filter and launcher intent without pinning cosmetic command text or using sleeps.
 
+### Second repair
+
+- **R-2.** A loopback broker records a lease and drops the reply. The staged CLI must exit 1 before starting a driver or reusing the lease. A separate case cancels during a lost reply and checks the same exit.
+- **R-3.** On Linux, each staged CLI driver has a private parent distinct from its lease holder. The failed-root and cancellation cases verify exit of a live helper in another session before PTY admission or exit 130.
+- **R-4.** A renewable legacy grant with a blank lease ID returns without stopping renewal or sending a DELETE. The test controls the renewal thread's exit.
+- **V-2.** Run CP-1 on the repair and verify the R-2 to R-4 witnesses alongside V-1. Run CP-2 for the shared wrapper's legacy contract. Windows rc owes native job startup, failed-root helper cleanup and live cancellation. Each platform skips the other platform's exact native case.
+
 ### Checkpoints
 
-Lane for RED and CP-1 is ordinary native CLI Unit (`antiphon-scripts`). Both runner discovery GETs returned 200. The effective default is dispatch-eligible and the fixture works on Linux or Windows, so dispatch with default placement and no runner or OS pin. Run only CP-1 through the checkpoint tool on the committed S1 fix SHA, then wait to completion. Use the fresh TRX to confirm exactly the ten intended cases with zero failures or skips. The class name is new and unique in the planned assembly. The two selectors use a single class and a single exact red method, with no prefix expansion or OR.
+The original S1 selection was CP-1 with ten intended cases. The repair adds direct checks to CP-1 and names CP-2 for legacy wrapper coverage. Red witnesses R-2 to R-4 share an isolated build and select only their exact methods. Run the closed green rows through the checkpoint tool on the committed repair SHA and inspect fresh TRX identities, counts and platform skips. Leave the native Windows qualification to rc.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c0275-s1/` | server-test-command | `/*/*/ServerTestsCommandTests/*` | R-1, V-1 | all 10, 0 failed or skipped | 10 | 5 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c0275-s1-r2/` | server-test-command | `/*/*/ServerTestsCommandTests/*` | R-1, V-1, R-2 to R-4, V-2 | 16 pass, 0 fail, 1 native platform skip | 16 | 5 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c0275-slot-r2/` | legacy-build-slot | `/*/*/BuildSlotScriptTests/*` | V-2 | 22 pass, 0 fail, 2 native platform skips | 22 | 8 | true |
 
 ## Performance budget
+
+Second repair selections share staged CLI outputs within each row, use a loopback
+broker for real phases and keep per-case process isolation. CP-2 builds the
+integration assembly and selects the wrapper class. Its eight-minute estimate
+is provisional under CARD-1404. Record the checkpoint build and run phase logs
+and TRX separately from slot admission.
 
 The Scripts Unit row builds the staged Scripts CLI, its existing `Antiphon.Nightly` dependency and the existing Scripts test graph. The only real child per execution of the class is the help witness. The staged build is shared once per row, help gets a private process environment and scratch directory, and recording fakes are fresh per case. The tested pair is represented by fakes. Container, readiness, DB, migrations, clone/restore and web-host phases are inapplicable.
 

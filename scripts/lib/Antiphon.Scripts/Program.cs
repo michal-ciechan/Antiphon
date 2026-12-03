@@ -389,6 +389,9 @@ namespace Antiphon.Scripts
 
         public static int Main(string[] args)
         {
+            if (args is [Antiphon.Nightly.LinuxBuildSlotProcessOwner.WorkerArgument, ..])
+                return Antiphon.Nightly.LinuxBuildSlotProcessOwner.RunWorker(args);
+
             // N0 (unit 57): when a launcher asked (ANTIPHON_CLI_CHECK), this build is first checked against the checkout's
             // inputs; a stale one publishes the current build and runs it as a child, whose exit code this is.
             var launched = Antiphon.CliLauncher.CliGate.Enter(args);

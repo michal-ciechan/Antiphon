@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Abstractions;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using Antiphon.Scripts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.TestSupport;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 
@@ -168,11 +170,26 @@ public sealed class ServerTestsCommandTests
             using var fixture = new PhaseFixture();
             var native = await fixture.Run("cancel");
 
-            fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live detached helper");
-            fixture.Phases.ShouldBe(["server build", "server run"]);
-            fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
-            native.Exit.ShouldBe(130, native.Output + native.Error);
+            AssertLiveCancellation(fixture, native);
         }
+    }
+
+    [Test]
+    public async Task Windows_cancellation_joins_the_live_job_helper_before_returning_130()
+    {
+        if (!OperatingSystem.IsWindows()) Skip.Test("Requires the Windows job and a private Windows console.");
+        using var fixture = new PhaseFixture();
+        var native = await fixture.Run("cancel");
+        AssertLiveCancellation(fixture, native);
+    }
+
+    private static void AssertLiveCancellation(PhaseFixture fixture, (int Exit, string Output, string Error) result)
+    {
+        result.Exit.ShouldBe(130, result.Output + result.Error);
+        fixture.HelperWasStarted.ShouldBeTrue();
+        fixture.HelperIsAlive.ShouldBeFalse("exit 130 must confirm cleanup of the live helper");
+        fixture.Phases.ShouldBe(["server build", "server run"]);
+        fixture.Requests.ShouldBe(["POST", "DELETE", "POST", "DELETE"]);
     }
 
     [Test]
@@ -200,6 +217,39 @@ public sealed class ServerTestsCommandTests
             + string.Join(", ", fixture.Requests) + ". Phases: " + string.Join(", ", fixture.Phases));
         fixture.Requests.ShouldBe(["POST"]);
         fixture.Phases.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Cancellation_during_an_unconfirmed_acquire_returns_failure()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var error = new StringWriter();
+        var requests = new List<string>();
+        var host = new BuildSlotHost
+        {
+            Out = TextWriter.Null,
+            Error = error,
+            Clock = TimeProvider.System,
+            Sleep = _ => { },
+            Http = (method, _, _, _) =>
+            {
+                requests.Add(method);
+                cancellation.Cancel();
+                throw new HttpRequestException("grant response lost");
+            },
+            Children = new RecordingChild(() => throw new InvalidOperationException("a driver started without confirmed admission")),
+            Processes = new FakeProcessTable(),
+            Variables = _ => null,
+            Files = new FileSystem(),
+            Windows = OperatingSystem.IsWindows(),
+            Cancellation = cancellation.Token,
+        };
+
+        var exit = ServerTestsCommand.Run([], AppContext.BaseDirectory, (options, _) => BuildSlot.Run(options, host),
+            TextWriter.Null, error, cancellation.Token);
+        exit.ShouldBe(1);
+        requests.ShouldBe(["POST"]);
+        error.ToString().ShouldContain("build slot grant could not be confirmed");
     }
 
     [Test]
@@ -344,6 +394,8 @@ public sealed class ServerTestsCommandTests
         private readonly string _url;
         private readonly bool _missDelete;
         private readonly bool _loseFirstGrant;
+        private readonly TcpListener? _linuxHelperListener;
+        private readonly Task<Socket>? _linuxHelperConnection;
         private string? _holder;
         private string? _lease;
 
@@ -358,15 +410,19 @@ public sealed class ServerTestsCommandTests
                     $phase = if ($command[0] -eq 'build') { 'build' } else { 'run' }
                     $project = if ($command -contains 'tests/Antiphon.Tests') { 'server' } else { 'pty' }
                     Add-Content -LiteralPath "$env:C0275_FIXTURE/phases" "$project $phase"
-                    if ($project -eq 'server' -and $phase -eq 'run' -and $env:C0275_MODE -eq 'fail') {
+                    if ($project -eq 'server' -and $phase -eq 'run' -and $env:C0275_MODE -ne 'normal') {
                         $helper = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 90"' -RedirectStandardOutput "$env:C0275_FIXTURE/helper.out" -RedirectStandardError "$env:C0275_FIXTURE/helper.err" -PassThru
                         Set-Content -LiteralPath "$env:C0275_FIXTURE/helper" "$($helper.Id) $($helper.StartTime.ToUniversalTime().Ticks)"
-                        exit 17
+                        if ($env:C0275_MODE -eq 'fail') { exit 17 }
+                        Start-Sleep -Seconds 90
                     }
                     """);
             }
             else
             {
+                _linuxHelperListener = new TcpListener(IPAddress.Loopback, 0);
+                _linuxHelperListener.Start();
+                _linuxHelperConnection = _linuxHelperListener.AcceptSocketAsync();
                 var driver = Path.Combine(_scratch.FullName, "dotnet");
                 File.WriteAllText(driver, """
                     #!/bin/sh
@@ -379,10 +435,11 @@ public sealed class ServerTestsCommandTests
                     read -r _ _ _ phase_parent _ < "/proc/$$/stat"
                     echo "$phase_parent" >> "$C0275_FIXTURE/phase-parents"
                     if [ "$project $phase" = "server run" ] && [ "$C0275_MODE" != normal ]; then
-                        ( setsid /bin/sh -c '
+                        ( setsid /bin/bash -c '
+                            exec 3<>"/dev/tcp/127.0.0.1/$C0275_HELPER_PORT" || exit 1
                             start=$(cut -d " " -f 22 "/proc/$$/stat")
                             printf "%s %s\n" "$$" "$start" > "$C0275_FIXTURE/helper"
-                            exec /bin/sleep 90
+                            read -r -t 90 _ <&3
                         ' </dev/null >/dev/null 2>&1 & )
                         while [ ! -s "$C0275_FIXTURE/helper" ]; do /bin/sleep .01; done
                         if [ "$C0275_MODE" = fail ]; then exit 17; fi
@@ -397,6 +454,7 @@ public sealed class ServerTestsCommandTests
 
         internal List<string> Requests { get; } = [];
         internal int HolderPid { get; private set; }
+        private DateTime HolderStartedUtc { get; set; }
         internal int GrantedLeases { get; private set; }
         internal string[] Phases => File.Exists(Path.Combine(_scratch.FullName, "phases"))
             ? File.ReadAllLines(Path.Combine(_scratch.FullName, "phases")) : [];
@@ -447,19 +505,40 @@ public sealed class ServerTestsCommandTests
                 executable = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                     .Select(directory => Path.Combine(directory, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
                     .First(File.Exists);
-            var start = new ProcessStartInfo(executable)
+            var cli = Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll");
+            var windowsCancel = mode == "cancel" && OperatingSystem.IsWindows();
+            var start = BuildSlotProcesses.StartInfo(
+                new BuildSlotChild(windowsCancel ? "pwsh.exe" : executable, [], Environment.CurrentDirectory, null, 0));
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            if (windowsCancel)
             {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "antiphon-scripts", "Antiphon.Scripts.dll"));
-            start.ArgumentList.Add("test-server");
+                // The CLI gets a private console. Its signal sender never attaches to the test host.
+                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", """
+                    $ErrorActionPreference = 'Stop'
+                    $outFile = "$env:C0275_FIXTURE/cli.out"
+                    $errFile = "$env:C0275_FIXTURE/cli.err"
+                    $arguments = @(('"' + $env:C0275_CLI + '"'), 'test-server')
+                    $cli = Start-Process -FilePath $env:C0275_DOTNET -ArgumentList $arguments -PassThru -Wait -RedirectStandardOutput $outFile -RedirectStandardError $errFile -WindowStyle Hidden
+                    [Console]::Out.Write([IO.File]::ReadAllText($outFile))
+                    [Console]::Error.Write([IO.File]::ReadAllText($errFile))
+                    exit $cli.ExitCode
+                    """ }) start.ArgumentList.Add(arg);
+                start.Environment["C0275_DOTNET"] = executable;
+                start.Environment["C0275_CLI"] = cli;
+            }
+            else
+            {
+                start.ArgumentList.Add(cli);
+                start.ArgumentList.Add("test-server");
+            }
             start.Environment.Remove("ANTIPHON_CLI_CHECK");
             start.Environment["PATH"] = _scratch.FullName + Path.PathSeparator + start.Environment["PATH"];
             start.Environment["C0275_FIXTURE"] = _scratch.FullName;
             start.Environment["C0275_MODE"] = mode;
             start.Environment["ANTIPHON_BUILD_SLOTS_URL"] = _url + "build-slots";
+            if (_linuxHelperListener?.LocalEndpoint is IPEndPoint helperEndpoint)
+                start.Environment["C0275_HELPER_PORT"] = helperEndpoint.Port.ToString(CultureInfo.InvariantCulture);
             if (_loseFirstGrant) start.Environment["C589_SLOT_GRACE_SECONDS"] = "0";
             using var command = Process.Start(start) ?? throw new InvalidOperationException("The staged CLI did not start.");
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -470,7 +549,15 @@ public sealed class ServerTestsCommandTests
                 if (mode == "cancel")
                 {
                     while (!HelperIsAlive) await Task.Delay(20, budget.Token);
-                    SendSignal(command.Id, 15).ShouldBe(0);
+                    if (windowsCancel)
+                    {
+                        using var holder = Process.GetProcessById(HolderPid);
+                        var handle = holder.SafeHandle;
+                        GetProcessTimes(handle, out var created, out _, out _, out _).ShouldBeTrue();
+                        DateTime.FromFileTimeUtc(created).ShouldBe(HolderStartedUtc);
+                        await InterruptWindowsConsole(holder.Id, budget.Token);
+                    }
+                    else SendSignal(command.Id, 15).ShouldBe(0);
                 }
                 await command.WaitForExitAsync(budget.Token);
                 return (command.ExitCode, await output, await error);
@@ -481,6 +568,50 @@ public sealed class ServerTestsCommandTests
                 {
                     command.Kill(entireProcessTree: true);
                     await command.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+        }
+
+        private static async Task InterruptWindowsConsole(int pid, CancellationToken cancellation)
+        {
+            var start = new ProcessStartInfo("pwsh.exe") { UseShellExecute = false };
+            start.Environment["C0275_CONSOLE_OWNER"] = pid.ToString(CultureInfo.InvariantCulture);
+            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", """
+                $ErrorActionPreference = 'Stop'
+                Add-Type -TypeDefinition @'
+                using System;
+                using System.ComponentModel;
+                using System.Runtime.InteropServices;
+                public static class TestConsole {
+                    [DllImport("kernel32.dll")] private static extern bool FreeConsole();
+                    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(uint pid);
+                    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+                    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);
+                    public static void Interrupt(uint pid) {
+                        FreeConsole();
+                        if (!AttachConsole(pid)) throw new Win32Exception();
+                        try {
+                            if (!SetConsoleCtrlHandler(IntPtr.Zero, true) || !GenerateConsoleCtrlEvent(0, 0))
+                                throw new Win32Exception();
+                        }
+                        finally { FreeConsole(); }
+                    }
+                }
+                '@
+                [TestConsole]::Interrupt([uint32]$env:C0275_CONSOLE_OWNER)
+                """ }) start.ArgumentList.Add(arg);
+            using var sender = Process.Start(start) ?? throw new InvalidOperationException("Console signal sender did not start.");
+            try
+            {
+                await sender.WaitForExitAsync(cancellation);
+                sender.ExitCode.ShouldBe(0, "Windows cancellation must reach the CLI's private console");
+            }
+            finally
+            {
+                if (!sender.HasExited)
+                {
+                    sender.Kill();
+                    await sender.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
                 }
             }
         }
@@ -499,6 +630,7 @@ public sealed class ServerTestsCommandTests
                 {
                     using var body = await JsonDocument.ParseAsync(request.Request.InputStream);
                     HolderPid = body.RootElement.GetProperty("pid").GetInt32();
+                    HolderStartedUtc = body.RootElement.GetProperty("processStartUtc").GetDateTime().ToUniversalTime();
                     var holder = body.RootElement.GetProperty("pid").GetRawText()
                         + body.RootElement.GetProperty("processStartUtc").GetRawText();
                     if (_holder != holder || _lease is null)
@@ -538,14 +670,61 @@ public sealed class ServerTestsCommandTests
             try { _broker.GetAwaiter().GetResult(); }
             finally
             {
-                if (HelperIsAlive && HelperIdentity is { } identity)
+                try
                 {
-                    using var helper = Process.GetProcessById(identity.Pid);
-                    helper.Kill(entireProcessTree: true);
-                    helper.WaitForExit(5000);
+                    if (OperatingSystem.IsWindows()) StopWindowsHelper();
+                    else StopLinuxHelper();
                 }
-                _scratch.Delete(recursive: true);
+                finally { _scratch.Delete(recursive: true); }
             }
         }
+
+        private void StopLinuxHelper()
+        {
+            _linuxHelperListener?.Stop();
+            if (_linuxHelperConnection is null) return;
+            Socket socket;
+            try { socket = _linuxHelperConnection.GetAwaiter().GetResult(); }
+            catch (SocketException) { return; } // Closing the listener interrupted an unused accept.
+            catch (ObjectDisposedException) { return; }
+            using (socket)
+            {
+                // The original connected socket is the helper's stop channel. No PID signal.
+                if (!HelperIsAlive) return;
+                try { socket.Shutdown(SocketShutdown.Send); }
+                catch (SocketException) when (!HelperIsAlive) { return; }
+                var clock = Stopwatch.StartNew();
+                while (HelperIsAlive && clock.Elapsed < TimeSpan.FromSeconds(5)) Thread.Sleep(20);
+                HelperIsAlive.ShouldBeFalse("the original Linux helper must exit before fixture teardown completes");
+            }
+        }
+
+        private void StopWindowsHelper()
+        {
+            if (HelperIdentity is not { } identity) return;
+            Process helper;
+            try { helper = Process.GetProcessById(identity.Pid); }
+            catch (ArgumentException) { return; }
+            using (helper)
+            {
+                SafeProcessHandle handle;
+                try { handle = helper.SafeHandle; }
+                catch (InvalidOperationException) when (helper.HasExited) { return; }
+                if (!GetProcessTimes(handle, out var created, out _, out _, out _))
+                    throw new System.ComponentModel.Win32Exception();
+                if (DateTime.FromFileTimeUtc(created).Ticks != identity.Start || WaitForSingleObject(handle, 0) == 0) return;
+                (TerminateProcess(handle, 1) || WaitForSingleObject(handle, 0) == 0).ShouldBeTrue();
+                WaitForSingleObject(handle, 5000).ShouldBe(0u, "the original Windows helper must exit before fixture teardown completes");
+            }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetProcessTimes(SafeProcessHandle process, out long created, out long exit, out long kernel, out long user);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
     }
 }
