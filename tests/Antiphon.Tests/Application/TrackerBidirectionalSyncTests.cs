@@ -195,7 +195,7 @@ public class TrackerBidirectionalSyncTests
             CancellationToken cancellationToken = default)
         {
             if (FailedBoardId is null && command.CommandText.StartsWith("SELECT ", StringComparison.Ordinal)
-                && command.CommandText.Contains("external_issue_refs", StringComparison.OrdinalIgnoreCase))
+                && command.CommandText.Contains("\"ExternalIssueRefs\"", StringComparison.Ordinal))
             {
                 var staged = eventData.Context!.ChangeTracker.Entries<Card>()
                     .SingleOrDefault(entry => entry.State == EntityState.Added);
